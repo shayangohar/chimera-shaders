@@ -8,7 +8,7 @@ permissions:
   contents: write
 
 env:
-  # added to every release title; empty it when Chimera leaves beta
+  # beta for now
   STAGE: Beta
 
 jobs:
@@ -24,7 +24,6 @@ jobs:
       - uses: gradle/actions/setup-gradle@v6
         with:
           cache-provider: basic
-      # the tag names the version, so it must match the one the jar is built with
       - name: Check the tag against mod_version
         run: |
           version=$(sed -n 's/^mod_version=//p' gradle.properties)
@@ -34,7 +33,6 @@ jobs:
           fi
           echo "VERSION=$version" >> "$GITHUB_ENV"
       - run: ./gradlew build
-      # a tag with a suffix, such as v0.2.0-beta.1, is published as a pre-release
       - name: Publish the release
         env:
           GH_TOKEN: ${{ github.token }}

@@ -23,11 +23,11 @@ jobs:
         with:
           distribution: temurin
           java-version: 21
-      # the open-source cache provider, not the proprietary default
+      # the open-source cache provider
       - uses: gradle/actions/setup-gradle@v6
         with:
           cache-provider: basic
-      # fixture tests, metrics and the jar; the pack corpus and GPU checks run locally
+      # fixture tests, metrics and the jar
       - run: ./gradlew build
       - if: failure()
         uses: actions/upload-artifact@v7

@@ -244,6 +244,7 @@ public final class ChimeraMainPass implements MainPass {
     }
 
     public void openLevelSegment(double cameraX, double cameraY, double cameraZ, float[] fogColor) {
+        GpuTimer.push("world");
         targets.ensureWorldResources();
         Renderer.getInstance().endRenderPass();
         if (this.packStorageBufferOwner != null) {
@@ -337,7 +338,16 @@ public final class ChimeraMainPass implements MainPass {
         if (!this.levelPhase || this.targets.hdrFramebuffer == null) {
             return;
         }
+        GpuTimer.pop("world");
+        GpuTimer.push("post");
+        try {
+            resolveLevel();
+        } finally {
+            GpuTimer.pop("post");
+        }
+    }
 
+    private void resolveLevel() {
         VkCommandBuffer commandBuffer = Renderer.getCommandBuffer();
         Renderer.getInstance().endRenderPass(commandBuffer);
         if (this.packStorageBufferOwner != null) {
@@ -405,7 +415,12 @@ public final class ChimeraMainPass implements MainPass {
     /** Draws buffered family batches inside their lanes' pack windows (FamilyBufferSource). */
     public void drawFamilyBatches(List<RenderType> batches, Consumer<RenderType> draw,
                                   Consumer<RenderType> discard) {
-        windows.drawFamilyBatches(batches, draw, discard);
+        GpuTimer.push("entities");
+        try {
+            windows.drawFamilyBatches(batches, draw, discard);
+        } finally {
+            GpuTimer.pop("entities");
+        }
     }
 
     /** Runs {@code draw} inside the pack's window for {@code outputs} (PackFamilyWindows.drawInWindow). */
@@ -439,6 +454,7 @@ public final class ChimeraMainPass implements MainPass {
 
     @Override
     public void begin(VkCommandBuffer commandBuffer, MemoryStack stack) {
+        GpuTimer.beginFrame(commandBuffer, this.packPlan);
         targets.ensureOutputResources();
         this.currentFramebuffer = this.targets.compositeFramebuffer;
         this.levelPhase = false;
@@ -468,6 +484,7 @@ public final class ChimeraMainPass implements MainPass {
         }
         Renderer.getInstance().endRenderPass(commandBuffer);
 
+        GpuTimer.push("present");
         try (MemoryStack stack = MemoryStack.stackPush()) {
             VulkanImage outputColor = this.targets.compositeFramebuffer.getColorAttachment();
             trace("presentRead", "outputColor", outputColor, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
@@ -481,6 +498,7 @@ public final class ChimeraMainPass implements MainPass {
         }
 
         this.levelPhase = false;
+        GpuTimer.endFrame(commandBuffer);
         int result = vkEndCommandBuffer(commandBuffer);
         if (result != VK_SUCCESS) {
             throw new RuntimeException("Failed to record command buffer: " + result);
@@ -755,6 +773,7 @@ public final class ChimeraMainPass implements MainPass {
 
     /** Final teardown, after the device goes idle, so every retired handle can go at once. */
     private void releaseAfterIdle() {
+        GpuTimer.destroy();
         this.horizonRenderer.close();
         ChimeraCloudRenderer.shared().close();
         sessions.cleanUpPackVariant();
@@ -811,6 +830,7 @@ public final class ChimeraMainPass implements MainPass {
 
     @Override
     public void onResize() {
+        GpuTimer.discardFrames();
         if (targets.serveSwapchain()) return;
         targets.createResources();
     }

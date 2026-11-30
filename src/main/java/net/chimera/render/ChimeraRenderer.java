@@ -174,7 +174,7 @@ public final class ChimeraRenderer {
         return ready && chimeraPass != null ? chimeraPass.selectedPackPath() : null;
     }
 
-    /** A loaded pack and the options it was loaded with; each load gives a new instance. */
+    /** A loaded pack and the options it was loaded with. */
     public record LoadedPack(Path path, StagedOptions options) {}
 
     /** The pack loaded now, whatever is queued; null when none is. */

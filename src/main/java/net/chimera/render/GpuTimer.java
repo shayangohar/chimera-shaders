@@ -1,0 +1,255 @@
+// SPDX-License-Identifier: LGPL-3.0-only
+
+package net.chimera.render;
+
+import net.chimera.ChimeraMod;
+import net.vulkanmod.vulkan.Renderer;
+import net.vulkanmod.vulkan.Vulkan;
+import net.vulkanmod.vulkan.device.DeviceManager;
+import net.vulkanmod.vulkan.framebuffer.SwapChain;
+import net.vulkanmod.vulkan.queue.Queue;
+import org.lwjgl.system.MemoryStack;
+import org.lwjgl.vulkan.VkCommandBuffer;
+import org.lwjgl.vulkan.VkQueryPoolCreateInfo;
+import org.lwjgl.vulkan.VkQueueFamilyProperties;
+
+import java.nio.IntBuffer;
+import java.nio.LongBuffer;
+import java.util.Arrays;
+
+import static org.lwjgl.vulkan.VK10.VK_NOT_READY;
+import static org.lwjgl.vulkan.VK10.VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT;
+import static org.lwjgl.vulkan.VK10.VK_QUERY_RESULT_64_BIT;
+import static org.lwjgl.vulkan.VK10.VK_QUERY_TYPE_TIMESTAMP;
+import static org.lwjgl.vulkan.VK10.VK_SUCCESS;
+import static org.lwjgl.vulkan.VK10.vkCmdResetQueryPool;
+import static org.lwjgl.vulkan.VK10.vkCmdWriteTimestamp;
+import static org.lwjgl.vulkan.VK10.vkCreateQueryPool;
+import static org.lwjgl.vulkan.VK10.vkDestroyQueryPool;
+import static org.lwjgl.vulkan.VK10.vkGetPhysicalDeviceQueueFamilyProperties;
+import static org.lwjgl.vulkan.VK10.vkGetQueryPoolResults;
+
+/**
+ * Debug GPU timer, on with {@code -Dchimera.gpuTimer}: timestamps around Chimera's passes in the main command
+ * buffer, read back when the frame's slot comes round again, and logged per pass to debug.log every 5 s.
+ */
+public final class GpuTimer {
+    public static final boolean ENABLED = ChimeraRenderer.debugFlag("chimera.gpuTimer");
+    private static final int QUERIES = 1024;
+    private static final long REPORT_NANOS = 5_000_000_000L;
+    // a longer pause, such as a pack load, starts a new window
+    private static final long GAP_NANOS = 1_000_000_000L;
+
+    /** One frame slot's query pool and the pass open after each of its timestamps. */
+    private static final class Slot {
+        final long pool;
+        final String[] paths = new String[QUERIES];
+        final boolean[] opens = new boolean[QUERIES];
+        int count;
+        boolean complete;
+
+        Slot(long pool) {
+            this.pool = pool;
+        }
+    }
+
+    private static final GpuTimings TIMINGS = new GpuTimings();
+    private static final GpuPassStack OPEN = new GpuPassStack();
+    private static final long[] TICKS = new long[QUERIES];
+    private static Slot[] slots = new Slot[0];
+    private static boolean started;
+    private static boolean stopped;
+    private static boolean capLogged;
+    private static double nanosPerTick;
+    private static long tickMask;
+    private static VkCommandBuffer frameCommands;
+    private static Slot frameSlot;
+    private static long windowStart;
+    private static long lastBegin;
+    private static int frameStarts;
+    private static Object windowPlan;
+    private static int windowWidth;
+    private static int windowHeight;
+    private static String heading;
+
+    private GpuTimer() {}
+
+    /**
+     * Reads back the slot's last frame and opens this one, outside any rendering. A new {@code packPlan}, as on
+     * every pack load, starts a new report.
+     */
+    static void beginFrame(VkCommandBuffer commands, Object packPlan) {
+        if (!ENABLED || stopped) return;
+        try {
+            if (!started && !start()) return;
+            long now = System.nanoTime();
+            SwapChain swapChain = Vulkan.getSwapChain();
+            if (lastBegin == 0 || now - lastBegin > GAP_NANOS || packPlan != windowPlan
+                    || swapChain.getWidth() != windowWidth || swapChain.getHeight() != windowHeight) {
+                startWindow(now, packPlan, swapChain);
+                discardFrames();
+            } else {
+                frameStarts++;
+            }
+            lastBegin = now;
+            Slot slot = slot(Renderer.getCurrentFrame());
+            if (slot.complete) read(slot);
+            vkCmdResetQueryPool(commands, slot.pool, 0, QUERIES);
+            slot.count = 0;
+            slot.complete = false;
+            OPEN.reset();
+            frameCommands = commands;
+            frameSlot = slot;
+            write(GpuPassStack.ROOT, true);
+            if (now - windowStart >= REPORT_NANOS && TIMINGS.frames() > 0) {
+                ChimeraMod.LOGGER.debug(TIMINGS.report(heading, (now - windowStart) / 1e9, frameStarts));
+                startWindow(now, packPlan, swapChain);
+            }
+        } catch (RuntimeException failure) {
+            stop(failure);
+        }
+    }
+
+    public static void push(String name) {
+        if (frameCommands == null || Renderer.getCommandBuffer() != frameCommands) return;
+        write(OPEN.push(name), true);
+    }
+
+    public static void push(String prefix, String name) {
+        if (frameCommands != null) push(prefix + " " + name);
+    }
+
+    /** Closes the innermost pass named {@code name} and any inside it. */
+    public static void pop(String name) {
+        if (frameCommands == null || Renderer.getCommandBuffer() != frameCommands) return;
+        if (OPEN.pop(name)) write(OPEN.current(), false);
+    }
+
+    public static void pop(String prefix, String name) {
+        if (frameCommands != null) pop(prefix + " " + name);
+    }
+
+    /** Writes the frame's last timestamp, just before its command buffer ends. */
+    static void endFrame(VkCommandBuffer commands) {
+        if (frameCommands == null || frameCommands != commands) return;
+        try {
+            // write keeps this last query free
+            Slot slot = frameSlot;
+            vkCmdWriteTimestamp(commands, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, slot.pool, slot.count);
+            slot.paths[slot.count] = OPEN.current();
+            slot.opens[slot.count] = false;
+            slot.count++;
+            slot.complete = true;
+        } catch (RuntimeException failure) {
+            stop(failure);
+        } finally {
+            frameCommands = null;
+            frameSlot = null;
+        }
+    }
+
+    /**
+     * Drops unread frames: VulkanMod never submits a frame recorded during a swapchain update, so its slot keeps
+     * an earlier frame's ticks.
+     */
+    static void discardFrames() {
+        for (Slot slot : slots) {
+            if (slot != null) slot.complete = false;
+        }
+    }
+
+    /** Destroys the query pools; the device must be idle. */
+    static void destroy() {
+        for (Slot slot : slots) {
+            if (slot != null) vkDestroyQueryPool(Vulkan.getVkDevice(), slot.pool, null);
+        }
+        slots = new Slot[0];
+        started = false;
+        frameCommands = null;
+        frameSlot = null;
+        lastBegin = 0;
+    }
+
+    private static boolean start() {
+        started = true;
+        try (MemoryStack stack = MemoryStack.stackPush()) {
+            IntBuffer count = stack.mallocInt(1);
+            vkGetPhysicalDeviceQueueFamilyProperties(DeviceManager.physicalDevice, count, null);
+            VkQueueFamilyProperties.Buffer families = VkQueueFamilyProperties.malloc(count.get(0), stack);
+            vkGetPhysicalDeviceQueueFamilyProperties(DeviceManager.physicalDevice, count, families);
+            int family = Queue.getQueueFamilies().graphicsFamily;
+            int validBits = family >= 0 && family < families.capacity() ? families.get(family).timestampValidBits() : 0;
+            if (validBits == 0) {
+                stopped = true;
+                ChimeraMod.LOGGER.warn("[chimera] GPU timer off: the graphics queue writes no timestamps");
+                return false;
+            }
+            tickMask = validBits >= Long.SIZE ? -1L : (1L << validBits) - 1;
+        }
+        nanosPerTick = DeviceManager.deviceProperties.limits().timestampPeriod();
+        ChimeraMod.LOGGER.info("[chimera] GPU timer on: per-pass GPU times go to debug.log every {} s",
+                REPORT_NANOS / 1_000_000_000L);
+        return true;
+    }
+
+    private static void startWindow(long now, Object packPlan, SwapChain swapChain) {
+        ChimeraRenderer.LoadedPack pack = ChimeraRenderer.loadedPack();
+        windowStart = now;
+        frameStarts = 0;
+        windowPlan = packPlan;
+        windowWidth = swapChain.getWidth();
+        windowHeight = swapChain.getHeight();
+        heading = DeviceManager.device.deviceName + ", driver " + DeviceManager.device.driverVersion + ", "
+                + (pack == null ? "no pack" : pack.path().getFileName()) + ", " + windowWidth + "x" + windowHeight;
+        TIMINGS.reset();
+    }
+
+    private static Slot slot(int index) {
+        if (index >= slots.length) slots = Arrays.copyOf(slots, index + 1);
+        if (slots[index] == null) {
+            try (MemoryStack stack = MemoryStack.stackPush()) {
+                VkQueryPoolCreateInfo info = VkQueryPoolCreateInfo.calloc(stack).sType$Default()
+                        .queryType(VK_QUERY_TYPE_TIMESTAMP).queryCount(QUERIES);
+                LongBuffer pool = stack.mallocLong(1);
+                int result = vkCreateQueryPool(Vulkan.getVkDevice(), info, null, pool);
+                if (result != VK_SUCCESS) throw new IllegalStateException("vkCreateQueryPool returned " + result);
+                slots[index] = new Slot(pool.get(0));
+            }
+        }
+        return slots[index];
+    }
+
+    /** Adds the slot's last frame to the window, unless some of its timestamps never landed. */
+    private static void read(Slot slot) {
+        slot.complete = false;
+        if (slot.count < 2) return;
+        int result = vkGetQueryPoolResults(Vulkan.getVkDevice(), slot.pool, 0, slot.count, TICKS, Long.BYTES,
+                VK_QUERY_RESULT_64_BIT);
+        if (result == VK_NOT_READY) return;
+        if (result != VK_SUCCESS) throw new IllegalStateException("vkGetQueryPoolResults returned " + result);
+        TIMINGS.addFrame(TICKS, slot.paths, slot.opens, slot.count, nanosPerTick, tickMask);
+    }
+
+    private static void write(String path, boolean opens) {
+        Slot slot = frameSlot;
+        if (slot.count >= QUERIES - 1) {
+            if (!capLogged) {
+                capLogged = true;
+                ChimeraMod.LOGGER.debug("[chimera] GPU timer: over {} timestamps in a frame; later passes count as "
+                        + "the last one", QUERIES - 1);
+            }
+            return;
+        }
+        vkCmdWriteTimestamp(frameCommands, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, slot.pool, slot.count);
+        slot.paths[slot.count] = path;
+        slot.opens[slot.count] = opens;
+        slot.count++;
+    }
+
+    private static void stop(RuntimeException failure) {
+        stopped = true;
+        frameCommands = null;
+        frameSlot = null;
+        ChimeraMod.LOGGER.warn("[chimera] GPU timer stopped", failure);
+    }
+}

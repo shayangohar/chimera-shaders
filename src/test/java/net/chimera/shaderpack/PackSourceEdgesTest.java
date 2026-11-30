@@ -135,6 +135,29 @@ final class PackSourceEdgesTest {
                 String.valueOf(result.deviations()));
     }
 
+    /** GL treats mat4x4 as mat4; Steadfast's {@code float4x4} macro declares its uniforms that way. */
+    @Test
+    void aSquareMatrixUniformIsPreparedUnderItsShortName() {
+        String source = String.join("\n", "#version 150 compatibility",
+                "#define float4x4 mat4", "#define float4x4 mat4x4",
+                "uniform float4x4 gbufferModelView;",
+                "uniform mat3x3 basis;", "uniform highp mat2x2 turn;", "uniform mat4x3 affine;",
+                "float4x4 doubled(float4x4 m) { return m * 2.0; } // uniform mat4x4 note",
+                "void main() { gl_Position = doubled(gbufferModelView) * gl_Vertex; }");
+        ShaderSourcePreprocessor.Result result = ShaderSourcePreprocessor.prepare(Path.of("."), null, source,
+                Map.of());
+        assertTrue(result.successful(), String.valueOf(result.deviations()));
+        for (String kept : List.of("uniform mat4 gbufferModelView;", "uniform mat3 basis;",
+                "uniform highp mat2 turn;", "uniform mat4x3 affine;", "mat4x4 doubled(mat4x4 m)",
+                "// uniform mat4x4 note")) {
+            assertTrue(result.source().contains(kept), kept + ":\n" + result.source());
+        }
+        List<String> planned = InterfacePlanner.planPrepared(result.source(), UniformRegistry.Stage.GEOMETRY)
+                .deviations();
+        assertTrue(planned.contains("LIVE_UNIFORM_BRIDGE")
+                && !planned.contains("UNIFORM_TYPE_UNSUPPORTED:gbufferModelView"), String.valueOf(planned));
+    }
+
     /**
      * Iris sets no include limit and Euphoria Patches includes hundreds of files, but a fan-out into thousands
      * of empty files still stops, as the line and character budgets never see them.

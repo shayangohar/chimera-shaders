@@ -86,7 +86,8 @@ public final class ShaderSourcePreprocessor {
             } catch (IllegalArgumentException failure) {
                 throw new PreparationFailure("PREPROCESSOR_MACRO_EXPANSION_FAILED");
             }
-            return new Result(expanded,
+            // every stage passes here, so a uniform's type has one spelling downstream
+            return new Result(GlslTokenRewriter.shortenSquareMatrixUniforms(expanded),
                     List.copyOf(new TreeSet<>(context.deviations)),
                     List.copyOf(new TreeSet<>(context.dependencies)));
         } catch (PreparationFailure e) {

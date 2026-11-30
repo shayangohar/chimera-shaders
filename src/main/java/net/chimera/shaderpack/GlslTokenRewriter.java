@@ -55,6 +55,26 @@ public final class GlslTokenRewriter {
         return result.toString();
     }
 
+    private static final Map<String, String> SQUARE_MATRICES = Map.of("mat2x2", "mat2", "mat3x3", "mat3",
+            "mat4x4", "mat4");
+    private static final Set<String> PRECISIONS = Set.of("lowp", "mediump", "highp");
+
+    /** Spells a uniform's {@code matNxN} type {@code matN}, the spelling uniform planning knows. */
+    static String shortenSquareMatrixUniforms(String source) {
+        if (source == null || SQUARE_MATRICES.keySet().stream().noneMatch(source::contains)) return source;
+        List<GlslLexer.Token> tokens = new ArrayList<>(GlslLexer.lex(source));
+        for (int index = 0; index < tokens.size(); index++) {
+            if (!tokens.get(index).identifier("uniform")) continue;
+            int type = GlslLexer.nextSignificant(tokens, index);
+            if (type >= 0 && PRECISIONS.contains(tokens.get(type).text())) {
+                type = GlslLexer.nextSignificant(tokens, type);
+            }
+            String shorter = type < 0 ? null : SQUARE_MATRICES.get(tokens.get(type).text());
+            if (shorter != null) tokens.set(type, identifier(shorter));
+        }
+        return GlslLexer.render(tokens);
+    }
+
     static String replaceIdentifiers(String source, Map<String, String> replacements) {
         List<GlslLexer.Token> tokens = new ArrayList<>(GlslLexer.lex(source));
         for (int index = 0; index < tokens.size(); index++) {

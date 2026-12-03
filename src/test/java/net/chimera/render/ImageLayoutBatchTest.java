@@ -114,6 +114,8 @@ final class ImageLayoutBatchTest {
                     .add(sampled, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
             assertThrows(IllegalArgumentException.class,
                     () -> batch.add(sampled, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL));
+            assertThrows(IllegalArgumentException.class,
+                    () -> batch.add(sampled, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL), "back to where it is");
             assertThrows(IllegalStateException.class,
                     () -> batch.add(storage, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL), "VulkanMod has no GENERAL row");
         }

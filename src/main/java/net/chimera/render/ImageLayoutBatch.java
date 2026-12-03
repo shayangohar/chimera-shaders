@@ -53,15 +53,15 @@ public final class ImageLayoutBatch {
         this.layouts = new int[capacity];
     }
 
-    /** Queues {@code image} for {@code layout}; one already there or already queued is skipped. */
+    /** Queues {@code image} for {@code layout}; one already queued for it, or already there, is skipped. */
     public ImageLayoutBatch add(VulkanImage image, int layout) {
-        int current = image.getCurrentLayout();
-        if (current == layout) return this;
         for (int index = 0; index < count; index++) {
             if (images[index] != image) continue;
             if (layouts[index] != layout) throw new IllegalArgumentException("image queued for two layouts");
             return this;
         }
+        int current = image.getCurrentLayout();
+        if (current == layout) return this;
         VkImageMemoryBarrier barrier = barriers.get(count)
                 .sType$Default()
                 .oldLayout(current)

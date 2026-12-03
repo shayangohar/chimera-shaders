@@ -212,7 +212,24 @@ final class PackPipelineSet {
                 pipeline(this.shadowEntities),
                 pipeline(this.shadowMovingBlock),
                 pipeline(this.shadowBlock),
-                entityIds);
+                entityIds,
+                readsTangent(false),
+                readsTangent(true));
+    }
+
+    /** Whether a pipeline drawing family vertices in the shadow pass, or outside it, reads at_tangent. */
+    boolean readsTangent(boolean shadowPass) {
+        if (shadowPass) {
+            return Stream.of(shadowEntities, shadowMovingBlock, shadowBlock)
+                    .anyMatch(lane -> lane != null && lane.readsTangent());
+        }
+        Stream<PackPipelines.PackEntity> hands = Stream.of(hand, handWater).filter(Objects::nonNull)
+                .flatMap(variants -> variants.variants().values().stream());
+        return Stream.concat(Stream.of(entity, translucentEntity, spiderEyes, block, blockTranslucent, movingBlock,
+                        damagedBlock, translucentEntityText, blockTranslucentText), hands)
+                .anyMatch(lane -> lane != null && lane.readsTangent())
+                || Stream.concat(Stream.of(particle, translucentParticle, beaconBeam), hostLayout.values().stream())
+                .anyMatch(lane -> lane != null && lane.readsTangent());
     }
 
     private static GraphicsPipeline pipeline(PackPipelines.PackEntity entity) {

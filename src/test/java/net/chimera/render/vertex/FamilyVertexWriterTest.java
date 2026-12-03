@@ -273,6 +273,46 @@ final class FamilyVertexWriterTest {
         }
     }
 
+    /** With no program reading it, the tangent keeps its default and every other byte is unchanged. */
+    @Test
+    void unreadTangentsKeepTheirDefault() {
+        float[][] glyph = {{0, 0, 0, 0, 0}, {0, 8, 0, 0, 0.25f}, {6, 8, 0, 0.125f, 0.25f}, {6, 0, 0, 0.125f, 0}};
+        for (boolean level : new boolean[] {true, false}) {
+            assertUnreadTangents(ENTITY, Mode.QUADS, ROTATED, SOUTH, level);
+            assertUnreadTangents(ENTITY, Mode.QUADS, POINT, UP, level);
+            assertUnreadTangents(ENTITY, Mode.TRIANGLES, TRIANGLE, SOUTH, level);
+            assertUnreadTangents(BLOCK, Mode.QUADS, ROTATED, UP, level);
+            assertUnreadTangents(GLYPH, Mode.QUADS, glyph, null, level);
+            assertUnreadTangents(PARTICLE, Mode.QUADS, SQUARE, null, level);
+        }
+    }
+
+    private static void assertUnreadTangents(Layout layout, Mode mode, float[][] corners, float[] normal,
+                                             boolean level) {
+        byte[] read = polygonBytes(layout, mode, corners, normal, level, true);
+        byte[] unread = polygonBytes(layout, mode, corners, normal, level, false);
+        String context = layout.name() + " " + mode + " level=" + level;
+        for (int vertex = 0; vertex < corners.length; vertex++) {
+            int start = vertex * layout.stride();
+            for (int offset = 0; offset < layout.stride(); offset++) {
+                boolean tangentByte = offset >= layout.tangent() && offset < layout.tangent() + 4;
+                byte expected = tangentByte ? hex("7F 00 00 7F")[offset - layout.tangent()] : read[start + offset];
+                assertEquals(expected, unread[start + offset], context + " vertex " + vertex + " byte " + offset);
+            }
+        }
+    }
+
+    private static byte[] polygonBytes(Layout layout, Mode mode, float[][] corners, float[] normal, boolean level,
+                                       boolean tangents) {
+        try (FamilyBuilderHarness harness = harness(layout, mode)) {
+            harness.renderingLevel = level;
+            harness.tangents = tangents;
+            polygon(harness, corners, normal);
+            harness.build();
+            return harness.bytes(0, 0, corners.length * layout.stride());
+        }
+    }
+
     @Test
     void otherFormatsAreLeftAlone() {
         for (VertexFormat host : List.of(DefaultVertexFormat.NEW_ENTITY, DefaultVertexFormat.BLOCK,

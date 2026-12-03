@@ -22,6 +22,8 @@ import java.util.Map;
  * @param beaconBeam gbuffers_beaconbeam on the widened block layout (BEACON)
  * @param shadowMovingBlock shadow_entities on the block layout
  * @param shadowBlock shadow_block: a block entity's models in the shadow pass
+ * @param levelTangents whether a program drawing family vertices outside the shadow pass reads at_tangent
+ * @param shadowTangents whether one in the shadow pass does
  */
 public record InstalledLanes(
         GraphicsPipeline entity,
@@ -42,10 +44,12 @@ public record InstalledLanes(
         GraphicsPipeline shadowEntities,
         GraphicsPipeline shadowMovingBlock,
         GraphicsPipeline shadowBlock,
-        PackEntityIdResolver entityIds
+        PackEntityIdResolver entityIds,
+        boolean levelTangents,
+        boolean shadowTangents
 ) {
     public static final InstalledLanes NONE = new InstalledLanes(null, null, null, null, null, null, null, null, null,
-            null, null, null, null, null, Map.of(), null, null, null, null);
+            null, null, null, null, null, Map.of(), null, null, null, null, true, true);
 
     /** Keeps only host-layout families with a lane and a pipeline. */
     public InstalledLanes {

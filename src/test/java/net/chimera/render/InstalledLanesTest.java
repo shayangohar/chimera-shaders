@@ -44,8 +44,9 @@ final class InstalledLanesTest {
         });
         assertEquals("hostLayout", reads.remove(0), "the host-layout lanes are gathered first");
         List<String> components = Arrays.stream(InstalledLanes.class.getRecordComponents())
+                .filter(component -> component.getType() == GraphicsPipeline.class
+                        || component.getType() == PackPipelines.PackHand.class)
                 .map(component -> component.getName())
-                .filter(name -> !name.equals("hostLayout") && !name.equals("entityIds"))
                 .collect(Collectors.toList());
         assertEquals(components, reads);
     }
@@ -58,7 +59,8 @@ final class InstalledLanesTest {
                 new EnumMap<>(ChimeraEntityBridge.Family.class);
         weatherWithoutProgram.put(ChimeraEntityBridge.Family.WEATHER, null);
         InstalledLanes hand = new InstalledLanes(null, null, null, null, null, null, null, null, null, null,
-                new PackPipelines.PackHand(Map.of()), null, null, null, weatherWithoutProgram, null, null, null, null);
+                new PackPipelines.PackHand(Map.of()), null, null, null, weatherWithoutProgram, null, null, null, null,
+                true, true);
         assertTrue(hand.any(), "a hand program is a lane");
         assertTrue(hand.hostLayout().isEmpty(), "a host-layout lane without a pipeline keeps its host draw");
     }

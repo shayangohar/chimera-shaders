@@ -43,7 +43,8 @@ public abstract class ChimeraBufferBuilderMixin {
     private void chimera$endVertex(CallbackInfo callback) {
         FamilyVertexWriter family = chimera$family;
         if (family == null) return;
-        family.fillCompletePolygon(chimera$base(), ChimeraEntityBridge.renderingLevel());
+        family.fillCompletePolygon(chimera$base(), ChimeraEntityBridge.renderingLevel(),
+                ChimeraEntityBridge.tangentsRead());
         elementsToFill &= ~family.ownElements();
     }
 
@@ -53,7 +54,8 @@ public abstract class ChimeraBufferBuilderMixin {
         FamilyVertexWriter family = chimera$family;
         if (family != null) {
             long base = chimera$base();
-            family.fillCompletePolygon(base, ChimeraEntityBridge.renderingLevel());
+            family.fillCompletePolygon(base, ChimeraEntityBridge.renderingLevel(),
+                    ChimeraEntityBridge.tangentsRead());
             family.startVertex(base, vertex, ChimeraEntityBridge.currentEntityId(),
                     ChimeraEntityBridge.currentBlockEntityId(), RenderedItemIds.current());
         }
@@ -63,7 +65,10 @@ public abstract class ChimeraBufferBuilderMixin {
     @Inject(method = "build", at = @At("HEAD"))
     private void chimera$build(CallbackInfoReturnable<MeshData> callback) {
         FamilyVertexWriter family = chimera$family;
-        if (family != null) family.fillCompletePolygon(chimera$base(), ChimeraEntityBridge.renderingLevel());
+        if (family != null) {
+            family.fillCompletePolygon(chimera$base(), ChimeraEntityBridge.renderingLevel(),
+                    ChimeraEntityBridge.tangentsRead());
+        }
     }
 
     @Unique

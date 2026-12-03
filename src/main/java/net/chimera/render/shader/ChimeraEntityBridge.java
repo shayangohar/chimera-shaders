@@ -134,6 +134,13 @@ public final class ChimeraEntityBridge {
         }
         ChimeraMod.LOGGER.debug("[chimera] family bridge: shadow casters={}, moving blocks={}, block entities={}",
                 status(lanes.shadowEntities()), status(lanes.shadowMovingBlock()), status(lanes.shadowBlock()));
+        ChimeraMod.LOGGER.debug("[chimera] family bridge: at_tangent read in the level={}, in the shadow pass={}",
+                lanes.levelTangents(), lanes.shadowTangents());
+    }
+
+    /** Whether a program drawing this pass's family vertices reads at_tangent; while none does, quads skip it. */
+    public static boolean tangentsRead() {
+        return shadowCasterPass ? lanes.shadowTangents() : lanes.levelTangents();
     }
 
     /** Switches the lanes on or off; off drops held level batches, which a mid-frame fallback would strand. */

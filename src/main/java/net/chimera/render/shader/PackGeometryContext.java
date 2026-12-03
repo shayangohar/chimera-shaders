@@ -3,6 +3,7 @@
 package net.chimera.render.shader;
 
 import net.chimera.render.ChimeraRenderingPass;
+import net.chimera.render.ImageLayoutBatch;
 import net.chimera.render.PackPostTargets;
 import net.vulkanmod.vulkan.texture.VulkanImage;
 import org.lwjgl.system.MemoryStack;
@@ -94,10 +95,9 @@ public final class PackGeometryContext {
                     commandBuffer.address(), colors.stream().map(VulkanImage::getId).toList(),
                     depth.getId(), depth.getCurrentLayout());
         }
-        for (VulkanImage color : colors) {
-            color.transitionImageLayout(stack, commandBuffer, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
-        }
-        depth.transitionImageLayout(stack, commandBuffer, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL);
+        ImageLayoutBatch layouts = new ImageLayoutBatch(stack, colors.size() + 1);
+        for (VulkanImage color : colors) layouts.add(color, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
+        layouts.add(depth, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL).record(commandBuffer);
 
         VkRenderingAttachmentInfo.Buffer colorAttachments = colorAttachments(open, stack);
 
@@ -159,10 +159,9 @@ public final class PackGeometryContext {
         trace("end colors=" + open.colors().stream().map(VulkanImage::getId).toList()
                 + " depth=" + open.depth().getId());
         vkCmdEndRenderingKHR(commandBuffer);
-        for (VulkanImage color : open.colors()) {
-            color.transitionImageLayout(stack, commandBuffer, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
-        }
-        open.depth().transitionImageLayout(stack, commandBuffer, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL);
+        ImageLayoutBatch layouts = new ImageLayoutBatch(stack, open.colors().size() + 1);
+        for (VulkanImage color : open.colors()) layouts.add(color, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+        layouts.add(open.depth(), VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL).record(commandBuffer);
     }
 
     /** Ends a logical window after its last RenderPass has closed. */

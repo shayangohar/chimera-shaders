@@ -36,6 +36,7 @@ public final class PostTargetPlan {
             "float|int|uint|[iu]?vec[234]|float16_t|u?int16_t|[fiu]16vec[234]");
     private static final Pattern MIPMAP_DIRECTIVE_NAME = Pattern.compile(
             "(colortex\\d+|gcolor|gdepth|gnormal|composite|gaux[1-4])MipmapEnabled");
+    private static final Pattern POST_PROGRAM = Pattern.compile("(?:prepare|deferred|composite)\\d*|final");
 
     /** One modern fragment output; {@code start} and {@code end} span its declaration. */
     public record ModernOutput(int start, int end, String type, String name, int location, int component) {}
@@ -260,7 +261,7 @@ public final class PostTargetPlan {
     }
 
     public static boolean isPostProgramName(String name) {
-        return name != null && name.matches("(?:prepare|deferred|composite)\\d*|final");
+        return name != null && POST_PROGRAM.matcher(name).matches();
     }
 
     /** Whether the post converter converts {@code name}: a post program or a shadowcomp pass. */

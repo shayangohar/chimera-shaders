@@ -27,6 +27,7 @@ import java.util.regex.Pattern;
 /** What each program's samplers read, shared by the probe, the pipeline build and the runtime. */
 public final class PackResourcePlan {
     private static final Pattern COLOR_TARGET = Pattern.compile("colortex([0-9]+)");
+    private static final Pattern SHADOW_COLOR = Pattern.compile("shadowcolor[0-7]");
     /** A generated noisetex binding's source: this prefix, then the image's side in texels. */
     public static final String GENERATED_NOISE = "generated-noise:";
     /** What an unbound texture reads, (0, 0, 0, 1); without Distant Horizons, Iris binds it to every DH depth. */
@@ -680,7 +681,7 @@ public final class PackResourcePlan {
 
     /** The N of a shadowcolorN resource; -1 for any other name. */
     public static int shadowColorIndex(String resource) {
-        return resource != null && resource.matches("shadowcolor[0-7]") ? resource.charAt(11) - '0' : -1;
+        return resource != null && SHADOW_COLOR.matcher(resource).matches() ? resource.charAt(11) - '0' : -1;
     }
 
     /**

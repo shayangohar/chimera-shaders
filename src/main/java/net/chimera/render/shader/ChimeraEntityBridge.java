@@ -138,7 +138,7 @@ public final class ChimeraEntityBridge {
                 lanes.levelTangents(), lanes.shadowTangents());
     }
 
-    /** Whether a program drawing this pass's family vertices reads at_tangent; while none does, quads skip it. */
+    /** Whether a program drawing this pass's family vertices reads at_tangent; if none does, tangents stay flat. */
     public static boolean tangentsRead() {
         return shadowCasterPass ? lanes.shadowTangents() : lanes.levelTangents();
     }

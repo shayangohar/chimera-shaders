@@ -310,12 +310,6 @@ public final class PackPipelines {
             boolean readsTangent
     ) implements RoutedPipeline {
         public PackEntity { Objects.requireNonNull(imageBindings); }
-
-        public PackEntity(GraphicsPipeline pipeline, int[] samplerSlots, String convertedVertex,
-                          String convertedFragment, GeometryOutputPlan outputPlan,
-                          ProgramImageBindingManifest imageBindings) {
-            this(pipeline, samplerSlots, convertedVertex, convertedFragment, outputPlan, imageBindings, true);
-        }
     }
 
     /** One authored hand program owns a pipeline for each native hand mesh shape. */
@@ -344,12 +338,6 @@ public final class PackPipelines {
             boolean readsTangent
     ) implements RoutedPipeline {
         public PackParticle { Objects.requireNonNull(imageBindings); }
-
-        public PackParticle(GraphicsPipeline pipeline, int[] samplerSlots, String convertedVertex,
-                            String convertedFragment, GeometryOutputPlan outputPlan,
-                            ProgramImageBindingManifest imageBindings) {
-            this(pipeline, samplerSlots, convertedVertex, convertedFragment, outputPlan, imageBindings, true);
-        }
     }
 
     /** A sky or cloud pipeline that inherits the host pass state. */

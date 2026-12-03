@@ -958,7 +958,7 @@ final class HostFamilyTest {
         var output = plan.geometryOutputPlan();
         assertEquals(List.of(1), output.targetSlots(), name + " authored target");
         var runtime = new PackPipelines.PackParticle(null, new int[0], plan.convertedVertex(),
-                plan.convertedFragment(), output, new ProgramImageBindingManifest(List.of()));
+                plan.convertedFragment(), output, new ProgramImageBindingManifest(List.of()), false);
         assertTrue(runtime.requiresDynamicAttachments(), name + " singleton target1 lost its draw window");
         assertEquals(PackBlendPlan.Mode.OFF, plan.blendPlan().buffers().get(1),
                 name + " lost selected-source blend directive");

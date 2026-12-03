@@ -544,11 +544,11 @@ public final class PackPostTargets {
 
     /** Returns the images the step wrote to the sampled layout. */
     private void transitionWrittenTargetsForSampling(MemoryStack stack, VkCommandBuffer commandBuffer) {
+        ImageLayoutBatch layouts = new ImageLayoutBatch(stack, this.pendingImages.length);
         for (VulkanImage image : this.pendingImages) {
-            if (image != null) {
-                image.transitionImageLayout(stack, commandBuffer, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
-            }
+            if (image != null) layouts.add(image, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
         }
+        layouts.record(commandBuffer);
     }
 
     /** Commits the current frame's logical state after all scheduled windows finish. */

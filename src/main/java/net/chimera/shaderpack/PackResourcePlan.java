@@ -27,6 +27,9 @@ import java.util.regex.Pattern;
 /** What each program's samplers read, shared by the probe, the pipeline build and the runtime. */
 public final class PackResourcePlan {
     private static final Pattern COLOR_TARGET = Pattern.compile("colortex([0-9]+)");
+    private static final Pattern SHADOW_COLOR = Pattern.compile("shadowcolor[0-7]");
+    private static final Pattern GAUX = Pattern.compile("gaux[1-4]");
+    private static final Pattern HARDWARE_SHADOW = Pattern.compile("shadowtex[0-1]HW");
     /** A generated noisetex binding's source: this prefix, then the image's side in texels. */
     public static final String GENERATED_NOISE = "generated-noise:";
     /** What an unbound texture reads, (0, 0, 0, 1); without Distant Horizons, Iris binds it to every DH depth. */
@@ -592,11 +595,11 @@ public final class PackResourcePlan {
         if (sampler.equals("gdepth")) return "colortex1";
         if (sampler.equals("gnormal")) return "colortex2";
         if (sampler.equals("composite")) return "colortex3";
-        if (sampler.matches("gaux[1-4]")) {
+        if (GAUX.matcher(sampler).matches()) {
             return "colortex" + (3 + Integer.parseInt(sampler.substring(4)));
         }
         // a hardware shadow sampler reads its depth through a comparison sampler (Iris addShadowSamplers)
-        if (sampler.matches("shadowtex[0-1]HW")) return sampler.substring(0, "shadowtex0".length());
+        if (HARDWARE_SHADOW.matcher(sampler).matches()) return sampler.substring(0, "shadowtex0".length());
         return sampler.equals("dhDepthTex0") ? DH_DEPTH : sampler;
     }
 
@@ -680,7 +683,7 @@ public final class PackResourcePlan {
 
     /** The N of a shadowcolorN resource; -1 for any other name. */
     public static int shadowColorIndex(String resource) {
-        return resource != null && resource.matches("shadowcolor[0-7]") ? resource.charAt(11) - '0' : -1;
+        return resource != null && SHADOW_COLOR.matcher(resource).matches() ? resource.charAt(11) - '0' : -1;
     }
 
     /**

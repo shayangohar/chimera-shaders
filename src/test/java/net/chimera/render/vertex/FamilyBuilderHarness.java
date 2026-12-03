@@ -26,6 +26,8 @@ final class FamilyBuilderHarness implements AutoCloseable {
     int blockEntityId;
     int itemId;
     boolean renderingLevel;
+    /** Whether a program reads the tangent. */
+    boolean tangents = true;
 
     private final int stride;
     private final ByteBufferBuilder arena;
@@ -57,7 +59,7 @@ final class FamilyBuilderHarness implements AutoCloseable {
         builder.addVertex(x, y, z);
         if (writer != null) {
             long base = base();
-            writer.fillCompletePolygon(base, renderingLevel);
+            writer.fillCompletePolygon(base, renderingLevel, tangents);
             writer.startVertex(base, read(VERTEX_POINTER, builder), entityId, blockEntityId, itemId);
         }
         return builder;
@@ -65,7 +67,7 @@ final class FamilyBuilderHarness implements AutoCloseable {
 
     /** Builds the mesh with the hooks at build and endLastVertex; the harness closes it. */
     MeshData build() {
-        if (writer != null) writer.fillCompletePolygon(base(), renderingLevel);
+        if (writer != null) writer.fillCompletePolygon(base(), renderingLevel, tangents);
         endLastVertex();
         mesh = builder.build();
         return mesh;
@@ -103,7 +105,7 @@ final class FamilyBuilderHarness implements AutoCloseable {
 
     private void endLastVertex() {
         if (writer == null) return;
-        writer.fillCompletePolygon(base(), renderingLevel);
+        writer.fillCompletePolygon(base(), renderingLevel, tangents);
         try {
             ELEMENTS_TO_FILL.setInt(builder, ELEMENTS_TO_FILL.getInt(builder) & ~writer.ownElements());
         } catch (IllegalAccessException e) {

@@ -295,14 +295,19 @@ public final class PackPipelines {
         public PackShadow { Objects.requireNonNull(imageBindings); }
     }
 
-    /** A built entity-family pipeline with its sampler slots. */
+    /**
+     * A built entity-family pipeline with its sampler slots.
+     *
+     * @param readsTangent whether it draws a family format and its program reads at_tangent
+     */
     public record PackEntity(
             GraphicsPipeline pipeline,
             int[] samplerSlots,
             String convertedVertex,
             String convertedFragment,
             GeometryOutputPlan outputPlan,
-            ProgramImageBindingManifest imageBindings
+            ProgramImageBindingManifest imageBindings,
+            boolean readsTangent
     ) implements RoutedPipeline {
         public PackEntity { Objects.requireNonNull(imageBindings); }
     }
@@ -318,14 +323,19 @@ public final class PackPipelines {
         }
     }
 
-    /** A built particle or host-layout pipeline with its sampler slots. */
+    /**
+     * A built particle or host-layout pipeline with its sampler slots.
+     *
+     * @param readsTangent whether it draws a family format and its program reads at_tangent
+     */
     public record PackParticle(
             GraphicsPipeline pipeline,
             int[] samplerSlots,
             String convertedVertex,
             String convertedFragment,
             GeometryOutputPlan outputPlan,
-            ProgramImageBindingManifest imageBindings
+            ProgramImageBindingManifest imageBindings,
+            boolean readsTangent
     ) implements RoutedPipeline {
         public PackParticle { Objects.requireNonNull(imageBindings); }
     }
@@ -408,8 +418,20 @@ public final class PackPipelines {
             String vertexSource,
             String fragmentSource,
             GeometryOutputPlan outputPlan,
-            ProgramImageBindingManifest imageBindings
+            ProgramImageBindingManifest imageBindings,
+            boolean readsTangent
     ) {}
+
+    /**
+     * Whether a program reads the tangent of the family format it draws. The bridges read a family's tangent only
+     * for at_tangent, so a vertex stage that never names it leaves the tangent unread.
+     */
+    static boolean readsTangent(PackProgramPlan plan, VertexFormat format) {
+        if (!ChimeraVertexFormats.isFamilyFormat(format)) return false;
+        PreparedShaderSource vertex = plan.stages().get("vertex");
+        return vertex == null || vertex.source() == null
+                || GlslTokenRewriter.containsIdentifier(vertex.source(), "at_tangent");
+    }
 
     /**
      * Builds one geometry-family pipeline; null when the plan cannot serve {@code stage} or the build fails. A
@@ -459,7 +481,8 @@ public final class PackPipelines {
                     : routedBlends(plan.blendPlan(), outputPlan, attachmentFormats);
             GraphicsPipeline pipeline = createRouted(pipelineName, format, descriptors, vertexSource, between,
                     fragmentSource, imageBindings, attachmentFormats, attachmentBlends, blendFuncOverride(plan, stage));
-            return new BuiltGeometry(pipeline, slots, vertexSource, fragmentSource, outputPlan, imageBindings);
+            return new BuiltGeometry(pipeline, slots, vertexSource, fragmentSource, outputPlan, imageBindings,
+                    readsTangent(plan, format));
         } catch (Exception e) {
             handleBuildFailure(plan.name(), pipelineName, e);
             return null;
@@ -868,7 +891,7 @@ public final class PackPipelines {
                 advancedResources, storageOwner);
         return built == null ? null
                 : new PackEntity(built.pipeline(), built.samplerSlots(), built.vertexSource(),
-                built.fragmentSource(), built.outputPlan(), built.imageBindings());
+                built.fragmentSource(), built.outputPlan(), built.imageBindings(), built.readsTangent());
     }
 
     /** Builds the particle family on the host DefaultVertexFormat.PARTICLE path. */
@@ -903,7 +926,8 @@ public final class PackPipelines {
                 "pack_" + plan.name(),
                 format, advancedResources, storageOwner);
         return shadow == null ? null : new PackParticle(shadow.pipeline(), shadow.samplerSlots(),
-                shadow.convertedVertex(), shadow.convertedFragment(), shadow.outputPlan(), shadow.imageBindings());
+                shadow.convertedVertex(), shadow.convertedFragment(), shadow.outputPlan(), shadow.imageBindings(),
+                shadow.readsTangent());
     }
 
     /**
@@ -957,6 +981,6 @@ public final class PackPipelines {
                 convertedVertex, advancedResources, storageOwner);
         return built == null ? null
                 : new PackParticle(built.pipeline(), built.samplerSlots(), built.vertexSource(),
-                built.fragmentSource(), built.outputPlan(), built.imageBindings());
+                built.fragmentSource(), built.outputPlan(), built.imageBindings(), built.readsTangent());
     }
 }

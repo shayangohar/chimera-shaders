@@ -3,6 +3,7 @@
 package net.chimera.render;
 
 import net.chimera.render.shader.ChimeraEntityBridge;
+import net.chimera.render.shader.HostLayoutLane;
 import net.chimera.render.shader.InstalledLanes;
 import net.chimera.shaderpack.GeometryOutputPlan;
 import net.chimera.shaderpack.PackEntityIdResolver;
@@ -12,6 +13,7 @@ import net.vulkanmod.vulkan.shader.GraphicsPipeline;
 import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.stream.Stream;
 
@@ -212,7 +214,27 @@ final class PackPipelineSet {
                 pipeline(this.shadowEntities),
                 pipeline(this.shadowMovingBlock),
                 pipeline(this.shadowBlock),
-                entityIds);
+                entityIds,
+                readsTangent(false),
+                readsTangent(true));
+    }
+
+    /** Whether a pipeline drawing family vertices in the shadow pass, or outside it, reads at_tangent. */
+    boolean readsTangent(boolean shadowPass) {
+        Stream<PackPipelines.PackEntity> entities = shadowPass
+                ? Stream.of(shadowEntities, shadowMovingBlock, shadowBlock)
+                : Stream.concat(Stream.of(entity, translucentEntity, spiderEyes, block, blockTranslucent, movingBlock,
+                        damagedBlock, translucentEntityText, blockTranslucentText),
+                Stream.of(hand, handWater).filter(Objects::nonNull)
+                        .flatMap(variants -> variants.variants().values().stream()));
+        Stream<PackPipelines.PackParticle> particles = Stream.concat(
+                shadowPass ? Stream.empty() : Stream.of(particle, translucentParticle, beaconBeam),
+                hostLayout.entrySet().stream()
+                        .filter(entry -> (HostLayoutLane.of(entry.getKey()).pass() == HostLayoutLane.Pass.SHADOW)
+                                == shadowPass)
+                        .map(Map.Entry::getValue));
+        return entities.anyMatch(lane -> lane != null && lane.readsTangent())
+                || particles.anyMatch(lane -> lane != null && lane.readsTangent());
     }
 
     private static GraphicsPipeline pipeline(PackPipelines.PackEntity entity) {

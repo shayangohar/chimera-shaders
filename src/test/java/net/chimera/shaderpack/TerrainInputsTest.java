@@ -339,7 +339,7 @@ final class TerrainInputsTest {
             assertTrue(new PackPipelines.PackTerrain(null, new int[0], "", route, manifest)
                             .requiresDynamicAttachments() == custom,
                     "terrain route disagrees with geometry plan " + targets);
-            assertTrue(new PackPipelines.PackEntity(null, new int[0], "", "", route, manifest)
+            assertTrue(new PackPipelines.PackEntity(null, new int[0], "", "", route, manifest, false)
                             .requiresDynamicAttachments() == custom,
                     "entity route disagrees with geometry plan " + targets);
             PackBlendPlan blends = new PackBlendPlan(null, Map.of(1, PackBlendPlan.Mode.OFF), List.of());

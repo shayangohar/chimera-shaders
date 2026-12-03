@@ -42,7 +42,6 @@ public final class ImageLayoutBatch {
 
     private final VkImageMemoryBarrier.Buffer barriers;
     private final VulkanImage[] images;
-    private final int[] layouts;
     private int count;
     private int sourceStages;
     private int destinationStages;
@@ -50,14 +49,15 @@ public final class ImageLayoutBatch {
     public ImageLayoutBatch(MemoryStack stack, int capacity) {
         this.barriers = VkImageMemoryBarrier.calloc(capacity, stack);
         this.images = new VulkanImage[capacity];
-        this.layouts = new int[capacity];
     }
 
     /** Queues {@code image} for {@code layout}; one already queued for it, or already there, is skipped. */
     public ImageLayoutBatch add(VulkanImage image, int layout) {
         for (int index = 0; index < count; index++) {
             if (images[index] != image) continue;
-            if (layouts[index] != layout) throw new IllegalArgumentException("image queued for two layouts");
+            if (barriers.get(index).newLayout() != layout) {
+                throw new IllegalArgumentException("image queued for two layouts");
+            }
             return this;
         }
         int current = image.getCurrentLayout();
@@ -79,21 +79,29 @@ public final class ImageLayoutBatch {
                 .layerCount(VK_REMAINING_ARRAY_LAYERS);
         sourceStages |= sourceStage(current);
         destinationStages |= destinationStage(layout);
-        images[count] = image;
-        layouts[count++] = layout;
+        images[count++] = image;
         return this;
     }
 
     /** Records the barrier when any image changes layout, then marks each in its new one. */
     public void record(VkCommandBuffer commandBuffer) {
+        record((source, destination, queued) ->
+                vkCmdPipelineBarrier(commandBuffer, source, destination, 0, null, null, queued));
+    }
+
+    void record(Recorder recorder) {
         if (count == 0) return;
-        vkCmdPipelineBarrier(commandBuffer, sourceStages, destinationStages, 0, null, null,
-                barriers.limit(count));
-        for (int index = 0; index < count; index++) images[index].setCurrentLayout(layouts[index]);
+        recorder.record(sourceStages, destinationStages, barriers.limit(count));
+        for (int index = 0; index < count; index++) images[index].setCurrentLayout(barriers.get(index).newLayout());
         count = 0;
         sourceStages = 0;
         destinationStages = 0;
         barriers.clear();
+    }
+
+    /** Where the barrier goes; a test captures it. */
+    interface Recorder {
+        void record(int sourceStages, int destinationStages, VkImageMemoryBarrier.Buffer barriers);
     }
 
     int size() { return count; }

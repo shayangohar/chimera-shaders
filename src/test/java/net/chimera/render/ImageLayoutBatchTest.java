@@ -7,6 +7,10 @@ import org.junit.jupiter.api.Test;
 import org.lwjgl.system.MemoryStack;
 import org.lwjgl.vulkan.VkImageMemoryBarrier;
 
+import java.util.ArrayList;
+import java.util.List;
+
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.lwjgl.vulkan.KHRSwapchain.VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
@@ -35,7 +39,7 @@ import static org.lwjgl.vulkan.VK10.VK_QUEUE_FAMILY_IGNORED;
 import static org.lwjgl.vulkan.VK10.VK_REMAINING_ARRAY_LAYERS;
 import static org.lwjgl.vulkan.VK10.VK_REMAINING_MIP_LEVELS;
 
-/** One barrier per image that changes layout, with VulkanMod's masks, under the union of their stages. */
+/** One barrier per image that changes layout, with Reforged 0.3.5's masks, under the union of their stages. */
 final class ImageLayoutBatchTest {
     @Test
     void eachMovingImageGetsVulkanModsBarrier() {
@@ -78,6 +82,36 @@ final class ImageLayoutBatchTest {
                     | VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT, batch.destinationStages(), "0.3.5's depth row");
             assertEquals(VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, sampled.getCurrentLayout(),
                     "nothing moves before the barrier is recorded");
+        }
+    }
+
+    @Test
+    void recordingPassesOnlyTheQueuedBarriersThenMovesTheImages() {
+        VulkanImage sampled = image(VK_FORMAT_R16G16B16A16_SFLOAT, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+        VulkanImage depth = image(VK_FORMAT_D32_SFLOAT, VK_IMAGE_LAYOUT_UNDEFINED);
+        List<int[]> calls = new ArrayList<>();
+        ImageLayoutBatch.Recorder capture = (source, destination, barriers) -> {
+            assertEquals(barriers.get(0).oldLayout(), sampled.getCurrentLayout(), "moved before its barrier");
+            calls.add(new int[] {source, destination, barriers.remaining()});
+        };
+        try (MemoryStack stack = MemoryStack.stackPush()) {
+            ImageLayoutBatch batch = new ImageLayoutBatch(stack, 4)
+                    .add(sampled, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL)
+                    .add(depth, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL);
+            batch.record(capture);
+            assertArrayEquals(new int[] {VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT,
+                    VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT | VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT
+                            | VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT, 2}, calls.get(0));
+            assertEquals(VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, sampled.getCurrentLayout());
+            assertEquals(VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL, depth.getCurrentLayout());
+
+            batch.record(capture);
+            assertEquals(1, calls.size(), "an empty batch records nothing");
+
+            batch.add(sampled, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL).record(capture);
+            assertArrayEquals(new int[] {VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
+                    VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, 1}, calls.get(1), "a reused batch starts empty");
+            assertEquals(VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, sampled.getCurrentLayout());
         }
     }
 

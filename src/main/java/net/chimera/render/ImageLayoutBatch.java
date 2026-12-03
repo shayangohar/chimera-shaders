@@ -33,10 +33,13 @@ import static org.lwjgl.vulkan.VK10.VK_REMAINING_MIP_LEVELS;
 import static org.lwjgl.vulkan.VK10.vkCmdPipelineBarrier;
 
 /**
- * Layout transitions in one vkCmdPipelineBarrier, with VulkanImage.transitionImageLayout's stages and access
- * masks per layout; the stage masks are their union.
+ * Layout transitions in one vkCmdPipelineBarrier, with Reforged 0.3.5's VulkanImage.transitionImageLayout stages
+ * and access masks per layout (checked with javap); the stage masks are their union.
  */
 public final class ImageLayoutBatch {
+    private static final int FRAGMENT_TESTS =
+            VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT;
+
     private final VkImageMemoryBarrier.Buffer barriers;
     private final VulkanImage[] images;
     private final int[] layouts;
@@ -108,7 +111,7 @@ public final class ImageLayoutBatch {
                     VK_PIPELINE_STAGE_TRANSFER_BIT;
             case VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL -> VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT;
             case VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL -> VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
-            case VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL -> VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT;
+            case VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL -> FRAGMENT_TESTS;
             default -> throw new IllegalStateException("unexpected source layout " + layout);
         };
     }
@@ -132,7 +135,7 @@ public final class ImageLayoutBatch {
                     VK_PIPELINE_STAGE_TRANSFER_BIT;
             case VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL -> VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT;
             case VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL -> VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
-            case VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL -> VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT;
+            case VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL -> FRAGMENT_TESTS;
             case VK_IMAGE_LAYOUT_PRESENT_SRC_KHR -> VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT;
             default -> throw new IllegalStateException("unexpected destination layout " + layout);
         };

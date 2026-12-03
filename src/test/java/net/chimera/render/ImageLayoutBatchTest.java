@@ -9,6 +9,7 @@ import org.lwjgl.vulkan.VkImageMemoryBarrier;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.lwjgl.vulkan.KHRSwapchain.VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
 import static org.lwjgl.vulkan.VK10.VK_ACCESS_COLOR_ATTACHMENT_READ_BIT;
 import static org.lwjgl.vulkan.VK10.VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
 import static org.lwjgl.vulkan.VK10.VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT;
@@ -22,11 +23,14 @@ import static org.lwjgl.vulkan.VK10.VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
 import static org.lwjgl.vulkan.VK10.VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
 import static org.lwjgl.vulkan.VK10.VK_IMAGE_LAYOUT_GENERAL;
 import static org.lwjgl.vulkan.VK10.VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+import static org.lwjgl.vulkan.VK10.VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+import static org.lwjgl.vulkan.VK10.VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
 import static org.lwjgl.vulkan.VK10.VK_IMAGE_LAYOUT_UNDEFINED;
 import static org.lwjgl.vulkan.VK10.VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT;
 import static org.lwjgl.vulkan.VK10.VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
 import static org.lwjgl.vulkan.VK10.VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT;
 import static org.lwjgl.vulkan.VK10.VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT;
+import static org.lwjgl.vulkan.VK10.VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT;
 import static org.lwjgl.vulkan.VK10.VK_QUEUE_FAMILY_IGNORED;
 import static org.lwjgl.vulkan.VK10.VK_REMAINING_ARRAY_LAYERS;
 import static org.lwjgl.vulkan.VK10.VK_REMAINING_MIP_LEVELS;
@@ -70,11 +74,35 @@ final class ImageLayoutBatchTest {
 
             assertEquals(VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT,
                     batch.sourceStages());
-            assertEquals(VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT | VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT,
-                    batch.destinationStages());
+            assertEquals(VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT | VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT
+                    | VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT, batch.destinationStages(), "0.3.5's depth row");
             assertEquals(VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, sampled.getCurrentLayout(),
                     "nothing moves before the barrier is recorded");
         }
+    }
+
+    /** The constants javap shows in Reforged 0.3.5's transitionImageLayout: {layout, stage, access}. */
+    @Test
+    void tablesMatchReforged035() {
+        int[][] sources = {{VK_IMAGE_LAYOUT_UNDEFINED, 8192, 0}, {VK_IMAGE_LAYOUT_PRESENT_SRC_KHR, 8192, 0},
+                {VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 4096, 4096}, {VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, 4096, 2048},
+                {VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, 128, 32},
+                {VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, 1024, 256},
+                {VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL, 768, 1536}};
+        for (int[] row : sources) {
+            assertEquals(row[1], ImageLayoutBatch.sourceStage(row[0]), "source stage of " + row[0]);
+            assertEquals(row[2], ImageLayoutBatch.sourceAccess(row[0]), "source access of " + row[0]);
+        }
+        int[][] destinations = {{VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 4096, 4096},
+                {VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, 4096, 2048}, {VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, 128, 32},
+                {VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, 1024, 384},
+                {VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL, 768, 1536},
+                {VK_IMAGE_LAYOUT_PRESENT_SRC_KHR, 8192, 0}};
+        for (int[] row : destinations) {
+            assertEquals(row[1], ImageLayoutBatch.destinationStage(row[0]), "destination stage of " + row[0]);
+            assertEquals(row[2], ImageLayoutBatch.destinationAccess(row[0]), "destination access of " + row[0]);
+        }
+        assertThrows(IllegalStateException.class, () -> ImageLayoutBatch.destinationStage(VK_IMAGE_LAYOUT_UNDEFINED));
     }
 
     @Test

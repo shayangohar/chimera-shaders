@@ -50,6 +50,7 @@
     "ChimeraShadowProjectionMixin",
     "ChimeraRendererAccessor",
     "ChimeraDeviceFeaturesMixin",
+    "ChimeraDlssMixin",
     "ChimeraImageDescriptorMixin",
     "ChimeraImageFormatSizeMixin",
     "ChimeraDescriptorSetsMixin",

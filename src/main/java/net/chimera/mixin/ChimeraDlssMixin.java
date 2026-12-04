@@ -1,0 +1,53 @@
+// SPDX-License-Identifier: LGPL-3.0-only
+
+package net.chimera.mixin;
+
+import net.chimera.dlss.DlssStartupCheck;
+import net.vulkanmod.vulkan.Vulkan;
+import org.lwjgl.PointerBuffer;
+import org.lwjgl.system.MemoryStack;
+import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.ModifyArg;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
+
+/** DLSS's hooks into VulkanMod's start: NGX's instance extensions, then the startup check once Vulkan is up. */
+@Mixin(value = Vulkan.class, remap = false)
+public abstract class ChimeraDlssMixin {
+    /** Adds NGX's instance extensions; new names live on createInstance's stack frame, which outlasts the call. */
+    @ModifyArg(
+            method = "createInstance",
+            at = @At(value = "INVOKE", target =
+                    "Lorg/lwjgl/vulkan/VkInstanceCreateInfo;ppEnabledExtensionNames("
+                            + "Lorg/lwjgl/PointerBuffer;)Lorg/lwjgl/vulkan/VkInstanceCreateInfo;"),
+            index = 0,
+            require = 1
+    )
+    private static PointerBuffer chimera$addNgxInstanceExtensions(PointerBuffer extensions) {
+        List<String> ngx = DlssStartupCheck.instanceExtensions();
+        if (ngx.isEmpty()) return extensions;
+        Set<String> names = new HashSet<>();
+        for (int index = extensions.position(); index < extensions.limit(); index++) {
+            names.add(extensions.getStringUTF8(index));
+        }
+        List<String> added = ngx.stream().filter(name -> !names.contains(name)).toList();
+        if (added.isEmpty()) return extensions;
+        MemoryStack stack = MemoryStack.stackGet();
+        PointerBuffer withNgx = stack.mallocPointer(extensions.remaining() + added.size());
+        for (int index = extensions.position(); index < extensions.limit(); index++) {
+            withNgx.put(extensions.get(index));
+        }
+        added.forEach(name -> withNgx.put(stack.UTF8(name)));
+        return withNgx.flip();
+    }
+
+    @Inject(method = "initVulkan", at = @At("TAIL"))
+    private static void chimera$checkDlss(long window, CallbackInfo info) {
+        DlssStartupCheck.run();
+    }
+}

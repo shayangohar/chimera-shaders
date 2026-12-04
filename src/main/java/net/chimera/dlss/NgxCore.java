@@ -1,0 +1,196 @@
+// SPDX-License-Identifier: LGPL-3.0-only
+
+package net.chimera.dlss;
+
+import org.lwjgl.system.MemoryStack;
+import org.lwjgl.system.Platform;
+import org.lwjgl.system.SharedLibrary;
+
+import java.nio.ByteBuffer;
+import java.nio.IntBuffer;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+
+import static org.lwjgl.system.APIUtil.apiCreateLibrary;
+import static org.lwjgl.system.MemoryUtil.NULL;
+import static org.lwjgl.system.MemoryUtil.memAddress;
+import static org.lwjgl.system.MemoryUtil.memUTF16;
+import static org.lwjgl.system.libffi.LibFFI.ffi_type_float;
+import static org.lwjgl.system.libffi.LibFFI.ffi_type_pointer;
+import static org.lwjgl.system.libffi.LibFFI.ffi_type_sint32;
+import static org.lwjgl.system.libffi.LibFFI.ffi_type_uint32;
+import static org.lwjgl.system.libffi.LibFFI.ffi_type_uint64;
+
+/**
+ * The driver's NGX core and the Vulkan exports Chimera calls. Its signatures are the core's own, which the SDK's
+ * static library wraps: the SDK version comes before the feature info.
+ */
+public final class NgxCore {
+    static final int RESULT_SUCCESS = 0x1;
+    static final int RESULT_NOT_IMPLEMENTED = 0xBAD00012;
+    /** NVSDK_NGX_Version_API of SDK 310.9.16: app logging callbacks, several GPUs. */
+    static final int SDK_VERSION = 0x15;
+
+    private static final long HKEY_LOCAL_MACHINE = 0xFFFFFFFF80000002L;
+    private static final int RRF_RT_REG_SZ = 0x2;
+    /** Where NVIDIA's own loader looks, in its order: the driver store first, the legacy key last. */
+    private static final List<String[]> CORE_PATH_KEYS = List.of(
+            new String[] {"System\\CurrentControlSet\\Services\\nvlddmkm\\Parameters\\NGXCore", "NGXPath"},
+            new String[] {"System\\CurrentControlSet\\Services\\nvlddmkm\\NGXCore", "NGXPath"},
+            new String[] {"SOFTWARE\\NVIDIA Corporation\\Global\\NGXCore", "FullPath"});
+
+    private static final NativeCall REG_GET_VALUE = NativeCall.returningInt(ffi_type_pointer, ffi_type_pointer,
+            ffi_type_pointer, ffi_type_uint32, ffi_type_pointer, ffi_type_pointer, ffi_type_pointer);
+    static final NativeCall POINTER_TO_INT = NativeCall.returningInt(ffi_type_pointer);
+    private static final NativeCall INSTANCE_EXTENSIONS = NativeCall.returningInt(ffi_type_pointer,
+            ffi_type_pointer, ffi_type_pointer);
+    private static final NativeCall DEVICE_EXTENSIONS = NativeCall.returningInt(ffi_type_pointer, ffi_type_pointer,
+            ffi_type_pointer, ffi_type_pointer, ffi_type_pointer);
+    private static final NativeCall REQUIREMENTS = NativeCall.returningInt(ffi_type_pointer, ffi_type_pointer,
+            ffi_type_pointer, ffi_type_pointer);
+    private static final NativeCall INIT = NativeCall.returningInt(ffi_type_pointer, ffi_type_sint32,
+            ffi_type_pointer, ffi_type_pointer, ffi_type_pointer, ffi_type_pointer, ffi_type_pointer,
+            ffi_type_pointer, ffi_type_pointer, ffi_type_sint32, ffi_type_pointer);
+    private static final NativeCall SHUTDOWN = NativeCall.returningInt(ffi_type_pointer, ffi_type_pointer);
+    private static final NativeCall CREATE_FEATURE =NativeCall.returningInt(ffi_type_pointer, ffi_type_pointer,
+            ffi_type_sint32, ffi_type_pointer, ffi_type_pointer);
+    private static final NativeCall EVALUATE_FEATURE = NativeCall.returningInt(ffi_type_pointer, ffi_type_pointer,
+            ffi_type_pointer, ffi_type_pointer);
+    static final NativeCall PARAMETER_SET_INT = NativeCall.returningVoid(ffi_type_pointer, ffi_type_pointer,
+            ffi_type_sint32);
+    static final NativeCall PARAMETER_SET_WORD = NativeCall.returningVoid(ffi_type_pointer, ffi_type_pointer,
+            ffi_type_uint64);
+    static final NativeCall PARAMETER_SET_FLOAT = NativeCall.returningVoid(ffi_type_pointer, ffi_type_pointer,
+            ffi_type_float);
+    static final NativeCall PARAMETER_GET = NativeCall.returningInt(ffi_type_pointer, ffi_type_pointer,
+            ffi_type_pointer);
+
+    public final Path path;
+    private final SharedLibrary library;
+
+    private NgxCore(Path path, SharedLibrary library) {
+        this.path = path;
+        this.library = library;
+    }
+
+    /** Loads the core the installed driver ships; throws when there is none, as on a non-NVIDIA GPU. */
+    public static NgxCore load() {
+        if (Platform.get() == Platform.LINUX) return new NgxCore(Path.of("libnvidia-ngx.so.1"),
+                apiCreateLibrary("libnvidia-ngx.so.1"));
+        if (Platform.get() != Platform.WINDOWS) throw new IllegalStateException("NGX needs Windows or Linux");
+        Path core = windowsCorePath();
+        return new NgxCore(core, apiCreateLibrary(core.toString()));
+    }
+
+    private static Path windowsCorePath() {
+        SharedLibrary advapi = apiCreateLibrary("advapi32.dll");
+        try {
+            long regGetValue = advapi.getFunctionAddress("RegGetValueW");
+            for (String[] key : CORE_PATH_KEYS) {
+                String directory = registryString(regGetValue, key[0], key[1]);
+                if (directory == null) continue;
+                for (String name : List.of("_nvngx.dll", "nvngx.dll")) {
+                    Path core = Path.of(directory, name);
+                    if (Files.isRegularFile(core)) return core;
+                }
+            }
+        } finally {
+            advapi.free();
+        }
+        throw new IllegalStateException("no NGX core in the driver's registry keys");
+    }
+
+    private static String registryString(long regGetValue, String key, String value) {
+        try (MemoryStack stack = MemoryStack.stackPush()) {
+            ByteBuffer data = stack.calloc(2, 2048);
+            IntBuffer size = stack.ints(data.capacity());
+            int status = REG_GET_VALUE.call(regGetValue, HKEY_LOCAL_MACHINE, memAddress(stack.UTF16(key)),
+                    memAddress(stack.UTF16(value)), RRF_RT_REG_SZ, NULL, memAddress(data), memAddress(size));
+            return status == 0 ? memUTF16(memAddress(data)) : null;
+        }
+    }
+
+    long function(String name) {
+        long function = library.getFunctionAddress(name);
+        if (function == NULL) throw new IllegalStateException(path + " lacks " + name);
+        return function;
+    }
+
+    int instanceExtensions(long discovery, long count, long properties) {
+        return INSTANCE_EXTENSIONS.call(function("NVSDK_NGX_VULKAN_GetFeatureInstanceExtensionRequirements"),
+                discovery, count, properties);
+    }
+
+    /** The legacy query, whose lists are C strings. */
+    int requiredExtensions(long instanceCount, long instanceNames, long deviceCount, long deviceNames) {
+        return REQUIREMENTS.call(function("NVSDK_NGX_VULKAN_RequiredExtensions"), instanceCount, instanceNames,
+                deviceCount, deviceNames);
+    }
+
+    int deviceExtensions(long instance, long physical, long discovery, long count, long properties) {
+        return DEVICE_EXTENSIONS.call(function("NVSDK_NGX_VULKAN_GetFeatureDeviceExtensionRequirements"),
+                instance, physical, discovery, count, properties);
+    }
+
+    int requirements(long instance, long physical, long discovery, long requirement) {
+        return REQUIREMENTS.call(function("NVSDK_NGX_VULKAN_GetFeatureRequirements"), instance, physical,
+                discovery, requirement);
+    }
+
+    int init(long projectId, long engineVersion, long dataPath, long instance, long physical, long device,
+            long getInstanceProcAddr, long getDeviceProcAddr, long featureInfo) {
+        return INIT.call(function("NVSDK_NGX_VULKAN_Init_ProjectID_Ext"), projectId, 0, engineVersion, dataPath,
+                instance, physical, device, getInstanceProcAddr, getDeviceProcAddr, SDK_VERSION, featureInfo);
+    }
+
+    int capabilityParameters(long out) {
+        return POINTER_TO_INT.call(function("NVSDK_NGX_VULKAN_GetCapabilityParameters"), out);
+    }
+
+    int allocateParameters(long out) {
+        return POINTER_TO_INT.call(function("NVSDK_NGX_VULKAN_AllocateParameters"), out);
+    }
+
+    int destroyParameters(long parameters) {
+        return POINTER_TO_INT.call(function("NVSDK_NGX_VULKAN_DestroyParameters"), parameters);
+    }
+
+    int createFeature(long device, long command, int feature, long parameters, long handleOut) {
+        return CREATE_FEATURE.call(function("NVSDK_NGX_VULKAN_CreateFeature1"), device, command, feature,
+                parameters, handleOut);
+    }
+
+    int evaluateFeature(long command, long handle, long parameters) {
+        return EVALUATE_FEATURE.call(function("NVSDK_NGX_VULKAN_EvaluateFeature"), command, handle, parameters,
+                NULL);
+    }
+
+    int releaseFeature(long handle) {
+        return POINTER_TO_INT.call(function("NVSDK_NGX_VULKAN_ReleaseFeature"), handle);
+    }
+
+    /** Shuts NGX down on {@code device}; the core also writes how many devices it still serves. */
+    int shutdown(long device) {
+        try (MemoryStack stack = MemoryStack.stackPush()) {
+            return SHUTDOWN.call(function("NVSDK_NGX_VULKAN_Shutdown1"), device, memAddress(stack.callocInt(1)));
+        }
+    }
+
+    /** NVSDK_NGX_Result as its name, for the log. */
+    static String result(int code) {
+        if (code == RESULT_SUCCESS) return "Success";
+        String[] failures = {"Fail", "FeatureNotSupported", "PlatformError", "FeatureAlreadyExists",
+                "FeatureNotFound", "InvalidParameter", "ScratchBufferTooSmall", "NotInitialized",
+                "UnsupportedInputFormat", "RWFlagMissing", "MissingInput", "UnableToInitializeFeature", "OutOfDate",
+                "OutOfGPUMemory", "UnsupportedFormat", "UnableToWriteToAppDataPath", "UnsupportedParameter",
+                "Denied", "NotImplemented"};
+        int detail = code & 0xFFFFF;
+        if ((code & 0xFFF00000) == 0xBAD00000 && detail < failures.length) return failures[detail];
+        return "0x" + Integer.toHexString(code);
+    }
+
+    static boolean succeeded(int code) {
+        return (code & 0xFFF00000) != 0xBAD00000;
+    }
+}

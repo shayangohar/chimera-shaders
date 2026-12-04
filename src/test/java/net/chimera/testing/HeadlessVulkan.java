@@ -25,7 +25,9 @@ import org.lwjgl.vulkan.VkSubmitInfo;
 import java.lang.reflect.Field;
 import java.nio.IntBuffer;
 import java.nio.LongBuffer;
+import java.util.List;
 import java.util.concurrent.CompletableFuture;
+import java.util.function.Function;
 
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
@@ -72,18 +74,26 @@ public final class HeadlessVulkan {
 
         /** {@code queueFlags}: VK_QUEUE_COMPUTE_BIT, or VK_QUEUE_GRAPHICS_BIT where a blit needs it. */
         public Device(String name, int queueFlags) {
+            this(name, queueFlags, List.of(), physical -> List.of());
+        }
+
+        /** A device with extensions: the instance's up front, the device's chosen for its GPU. */
+        public Device(String name, int queueFlags, List<String> instanceExtensions,
+                Function<VkPhysicalDevice, List<String>> deviceExtensions) {
             try (MemoryStack stack = MemoryStack.stackPush()) {
                 PointerBuffer pointer = stack.mallocPointer(1);
                 VkInstanceCreateInfo create = VkInstanceCreateInfo.calloc(stack).sType$Default()
                         .pApplicationInfo(VkApplicationInfo.calloc(stack).sType$Default()
-                                .pApplicationName(stack.UTF8(name)).apiVersion(VK_MAKE_VERSION(1, 2, 0)));
+                                .pApplicationName(stack.UTF8(name)).apiVersion(VK_MAKE_VERSION(1, 2, 0)))
+                        .ppEnabledExtensionNames(names(stack, instanceExtensions));
                 ok(vkCreateInstance(create, null, pointer));
                 instance = instance(pointer.get(0), create);
                 int family = choosePhysical(stack, queueFlags);
                 VkDeviceQueueCreateInfo.Buffer queueCreate = VkDeviceQueueCreateInfo.calloc(1, stack)
                         .sType$Default().queueFamilyIndex(family).pQueuePriorities(stack.floats(1));
                 VkDeviceCreateInfo deviceCreate = VkDeviceCreateInfo.calloc(stack).sType$Default()
-                        .pQueueCreateInfos(queueCreate);
+                        .pQueueCreateInfos(queueCreate)
+                        .ppEnabledExtensionNames(names(stack, deviceExtensions.apply(physical)));
                 ok(vkCreateDevice(physical, deviceCreate, null, pointer));
                 device = new VkDevice(pointer.get(0), physical, deviceCreate);
                 vkGetDeviceQueue(device, family, 0, pointer);
@@ -102,6 +112,13 @@ public final class HeadlessVulkan {
                 close();
                 throw failure;
             }
+        }
+
+        private static PointerBuffer names(MemoryStack stack, List<String> extensions) {
+            if (extensions.isEmpty()) return null;
+            PointerBuffer names = stack.mallocPointer(extensions.size());
+            extensions.forEach(extension -> names.put(stack.UTF8(extension)));
+            return names.flip();
         }
 
         /** Takes the first GPU, and returns its first queue family that does what {@code queueFlags} asks. */

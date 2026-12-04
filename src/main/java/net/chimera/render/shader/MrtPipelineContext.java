@@ -103,6 +103,11 @@ public final class MrtPipelineContext {
         return side == null || side.hostPassBlends == null ? null : side.hostPassBlends.clone();
     }
 
+    /** A bit per output location {@code pipeline}'s fragment stage writes; SpirvOutputWrites.ALL when unrecorded. */
+    public static int writtenOutputs(GraphicsPipeline pipeline) {
+        return pipeline == null ? SpirvOutputWrites.ALL : PipelineSide.of(pipeline).writtenOutputs;
+    }
+
     /** A bit per written output location; SpirvOutputWrites.ALL when unrecorded, as for non-pack pipelines. */
     public static int writtenOutputs() {
         PipelineSide side = SCOPE.get().pipeline();

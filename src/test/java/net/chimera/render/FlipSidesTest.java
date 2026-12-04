@@ -20,6 +20,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.function.ToIntFunction;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -60,6 +61,9 @@ final class FlipSidesTest {
         /** The copies Chimera recorded, and those at the last frame start. */
         int copies;
         int frameStartCopies;
+        int swaps;
+        /** Whether a covered draw buffer replaces its side's content (swapping). */
+        private boolean coversReplace;
         private final PostTargetSides.Ops ops = new PostTargetSides.Ops() {
             @Override
             public void copy(PostTargetSides.Image from, PostTargetSides.Image to) {
@@ -70,6 +74,16 @@ final class FlipSidesTest {
             @Override
             public void clear(PostTargetSides.Image image) {
                 chimera.put(image, "clear" + image.target());
+            }
+
+            @Override
+            public void swap(int target) {
+                PostTargetSides.Image main = new PostTargetSides.Image(target, 0);
+                PostTargetSides.Image alt = new PostTargetSides.Image(target, 1);
+                String held = chimera.get(main);
+                chimera.put(main, chimera.get(alt));
+                chimera.put(alt, held);
+                swaps++;
             }
         };
 
@@ -88,6 +102,27 @@ final class FlipSidesTest {
                 if (target.clear()) cleared |= 1 << target.index();
             }
             return new Harness(graph.flips(), allocated, cleared);
+        }
+
+        /** Swaps sides where the plan proves it safe; a covered draw then replaces its side in both models. */
+        Harness swapping() {
+            return swapping(PackFlipPlan.Step::covers);
+        }
+
+        Harness swapping(ToIntFunction<PackFlipPlan.Step> fullWrites) {
+            sides.confirmFullWrites(fullWrites);
+            coversReplace = true;
+            return this;
+        }
+
+        boolean swaps(int target) {
+            return sides.swaps(target);
+        }
+
+        /** What a step's draw leaves on a side that held {@code held}. */
+        private String drawn(PackFlipPlan.Step step, int target, String held) {
+            String draw = ">" + step.program() + "@" + frame;
+            return coversReplace && PackFlipPlan.flipped(step.covers(), target) ? draw : held + draw;
         }
 
         private boolean allocated(int target) {
@@ -188,7 +223,7 @@ final class FlipSidesTest {
                 if (!allocated(target)) continue;
                 int write = 1 - side(irisState, target);
                 iris[write][target] = skipped ? iris[1 - write][target]
-                        : iris[write][target] + ">" + step.program() + "@" + frame;
+                        : drawn(step, target, iris[write][target]);
             }
             if (!skipped) {
                 for (int target : what.stores().getOrDefault(step.program(), Set.of())) {
@@ -219,7 +254,7 @@ final class FlipSidesTest {
             for (int target : step.drawBuffers()) {
                 if (!allocated(target)) continue;
                 PostTargetSides.Image image = sides.write(step, target, ops);
-                chimera.put(image, chimera.get(image) + ">" + step.program() + "@" + frame);
+                chimera.put(image, drawn(step, target, chimera.get(image)));
             }
             for (PostTargetSides.Image image : stored) {
                 chimera.put(image, chimera.get(image) + ">store:" + step.program() + "@" + frame);
@@ -543,6 +578,77 @@ final class FlipSidesTest {
         assertEquals("clear2>composite1@1", harness.reads.get("composite3").get(2), "the flip exposes it");
     }
 
+    /** A history target its pass rewrites in full, as TAA's, swaps sides and reads as Iris's copy. */
+    @Test
+    void aRewrittenAltSwapsInsteadOfCopying(@TempDir Path root) throws Exception {
+        Harness harness = history(root, "").swapping();
+        for (int frame = 0; frame < 4; frame++) harness.run(Frame.plain(Set.of(0)));
+        assertTrue(harness.mismatches.isEmpty(), String.join("\n", harness.mismatches));
+        assertTrue(harness.swaps(7));
+        assertEquals(0, harness.frameStartCopies);
+        assertEquals(">composite@2", harness.reads.get("composite").get(7), "composite reads last frame's history");
+    }
+
+    /** A blend, a discard or a pre-flip leaves alt's content in view, so each keeps the copy. */
+    @Test
+    void aPartialWriteOrAPreFlipKeepsTheCopy(@TempDir Path root) throws Exception {
+        List<Harness> kept = List.of(
+                history(root.resolve("blend"), "blend.composite=ONE ONE ONE ONE\n").swapping(),
+                history(root.resolve("pre"), "flip.composite_pre.colortex7=true\n").swapping(),
+                harness(root.resolve("discard"), Map.of("composite", "const bool colortex7Clear = false;\n"
+                        + "uniform sampler2D colortex7;\n/* RENDERTARGETS: 7 */\nvarying vec2 texcoord;\n"
+                        + "void main() {\n    if (texcoord.x < 0.5) discard;\n"
+                        + "    gl_FragColor = texture2D(colortex7, texcoord);\n}\n"), "").swapping());
+        for (Harness harness : kept) {
+            for (int frame = 0; frame < 4; frame++) harness.run(Frame.plain(Set.of(0)));
+            assertTrue(harness.mismatches.isEmpty(), String.join("\n", harness.mismatches));
+            assertTrue(!harness.swaps(7), "the copy must stay");
+        }
+    }
+
+    /** An explicit flip before any pass rewrites alt shows alt itself, so the copy stays. */
+    @Test
+    void anExplicitFlipBeforeAnyRewriteKeepsTheCopy(@TempDir Path root) throws Exception {
+        Harness harness = harness(root, Map.of(
+                "composite", "const bool colortex7Clear = false;\nuniform sampler2D colortex0;\n"
+                        + "/* RENDERTARGETS: 0 */\n" + copies("colortex0"),
+                "composite1", "uniform sampler2D colortex7;\n/* RENDERTARGETS: 0 */\n" + copies("colortex7")),
+                "flip.composite.colortex7=true\n").swapping();
+        for (int frame = 0; frame < 4; frame++) harness.run(Frame.plain(Set.of(0, 7)));
+        assertTrue(harness.mismatches.isEmpty(), String.join("\n", harness.mismatches));
+        assertTrue(!harness.swaps(7));
+    }
+
+    /** Bloop's unwritten colortex13 hands back what the frame started with, which a swap would not. */
+    @Test
+    void anUnwrittenDrawBufferKeepsTheCopy(@TempDir Path root) throws Exception {
+        Harness harness = harness(root, Map.of(
+                "composite", "const bool colortex13Clear = false;\nuniform sampler2D colortex13;\n"
+                        + "/* RENDERTARGETS: 0,13 */\n"
+                        + "void main() { gl_FragData[0] = texture2D(colortex13, vec2(0.5)); }\n",
+                "composite1", "uniform sampler2D colortex13;\n/* RENDERTARGETS: 0 */\n" + copies("colortex13")),
+                "").swapping();
+        for (int frame = 0; frame < 4; frame++) harness.run(Frame.plain(Set.of(0, 13)));
+        assertTrue(harness.mismatches.isEmpty(), String.join("\n", harness.mismatches));
+        assertTrue(!harness.swaps(13));
+    }
+
+    /** The harness sees a swap the plan cannot prove: one over a blended pass shows as a mismatch. */
+    @Test
+    void anUnprovenSwapShowsAsAMismatch(@TempDir Path root) throws Exception {
+        Harness harness = history(root, "blend.composite=ONE ONE ONE ONE\n")
+                .swapping(step -> -1);
+        for (int frame = 0; frame < 4; frame++) harness.run(Frame.plain(Set.of(0)));
+        assertTrue(harness.swaps(7));
+        assertTrue(!harness.mismatches.isEmpty(), "a swap over a blend must not read as Iris's copy");
+    }
+
+    /** composite reads colortex7, its own history, and writes the other side, as a TAA pass does. */
+    private static Harness history(Path root, String properties) throws Exception {
+        return harness(root, Map.of("composite", "const bool colortex7Clear = false;\nuniform sampler2D colortex7;\n"
+                + "/* RENDERTARGETS: 7 */\n" + copies("colortex7")), properties);
+    }
+
     /**
      * One corpus pack over several frames, also with steps skipped and with stores and mips everywhere
      * so the HDR image's write-backs run; returns the pack's planned steps.
@@ -565,14 +671,18 @@ final class FlipSidesTest {
         }
         List<Frame> variants = List.of(Frame.plain(world), new Frame(skipped, world, Map.of(), Map.of()),
                 new Frame(Set.of(), world, stores, mips));
-        for (Frame variant : variants) {
-            Harness harness = Harness.of(graph);
-            for (int frame = 0; frame < 3; frame++) harness.run(variant);
-            harness.mismatches.stream().limit(5).forEach(failure -> failures.add(pack.getFileName() + " "
-                    + (variant.skipped().isEmpty() ? variant.stores().isEmpty() ? "plain" : "stores" : "skips")
-                    + ": " + failure));
+        int swapped = 0;
+        for (boolean swapping : List.of(false, true)) {
+            for (Frame variant : variants) {
+                Harness harness = swapping ? Harness.of(graph).swapping() : Harness.of(graph);
+                for (int frame = 0; frame < 3; frame++) harness.run(variant);
+                swapped = Math.max(swapped, harness.swaps);
+                harness.mismatches.stream().limit(5).forEach(failure -> failures.add(pack.getFileName() + " "
+                        + (variant.skipped().isEmpty() ? variant.stores().isEmpty() ? "plain" : "stores" : "skips")
+                        + (swapping ? " swapping" : "") + ": " + failure));
+            }
         }
-        System.out.printf("[chimera] flip sides %s: %d steps%n", pack.getFileName(), planned.size());
+        System.out.printf("[chimera] flip sides %s: %d steps, %d swaps%n", pack.getFileName(), planned.size(), swapped);
         return planned.size();
     }
 

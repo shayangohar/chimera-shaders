@@ -32,6 +32,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Consumer;
+import java.util.function.ToIntFunction;
 
 import static org.lwjgl.vulkan.KHRDynamicRendering.VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO_KHR;
 import static org.lwjgl.vulkan.KHRDynamicRendering.VK_STRUCTURE_TYPE_RENDERING_INFO_KHR;
@@ -153,6 +154,14 @@ public final class PackPostTargets {
         }
         refreshSources();
         trace("beginFrame full=" + full + " target0=" + imageId(this.sourceImages[0]));
+    }
+
+    /** Takes the draw buffers each post step overwrites in full, which decide the frame-open swaps. */
+    public void confirmFullWrites(ToIntFunction<PackFlipPlan.Step> fullWrites) {
+        if (!this.configured) return;
+        this.sides.confirmFullWrites(fullWrites);
+        LOGGER.debug("[chimera] post targets: frame open swaps {}, copies {}", this.sides.frameOpen(true),
+                this.sides.frameOpen(false));
     }
 
     public void requireFrameStarted() {
@@ -640,13 +649,6 @@ public final class PackPostTargets {
         return this.sourceImages[target];
     }
 
-    /** The side a reader does not read now, holding the frame's earlier or the last frame's content. */
-    public VulkanImage previousTarget(int target) {
-        if (!this.configured || target < 0 || target >= TARGET_COUNT || !this.valid[target]
-                || !this.sides.sided(target) || !this.temporal.previousAvailable(target)) return null;
-        return graphImage(target, 1 - this.sides.readSide(target));
-    }
-
     public boolean currentTargetAvailable(int target) {
         return isTargetAvailable(target);
     }
@@ -724,9 +726,18 @@ public final class PackPostTargets {
         return image.hdr() ? this.hdrIdentitySource : graphImage(image.target(), image.side());
     }
 
-    /** Records the side model's copies and clears on {@code commandBuffer}. */
+    /** Records the side model's copies and clears on {@code commandBuffer}; a swap only exchanges the images. */
     private PostTargetSides.Ops ops(MemoryStack stack, VkCommandBuffer commandBuffer) {
         return new PostTargetSides.Ops() {
+            @Override
+            public void swap(int target) {
+                VulkanImage main = images[0][target];
+                if (main == null || images[1][target] == null) return;
+                images[0][target] = images[1][target];
+                images[1][target] = main;
+                trace("swap " + target);
+            }
+
             @Override
             public void copy(PostTargetSides.Image from, PostTargetSides.Image to) {
                 VulkanImage source = image(from);

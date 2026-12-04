@@ -6,8 +6,10 @@ import net.chimera.shaderpack.PackFlipPlan;
 import net.chimera.shaderpack.PackFrameSchedulePlan;
 import net.chimera.shaderpack.PostTargetPlan;
 
+import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.function.ToIntFunction;
 
 /**
  * Which image holds each colour target's main (0) and alt (1) side through a frame, following the load-time
@@ -23,11 +25,14 @@ final class PostTargetSides {
         }
     }
 
-    /** The copies and clears a side change needs, recorded in order. */
+    /** What a side change records, in order. */
     interface Ops {
         void copy(Image from, Image to);
 
         void clear(Image image);
+
+        /** Exchanges {@code target}'s main and alt images. */
+        void swap(int target);
     }
 
     static final int HDR = 2;
@@ -46,6 +51,8 @@ final class PostTargetSides {
     /** Whether the HDR image may hold content its side's graph image lacks. */
     private boolean hdrNewer;
     private boolean fullClearDue = true;
+    /** Targets that swap sides at frame open instead of copying alt back. */
+    private int swapped;
 
     /**
      * @param allocated the targets the session made images for, as a mask
@@ -71,6 +78,28 @@ final class PostTargetSides {
         return allocated(target) && (cleared & (1 << target)) != 0;
     }
 
+    /** Picks the targets whose alt a pass rewrites before use, which swap sides at frame open instead. */
+    void confirmFullWrites(ToIntFunction<PackFlipPlan.Step> fullWrites) {
+        swapped = fullWrites == null ? 0 : plan.altRewrittenFirst(fullWrites);
+    }
+
+    /** Whether {@code target} swaps sides at frame open instead of copying alt back. */
+    boolean swaps(int target) {
+        return target > 0 && target < TARGET_COUNT && (swapped & (1 << target)) != 0;
+    }
+
+    /** The targets frame open swaps, or copies back; colortex0 aside. */
+    List<Integer> frameOpen(boolean swapping) {
+        List<Integer> targets = new ArrayList<>();
+        for (int target = 1; target < TARGET_COUNT; target++) {
+            if (sided(target) && !clearedEachFrame(target) && PackFlipPlan.flipped(plan.finalState(), target)
+                    && swaps(target) == swapping) {
+                targets.add(target);
+            }
+        }
+        return targets;
+    }
+
     /** Whether the next frame clears every side of every target, as Iris does on its first frame. */
     boolean fullClearDue() {
         return fullClearDue;
@@ -78,8 +107,8 @@ final class PostTargetSides {
 
     /**
      * Opens a frame: the first clears every side, later ones copy each flipped, uncleared target back into main
-     * and clear the cleared targets, as Iris does. The HDR image then stands in for the opaque world's
-     * colortex0 side.
+     * and clear the cleared targets, as Iris does, or swap sides where that reads the same. The HDR image then
+     * stands in for the opaque world's colortex0 side.
      */
     void beginFrame(Ops ops) {
         boolean full = fullClearDue;
@@ -87,7 +116,10 @@ final class PostTargetSides {
         int world = opaqueWorldSide();
         if (!full) {
             for (int target = 1; target < TARGET_COUNT; target++) {
-                if (sided(target) && !clearedEachFrame(target) && PackFlipPlan.flipped(state, target)) {
+                if (!sided(target) || clearedEachFrame(target) || !PackFlipPlan.flipped(state, target)) continue;
+                if (swaps(target)) {
+                    ops.swap(target);
+                } else {
                     ops.copy(new Image(target, 1), new Image(target, 0));
                 }
             }

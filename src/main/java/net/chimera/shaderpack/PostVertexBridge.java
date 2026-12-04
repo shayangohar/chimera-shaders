@@ -17,6 +17,12 @@ import java.util.TreeMap;
 final class PostVertexBridge {
     /** The vertex data a fullscreen pass gives a program: the quad's position and texture coordinate. */
     private static final Set<String> FULLSCREEN_INPUTS = Set.of("Position", "UV0", "vaPosition", "vaUV0");
+    /**
+     * The main every converted post vertex stage ends with: y mirrors for VulkanMod's negative-height viewport,
+     * and depth moves into Vulkan's range, as some packs put the quad at z = -1.
+     */
+    static final String MAIN_SUFFIX = "\nvoid main() { chimeraPostMain(); gl_Position.y = -gl_Position.y; "
+            + ClipDepth.TO_VULKAN + " }\n";
 
     private PostVertexBridge() {}
 
@@ -162,11 +168,7 @@ final class PostVertexBridge {
             converted = converted.replaceAll("\\bgl_TextureMatrix\\s*\\[\\s*[0-7]\\s*\\]", "mat4(1.0)");
             converted = converted.replaceAll("\\bftransform\\s*\\(\\s*\\)", "chimeraFullscreenPosition()");
             requireServedBuiltins(converted);
-            // post passes keep VulkanMod's negative-height viewport, so y is mirrored to put NDC y = -1 at row 0
-            // depth moves into Vulkan's range too, since Vulkan clips below z = 0 and some packs put the quad at z = -1
-            converted = GlslDeclarations.renameMain(converted, "chimeraPostMain");
-            converted += "\nvoid main() { chimeraPostMain(); gl_Position.y = -gl_Position.y; "
-                    + ClipDepth.TO_VULKAN + " }\n";
+            converted = GlslDeclarations.renameMain(converted, "chimeraPostMain") + MAIN_SUFFIX;
             String uniforms = interfacePlan.executableUniforms().isEmpty() ? ""
                     : FragmentConverter.generatedUniformBlock(interfacePlan.executableUniforms(), converted);
             return new PostVertexConversion("#version 460\n" + uniforms + GlslVertexPreambles.FULLSCREEN_VERTEX_INPUTS

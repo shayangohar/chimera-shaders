@@ -10,6 +10,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.function.ToIntFunction;
 
 /**
  * Iris's BufferFlipper, run once at load so every pass's flipped set is fixed before the first frame. A target in
@@ -25,10 +26,11 @@ public final class PackFlipPlan {
 
     /**
      * One pass. {@code marks} are the targets it marks flipped at least once; later passes of its group then
-     * ignore those targets' stage texture overrides.
+     * ignore those targets' stage texture overrides. {@code covers} are the draw buffers it overwrites in full
+     * (PostPassCover).
      */
     public record Step(String program, PackFrameSchedulePlan.PostWindow window, int before, int after,
-                       List<Integer> drawBuffers, int marks) {
+                       List<Integer> drawBuffers, int marks, int covers) {
         public Step {
             drawBuffers = List.copyOf(drawBuffers);
         }
@@ -120,7 +122,7 @@ public final class PackFlipPlan {
             state = flip(state, target);
             marks |= bit(target);
         }
-        return new Step(program.name(), window, before, state, drawBuffers, marks);
+        return new Step(program.name(), window, before, state, drawBuffers, marks, PostPassCover.targets(program));
     }
 
     /** A post pass's draw buffers in range: its directive's, or colortex0 without one, as Iris defaults them. */
@@ -197,6 +199,31 @@ public final class PackFlipPlan {
     /** What final reads, and the targets the frame ends flipped. */
     public int finalState() {
         return close.getOrDefault(PackFrameSchedulePlan.PostWindow.LATE, 0);
+    }
+
+    /**
+     * The targets whose alt a pass overwrites in full each frame before any use, so swapping sides at frame open
+     * reads as Iris's copy back. colortex0 is left out for the HDR image.
+     */
+    public int altRewrittenFirst(ToIntFunction<Step> fullWrites) {
+        int rewritten = 0;
+        int unsafe = 1;
+        for (PackFrameSchedulePlan.PostWindow window : GROUPS) {
+            // a pre-flip makes alt current without writing it
+            unsafe |= open(window) & ~rewritten;
+            for (Step step : steps) {
+                if (step.window() != window) continue;
+                int full = fullWrites.applyAsInt(step);
+                for (int target : step.drawBuffers()) {
+                    if (step.writeSide(target) != 1) continue;
+                    if (flipped(full, target)) rewritten |= bit(target);
+                    else unsafe |= bit(target) & ~rewritten;
+                }
+                // a flip before the rewrite exposes alt to reads, world draws and stores
+                unsafe |= step.after() & ~rewritten;
+            }
+        }
+        return ~unsafe & ((1 << (PostTargetPlan.MAX_TARGET + 1)) - 1);
     }
 
     /** The targets that need an alt side: flipped in some state, or written by a pass. */

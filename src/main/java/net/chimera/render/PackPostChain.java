@@ -5,6 +5,7 @@ package net.chimera.render;
 import net.chimera.render.shader.ChimeraEntityBridge;
 import net.chimera.render.shader.ChimeraSkyBridge;
 import net.chimera.render.shader.ChimeraTerrainPipelines;
+import net.chimera.render.shader.MrtPipelineContext;
 import net.chimera.render.shader.PackGeometryContext;
 import net.chimera.shaderpack.ConformanceReport;
 import net.chimera.shaderpack.PackFlipPlan;
@@ -29,6 +30,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
 import java.util.EnumMap;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -660,6 +662,8 @@ final class PackPostChain {
             pass.packDepthTargets.configure(width, height, pass.packTargetGraph.depth());
             pass.session.packTargetResourcesReady =
                     pass.packPostTargets.configure(pass.packTargetGraph, storageTargets());
+            // a resize keeps the session's pipelines
+            if (pass.session.packPipelinesLoaded) confirmFullWrites();
             pass.session.packPostChainActive = pass.session.packTargetResourcesReady && runsChain(pass.packTargetGraph,
                     pass.packPassComputes != null && pass.packPassComputes.runInPostChain());
             // new targets, at load or after a resize; Iris runs its setup computes again
@@ -808,6 +812,43 @@ final class PackPostChain {
             }
         }
         addComputeOnlyExecutions();
+        confirmFullWrites();
+    }
+
+    /** Tells the target sides which draw buffers each post step overwrites in full. */
+    void confirmFullWrites() {
+        Map<String, PackPipelines.PackPost> installed = new HashMap<>();
+        for (PackPipelines.PackPost post : pass.pipelines.postStages) installed.put(post.name(), post);
+        pass.packPostTargets.confirmFullWrites(step -> {
+            PackPipelines.PackPost post = installed.get(step.program());
+            return fullWrites(step, post == null ? null : writtenTargets(
+                    MrtPipelineContext.writtenOutputs(post.pipeline()), post.targetPlan().targetSlots()));
+        });
+    }
+
+    /** Its covered stores, or every draw buffer for a step with no pipeline, which passes through. */
+    static int fullWrites(PackFlipPlan.Step step, Integer written) {
+        return written == null ? targetMask(step.drawBuffers()) : step.covers() & written;
+    }
+
+    /** The targets a module storing to {@code locations} writes through {@code slots}. */
+    static int writtenTargets(int locations, List<Integer> slots) {
+        int targets = 0;
+        for (int location = 0; location < slots.size(); location++) {
+            // SpirvOutputWrites.ALL sets every bit
+            if ((locations >>> location & 1) != 0) {
+                targets |= targetMask(List.of(slots.get(location)));
+            }
+        }
+        return targets;
+    }
+
+    private static int targetMask(List<Integer> targets) {
+        int mask = 0;
+        for (int target : targets) {
+            if (target >= 0 && target <= PostTargetPlan.MAX_TARGET) mask |= 1 << target;
+        }
+        return mask;
     }
 
     /** A pass with computes and no program runs them at its place (CompositeRenderer.ComputeOnlyPass). */

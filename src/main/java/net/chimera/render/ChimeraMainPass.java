@@ -248,8 +248,8 @@ public final class ChimeraMainPass implements MainPass {
             String unfit = this.packStorageBufferOwner.fitRelativeBuffers(Renderer.getCommandBuffer(),
                     this.targets.hdrFramebuffer.getWidth(), this.targets.hdrFramebuffer.getHeight());
             if (unfit != null && !this.session.packPostChainRejected) {
-                postChain.turnPackOff("STORAGE_BUFFER_REFIT_FAILED",
-                        "a storage buffer", "it cannot grow to the window's size", new IllegalStateException(unfit));
+                postChain.turnPackOff("STORAGE_BUFFER_REFIT_FAILED", "a storage buffer",
+                        "it cannot grow to the size the pack renders at", new IllegalStateException(unfit));
             }
             boolean initialized = this.packStorageBufferOwner.initialize(Renderer.getCommandBuffer());
             if (initialized || !this.session.packStorageInitializationLogged) {

@@ -9,6 +9,7 @@ import net.chimera.shaderpack.BiomeIds;
 import net.chimera.shaderpack.ConformanceReport;
 import net.chimera.shaderpack.EntityVertexBridge;
 import net.chimera.shaderpack.LegacyGlslConverter;
+import net.chimera.shaderpack.MixinBytecode;
 import net.chimera.shaderpack.PackDirectives;
 import net.chimera.shaderpack.PackExpression;
 import net.chimera.shaderpack.PackProbe;
@@ -23,7 +24,9 @@ import org.joml.Matrix4f;
 import org.joml.Vector3f;
 import org.joml.Vector4f;
 import org.junit.jupiter.api.Test;
+import org.objectweb.asm.tree.MethodInsnNode;
 
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -523,6 +526,16 @@ final class WorldStateUniformTest {
         state.write(UniformRegistry.descriptor("screenSize", "vec2"), "vec2", screenSize);
         assertEquals(1707.0f, screenSize.getFloat(0));
         assertEquals(960.0f, screenSize.getFloat(4));
+    }
+
+    /** Each frame begins at the pack's render size, not the window's. */
+    @Test
+    void frameBeginsAtThePackRenderSize() throws IOException {
+        assertTrue(MixinBytecode.instructionsThrough(MixinBytecode.nativeClass(
+                        "net/chimera/render/shader/PackUniformProvider"), "updateFrame").stream()
+                .anyMatch(instruction -> instruction instanceof MethodInsnNode call
+                        && call.owner.equals("net/chimera/render/ChimeraRenderer")
+                        && call.name.equals("packRenderSize")));
     }
 
     @Test

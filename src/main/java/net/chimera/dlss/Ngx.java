@@ -128,8 +128,6 @@ public final class Ngx implements AutoCloseable {
 
     /** Initialises NGX on {@code device}, whose instance and device have the extensions NGX asked for. */
     public static Ngx init(NgxCore core, VkDevice device, Setup setup) {
-        NgxParameters.Layout layout = NgxParameters.candidates().stream()
-                .filter(candidate -> NgxParameters.roundTrips(core, candidate)).findFirst().orElse(null);
         Application application = new Application(setup);
         boolean initialised = false;
         try (MemoryStack stack = MemoryStack.stackPush()) {
@@ -139,7 +137,10 @@ public final class Ngx implements AutoCloseable {
                     physical.getInstance().address(), physical.address(), device.address(), getInstanceProcAddr,
                     device.getCapabilities().vkGetDeviceProcAddr, application.featureInfo));
             initialised = true;
-            if (layout == null) throw new IllegalStateException("no known vtable layout for NGX parameter maps");
+            // NGX allocates parameter maps only once initialised
+            NgxParameters.Layout layout = NgxParameters.candidates().stream()
+                    .filter(candidate -> NgxParameters.roundTrips(core, candidate)).findFirst()
+                    .orElseThrow(() -> new IllegalStateException("no known vtable layout for NGX parameter maps"));
             PointerBuffer out = stack.callocPointer(1);
             check("capability parameters", core.capabilityParameters(memAddress(out)));
             return new Ngx(core, layout, device, application, new NgxParameters(out.get(0), layout));

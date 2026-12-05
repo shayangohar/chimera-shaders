@@ -74,13 +74,17 @@ public final class NgxCore {
         this.library = library;
     }
 
-    /** Loads the core the installed driver ships; throws when there is none, as on a non-NVIDIA GPU. */
+    /** Loads the core the installed driver ships; throws IllegalStateException when there is none, as on AMD. */
     public static NgxCore load() {
-        if (Platform.get() == Platform.LINUX) return new NgxCore(Path.of("libnvidia-ngx.so.1"),
-                apiCreateLibrary("libnvidia-ngx.so.1"));
-        if (Platform.get() != Platform.WINDOWS) throw new IllegalStateException("NGX needs Windows or Linux");
-        Path core = windowsCorePath();
-        return new NgxCore(core, apiCreateLibrary(core.toString()));
+        try {
+            if (Platform.get() == Platform.LINUX) return new NgxCore(Path.of("libnvidia-ngx.so.1"),
+                    apiCreateLibrary("libnvidia-ngx.so.1"));
+            if (Platform.get() != Platform.WINDOWS) throw new IllegalStateException("NGX needs Windows or Linux");
+            Path core = windowsCorePath();
+            return new NgxCore(core, apiCreateLibrary(core.toString()));
+        } catch (UnsatisfiedLinkError failure) {
+            throw new IllegalStateException("no loadable NGX core: " + failure.getMessage(), failure);
+        }
     }
 
     private static Path windowsCorePath() {

@@ -23,6 +23,19 @@ public final class WorldViewportScale {
     }
 
     /**
+     * Whether VulkanMod may scale viewports onto {@code framebuffer}. While Chimera's pass draws, only onto the
+     * world target, since VulkanMod restores a logical size around other passes; its own pass keeps its scaling.
+     */
+    public static boolean mayScale(Framebuffer framebuffer) {
+        ChimeraMainPass pass = ChimeraRenderer.getMainPass();
+        return mayScale(pass != null && Renderer.getInstance().getMainPass() == pass, isWorldTarget(framebuffer));
+    }
+
+    static boolean mayScale(boolean chimeraPassDraws, boolean worldTarget) {
+        return !chimeraPassDraws || worldTarget;
+    }
+
+    /**
      * After {@code framebuffer} binds: on the world target below the window's size, viewports are in window
      * pixels until the pass ends. VulkanMod's full viewport and scissor from the bind are reissued in them.
      */

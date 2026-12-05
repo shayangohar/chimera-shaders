@@ -26,11 +26,10 @@ import org.spongepowered.asm.mixin.injection.At;
 @Mixin(value = Renderer.class, remap = false)
 public abstract class ChimeraViewportStateMixin {
 
-    // only the world target scales, whatever logical size Reforged restores around another pass
     @ModifyReturnValue(method = "shouldScaleViewportToBoundFramebuffer", at = @At("RETURN"), require = 1)
     private boolean chimera$scaleOnlyWorldTarget(boolean scales,
                                                  @Local(argsOnly = true) Framebuffer framebuffer) {
-        return scales && WorldViewportScale.isWorldTarget(framebuffer);
+        return scales && WorldViewportScale.mayScale(framebuffer);
     }
 
     @WrapOperation(method = "setViewport(IIIILorg/lwjgl/system/MemoryStack;)V",

@@ -25,6 +25,14 @@ final class WorldViewportScaleTest {
         assertTrue(WorldViewportScale.scales(2560, 1439, 2560, 1440), "one axis differs");
     }
 
+    /** VulkanMod's own render scale keeps scaling while its pass draws; under Chimera's, only the world target. */
+    @Test
+    void onlyChimerasPassLimitsScalingToTheWorldTarget() {
+        assertTrue(WorldViewportScale.mayScale(false, false), "VulkanMod's pass, its scaled target");
+        assertTrue(WorldViewportScale.mayScale(true, true), "Chimera's pass, the world target");
+        assertFalse(WorldViewportScale.mayScale(true, false), "Chimera's pass, another target");
+    }
+
     /** The window's full viewport covers the render target exactly at every DLSS ratio, flipped or not. */
     @Test
     void fullViewportCoversTheRenderTarget() {

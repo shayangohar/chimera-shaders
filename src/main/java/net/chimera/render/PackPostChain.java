@@ -333,7 +333,7 @@ final class PackPostChain {
         PackFailureNotices.publish();
     }
 
-    /** Runs final after the world's post passes and before the host hand. */
+    /** Runs final after the world's post passes and before the host hand; DLSS upscales what the window shows. */
     public void finishPackFinalBeforeHand() {
         if (!pass.packWorldResolved || pass.packFinalApplied) {
             return;
@@ -343,14 +343,19 @@ final class PackPostChain {
         if (pass.packDepthTargets.isConfigured()) {
             pass.packDepthTargets.commitFrame();
         }
-        if (pass.pipelines.finalPost == null || !pass.session.packPostChainActive || !finalStageRunnable()) {
+        if (!pass.session.packPostChainActive) {
+            pass.packFinalApplied = true;
+            return;
+        }
+        if (pass.pipelines.finalPost == null || !finalStageRunnable()) {
+            upscaleWorldWithoutFinal(commandBuffer);
             pass.packFinalApplied = true;
             return;
         }
 
         try {
             VulkanImage finalColor = renderPackFinal(commandBuffer);
-            pass.resolveWorldToOutput(commandBuffer, finalColor);
+            pass.resolveWorldToOutput(commandBuffer, pass.upscale.upscale(commandBuffer, finalColor));
             pass.packFinalApplied = true;
         } catch (RuntimeException failure) {
             String finalName = pass.pipelines.finalPost.name();
@@ -371,6 +376,14 @@ final class PackPostChain {
                         + ChimeraMainPass.runtimeFailureReason("post-stage:" + finalName, failure), finalName, failure);
                 pass.logPackRuntimeFailure("final", failure);
             }
+        }
+    }
+
+    /** Without final, the output shows the world image the post passes left; DLSS redraws it when on. */
+    private void upscaleWorldWithoutFinal(VkCommandBuffer commandBuffer) {
+        VulkanImage world = pass.packWorldImage(pass.targets.hdrFramebuffer.getColorAttachment());
+        if (pass.upscale.runs(world)) {
+            pass.resolveWorldToOutput(commandBuffer, pass.upscale.upscale(commandBuffer, world));
         }
     }
 

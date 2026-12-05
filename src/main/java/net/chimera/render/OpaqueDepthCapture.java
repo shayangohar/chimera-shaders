@@ -156,6 +156,14 @@ final class OpaqueDepthCapture {
         }
     }
 
+    /** The HDR depth, sampled, for a reader after the level such as DLSS, whether or not the pack reads it. */
+    VulkanImage sampledHdrDepth(MemoryStack stack, VkCommandBuffer commandBuffer) {
+        VulkanImage hdrDepth = pass.targets.hdrFramebuffer.getDepthAttachment();
+        hdrDepth.transitionImageLayout(stack, commandBuffer, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+        this.hdrDepthReadable = true;
+        return hdrDepth;
+    }
+
     void transitionHdrDepthForSampling(MemoryStack stack, VkCommandBuffer commandBuffer) {
         if (!pass.packNeedsHdrDepth || this.hdrDepthReadable || pass.targets.hdrFramebuffer == null) {
             return;

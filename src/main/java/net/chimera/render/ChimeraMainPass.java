@@ -70,6 +70,7 @@ public final class ChimeraMainPass implements MainPass {
     final OpaqueDepthCapture depth = new OpaqueDepthCapture(this);
     final MaterialMapRuntime materials = new MaterialMapRuntime();
     final PackFamilyWindows windows = new PackFamilyWindows(this);
+    final PackFinalUpscale upscale = new PackFinalUpscale(this);
 
     static final Logger LOGGER = LoggerFactory.getLogger("chimera");
 
@@ -504,8 +505,13 @@ public final class ChimeraMainPass implements MainPass {
     }
 
     private void resolvePackWorldToOutput(VkCommandBuffer commandBuffer, VulkanImage hdrColor) {
+        resolveWorldToOutput(commandBuffer, packWorldImage(hdrColor));
+    }
+
+    /** The pack's world image before final: colortex0 as the post passes left it, or {@code hdrColor}. */
+    VulkanImage packWorldImage(VulkanImage hdrColor) {
         VulkanImage resolved = this.packPostTargets.activeTarget(0);
-        resolveWorldToOutput(commandBuffer, resolved == null ? hdrColor : resolved);
+        return resolved == null ? hdrColor : resolved;
     }
 
     /** Draws {@code source} into the output target through the host resolve pipeline, never a pack program. */

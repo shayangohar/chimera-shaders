@@ -4,6 +4,7 @@ package net.chimera.dlss;
 
 import org.lwjgl.PointerBuffer;
 import org.lwjgl.system.MemoryStack;
+import org.lwjgl.system.Platform;
 import org.lwjgl.vulkan.VK;
 import org.lwjgl.vulkan.VkDevice;
 import org.lwjgl.vulkan.VkExtensionProperties;
@@ -11,8 +12,10 @@ import org.lwjgl.vulkan.VkPhysicalDevice;
 
 import java.nio.ByteBuffer;
 import java.nio.IntBuffer;
+import java.nio.charset.Charset;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 
 import static org.lwjgl.system.MemoryUtil.NULL;
@@ -24,7 +27,6 @@ import static org.lwjgl.system.MemoryUtil.memGetAddress;
 import static org.lwjgl.system.MemoryUtil.memPutAddress;
 import static org.lwjgl.system.MemoryUtil.memPutByte;
 import static org.lwjgl.system.MemoryUtil.memPutInt;
-import static org.lwjgl.system.MemoryUtil.memUTF16;
 import static org.lwjgl.system.MemoryUtil.memUTF8;
 
 /** NGX on one Vulkan device: the driver's core, initialised for Chimera, and the DLSS support it reports. */
@@ -191,6 +193,12 @@ public final class Ngx implements AutoCloseable {
         return "1".equals(System.getenv("ENABLE_VULKAN_RENDERDOC_CAPTURE"));
     }
 
+    /** A NUL-terminated wchar_t string, little-endian: two bytes a unit on Windows, four on Linux. */
+    static byte[] wideString(String text, boolean fourBytes) {
+        byte[] units = text.getBytes(Charset.forName(fourBytes ? "UTF-32LE" : "UTF-16LE"));
+        return Arrays.copyOf(units, units.length + (fourBytes ? 4 : 2));
+    }
+
     static void check(String step, int result) {
         if (!NgxCore.succeeded(result)) {
             throw new IllegalStateException("NGX " + step + " failed: " + NgxCore.result(result));
@@ -210,10 +218,10 @@ public final class Ngx implements AutoCloseable {
         Application(Setup setup) {
             projectId = own(memUTF8(PROJECT_ID));
             engineVersion = own(memUTF8(setup.engineVersion()));
-            dataPath = own(memUTF16(setup.dataFolder().toAbsolutePath().toString()));
+            dataPath = own(wide(setup.dataFolder().toAbsolutePath().toString()));
             paths = memAllocPointer(Math.max(1, setup.featureFolders().size()));
             for (Path folder : setup.featureFolders()) {
-                paths.put(own(memUTF16(folder.toAbsolutePath().toString())));
+                paths.put(own(wide(folder.toAbsolutePath().toString())));
             }
             paths.flip();
             // NVSDK_NGX_FeatureCommonInfo: path list, internal data, then log callback, level, other sinks off
@@ -232,6 +240,11 @@ public final class Ngx implements AutoCloseable {
             memPutAddress(discovery + 32, engineVersion);
             memPutAddress(discovery + 40, dataPath);
             memPutAddress(discovery + 48, featureInfo);
+        }
+
+        private static ByteBuffer wide(String text) {
+            byte[] bytes = wideString(text, Platform.get() == Platform.LINUX);
+            return memCalloc(bytes.length).put(0, bytes);
         }
 
         private long own(ByteBuffer buffer) {

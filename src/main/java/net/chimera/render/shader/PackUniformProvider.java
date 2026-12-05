@@ -3,6 +3,8 @@
 package net.chimera.render.shader;
 
 import net.chimera.ChimeraMod;
+import net.chimera.render.ChimeraRenderer;
+import net.chimera.render.PackRenderSize;
 import net.chimera.shaderpack.PackBlendPlan;
 import net.chimera.shaderpack.PackDirectives;
 import net.chimera.shaderpack.PackItemIdResolver;
@@ -309,7 +311,9 @@ public final class PackUniformProvider {
                 : PackFrameState.quantizedFrameSeconds(now - lastFrameNanos);
         lastFrameNanos = now;
         frameState.beginFogFrame();
-        frameState.begin(minecraft, camera, partialTick, modelView, projection, deltaSeconds);
+        PackRenderSize size = ChimeraRenderer.packRenderSize();
+        frameState.begin(minecraft, camera, partialTick, modelView, projection, deltaSeconds, size.width(),
+                size.height());
         logDerivedValueFailures();
         refreshBindings();
     }

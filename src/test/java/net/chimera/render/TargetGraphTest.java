@@ -92,6 +92,23 @@ final class TargetGraphTest {
         assertTrue(expected.contains(graph.fingerprint()), "graph baseline mismatch");
     }
 
+    /** At a render size below the window's, relative sizes scale from it and final draws at it without conflict. */
+    @Test
+    void renderSizeSizesTheGraph() throws Exception {
+        PackProbe.Analysis analysis = PackProbe.analyze(TestPacks.fixtures().resolve("target_graph/target_graph"));
+        // DLSS Quality's render size for a 2560x1440 window
+        PackTargetGraphPlan graph = PackTargetGraphPlan.build(
+                analysis.plan().programs(), analysis.config(), 1707, 960, 8, 16384);
+
+        assertEquals(1707, graph.target(0).width());
+        assertEquals(960, graph.target(0).height());
+        assertEquals(853, graph.target(1).width());
+        assertEquals(480, graph.target(1).height());
+        assertTrue(graph.step("final").executable(), "final was rejected at the render size");
+        assertTrue(graph.deviations().stream().noneMatch(value -> value.startsWith("POST_TARGET_SIZE_CONFLICT")),
+                "a size conflict was planned: " + graph.deviations());
+    }
+
     /** colortex16 is past Iris's targets: it rejects only the pass that samples it, beside a working colortex8. */
     @Test
     void colortex16RejectsOnlyItsReader(@TempDir Path fixture) throws Exception {

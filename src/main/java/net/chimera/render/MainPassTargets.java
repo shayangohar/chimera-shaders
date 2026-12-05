@@ -56,6 +56,9 @@ final class MainPassTargets {
     /** The swapchain format the present render pass was built for. */
     private int presentFormat;
 
+    /** The size the pack renders at, set when the targets are made; null when there are none. */
+    private PackRenderSize renderSize;
+
     MainPassTargets(ChimeraMainPass pass) {
         this.pass = pass;
     }
@@ -81,6 +84,8 @@ final class MainPassTargets {
         int width = Math.max(swapChain.getWidth(), 1);
         int height = Math.max(swapChain.getHeight(), 1);
         this.presentFormat = swapChain.getFormat();
+        // the pack renders at the window's size until an upscaler renders it smaller
+        this.renderSize = new PackRenderSize(width, height);
 
         pass.sessions.loadPackConfig();
         PackConfig.ShadowSettings shadowSettings = pass.packConfig != null
@@ -91,8 +96,8 @@ final class MainPassTargets {
                         Map.of(), List.of());
         pass.shadowPass.shadowMap.init(shadowSettings,
                 pass.packPassComputes == null ? Map.of() : pass.packPassComputes.shadowTargets());
-        createHdrFramebuffer(width, height);
-        createOutputFramebuffer(width, height);
+        createHdrFramebuffer(this.renderSize.width(), this.renderSize.height());
+        createOutputFramebuffer(width, height, this.renderSize);
         createRenderPasses();
         pass.createPipelines();
         createHdrInteropTextures();
@@ -101,7 +106,7 @@ final class MainPassTargets {
         this.outputResourcesReady = true;
         pass.currentFramebuffer = this.compositeFramebuffer;
         pass.earlyOutputPass = true;
-        pass.postChain.configurePackPostTargets(width, height);
+        pass.postChain.configurePackPostTargets(this.renderSize.width(), this.renderSize.height());
         pass.load.loadPackPipelines();
         if (pass.shadowPass.usePackShadowRuntime() && pass.shadowPass.shadowMap.isInitialized()) {
             pass.shadowPass.packShadowDepth.install();
@@ -175,11 +180,8 @@ final class MainPassTargets {
     }
 
     void recreateWorldAttachments() {
-        Framebuffer output = this.compositeFramebuffer;
-        int width = output != null ? output.getWidth() : Math.max(Vulkan.getSwapChain().getWidth(), 1);
-        int height = output != null ? output.getHeight()
-                : Math.max(Vulkan.getSwapChain().getHeight(), 1);
-        createHdrFramebuffer(width, height);
+        PackRenderSize size = renderSize();
+        createHdrFramebuffer(size.width(), size.height());
         createHdrInteropTextures();
         pass.depth.hdrDepthReadable = false;
         this.worldResourcesReady = true;
@@ -236,11 +238,18 @@ final class MainPassTargets {
         return bound;
     }
 
-    void createOutputFramebuffer(int width, int height) {
+    void createOutputFramebuffer(int width, int height, PackRenderSize render) {
         // VK_FORMAT_R8G8B8A8_UNORM
         this.compositeFramebuffer = framebuffer(width, height, 37);
-        // pack final renders here in GL row order, with the output's formats
-        this.packFinalFramebuffer = framebuffer(width, height, 37);
+        // pack final renders here at the pack's size, in GL row order, with the output's formats
+        this.packFinalFramebuffer = framebuffer(render.width(), render.height(), 37);
+    }
+
+    /** The size the pack renders at; the swapchain's when there are no targets. */
+    PackRenderSize renderSize() {
+        if (this.renderSize != null) return this.renderSize;
+        SwapChain swapChain = Vulkan.getSwapChain();
+        return new PackRenderSize(swapChain.getWidth(), swapChain.getHeight());
     }
 
     /**
@@ -372,6 +381,7 @@ final class MainPassTargets {
         this.hdrFramebuffer = null;
         this.compositeFramebuffer = null;
         this.packFinalFramebuffer = null;
+        this.renderSize = null;
         pass.currentFramebuffer = null;
         this.hdrRenderPass = null;
         this.hdrAuxRenderPass = null;

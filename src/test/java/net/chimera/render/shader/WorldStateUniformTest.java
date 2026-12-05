@@ -511,6 +511,20 @@ final class WorldStateUniformTest {
         }
     }
 
+    /** viewWidth, viewHeight, aspectRatio and screenSize all report the pack's render size. */
+    @Test
+    void viewSizeIsTheRenderSize() {
+        PackFrameState state = new PackFrameState();
+        state.updateViewport(1707, 960);
+        assertEquals(1707.0f, writtenFloat(state, "viewWidth"));
+        assertEquals(960.0f, writtenFloat(state, "viewHeight"));
+        assertEquals(1707.0f / 960.0f, writtenFloat(state, "aspectRatio"), 1.0e-6f);
+        MappedBuffer screenSize = new MappedBuffer(8);
+        state.write(UniformRegistry.descriptor("screenSize", "vec2"), "vec2", screenSize);
+        assertEquals(1707.0f, screenSize.getFloat(0));
+        assertEquals(960.0f, screenSize.getFloat(4));
+    }
+
     @Test
     void projectionContract() {
         float[][] cases = {

@@ -56,12 +56,12 @@ public final class PackTargetGraphPlan {
     public static PackTargetGraphPlan build(
             List<PackProgramPlan> programs,
             PackConfig.PackConfigData config,
-            int windowWidth,
-            int windowHeight,
+            int renderWidth,
+            int renderHeight,
             int deviceMaxColorAttachments,
             int deviceMaxImageDimension
     ) {
-        return build(programs, config, PackResourcePlan.empty(), windowWidth, windowHeight,
+        return build(programs, config, PackResourcePlan.empty(), renderWidth, renderHeight,
                 deviceMaxColorAttachments, deviceMaxImageDimension);
     }
 
@@ -70,16 +70,16 @@ public final class PackTargetGraphPlan {
             List<PackProgramPlan> programs,
             PackConfig.PackConfigData config,
             PackResourcePlan resources,
-            int windowWidth,
-            int windowHeight,
+            int renderWidth,
+            int renderHeight,
             int deviceMaxColorAttachments,
             int deviceMaxImageDimension
     ) {
-        return build(programs, config, resources, new Limits(windowWidth, windowHeight, deviceMaxColorAttachments,
+        return build(programs, config, resources, new Limits(renderWidth, renderHeight, deviceMaxColorAttachments,
                 deviceMaxImageDimension), ComputeUse.NONE);
     }
 
-    public record Limits(int windowWidth, int windowHeight, int deviceMaxColorAttachments,
+    public record Limits(int renderWidth, int renderHeight, int deviceMaxColorAttachments,
                          int deviceMaxImageDimension) {}
 
     /** Targets and depth snapshots the pass computes use; Iris allocates any target a compute names (IrisImages). */
@@ -95,7 +95,7 @@ public final class PackTargetGraphPlan {
                 programs == null ? List.of() : programs.stream()
                         .filter(value -> value != null && !PassComputePlan.isShadowcomp(value.name())).toList(),
                 config, resources == null ? PackResourcePlan.empty() : resources,
-                Math.max(1, limits.windowWidth()), Math.max(1, limits.windowHeight()), deviceMaxColorAttachments,
+                Math.max(1, limits.renderWidth()), Math.max(1, limits.renderHeight()), deviceMaxColorAttachments,
                 limits.deviceMaxImageDimension() <= 0 ? Integer.MAX_VALUE : limits.deviceMaxImageDimension(),
                 unavailableFormatTargets(config), computes);
         List<String> deviations = new ArrayList<>();
@@ -145,8 +145,8 @@ public final class PackTargetGraphPlan {
             List<PackProgramPlan> programs,
             PackConfig.PackConfigData config,
             PackResourcePlan resources,
-            int windowWidth,
-            int windowHeight,
+            int renderWidth,
+            int renderHeight,
             int deviceMaxColorAttachments,
             int maxDimension,
             Set<Integer> unavailableFormatTargets,
@@ -219,8 +219,8 @@ public final class PackTargetGraphPlan {
         for (int target : used) {
             PackConfig.TargetSettings setting = inputs.settings()
                     .getOrDefault(target, PackConfig.TargetSettings.defaults());
-            Size size = resolveSize(setting.sizeExpression(), inputs.config(), inputs.windowWidth(),
-                    inputs.windowHeight(), target, deviations);
+            Size size = resolveSize(setting.sizeExpression(), inputs.config(), inputs.renderWidth(),
+                    inputs.renderHeight(), target, deviations);
             int width = size.width();
             int height = size.height();
             if (width > inputs.maxDimension() || height > inputs.maxDimension()) {
@@ -339,18 +339,18 @@ public final class PackTargetGraphPlan {
     }
 
     /**
-     * The extent a step draws at, its first output's size or the window's, and whether another
-     * output, or a final pass against the window, disagrees with it.
+     * The extent a step draws at, its first output's size or the render size, and whether another
+     * output, or a final pass against the render size, disagrees with it.
      */
     private record StepExtent(int width, int height, boolean conflict) {
         static StepExtent of(GraphInputs inputs, PostTargetPlan post, List<Integer> outputs,
                              Map<Integer, TargetSpec> preliminary) {
             TargetSpec first = preliminary.get(outputs.get(0));
-            int stepWidth = first == null ? inputs.windowWidth() : first.width();
-            int stepHeight = first == null ? inputs.windowHeight() : first.height();
+            int stepWidth = first == null ? inputs.renderWidth() : first.width();
+            int stepHeight = first == null ? inputs.renderHeight() : first.height();
             boolean sizeConflict = outputs.stream().map(preliminary::get).anyMatch(spec ->
                     spec == null || spec.width() != stepWidth || spec.height() != stepHeight)
-                    || post.isFinal() && (stepWidth != inputs.windowWidth() || stepHeight != inputs.windowHeight());
+                    || post.isFinal() && (stepWidth != inputs.renderWidth() || stepHeight != inputs.renderHeight());
             return new StepExtent(stepWidth, stepHeight, sizeConflict);
         }
     }
@@ -489,12 +489,12 @@ public final class PackTargetGraphPlan {
     private static Size resolveSize(
             String expression,
             PackConfig.PackConfigData config,
-            int windowWidth,
-            int windowHeight,
+            int renderWidth,
+            int renderHeight,
             int target,
             List<String> deviations
     ) {
-        if (expression == null || expression.isBlank()) return new Size(windowWidth, windowHeight);
+        if (expression == null || expression.isBlank()) return new Size(renderWidth, renderHeight);
         String value = expression.trim();
         if (config != null && config.settings() != null) {
             for (Map.Entry<String, String> entry : config.settings().defaults().entrySet()) {
@@ -504,31 +504,31 @@ public final class PackTargetGraphPlan {
         String[] parts = value.split("[x,\\s]+");
         if (parts.length != 2) {
             deviations.add("POST_TARGET_SIZE_UNSUPPORTED:" + target);
-            return new Size(windowWidth, windowHeight);
+            return new Size(renderWidth, renderHeight);
         }
         try {
-            int width = parseDimension(parts[0], windowWidth);
-            int height = parseDimension(parts[1], windowHeight);
+            int width = parseDimension(parts[0], renderWidth);
+            int height = parseDimension(parts[1], renderHeight);
             if (width < 1 || height < 1) throw new NumberFormatException();
             deviations.add("POST_TARGET_SIZE_APPLIED:" + target);
             return new Size(width, height);
         } catch (NumberFormatException failure) {
             deviations.add("POST_TARGET_SIZE_UNSUPPORTED:" + target);
-            return new Size(windowWidth, windowHeight);
+            return new Size(renderWidth, renderHeight);
         }
     }
 
     /**
-     * One size.buffer dimension: absolute, or relative as {@code (int) (window * factor)} (Iris:
+     * One size.buffer dimension: absolute, or relative as {@code (int) (render * factor)} (Iris:
      * TextureScaleOverride). A factor past 16 is refused, a guard Iris lacks.
      */
-    static int parseDimension(String token, int window) {
+    static int parseDimension(String token, int render) {
         if (token.contains(".")) {
             float factor = Float.parseFloat(token);
             if (!Float.isFinite(factor) || factor <= 0.0F || factor > 16.0F) {
                 throw new NumberFormatException();
             }
-            return Math.max(1, (int) (window * factor));
+            return Math.max(1, (int) (render * factor));
         }
         return Integer.parseInt(token);
     }

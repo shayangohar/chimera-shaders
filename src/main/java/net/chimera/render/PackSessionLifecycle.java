@@ -694,15 +694,13 @@ final class PackSessionLifecycle {
         pass.materials.ensureMaterialMapOwner();
         pass.packResourceOwner = PackResourceOwner.load(pass.packPlan.resources(), shadersDir,
                 () -> pass.materials.materialMapOwner);
-        // relative images and buffers start at the window's size; the main pass refits them to the main target
-        var window = Minecraft.getInstance().getWindow();
-        int width = Math.max(window.getWidth(), 1);
-        int height = Math.max(window.getHeight(), 1);
-        pass.packAdvancedImageOwner = PackAdvancedImageOwner.load(pass.packPlan.advancedResources(), width, height,
-                pass.session.passComputes.imageFormats());
+        // relative images and buffers start at the pack's render size; the main pass refits them to the main target
+        PackRenderSize size = pass.targets.renderSize();
+        pass.packAdvancedImageOwner = PackAdvancedImageOwner.load(pass.packPlan.advancedResources(), size.width(),
+                size.height(), pass.session.passComputes.imageFormats());
         pass.packCenterDepth = PackCenterDepth.create(pass.packPlan);
-        pass.packStorageBufferOwner = PackStorageBufferOwner.load(pass.packPlan.advancedResources(), width, height,
-                pass.session.passComputes.storageBuffers());
+        pass.packStorageBufferOwner = PackStorageBufferOwner.load(pass.packPlan.advancedResources(), size.width(),
+                size.height(), pass.session.passComputes.storageBuffers());
         pass.packPassComputes = PackPassComputes.load(pass.session.passComputes, pass.packResourceOwner,
                 pass.packAdvancedImageOwner, pass.packStorageBufferOwner);
         for (String compute : pass.packPassComputes.installedNames()) {

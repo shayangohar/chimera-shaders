@@ -16,6 +16,7 @@ import org.lwjgl.vulkan.VkCommandBuffer;
 import org.lwjgl.vulkan.VkRect2D;
 import org.lwjgl.vulkan.VkRenderingAttachmentInfo;
 import org.lwjgl.vulkan.VkRenderingInfo;
+import org.lwjgl.vulkan.VkViewport;
 
 import java.util.Arrays;
 
@@ -31,6 +32,7 @@ import static org.lwjgl.vulkan.VK10.VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
 import static org.lwjgl.vulkan.VK10.VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
 import static org.lwjgl.vulkan.VK10.VK_IMAGE_USAGE_SAMPLED_BIT;
 import static org.lwjgl.vulkan.VK10.vkCmdDraw;
+import static org.lwjgl.vulkan.VK10.vkCmdSetViewport;
 
 /** Owns the pack's depthtex0/1/2 snapshots, converted from the world depth into colour images, for one variant. */
 public final class PackDepthTargets {
@@ -151,7 +153,9 @@ public final class PackDepthTargets {
             vkCmdBeginRenderingKHR(commandBuffer, snapshotRendering(stack, images[index], 0.0f));
             renderer.setBoundRenderPass(ChimeraRenderingPass.of(new int[] {images[index].format}, 0, false));
             renderingActive = true;
-            Renderer.setViewport(0, 0, images[index].width, images[index].height, stack);
+            // set directly: Reforged's viewport box stays the game's, which a later bind of the main target restores
+            vkCmdSetViewport(commandBuffer, 0, VkViewport.malloc(1, stack).x(0).y(images[index].height)
+                    .width(images[index].width).height(-images[index].height).minDepth(0).maxDepth(1));
             renderer.bindGraphicsPipeline(this.conversionPipeline);
             renderer.uploadAndBindUBOs(this.conversionPipeline);
             vkCmdDraw(commandBuffer, ChimeraPostPipelines.FULLSCREEN_VERTICES, 1, 0, 0);

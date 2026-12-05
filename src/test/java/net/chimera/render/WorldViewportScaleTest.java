@@ -88,6 +88,17 @@ final class WorldViewportScaleTest {
         }
     }
 
+    /**
+     * A depth capture can run with nothing bound, and the next draw's bind of the main target restores Reforged's
+     * viewport box, scaling it as window pixels; the capture must leave that box alone.
+     */
+    @Test
+    void depthCaptureLeavesTheViewportBox() throws IOException {
+        assertFalse(calls(MixinBytecode.instructionsThrough(
+                        MixinBytecode.nativeClass("net/chimera/render/PackDepthTargets"), "convert"),
+                "net/vulkanmod/vulkan/Renderer", "setViewport"));
+    }
+
     private static boolean calls(List<AbstractInsnNode> instructions, String owner, String name) {
         return instructions.stream().anyMatch(instruction -> instruction instanceof MethodInsnNode call
                 && call.owner.equals(owner) && call.name.equals(name));

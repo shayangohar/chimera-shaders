@@ -65,6 +65,7 @@ public final class Ngx implements AutoCloseable {
     final VkDevice device;
     private final Application application;
     private final NgxParameters capabilities;
+    private boolean closed;
 
     private Ngx(NgxCore core, NgxParameters.Layout layout, VkDevice device, Application application,
             NgxParameters capabilities) {
@@ -180,9 +181,11 @@ public final class Ngx implements AutoCloseable {
                 capabilities.getUnsigned("DLSS.Get.Dynamic.Max.Render.Height", optimalHeight));
     }
 
-    /** Shuts NGX down on this device; release every feature first. */
+    /** Shuts NGX down on this device, once; release every feature first. */
     @Override
     public void close() {
+        if (closed) return;
+        closed = true;
         core.destroyParameters(capabilities.address());
         core.shutdown(device.address());
         application.close();

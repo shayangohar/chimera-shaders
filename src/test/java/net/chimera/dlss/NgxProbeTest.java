@@ -33,7 +33,7 @@ class NgxProbeTest {
         String folder = System.getProperty("chimera.dlss.dir", "");
         assumeTrue(!folder.isEmpty(), "DLSS runs with -Pchimera.dlss.dir=<folder holding nvngx_dlss.dll>");
         NgxCore core = NgxCore.load();
-        assumeTrue(!Ngx.renderDocLayer(),"NGX fails under RenderDoc's Vulkan layer");
+        assumeTrue(!Ngx.renderDocLayer(), "NGX fails under RenderDoc's Vulkan layer");
         Ngx.Setup setup = new Ngx.Setup("test", data, List.of(Path.of(folder)));
         List<String> instanceExtensions = Ngx.instanceExtensions(core, setup);
         List<String> deviceExtensions = new ArrayList<>();

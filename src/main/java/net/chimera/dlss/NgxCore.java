@@ -11,6 +11,8 @@ import java.nio.IntBuffer;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 
 import static org.lwjgl.system.APIUtil.apiCreateLibrary;
 import static org.lwjgl.system.MemoryUtil.NULL;
@@ -34,7 +36,7 @@ public final class NgxCore {
 
     private static final long HKEY_LOCAL_MACHINE = 0xFFFFFFFF80000002L;
     private static final int RRF_RT_REG_SZ = 0x2;
-    /** Where NVIDIA's own loader looks, in its order: the driver store first, the legacy key last. */
+    /** The keys NVIDIA's loader reads, in its order, after its driver-store query (D3DKMT), which Chimera lacks. */
     private static final List<String[]> CORE_PATH_KEYS = List.of(
             new String[] {"System\\CurrentControlSet\\Services\\nvlddmkm\\Parameters\\NGXCore", "NGXPath"},
             new String[] {"System\\CurrentControlSet\\Services\\nvlddmkm\\NGXCore", "NGXPath"},
@@ -47,13 +49,13 @@ public final class NgxCore {
             ffi_type_pointer, ffi_type_pointer);
     private static final NativeCall DEVICE_EXTENSIONS = NativeCall.returningInt(ffi_type_pointer, ffi_type_pointer,
             ffi_type_pointer, ffi_type_pointer, ffi_type_pointer);
-    private static final NativeCall REQUIREMENTS = NativeCall.returningInt(ffi_type_pointer, ffi_type_pointer,
+    private static final NativeCall REQUIRED_EXTENSIONS = NativeCall.returningInt(ffi_type_pointer, ffi_type_pointer,
             ffi_type_pointer, ffi_type_pointer);
     private static final NativeCall INIT = NativeCall.returningInt(ffi_type_pointer, ffi_type_sint32,
             ffi_type_pointer, ffi_type_pointer, ffi_type_pointer, ffi_type_pointer, ffi_type_pointer,
             ffi_type_pointer, ffi_type_pointer, ffi_type_sint32, ffi_type_pointer);
     private static final NativeCall SHUTDOWN = NativeCall.returningInt(ffi_type_pointer, ffi_type_pointer);
-    private static final NativeCall CREATE_FEATURE =NativeCall.returningInt(ffi_type_pointer, ffi_type_pointer,
+    private static final NativeCall CREATE_FEATURE = NativeCall.returningInt(ffi_type_pointer, ffi_type_pointer,
             ffi_type_sint32, ffi_type_pointer, ffi_type_pointer);
     private static final NativeCall EVALUATE_FEATURE = NativeCall.returningInt(ffi_type_pointer, ffi_type_pointer,
             ffi_type_pointer, ffi_type_pointer);
@@ -68,6 +70,7 @@ public final class NgxCore {
 
     public final Path path;
     private final SharedLibrary library;
+    private final Map<String, Long> functions = new ConcurrentHashMap<>();
 
     private NgxCore(Path path, SharedLibrary library) {
         this.path = path;
@@ -115,7 +118,12 @@ public final class NgxCore {
         }
     }
 
+    /** An export's address, looked up once, since evaluation runs every frame. */
     long function(String name) {
+        return functions.computeIfAbsent(name, this::lookUp);
+    }
+
+    private long lookUp(String name) {
         long function = library.getFunctionAddress(name);
         if (function == NULL) throw new IllegalStateException(path + " lacks " + name);
         return function;
@@ -128,18 +136,13 @@ public final class NgxCore {
 
     /** The legacy query, whose lists are C strings. */
     int requiredExtensions(long instanceCount, long instanceNames, long deviceCount, long deviceNames) {
-        return REQUIREMENTS.call(function("NVSDK_NGX_VULKAN_RequiredExtensions"), instanceCount, instanceNames,
+        return REQUIRED_EXTENSIONS.call(function("NVSDK_NGX_VULKAN_RequiredExtensions"), instanceCount, instanceNames,
                 deviceCount, deviceNames);
     }
 
     int deviceExtensions(long instance, long physical, long discovery, long count, long properties) {
         return DEVICE_EXTENSIONS.call(function("NVSDK_NGX_VULKAN_GetFeatureDeviceExtensionRequirements"),
                 instance, physical, discovery, count, properties);
-    }
-
-    int requirements(long instance, long physical, long discovery, long requirement) {
-        return REQUIREMENTS.call(function("NVSDK_NGX_VULKAN_GetFeatureRequirements"), instance, physical,
-                discovery, requirement);
     }
 
     int init(long projectId, long engineVersion, long dataPath, long instance, long physical, long device,

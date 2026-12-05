@@ -14,6 +14,8 @@ import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.ModContainer;
 import net.neoforged.fml.common.Mod;
+import net.neoforged.fml.loading.LoadingModList;
+import net.neoforged.fml.loading.moddiscovery.ModFileInfo;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.client.event.CustomizeGuiOverlayEvent;
 import net.neoforged.neoforge.client.event.RegisterClientCommandsEvent;
@@ -27,7 +29,7 @@ import org.slf4j.LoggerFactory;
 public final class ChimeraMod {
     public static final String MOD_ID = "chimera";
     public static final Logger LOGGER = LoggerFactory.getLogger(MOD_ID);
-    private static String version = "dev";
+    private static String version;
 
     public ChimeraMod(IEventBus modBus, ModContainer container) {
         version = container.getModInfo().getVersion().toString();
@@ -50,8 +52,18 @@ public final class ChimeraMod {
         container.registerExtensionPoint(IConfigScreenFactory.class, (mod, parent) -> new ShaderPackScreen(parent));
     }
 
-    /** The mod version; "dev" until NeoForge constructs the mod. */
+    /** The mod version, known before NeoForge constructs the mod, which is after Vulkan and the first pack load. */
     public static String version() {
+        if (version == null) version = loadingVersion();
         return version;
+    }
+
+    /** The version in the mod's metadata, from NeoForge's loading mod list; "dev" outside NeoForge. */
+    private static String loadingVersion() {
+        LoadingModList mods = LoadingModList.get();
+        ModFileInfo file = mods == null ? null : mods.getModFileById(MOD_ID);
+        if (file == null) return "dev";
+        return file.getMods().stream().filter(mod -> mod.getModId().equals(MOD_ID)).findFirst()
+                .map(mod -> mod.getVersion().toString()).orElse("dev");
     }
 }

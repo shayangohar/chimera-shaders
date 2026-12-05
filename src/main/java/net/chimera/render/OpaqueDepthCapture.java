@@ -93,8 +93,7 @@ final class OpaqueDepthCapture {
         }
         try (MemoryStack stack = MemoryStack.stackPush()) {
             Renderer.getInstance().beginRendering(pass.targets.hdrAuxRenderPass, pass.targets.hdrFramebuffer);
-            Renderer.setViewport(0, 0, pass.targets.hdrFramebuffer.getWidth(),
-                    pass.targets.hdrFramebuffer.getHeight(), stack);
+            WorldViewportScale.setFullViewport(pass.targets.hdrFramebuffer, stack);
             VK10.vkCmdSetScissor(commandBuffer, 0, pass.targets.hdrFramebuffer.scissor(stack));
         }
         this.hdrDepthReadable = false;

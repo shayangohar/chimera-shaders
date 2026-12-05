@@ -252,6 +252,13 @@ final class MainPassTargets {
         return new PackRenderSize(swapChain.getWidth(), swapChain.getHeight());
     }
 
+    /** Whether {@code framebuffer} is the world target, rendering smaller than the output. */
+    boolean rendersBelowOutput(Framebuffer framebuffer) {
+        Framebuffer output = this.compositeFramebuffer;
+        return framebuffer != null && framebuffer == this.hdrFramebuffer && output != null
+                && (framebuffer.getWidth() != output.getWidth() || framebuffer.getHeight() != output.getHeight());
+    }
+
     /**
      * A framebuffer as Reforged's builder makes one, with transfer usage on its colour image, which the post
      * chain and screenshots copy.

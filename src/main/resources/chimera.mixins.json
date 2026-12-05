@@ -81,7 +81,7 @@
     "ChimeraTextureManagerAccessor",
     "ChimeraSamplerManagerAccessor",
     "ChimeraOptionsCloudsMixin",
-    "ChimeraRasterOrientationMixin",
+    "ChimeraViewportStateMixin",
     "ChimeraPipelineFrontFaceMixin",
     "ChimeraPipelineStateAccessor",
     "ChimeraProjectionFarMixin",

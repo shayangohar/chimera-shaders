@@ -85,8 +85,11 @@ public final class ChimeraMainPass implements MainPass {
         if (boundFramebuffer == null) {
             boundFramebuffer = this.currentFramebuffer;
         }
-        int viewportWidth = boundFramebuffer == null ? 0 : boundFramebuffer.getWidth();
-        int viewportHeight = boundFramebuffer == null ? 0 : boundFramebuffer.getHeight();
+        // viewports on the world target are in window pixels while it renders smaller (WorldViewportScale)
+        Framebuffer viewportUnits = this.targets.rendersBelowOutput(boundFramebuffer)
+                ? this.targets.compositeFramebuffer : boundFramebuffer;
+        int viewportWidth = viewportUnits == null ? 0 : viewportUnits.getWidth();
+        int viewportHeight = viewportUnits == null ? 0 : viewportUnits.getHeight();
         return new PackRenderState(HostPipelineState.capture(), viewportWidth, viewportHeight);
     }
 
@@ -283,8 +286,7 @@ public final class ChimeraMainPass implements MainPass {
             VulkanImage hdrColor = this.targets.hdrFramebuffer.getColorAttachment();
             trace("openHdr", "hdrColor", hdrColor, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
             Renderer.getInstance().beginRendering(this.targets.worldOpenPass(), this.targets.hdrFramebuffer);
-            Renderer.setViewport(0, 0, this.targets.hdrFramebuffer.getWidth(), this.targets.hdrFramebuffer.getHeight(),
-                    stack);
+            WorldViewportScale.setFullViewport(this.targets.hdrFramebuffer, stack);
             VK10.vkCmdSetScissor(commandBuffer, 0, this.targets.hdrFramebuffer.scissor(stack));
             clearWorldTarget(fogColor);
             this.levelPhase = true;

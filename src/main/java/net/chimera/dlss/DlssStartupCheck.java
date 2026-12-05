@@ -7,7 +7,6 @@ import net.chimera.render.ChimeraRenderer;
 import net.neoforged.fml.loading.FMLPaths;
 import net.vulkanmod.vulkan.Vulkan;
 import org.lwjgl.system.MemoryStack;
-import org.lwjgl.vulkan.VkCommandBuffer;
 import org.lwjgl.vulkan.VkExtensionProperties;
 import org.lwjgl.vulkan.VkExtent2D;
 import org.lwjgl.vulkan.VkPhysicalDevice;
@@ -18,7 +17,6 @@ import java.io.IOException;
 import java.nio.IntBuffer;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.Arrays;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -32,18 +30,6 @@ import static org.lwjgl.vulkan.VK10.vkEnumerateInstanceExtensionProperties;
 public final class DlssStartupCheck {
     private static final Logger LOGGER = LoggerFactory.getLogger("chimera");
     private static final boolean ENABLED = ChimeraRenderer.debugFlag("chimera.dlssCheck");
-
-    private static final DlssSelfTest.Commands IMMEDIATE = new DlssSelfTest.Commands() {
-        @Override
-        public VkCommandBuffer begin() {
-            return Vulkan.beginImmediateCmd();
-        }
-
-        @Override
-        public void submitAndWait() {
-            Vulkan.endImmediateCmd();
-        }
-    };
 
     private static NgxCore core;
     private static Ngx.Setup setup;
@@ -84,7 +70,7 @@ public final class DlssStartupCheck {
         }
     }
 
-    /** NGX on VulkanMod's device: DLSS support, render sizes for the window, one self-test upscale, shutdown. */
+    /** NGX on VulkanMod's device: DLSS support and render sizes for the window, then shutdown. */
     public static void run() {
         if (core == null) return;
         VkExtent2D extent = Vulkan.getSwapChain().getExtent();
@@ -98,9 +84,6 @@ public final class DlssStartupCheck {
                 LOGGER.info("[chimera] dlss: {} for {}x{} renders {}", quality, width, height,
                         ngx.renderSize(width, height, quality));
             }
-            float[] centre = DlssSelfTest.run(ngx, IMMEDIATE, width, height, Ngx.Quality.PERFORMANCE);
-            LOGGER.info("[chimera] dlss: self-test centre {}, expected {}", Arrays.toString(centre),
-                    Arrays.toString(DlssSelfTest.COLOUR));
         } catch (RuntimeException failure) {
             LOGGER.error("[chimera] dlss: check failed", failure);
         }

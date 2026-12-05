@@ -34,14 +34,19 @@ public final class DlssFeature implements AutoCloseable {
     private final NgxParameters parameters;
     private final int renderWidth;
     private final int renderHeight;
+    private final int displayWidth;
+    private final int displayHeight;
     private long handle;
 
-    private DlssFeature(Ngx ngx, NgxParameters parameters, long handle, int renderWidth, int renderHeight) {
+    private DlssFeature(Ngx ngx, NgxParameters parameters, long handle, int renderWidth, int renderHeight,
+            int displayWidth, int displayHeight) {
         this.ngx = ngx;
         this.parameters = parameters;
         this.handle = handle;
         this.renderWidth = renderWidth;
         this.renderHeight = renderHeight;
+        this.displayWidth = displayWidth;
+        this.displayHeight = displayHeight;
     }
 
     /** Records DLSS's creation into {@code command}, which must be submitted before the first evaluate. */
@@ -67,8 +72,15 @@ public final class DlssFeature implements AutoCloseable {
                 ngx.core.destroyParameters(parameters.address());
                 Ngx.check("DLSS creation", result);
             }
-            return new DlssFeature(ngx, parameters, feature.get(0), renderWidth, renderHeight);
+            return new DlssFeature(ngx, parameters, feature.get(0), renderWidth, renderHeight, displayWidth,
+                    displayHeight);
         }
+    }
+
+    /** Whether this instance upscales {@code renderWidth} x {@code renderHeight} to the display size given. */
+    public boolean fits(int renderWidth, int renderHeight, int displayWidth, int displayHeight) {
+        return handle != NULL && renderWidth == this.renderWidth && renderHeight == this.renderHeight
+                && displayWidth == this.displayWidth && displayHeight == this.displayHeight;
     }
 
     /**

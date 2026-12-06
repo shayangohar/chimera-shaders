@@ -86,6 +86,21 @@ public final class PackUniformProvider {
         INSTANCE.updateFrame(camera, partialTick, modelView, projection);
     }
 
+    /** DLSS's jitter for the world's draws this frame, in clip units. */
+    public static void setClipJitter(float x, float y) {
+        INSTANCE.frameState.setClipJitter(x, y);
+    }
+
+    /** Counts the restarts of the camera's history, at a resize, a level change or a reload; DLSS's follows. */
+    public static int cameraHistoryEpoch() {
+        return INSTANCE.frameState.historyEpoch();
+    }
+
+    /** How far the camera moved since last frame, in blocks. */
+    public static double cameraStep() {
+        return INSTANCE.frameState.cameraStep();
+    }
+
     /** Shared with the shadow matrix builder. */
     public static Vector3f currentSunLightVector() {
         return INSTANCE.frameState.sunLightVector();

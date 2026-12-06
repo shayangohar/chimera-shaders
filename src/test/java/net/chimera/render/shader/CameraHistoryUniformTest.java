@@ -10,7 +10,7 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 
-/** The camera values DLSS's motion pass reads by name, served for this frame and the last. */
+/** The camera values DLSS reads, served for this frame and the last, and the jitter it hands the world. */
 final class CameraHistoryUniformTest {
     @Test
     void matricesServeThisFrameAndTheLast() {
@@ -36,6 +36,32 @@ final class CameraHistoryUniformTest {
         assertFloats(state, "cameraPositionFract", 0.25F, 0.5F, 0.0F);
         assertInts(state, "previousCameraPositionInt", 1_000_000, 64, -13);
         assertFloats(state, "previousCameraPositionFract", 0.75F, 0.25F, 0.5F);
+        assertEquals(Math.sqrt(0.5 * 0.5 + 0.25 * 0.25 + 0.5 * 0.5), state.cameraStep(), 1e-9);
+    }
+
+    /** DLSS restarts its history with the camera's: at the first frame and after a resize, not in between. */
+    @Test
+    void theHistoryEpochCountsRestarts() {
+        Matrix4f view = new Matrix4f();
+        Matrix4f projection = new Matrix4f().perspective(1.2F, 16.0F / 9.0F, 0.05F, 512.0F);
+        PackFrameState state = new PackFrameState();
+        state.updateViewport(1280, 720);
+        state.rotateViewForTest(view, projection);
+        int first = state.historyEpoch();
+        state.rotateViewForTest(view, projection);
+        assertEquals(first, state.historyEpoch(), "a steady frame keeps the history");
+        state.updateViewport(1920, 1080);
+        state.rotateViewForTest(view, projection);
+        assertEquals(first + 1, state.historyEpoch(), "a resize restarts it");
+    }
+
+    @Test
+    void theJitterIsServed() {
+        PackFrameState state = new PackFrameState();
+        state.setClipJitter(0.001F, -0.002F);
+        MappedBuffer served = served(state, UniformRegistry.CLIP_JITTER, "vec2", 8);
+        assertEquals(0.001F, served.getFloat(0));
+        assertEquals(-0.002F, served.getFloat(4));
     }
 
     /** Matrices are served column by column, as std140 lays them out. */

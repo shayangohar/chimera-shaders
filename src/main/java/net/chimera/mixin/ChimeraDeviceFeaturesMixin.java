@@ -47,6 +47,9 @@ public abstract class ChimeraDeviceFeaturesMixin {
     /** The features the device is created with, VulkanMod's among them. */
     @Unique
     private static final Set<String> chimera$features = new TreeSet<>();
+    /** Whether the device offers bufferDeviceAddress, which NGX uses once its extensions are on. */
+    @Unique
+    private static boolean chimera$offersBufferDeviceAddress;
 
     @ModifyArg(
             method = "createLogicalDevice",
@@ -76,6 +79,7 @@ public abstract class ChimeraDeviceFeaturesMixin {
                     .forEach(feature -> chimera$offered.add(feature.name()));
             ChimeraDevice.VULKAN12_FEATURES.stream().filter(feature -> feature.read().test(vulkan12))
                     .forEach(feature -> chimera$offered.add(feature.name()));
+            chimera$offersBufferDeviceAddress = vulkan12.bufferDeviceAddress();
         }
         for (ChimeraDevice.Feature<VkPhysicalDeviceFeatures> feature : ChimeraDevice.CORE_FEATURES) {
             if (feature.read().test(available)) feature.write().accept(enabled, true);
@@ -134,8 +138,8 @@ public abstract class ChimeraDeviceFeaturesMixin {
     }
 
     /**
-     * Chains the offered Vulkan 1.2 features and dynamic rendering after the host's own structs. New structs
-     * live on the caller's stack frame, which outlasts vkCreateDevice.
+     * Chains the offered Vulkan 1.2 features, buffer device address for NGX, and dynamic rendering after the
+     * host's own structs. New structs live on the caller's stack frame, which outlasts vkCreateDevice.
      */
     @ModifyArg(
             method = "createLogicalDevice",
@@ -147,7 +151,8 @@ public abstract class ChimeraDeviceFeaturesMixin {
             require = 1
     )
     private static VkDeviceCreateInfo chimera$chainPackFeatures(VkDeviceCreateInfo info) {
-        DeviceFeatureChain.apply(info, MemoryStack.stackGet(), chimera$offered, ChimeraDevice.dynamicRendering());
+        DeviceFeatureChain.apply(info, MemoryStack.stackGet(), chimera$offered, ChimeraDevice.dynamicRendering(),
+                Dlss.deviceReady() && chimera$offersBufferDeviceAddress);
         return info;
     }
 

@@ -26,20 +26,21 @@ public final class DeviceFeatureChain {
     private DeviceFeatureChain() {}
 
     /**
-     * Enables the ChimeraDevice.VULKAN12_FEATURES named in {@code offered} and, when {@code dynamicRendering},
-     * the dynamic rendering feature on {@code info}'s chain. New structs are allocated on {@code stack}, whose
-     * frame must outlast vkCreateDevice.
+     * Enables the ChimeraDevice.VULKAN12_FEATURES named in {@code offered}, {@code bufferDeviceAddress} when set
+     * (NGX's), and, when {@code dynamicRendering}, the dynamic rendering feature on {@code info}'s chain. New
+     * structs are allocated on {@code stack}, whose frame must outlast vkCreateDevice.
      */
     public static void apply(VkDeviceCreateInfo info, MemoryStack stack, Collection<String> offered,
-                             boolean dynamicRendering) {
+                             boolean dynamicRendering, boolean bufferDeviceAddress) {
         List<ChimeraDevice.Feature<VkPhysicalDeviceVulkan12Features>> vulkan12 = ChimeraDevice.VULKAN12_FEATURES
                 .stream().filter(feature -> offered.contains(feature.name())).toList();
-        if (!vulkan12.isEmpty()) {
+        if (!vulkan12.isEmpty() || bufferDeviceAddress) {
             long chained = find(info.pNext(), VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES);
             VkPhysicalDeviceVulkan12Features features = chained != NULL
                     ? VkPhysicalDeviceVulkan12Features.create(chained)
                     : VkPhysicalDeviceVulkan12Features.calloc(stack).sType$Default();
             vulkan12.forEach(feature -> feature.write().accept(features, true));
+            if (bufferDeviceAddress) features.bufferDeviceAddress(true);
             if (chained == NULL) info.pNext(features);
         }
         if (dynamicRendering) enableDynamicRendering(info, stack);

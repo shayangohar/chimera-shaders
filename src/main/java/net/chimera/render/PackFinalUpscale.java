@@ -29,7 +29,7 @@ final class PackFinalUpscale {
     private VulkanImage motion;
     private VulkanImage output;
     private CameraMotion cameraMotion;
-    /** Whether the camera motion pass was built, or failed to, since the last clean-up. */
+    /** Whether the camera motion pass was built, or failed to, this session. */
     private boolean cameraMotionBuilt;
 
     PackFinalUpscale(ChimeraMainPass pass) {
@@ -133,15 +133,20 @@ final class PackFinalUpscale {
                 VK_IMAGE_ASPECT_COLOR_BIT);
     }
 
-    /** Releases DLSS, the images and the motion pass once no frame uses them; the next upscale remakes them. */
+    /** Releases DLSS and frees the images once no frame uses them; the next upscale remakes them. */
     void cleanUp() {
         releaseFeature();
-        if (this.cameraMotion != null) this.cameraMotion.close();
-        this.cameraMotion = null;
-        this.cameraMotionBuilt = false;
         if (this.output != null) this.output.free();
         if (this.motion != null) this.motion.free();
         this.output = null;
         this.motion = null;
+    }
+
+    /** Also retires the motion pass, which outlives resizes and pack reloads; for the final teardown. */
+    void close() {
+        cleanUp();
+        if (this.cameraMotion != null) this.cameraMotion.close();
+        this.cameraMotion = null;
+        this.cameraMotionBuilt = false;
     }
 }

@@ -37,6 +37,7 @@ import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.LongConsumer;
+import java.util.function.Predicate;
 
 /**
  * Compiles every program a pack plan would install, as the runtime prepares and compiles it, so a converter
@@ -87,11 +88,7 @@ final class PackCompileTest {
                 failures.add(program.name() + " report/plan admission disagreement: "
                         + analysis.report().program(program.name()).deviations());
             }
-            if (!analysis.plan().shouldAttempt(program.name()) || program.convertedFragment() == null
-                    || program.interfacePlan() == null) {
-                continue;
-            }
-            if (compiler.compiles(program)) compiled++;
+            if (compilable(analysis.plan(), program) && compiler.compiles(program)) compiled++;
         }
         // PackPlanBuilder.planningFailed and ProgramReportRules.reportRow catch one program's Chimera defect so
         // the pack still loads; count each one here as a failure so it stays visible
@@ -108,6 +105,21 @@ final class PackCompileTest {
         List<String> passComputes = new ArrayList<>();
         compiled += compilePassComputes(pack, shadersDir, analysis.plan(), failures, passComputes, snapshot);
         return new Result(compiled, List.copyOf(failures), List.copyOf(passComputes));
+    }
+
+    /** Compiles the active programs {@code selected} names, without the pack-wide checks; returns the failures. */
+    static List<String> compilePrograms(Path pack, PackProbe.Analysis analysis, Predicate<String> selected) {
+        List<String> failures = new ArrayList<>();
+        var compiler = new ProgramCompiler(pack, analysis.plan().advancedResources(), failures, null);
+        for (PackProgramPlan program : analysis.plan().activePrograms()) {
+            if (selected.test(program.name()) && compilable(analysis.plan(), program)) compiler.compiles(program);
+        }
+        return failures;
+    }
+
+    private static boolean compilable(PackPlan plan, PackProgramPlan program) {
+        return plan.shouldAttempt(program.name()) && program.convertedFragment() != null
+                && program.interfacePlan() != null;
     }
 
     /** Translates and compiles every pass compute the plan runs, checking its value block; returns the count. */

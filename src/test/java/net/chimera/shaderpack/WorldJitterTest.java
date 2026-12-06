@@ -10,7 +10,10 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.stream.Collectors;
@@ -169,7 +172,8 @@ final class WorldJitterTest {
 
     /**
      * A corpus pack planned again with the jitter: the same programs run, each world program's path to the
-     * rasterizer shifts once, in its last stage, and no other program shifts. Returns the world paths checked.
+     * rasterizer shifts once, in its last stage, and every other program converts as without it. Returns the
+     * world paths checked.
      */
     static int checkPack(Path pack, PackProbe.Analysis plain, PackProbe.Analysis jittered, List<String> failures) {
         String key = pack.getFileName().toString();
@@ -178,20 +182,23 @@ final class WorldJitterTest {
         if (!runs.equals(runsJittered)) {
             failures.add(key + ": the jitter changes which programs run: " + runs + " -> " + runsJittered);
         }
+        Map<String, List<String>> unshifted = new HashMap<>();
+        plain.plan().programs().forEach(plan -> unshifted.putIfAbsent(plan.name(), converted(plan)));
         int paths = 0;
         for (PackProgramPlan plan : jittered.plan().programs()) {
             if (!plan.executable() || plan.convertedVertex() == null) continue;
+            if (!WorldJitter.jitters(FamilyAdapterRegistry.stageFor(plan.name()))) {
+                if (!converted(plan).equals(unshifted.get(plan.name()))) {
+                    failures.add(key + " " + plan.name() + ": converts differently with the jitter");
+                }
+                continue;
+            }
             List<String> chain = new ArrayList<>();
             for (String source : new String[] {plan.convertedVertex(), plan.convertedTessControl(),
                     plan.convertedTessEvaluation(), plan.convertedGeometry()}) {
                 if (source != null) chain.add(source);
             }
             int total = chain.stream().mapToInt(WorldJitter::count).sum();
-            boolean world = WorldJitter.jitters(FamilyAdapterRegistry.stageFor(plan.name()));
-            if (!world) {
-                if (total != 0) failures.add(key + " " + plan.name() + ": shifts " + total + " times");
-                continue;
-            }
             paths++;
             if (total != 1) {
                 failures.add(key + " " + plan.name() + ": shifts " + total + " times");
@@ -202,14 +209,19 @@ final class WorldJitterTest {
         return paths;
     }
 
+    private static List<String> converted(PackProgramPlan plan) {
+        return Arrays.asList(plan.convertedVertex(), plan.convertedTessControl(), plan.convertedTessEvaluation(),
+                plan.convertedGeometry(), plan.convertedFragment());
+    }
+
     private static Set<String> executable(PackProbe.Analysis analysis) {
         return analysis.plan().programs().stream().filter(PackProgramPlan::executable).map(PackProgramPlan::name)
                 .collect(Collectors.toCollection(TreeSet::new));
     }
 
     /**
-     * Plans and compiles a corpus pack as a DLSS session loads it, against its {@code plain} analysis; returns the
-     * world paths checked.
+     * Plans a corpus pack as a DLSS session loads it, against its {@code plain} analysis, and compiles its world
+     * programs, the only ones the jitter changes; returns the world paths checked.
      */
     static int checkCorpusPack(Path pack, PackProbe.Analysis plain, List<String> failures) throws Exception {
         WorldJitter.setEnabled(true);
@@ -220,8 +232,9 @@ final class WorldJitterTest {
                 return 0;
             }
             int paths = checkPack(pack, plain, jittered, failures);
-            PackCompileTest.Result compiled = PackCompileTest.run(pack, jittered);
-            compiled.failures().forEach(failure -> failures.add(pack.getFileName() + " with the jitter " + failure));
+            PackCompileTest.compilePrograms(pack, jittered,
+                            name -> WorldJitter.jitters(FamilyAdapterRegistry.stageFor(name)))
+                    .forEach(failure -> failures.add(pack.getFileName() + " with the jitter " + failure));
             return paths;
         } finally {
             WorldJitter.setEnabled(false);

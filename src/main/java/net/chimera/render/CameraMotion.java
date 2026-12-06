@@ -1,0 +1,118 @@
+// SPDX-License-Identifier: LGPL-3.0-only
+
+package net.chimera.render;
+
+import net.chimera.shaderpack.ComputeValueBlock;
+import net.vulkanmod.vulkan.texture.VulkanImage;
+import org.lwjgl.system.MemoryStack;
+import org.lwjgl.vulkan.VkCommandBuffer;
+
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+
+import static org.lwjgl.vulkan.VK10.VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+import static org.lwjgl.vulkan.VK10.VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
+import static org.lwjgl.vulkan.VK10.VK_IMAGE_LAYOUT_GENERAL;
+import static org.lwjgl.vulkan.VK10.VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+import static org.lwjgl.vulkan.VK10.vkCmdDispatch;
+
+/**
+ * DLSS's motion vectors from the camera alone: each pixel's point, rebuilt from depth with this frame's matrices
+ * and seen by last frame's camera, as previous minus current position in render pixels and the image's own rows.
+ * Things that move by themselves get the camera's motion only.
+ */
+final class CameraMotion implements AutoCloseable {
+    /** The pack hand, which moves with the camera, ends here: ChimeraHandRenderer scales its depth by 0.125. */
+    static final float HAND_DEPTH = 0.5625F;
+    static final int GROUP_SIZE = 8;
+    static final List<ComputeValueBlock.Value> VALUES = ComputeValueBlock.layout(values());
+    static final String SOURCE = String.format(Locale.ROOT, """
+            #version 450
+            layout(local_size_x = %d, local_size_y = %d) in;
+
+            layout(binding = 0) uniform sampler2D worldDepth;
+            layout(binding = 1, rg16f) uniform writeonly image2D motion;
+            %s
+            const float HAND_DEPTH = %s;
+
+            void main() {
+                ivec2 texel = ivec2(gl_GlobalInvocationID.xy);
+                ivec2 size = imageSize(motion);
+                if (any(greaterThanEqual(texel, size))) return;
+                float depth = texelFetch(worldDepth, texel, 0).r;
+                vec2 moved = vec2(0.0);
+                if (depth >= HAND_DEPTH) {
+                    vec2 current = (vec2(texel) + 0.5) / vec2(size);
+                    vec4 view = gbufferProjectionInverse * vec4(vec3(current, depth) * 2.0 - 1.0, 1.0);
+                    vec3 player = (gbufferModelViewInverse * vec4(view.xyz / view.w, 1.0)).xyz;
+                    // the sky is out of reach, so it only turns with the camera
+                    if (depth < 1.0) {
+                        player += vec3(cameraPositionInt - previousCameraPositionInt)
+                                + (cameraPositionFract - previousCameraPositionFract);
+                    }
+                    vec4 clip = gbufferPreviousProjection * (gbufferPreviousModelView * vec4(player, 1.0));
+                    // a point behind last frame's camera came from nowhere on screen
+                    if (clip.w > 0.0) moved = (clip.xy / clip.w * 0.5 + 0.5 - current) * vec2(size);
+                }
+                imageStore(motion, texel, vec4(moved, 0.0, 0.0));
+            }
+            """, GROUP_SIZE, GROUP_SIZE, ComputeValueBlock.declaration("ChimeraCameraMotionValues", VALUES, 2),
+            HAND_DEPTH);
+
+    private final ComputeKernel kernel;
+    private final long sampler = ChimeraSamplers.flat(false, true);
+
+    private CameraMotion(ComputeKernel kernel) {
+        this.kernel = kernel;
+    }
+
+    /** The pass, or null, with the reason logged, when its kernel doesn't build. */
+    static CameraMotion create() {
+        ComputeKernel kernel = ComputeKernel.create("chimera_camera_motion.csh", SOURCE,
+                new int[] {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE},
+                ComputeValueBlock.bufferSize(VALUES));
+        return kernel == null ? null : new CameraMotion(kernel);
+    }
+
+    /** The camera's values in the kernel's block, in its order. */
+    private static Map<String, String> values() {
+        Map<String, String> values = new LinkedHashMap<>();
+        values.put("gbufferProjectionInverse", "mat4");
+        values.put("gbufferModelViewInverse", "mat4");
+        values.put("gbufferPreviousModelView", "mat4");
+        values.put("gbufferPreviousProjection", "mat4");
+        // whole blocks and fractions apart, so the move stays exact far from the origin
+        values.put("cameraPositionInt", "ivec3");
+        values.put("cameraPositionFract", "vec3");
+        values.put("previousCameraPositionInt", "ivec3");
+        values.put("previousCameraPositionFract", "vec3");
+        return values;
+    }
+
+    /**
+     * Writes the motion for sampled {@code depth} into {@code motion}, a storage image of the same size, which ends
+     * sampled; call outside any render pass.
+     */
+    void record(MemoryStack stack, VkCommandBuffer command, VulkanImage depth, VulkanImage motion) {
+        motion.transitionImageLayout(stack, command, VK_IMAGE_LAYOUT_GENERAL);
+        ComputeKernel.FrameSlot frame = kernel.currentFrame();
+        kernel.writeImage(frame, 0, depth.getSampledImageView(), sampler, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+        kernel.writeImage(frame, 1, motion.getImageView(), 0L, VK_IMAGE_LAYOUT_GENERAL);
+        PackVulkanBarriers.beforeCompute(command, stack);
+        kernel.bind(command, stack, frame, VALUES);
+        vkCmdDispatch(command, groups(motion.width), groups(motion.height), 1);
+        PackVulkanBarriers.afterCompute(command, stack);
+        motion.transitionImageLayout(stack, command, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+    }
+
+    static int groups(int pixels) {
+        return (pixels + GROUP_SIZE - 1) / GROUP_SIZE;
+    }
+
+    @Override
+    public void close() {
+        kernel.close();
+    }
+}

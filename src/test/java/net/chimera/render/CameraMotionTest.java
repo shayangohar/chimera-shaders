@@ -1,0 +1,228 @@
+// SPDX-License-Identifier: LGPL-3.0-only
+
+package net.chimera.render;
+
+import net.chimera.render.shader.GlslCompiler;
+import net.chimera.shaderpack.ComputeValueBlock;
+import net.chimera.testing.GpuCompute;
+import net.chimera.testing.GpuImage;
+import net.chimera.testing.HeadlessVulkan;
+import net.chimera.testing.HostBuffer;
+import org.joml.Matrix4d;
+import org.joml.Matrix4f;
+import org.joml.Vector4d;
+import org.junit.jupiter.api.Test;
+import org.lwjgl.system.MemoryStack;
+import org.lwjgl.system.MemoryUtil;
+import org.lwjgl.util.shaderc.Shaderc;
+import org.lwjgl.vulkan.VkCommandBuffer;
+
+import java.nio.ByteBuffer;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.lwjgl.vulkan.VK10.*;
+
+/** The camera motion kernel on a GPU, against the same formula in doubles, and the signs DLSS reads. */
+final class CameraMotionTest {
+    private static final int WIDTH = 40;
+    private static final int HEIGHT = 24;
+    /** The top rows, in GL row order, hold sky. */
+    private static final int SKY_ROWS = 4;
+    /** The bottom-left corner holds the pack hand. */
+    private static final int HAND_SIZE = 6;
+
+    /** A camera as the frame state serves it: matrices and a position in the world. */
+    private record Camera(Matrix4d projection, Matrix4d modelView, double x, double y, double z) {
+        static Camera of(double fovDegrees, double yawDegrees, double pitchDegrees, double x, double y, double z) {
+            Matrix4d projection = new Matrix4d().perspective(Math.toRadians(fovDegrees), WIDTH / (double) HEIGHT,
+                    0.05, 512.0);
+            Matrix4d modelView = new Matrix4d().rotateX(Math.toRadians(pitchDegrees))
+                    .rotateY(Math.toRadians(yawDegrees));
+            // the GPU reads float matrices, so the reference starts from the same values
+            return new Camera(new Matrix4d(new Matrix4f(projection)), new Matrix4d(new Matrix4f(modelView)), x, y,
+                    z);
+        }
+    }
+
+    @Test
+    void theKernelCompiles() {
+        MemoryUtil.memFree(GlslCompiler.compile("chimera_camera_motion.csh", CameraMotion.SOURCE,
+                Shaderc.shaderc_glsl_compute_shader, options -> {}));
+    }
+
+    @Test
+    void motionMatchesTheFormulaAndPointsBack() {
+        HeadlessVulkan.assumeEnabled();
+        Camera start = Camera.of(70, 30, -10, 1_000_000.95, 64.25, -2_000_000.1);
+        float[] depth = depths(start.projection());
+        try (Gpu gpu = new Gpu()) {
+            // turning, a wider view, and a step over a block edge far from the origin
+            Camera moved = Camera.of(72, 35, -9.5, 1_000_001.25, 64.37, -2_000_000.35);
+            float[] motion = gpu.run(depth, moved, start);
+            int checked = 0;
+            for (int y = 0; y < HEIGHT; y++) {
+                for (int x = 0; x < WIDTH; x++) {
+                    double[] expected = expected(x, y, depth[y * WIDTH + x], moved, start);
+                    for (int axis = 0; axis < 2; axis++) {
+                        float actual = motion[(y * WIDTH + x) * 2 + axis];
+                        assertEquals(expected[axis], actual, 0.02 + 0.002 * Math.abs(expected[axis]),
+                                "texel " + x + "," + y + " axis " + axis);
+                    }
+                    if (Math.abs(expected[0]) > 0.5) checked++;
+                }
+            }
+            assertTrue(checked > WIDTH * HEIGHT / 2, "most texels move: " + checked);
+
+            float[] still = gpu.run(depth, start, start);
+            for (float value : still) assertEquals(0.0F, value, 1e-3F, "a still camera moves nothing");
+
+            // stepping right and up: what the centre shows now sat right of and above it last frame
+            Camera level = Camera.of(70, 0, 0, 10.5, 70.0, 10.5);
+            Camera stepped = Camera.of(70, 0, 0, 12.5, 72.0, 10.5);
+            float[] step = gpu.run(depths(level.projection()), stepped, level);
+            int centre = (HEIGHT / 2 * WIDTH + WIDTH / 2) * 2;
+            assertTrue(step[centre] > 0.1F, "x points to last frame's position: " + step[centre]);
+            assertTrue(step[centre + 1] > 0.1F, "y counts GL rows up: " + step[centre + 1]);
+            int sky = ((HEIGHT - 1) * WIDTH + WIDTH / 2) * 2;
+            assertEquals(0.0F, step[sky], 1e-3F, "the sky ignores a step");
+            assertEquals(0.0F, step[sky + 1], 1e-3F, "the sky ignores a step");
+            assertEquals(0.0F, step[0], 0.0F, "the hand moves with the camera");
+            assertEquals(0.0F, step[1], 0.0F, "the hand moves with the camera");
+        }
+    }
+
+    /** Depths from 2 to 61 blocks ahead, with sky along the top and the pack hand in the bottom-left corner. */
+    private static float[] depths(Matrix4d projection) {
+        float[] depth = new float[WIDTH * HEIGHT];
+        for (int y = 0; y < HEIGHT; y++) {
+            for (int x = 0; x < WIDTH; x++) {
+                Vector4d clip = new Vector4d(0, 0, -(2 + (x * 7 + y * 3) % 60), 1).mul(projection);
+                float value = (float) (clip.z / clip.w * 0.5 + 0.5);
+                if (y >= HEIGHT - SKY_ROWS) value = 1.0F;
+                if (x < HAND_SIZE && y < HAND_SIZE) value = 0.5F;
+                depth[y * WIDTH + x] = value;
+            }
+        }
+        return depth;
+    }
+
+    /** The kernel's formula in doubles. */
+    private static double[] expected(int x, int y, float depth, Camera current, Camera previous) {
+        if (depth < CameraMotion.HAND_DEPTH) return new double[2];
+        double u = (x + 0.5) / WIDTH;
+        double v = (y + 0.5) / HEIGHT;
+        Vector4d view = new Vector4d(u * 2 - 1, v * 2 - 1, depth * 2.0 - 1, 1)
+                .mul(new Matrix4d(current.projection()).invert());
+        Vector4d player = new Vector4d(view.x / view.w, view.y / view.w, view.z / view.w, 1)
+                .mul(new Matrix4d(current.modelView()).invert());
+        if (depth < 1.0F) {
+            player.add(current.x() - previous.x(), current.y() - previous.y(), current.z() - previous.z(), 0);
+        }
+        Vector4d clip = player.mul(previous.modelView()).mul(previous.projection());
+        if (clip.w <= 0) return new double[2];
+        return new double[] {(clip.x / clip.w * 0.5 + 0.5 - u) * WIDTH, (clip.y / clip.w * 0.5 + 0.5 - v) * HEIGHT};
+    }
+
+    /** The kernel with a depth image, a motion image and its value block, on a headless device. */
+    private static final class Gpu implements AutoCloseable {
+        private final HeadlessVulkan.Device gpu = new HeadlessVulkan.Device("Chimera camera motion test",
+                VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT);
+        private final GpuImage depth = new GpuImage(gpu, VK_FORMAT_D32_SFLOAT, WIDTH, HEIGHT,
+                VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT, VK_IMAGE_ASPECT_DEPTH_BIT,
+                VK_IMAGE_ASPECT_DEPTH_BIT);
+        private final GpuImage motion = new GpuImage(gpu, VK_FORMAT_R16G16_SFLOAT, WIDTH, HEIGHT,
+                VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT, VK_IMAGE_ASPECT_COLOR_BIT,
+                VK_IMAGE_ASPECT_COLOR_BIT);
+        private final HostBuffer upload = new HostBuffer(gpu, WIDTH * HEIGHT * 4L, VK_BUFFER_USAGE_TRANSFER_SRC_BIT);
+        private final HostBuffer readback = new HostBuffer(gpu, WIDTH * HEIGHT * 4L,
+                VK_BUFFER_USAGE_TRANSFER_DST_BIT);
+        private final HostBuffer values = new HostBuffer(gpu, ComputeValueBlock.bufferSize(CameraMotion.VALUES),
+                VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT);
+        private final GpuCompute kernel;
+
+        Gpu() {
+            ByteBuffer code = GlslCompiler.compile("chimera_camera_motion.csh", CameraMotion.SOURCE,
+                    Shaderc.shaderc_glsl_compute_shader, options -> {});
+            try {
+                kernel = new GpuCompute(gpu, code, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
+                        VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER);
+            } finally {
+                MemoryUtil.memFree(code);
+            }
+            kernel.writeImage(0, depth, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+            kernel.writeImage(1, motion, VK_IMAGE_LAYOUT_GENERAL);
+            kernel.writeBuffer(2, values);
+        }
+
+        /** The motion for {@code depthValues} as {@code current} sees what {@code previous} saw, x and y per texel. */
+        float[] run(float[] depthValues, Camera current, Camera previous) {
+            for (int index = 0; index < depthValues.length; index++) {
+                upload.mapped.putFloat(index * 4, depthValues[index]);
+            }
+            writeValues(current, previous);
+            try (MemoryStack stack = MemoryStack.stackPush()) {
+                VkCommandBuffer command = gpu.begin();
+                depth.transition(stack, command, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
+                vkCmdCopyBufferToImage(command, upload.buffer, depth.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                        depth.region(stack));
+                depth.transition(stack, command, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                        VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+                motion.transition(stack, command, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_GENERAL);
+                kernel.dispatch(command, CameraMotion.groups(WIDTH), CameraMotion.groups(HEIGHT));
+                motion.transition(stack, command, VK_IMAGE_LAYOUT_GENERAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
+                vkCmdCopyImageToBuffer(command, motion.image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, readback.buffer,
+                        motion.region(stack));
+                gpu.submitAndWait(stack);
+            }
+            float[] result = new float[WIDTH * HEIGHT * 2];
+            for (int index = 0; index < result.length; index++) {
+                result[index] = Float.float16ToFloat(readback.mapped.getShort(index * 2));
+            }
+            return result;
+        }
+
+        private void writeValues(Camera current, Camera previous) {
+            ByteBuffer block = values.mapped;
+            for (ComputeValueBlock.Value value : CameraMotion.VALUES) {
+                int at = value.offset();
+                switch (value.name()) {
+                    case "gbufferProjectionInverse" ->
+                            new Matrix4f(new Matrix4d(current.projection()).invert()).get(at, block);
+                    case "gbufferModelViewInverse" ->
+                            new Matrix4f(new Matrix4d(current.modelView()).invert()).get(at, block);
+                    case "gbufferPreviousModelView" -> new Matrix4f(previous.modelView()).get(at, block);
+                    case "gbufferPreviousProjection" -> new Matrix4f(previous.projection()).get(at, block);
+                    case "cameraPositionInt" -> putInts(block, at, current);
+                    case "cameraPositionFract" -> putFractions(block, at, current);
+                    case "previousCameraPositionInt" -> putInts(block, at, previous);
+                    case "previousCameraPositionFract" -> putFractions(block, at, previous);
+                    default -> throw new AssertionError("unfilled value " + value.name());
+                }
+            }
+        }
+
+        private static void putInts(ByteBuffer block, int at, Camera camera) {
+            double[] position = {camera.x(), camera.y(), camera.z()};
+            for (int axis = 0; axis < 3; axis++) block.putInt(at + axis * 4, (int) Math.floor(position[axis]));
+        }
+
+        private static void putFractions(ByteBuffer block, int at, Camera camera) {
+            double[] position = {camera.x(), camera.y(), camera.z()};
+            for (int axis = 0; axis < 3; axis++) {
+                block.putFloat(at + axis * 4, (float) (position[axis] - Math.floor(position[axis])));
+            }
+        }
+
+        @Override
+        public void close() {
+            kernel.close();
+            values.close();
+            readback.close();
+            upload.close();
+            motion.close();
+            depth.close();
+            gpu.close();
+        }
+    }
+}

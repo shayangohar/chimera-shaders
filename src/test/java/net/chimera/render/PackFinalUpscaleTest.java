@@ -2,11 +2,14 @@
 
 package net.chimera.render;
 
+import net.chimera.dlss.Dlss;
+import net.chimera.dlss.Ngx;
 import net.chimera.shaderpack.MixinBytecode;
 import org.junit.jupiter.api.Test;
 import org.objectweb.asm.Opcodes;
 import org.objectweb.asm.tree.AbstractInsnNode;
 import org.objectweb.asm.tree.MethodInsnNode;
+import org.objectweb.asm.tree.VarInsnNode;
 
 import java.io.IOException;
 import java.util.ArrayList;
@@ -15,6 +18,7 @@ import java.util.List;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.fail;
 
 /** The frame hands DLSS the image the window would show, and the resolve draws what DLSS returns. */
 final class PackFinalUpscaleTest {
@@ -32,22 +36,50 @@ final class PackFinalUpscaleTest {
         assertEquals(1, upscalesResolved(PASS, "finishLevelSegment"));
     }
 
+    /** The final path upscales final's own image, not another pack image. */
+    @Test
+    void finalUpscalesItsOwnImage() throws IOException {
+        List<AbstractInsnNode> code = ownCode(POST_CHAIN, "finishPackFinalBeforeHand");
+        int rendered = firstCall(code, 0, POST_CHAIN, "renderPackFinal");
+        int upscale = firstCall(code, rendered, UPSCALE, "upscale");
+        assertTrue(code.get(rendered + 1) instanceof VarInsnNode stored && stored.getOpcode() == Opcodes.ASTORE
+                && code.get(upscale - 1) instanceof VarInsnNode loaded && loaded.getOpcode() == Opcodes.ALOAD
+                && loaded.var == stored.var);
+    }
+
     /**
      * A pack whose final is skipped shows colortex0 from before final, which need not be display-ready, so the
      * frame returns after the check without reaching DLSS.
      */
     @Test
     void aSkippedFinalStretches() throws IOException {
-        List<AbstractInsnNode> code = new ArrayList<>();
-        MixinBytecode.nativeClass(POST_CHAIN).methods.stream()
-                .filter(method -> method.name.equals("finishPackFinalBeforeHand")).findFirst().orElseThrow()
-                .instructions.forEach(code::add);
-        int check = 0;
-        while (!calls(code.get(check), POST_CHAIN, "finalStageRunnable")) check++;
-        for (int index = check + 1; code.get(index).getOpcode() != Opcodes.RETURN; index++) {
+        List<AbstractInsnNode> code = ownCode(POST_CHAIN, "finishPackFinalBeforeHand");
+        for (int index = firstCall(code, 0, POST_CHAIN, "finalStageRunnable") + 1;
+             code.get(index).getOpcode() != Opcodes.RETURN; index++) {
             assertFalse(calls(code.get(index), POST_CHAIN, "upscaleWorldWithoutFinal")
                     || calls(code.get(index), UPSCALE, "upscale"), "DLSS at instruction " + index);
         }
+    }
+
+    /** Without final, the output already holds the world image, so it is drawn again only when DLSS runs. */
+    @Test
+    void withoutFinalTheWorldResolvesAgainOnlyThroughDlss() throws IOException {
+        List<AbstractInsnNode> code = ownCode(POST_CHAIN, "upscaleWorldWithoutFinal");
+        int runs = firstCall(code, 0, UPSCALE, "runs");
+        assertEquals(Opcodes.IFEQ, code.get(runs + 1).getOpcode());
+        assertTrue(code.subList(0, runs).stream().noneMatch(instruction -> calls(instruction, UPSCALE, "upscale")
+                || calls(instruction, PASS, "resolveWorldToOutput")));
+    }
+
+    /** DLSS takes only an image at the size the targets were made for, while it still runs. */
+    @Test
+    void dlssTakesOnlyItsRenderSize() {
+        Dlss.Upscale quality = new Dlss.Upscale(Ngx.Quality.QUALITY, 1707, 960);
+        assertTrue(PackFinalUpscale.runs(quality, true, true, 1707, 960));
+        assertFalse(PackFinalUpscale.runs(null, true, true, 1707, 960), "targets made without DLSS");
+        assertFalse(PackFinalUpscale.runs(quality, false, true, 1707, 960), "DLSS failed since");
+        assertFalse(PackFinalUpscale.runs(quality, true, false, 1707, 960), "no window target");
+        assertFalse(PackFinalUpscale.runs(quality, true, true, 2560, 1440), "an image at another size");
     }
 
     /** How many upscales {@code method} makes, each checked to go straight to the resolve as its image. */
@@ -61,6 +93,21 @@ final class PackFinalUpscaleTest {
             assertTrue(calls(code.get(index + 1), PASS, "resolveWorldToOutput"), method + " at " + index);
         }
         return upscales;
+    }
+
+    /** {@code method}'s own instructions, without labels, line numbers or frames. */
+    private static List<AbstractInsnNode> ownCode(String owner, String method) throws IOException {
+        List<AbstractInsnNode> code = new ArrayList<>();
+        MixinBytecode.nativeClass(owner).methods.stream().filter(candidate -> candidate.name.equals(method))
+                .findFirst().orElseThrow().instructions.forEach(code::add);
+        return code.stream().filter(instruction -> instruction.getOpcode() >= 0).toList();
+    }
+
+    private static int firstCall(List<AbstractInsnNode> code, int from, String owner, String name) {
+        for (int index = from; index < code.size(); index++) {
+            if (calls(code.get(index), owner, name)) return index;
+        }
+        return fail("no call to " + name);
     }
 
     private static boolean calls(AbstractInsnNode instruction, String owner, String name) {

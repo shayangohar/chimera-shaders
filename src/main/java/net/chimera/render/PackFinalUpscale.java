@@ -33,11 +33,15 @@ final class PackFinalUpscale {
         this.pass = pass;
     }
 
-    /** Whether DLSS upscales {@code source} this frame: it runs, and the targets were sized for it at this size. */
+    /** Whether DLSS upscales {@code source} this frame. */
     boolean runs(VulkanImage source) {
-        Dlss.Upscale upscale = pass.targets.upscale();
-        return upscale != null && Dlss.on() && pass.targets.compositeFramebuffer != null
-                && source.width == upscale.width() && source.height == upscale.height();
+        return runs(pass.targets.upscale(), Dlss.on(), pass.targets.compositeFramebuffer != null, source.width,
+                source.height);
+    }
+
+    /** Whether DLSS takes a {@code width} x {@code height} image: it runs, and the targets were sized for that. */
+    static boolean runs(Dlss.Upscale upscale, boolean dlssOn, boolean window, int width, int height) {
+        return upscale != null && dlssOn && window && width == upscale.width() && height == upscale.height();
     }
 
     /**

@@ -38,6 +38,7 @@ final class PackFinalUpscale {
     /** Whether the camera motion pass was built, or failed to, this session. */
     private boolean cameraMotionBuilt;
     private final DlssHistory history = new DlssHistory();
+    private final DlssJitterGate jitterGate = new DlssJitterGate();
     /** World frames begun this session. */
     private long worldFrame;
     /** This frame's jitter in render pixels, which the world's draws took; zero when DLSS won't upscale it. */
@@ -61,7 +62,8 @@ final class PackFinalUpscale {
         Dlss.Upscale upscale = pass.targets.upscale();
         Framebuffer window = pass.targets.compositeFramebuffer;
         // the loaded pack's world programs shift only when the load took the jitter
-        boolean jitters = upscale != null && window != null && Dlss.on() && WorldJitter.enabled();
+        boolean jitters = this.jitterGate.beginFrame(upscale != null && window != null && Dlss.on()
+                && WorldJitter.enabled());
         float[] offset = jitters ? DlssJitter.offset(this.worldFrame,
                 DlssJitter.phases(window.getWidth(), upscale.width())) : new float[2];
         this.jitterX = offset[0];
@@ -109,6 +111,7 @@ final class PackFinalUpscale {
             // DLSS takes the jitter as the content's shift, and the motion as it stands (DlssConventionTest)
             DlssUpscale.record(command, dlss, new DlssFeature.Frame(colour, depthView, colour(this.motion),
                     colour(this.output), this.jitterX, this.jitterY, 1, 1, restart), outputLayout);
+            this.jitterGate.upscaled();
             return this.output;
         } catch (RuntimeException failure) {
             Dlss.fail("the upscale", failure);

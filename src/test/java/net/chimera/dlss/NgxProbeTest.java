@@ -2,37 +2,25 @@
 
 package net.chimera.dlss;
 
+import net.chimera.testing.GpuImage;
 import net.chimera.testing.HeadlessVulkan;
+import net.chimera.testing.HostBuffer;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-import org.lwjgl.PointerBuffer;
 import org.lwjgl.system.MemoryStack;
 import org.lwjgl.system.Platform;
-import org.lwjgl.vulkan.VkBufferCreateInfo;
-import org.lwjgl.vulkan.VkBufferImageCopy;
 import org.lwjgl.vulkan.VkClearColorValue;
 import org.lwjgl.vulkan.VkClearDepthStencilValue;
 import org.lwjgl.vulkan.VkCommandBuffer;
-import org.lwjgl.vulkan.VkCommandBufferBeginInfo;
-import org.lwjgl.vulkan.VkDevice;
-import org.lwjgl.vulkan.VkImageCreateInfo;
-import org.lwjgl.vulkan.VkImageMemoryBarrier;
-import org.lwjgl.vulkan.VkImageSubresourceRange;
-import org.lwjgl.vulkan.VkImageViewCreateInfo;
-import org.lwjgl.vulkan.VkMemoryRequirements;
 
-import java.nio.ByteBuffer;
-import java.nio.LongBuffer;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 
-import static net.chimera.testing.HeadlessVulkan.ok;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
-import static org.lwjgl.system.MemoryUtil.memByteBuffer;
 import static org.lwjgl.vulkan.VK10.*;
 
 /** NGX and DLSS on a headless device: the core's signatures, struct layouts and vtable slots, on a real GPU. */
@@ -122,12 +110,12 @@ class NgxProbeTest {
                     upload.mapped.put(pixel + 3, (byte) 255);
                 }
             }
-            VkCommandBuffer command = begin(gpu);
+            VkCommandBuffer command = gpu.begin();
             for (GpuImage input : List.of(colour, depth, motion)) {
                 input.transition(stack, command, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
             }
             vkCmdCopyBufferToImage(command, upload.buffer, colour.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
-                    region(stack, width, height));
+                    colour.region(stack));
             vkCmdClearDepthStencilImage(command, depth.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
                     VkClearDepthStencilValue.calloc(stack).depth(1.0f), depth.range(stack));
             vkCmdClearColorImage(command, motion.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
@@ -139,13 +127,13 @@ class NgxProbeTest {
             try (DlssFeature dlss = DlssFeature.create(ngx, command, width, height, DISPLAY_WIDTH, DISPLAY_HEIGHT,
                     Ngx.Quality.PERFORMANCE, DlssUpscale.FEATURE_FLAGS)) {
                 gpu.submitAndWait(stack);
-                command = begin(gpu);
-                DlssUpscale.record(command, dlss, colour.ngx(), depth.ngx(), motion.ngx(), output.ngx(),
+                command = gpu.begin();
+                DlssUpscale.record(command, dlss, ngx(colour), ngx(depth), ngx(motion), ngx(output),
                         VK_IMAGE_LAYOUT_UNDEFINED);
                 output.transition(stack, command, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
                         VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
                 vkCmdCopyImageToBuffer(command, output.image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, readback.buffer,
-                        region(stack, DISPLAY_WIDTH, DISPLAY_HEIGHT));
+                        output.region(stack));
                 gpu.submitAndWait(stack);
             }
             int[][] centres = new int[4][3];
@@ -160,115 +148,8 @@ class NgxProbeTest {
         }
     }
 
-    private static VkCommandBuffer begin(HeadlessVulkan.Device gpu) {
-        try (MemoryStack stack = MemoryStack.stackPush()) {
-            ok(vkBeginCommandBuffer(gpu.command(), VkCommandBufferBeginInfo.calloc(stack).sType$Default()
-                    .flags(VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT)));
-        }
-        return gpu.command();
-    }
-
-    private static VkBufferImageCopy.Buffer region(MemoryStack stack, int width, int height) {
-        return VkBufferImageCopy.calloc(1, stack)
-                .imageSubresource(layers -> layers.aspectMask(VK_IMAGE_ASPECT_COLOR_BIT).layerCount(1))
-                .imageExtent(extent -> extent.set(width, height, 1));
-    }
-
-    /** A device-local image with a view of {@code viewAspect}, such as a depth-stencil image's depth, as in game. */
-    private static final class GpuImage implements AutoCloseable {
-        private final VkDevice device;
-        private final int format;
-        private final int width;
-        private final int height;
-        private final int aspect;
-        private final int viewAspect;
-        final long image;
-        private final long memory;
-        private final long view;
-
-        GpuImage(HeadlessVulkan.Device gpu, int format, int width, int height, int usage, int aspect,
-                int viewAspect) {
-            this.device = gpu.device();
-            this.format = format;
-            this.width = width;
-            this.height = height;
-            this.aspect = aspect;
-            this.viewAspect = viewAspect;
-            try (MemoryStack stack = MemoryStack.stackPush()) {
-                LongBuffer handle = stack.mallocLong(1);
-                ok(vkCreateImage(device, VkImageCreateInfo.calloc(stack).sType$Default().imageType(VK_IMAGE_TYPE_2D)
-                        .format(format).extent(extent -> extent.set(width, height, 1)).mipLevels(1).arrayLayers(1)
-                        .samples(VK_SAMPLE_COUNT_1_BIT).tiling(VK_IMAGE_TILING_OPTIMAL).usage(usage)
-                        .sharingMode(VK_SHARING_MODE_EXCLUSIVE).initialLayout(VK_IMAGE_LAYOUT_UNDEFINED), null,
-                        handle));
-                image = handle.get(0);
-                VkMemoryRequirements requirements = VkMemoryRequirements.calloc(stack);
-                vkGetImageMemoryRequirements(device, image, requirements);
-                memory = gpu.allocate(stack, requirements, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
-                ok(vkBindImageMemory(device, image, memory, 0));
-                ok(vkCreateImageView(device, VkImageViewCreateInfo.calloc(stack).sType$Default().image(image)
-                        .viewType(VK_IMAGE_VIEW_TYPE_2D).format(format)
-                        .subresourceRange(range -> range.aspectMask(viewAspect).levelCount(1).layerCount(1)), null,
-                        handle));
-                view = handle.get(0);
-            }
-        }
-
-        VkImageSubresourceRange range(MemoryStack stack) {
-            return VkImageSubresourceRange.calloc(stack).aspectMask(aspect).levelCount(1).layerCount(1);
-        }
-
-        void transition(MemoryStack stack, VkCommandBuffer command, int from, int to) {
-            vkCmdPipelineBarrier(command, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0,
-                    null, null, VkImageMemoryBarrier.calloc(1, stack).sType$Default().oldLayout(from).newLayout(to)
-                            .srcAccessMask(VK_ACCESS_MEMORY_WRITE_BIT)
-                            .dstAccessMask(VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT)
-                            .srcQueueFamilyIndex(VK_QUEUE_FAMILY_IGNORED).dstQueueFamilyIndex(VK_QUEUE_FAMILY_IGNORED)
-                            .image(image).subresourceRange(range(stack)));
-        }
-
-        DlssFeature.Image ngx() {
-            return new DlssFeature.Image(view, image, format, width, height, viewAspect);
-        }
-
-        @Override
-        public void close() {
-            vkDestroyImageView(device, view, null);
-            vkDestroyImage(device, image, null);
-            vkFreeMemory(device, memory, null);
-        }
-    }
-
-    /** A host-visible, mapped buffer to upload from or read back into. */
-    private static final class HostBuffer implements AutoCloseable {
-        private final VkDevice device;
-        final long buffer;
-        private final long memory;
-        final ByteBuffer mapped;
-
-        HostBuffer(HeadlessVulkan.Device gpu, long bytes, int usage) {
-            this.device = gpu.device();
-            try (MemoryStack stack = MemoryStack.stackPush()) {
-                LongBuffer handle = stack.mallocLong(1);
-                ok(vkCreateBuffer(device, VkBufferCreateInfo.calloc(stack).sType$Default().size(bytes).usage(usage)
-                        .sharingMode(VK_SHARING_MODE_EXCLUSIVE), null, handle));
-                buffer = handle.get(0);
-                VkMemoryRequirements requirements = VkMemoryRequirements.calloc(stack);
-                vkGetBufferMemoryRequirements(device, buffer, requirements);
-                memory = gpu.allocate(stack, requirements,
-                        VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
-                ok(vkBindBufferMemory(device, buffer, memory, 0));
-                PointerBuffer pointer = stack.mallocPointer(1);
-                ok(vkMapMemory(device, memory, 0, bytes, 0, pointer));
-                mapped = memByteBuffer(pointer.get(0), (int) bytes);
-            }
-        }
-
-        @Override
-        public void close() {
-            vkUnmapMemory(device, memory);
-            vkDestroyBuffer(device, buffer, null);
-            vkFreeMemory(device, memory, null);
-        }
+    private static DlssFeature.Image ngx(GpuImage image) {
+        return new DlssFeature.Image(image.view, image.image, image.format, image.width, image.height,
+                image.viewAspect);
     }
 }

@@ -8,6 +8,7 @@ layout(binding = 0) uniform ViewUBO {
     mat4 LightMVP;
     vec4 ChimeraCameraFraction;
     vec4 ChimeraTexCoordShrink;
+    vec4 ChimeraClipJitter;
 };
 
 layout(push_constant) uniform Push {
@@ -60,6 +61,8 @@ void main() {
     vec3 worldPos = cameraRelativePosition();
 
     gl_Position = MVP * vec4(worldPos, 1.0);
+    // DLSS's sub-pixel jitter, as the pack's world programs take it; zero without DLSS
+    gl_Position.xy += ChimeraClipJitter.xy * gl_Position.w;
     outVertexDistance = length(worldPos);
 
     vec4 baseColor = inColor;

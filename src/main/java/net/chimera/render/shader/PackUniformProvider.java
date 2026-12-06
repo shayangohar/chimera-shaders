@@ -86,9 +86,10 @@ public final class PackUniformProvider {
         INSTANCE.updateFrame(camera, partialTick, modelView, projection);
     }
 
-    /** DLSS's jitter for the world's draws this frame, in clip units. */
+    /** DLSS's jitter for the world's draws this frame, in clip units: the pack's and Chimera's own terrain. */
     public static void setClipJitter(float x, float y) {
         INSTANCE.frameState.setClipJitter(x, y);
+        TerrainVertexUniforms.setClipJitter(x, y);
     }
 
     /** Counts the restarts of the camera's history, at a resize, a level change or a reload; DLSS's follows. */

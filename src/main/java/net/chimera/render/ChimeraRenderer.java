@@ -8,6 +8,7 @@ import net.chimera.config.ChimeraConfig;
 import net.chimera.render.shader.ChimeraEntityBridge;
 import net.chimera.render.shader.ChimeraSkyBridge;
 import net.chimera.render.shader.ChimeraTerrainPipelines;
+import net.chimera.render.shader.PackUniformProvider;
 import net.chimera.render.shader.TerrainVertexUniforms;
 import net.chimera.shaderpack.CullingDirectives;
 import net.chimera.shaderpack.ParticleDirectives;
@@ -315,6 +316,8 @@ public final class ChimeraRenderer {
      */
     public static boolean beginLevelSegments() {
         if (!segmentsActive()) {
+            // Chimera's own terrain may still draw, and DLSS upscales none of it
+            PackUniformProvider.setClipJitter(0, 0);
             return false;
         }
         if (!Renderer.isRecording()) {
@@ -323,6 +326,7 @@ public final class ChimeraRenderer {
         }
         boolean active = segmentsActive();
         if (active && chimeraPass != null) chimeraPass.upscale.beginFrame();
+        else PackUniformProvider.setClipJitter(0, 0);
         return active;
     }
 

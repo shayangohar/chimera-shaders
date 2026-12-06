@@ -104,7 +104,7 @@ final class PackFinalUpscale {
                     .setUsage(VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT).createVulkanImage();
             if (this.motion != null) this.motion.free();
             this.motion = made;
-            // milestone 2's DLSS sees no motion
+            // no motion until Chimera makes motion vectors
             this.motion.transitionImageLayout(stack, command, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
             vkCmdClearColorImage(command, this.motion.getId(), VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
                     VkClearColorValue.calloc(stack), VkImageSubresourceRange.calloc(stack)

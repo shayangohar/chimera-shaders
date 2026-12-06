@@ -10,8 +10,8 @@ import org.lwjgl.vulkan.VkMemoryBarrier;
 import static org.lwjgl.vulkan.VK10.*;
 
 /**
- * One DLSS frame from the pack's image to the window, as milestone 2 runs it: history reset, no jitter, no
- * motion. NGX's passes are opaque to Chimera, so the barriers around them cover every stage.
+ * One DLSS frame from the pack's image to the window, with its history reset and no jitter or motion. NGX's
+ * passes are opaque to Chimera, so the barriers around them cover every stage.
  */
 public final class DlssUpscale {
     /** Display-ready colour (LDR), motion vectors at the render size, standard depth with far at 1. */
@@ -21,8 +21,8 @@ public final class DlssUpscale {
 
     /**
      * Records DLSS into {@code command}, outside any render pass. The inputs must be sampled images in
-     * SHADER_READ_ONLY_OPTIMAL. {@code output}, a storage image in {@code outputLayout}, ends there too, ready to
-     * sample, even when DLSS fails; the failure throws once the commands are recorded.
+     * SHADER_READ_ONLY_OPTIMAL. {@code output}, a storage image in {@code outputLayout}, ends in
+     * SHADER_READ_ONLY_OPTIMAL even when DLSS fails; the failure throws once the commands are recorded.
      */
     public static void record(VkCommandBuffer command, DlssFeature feature, DlssFeature.Image colour,
             DlssFeature.Image depth, DlssFeature.Image motion, DlssFeature.Image output, int outputLayout) {

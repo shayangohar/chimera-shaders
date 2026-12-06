@@ -193,7 +193,10 @@ public final class NgxCore {
             arguments.putInt(0, adapter).putInt(4, QUERY_REGISTRY).putInt(16, REGISTRY_QUERY_BYTES);
             memPutAddress(memAddress(arguments) + 8, memAddress(info));
             if (POINTER_TO_INT.call(query, memAddress(arguments)) < 0 || info.getInt(540) != 0) return null;
-            return memUTF16(memAddress(info) + 544);
+            // read within the buffer: a value that fills it has no NUL
+            String text = memUTF16(memAddress(info) + 544, (REGISTRY_QUERY_BYTES - 544) / 2);
+            int end = text.indexOf('\0');
+            return end < 0 ? text : text.substring(0, end);
         }
     }
 

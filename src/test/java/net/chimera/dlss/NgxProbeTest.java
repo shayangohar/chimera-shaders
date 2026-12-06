@@ -7,6 +7,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.lwjgl.PointerBuffer;
 import org.lwjgl.system.MemoryStack;
+import org.lwjgl.system.Platform;
 import org.lwjgl.vulkan.VkBufferCreateInfo;
 import org.lwjgl.vulkan.VkBufferImageCopy;
 import org.lwjgl.vulkan.VkClearColorValue;
@@ -42,6 +43,18 @@ class NgxProbeTest {
     private static final int[][] QUADRANTS = {{200, 40, 40}, {40, 200, 40}, {40, 40, 200}, {160, 160, 160}};
     /** DLSS's LDR mode works in 8 bits; a flat area may move a few steps. */
     private static final int TOLERANCE = 6;
+
+    /** The adapter query names the directory the registry does, which also proves its struct layouts. */
+    @Test
+    void adaptersNameTheRegistrysCore() {
+        HeadlessVulkan.assumeEnabled();
+        assumeTrue(Platform.get() == Platform.WINDOWS, "the adapter query is Windows'");
+        List<String> registry = NgxCore.registryCoreDirectories();
+        assumeTrue(!registry.isEmpty(), "no NVIDIA driver");
+        List<String> adapters = NgxCore.adapterCoreDirectories();
+        System.out.println("registry " + registry + "\nadapters " + adapters);
+        assertTrue(adapters.stream().anyMatch(registry.get(0)::equalsIgnoreCase), adapters + " lacks " + registry);
+    }
 
     @Test
     void dlssUpscalesThePackImageToTheWindow(@TempDir Path data) {

@@ -10,6 +10,7 @@ import java.nio.ByteBuffer;
 import java.nio.IntBuffer;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
@@ -17,6 +18,9 @@ import java.util.concurrent.ConcurrentHashMap;
 import static org.lwjgl.system.APIUtil.apiCreateLibrary;
 import static org.lwjgl.system.MemoryUtil.NULL;
 import static org.lwjgl.system.MemoryUtil.memAddress;
+import static org.lwjgl.system.MemoryUtil.memCalloc;
+import static org.lwjgl.system.MemoryUtil.memFree;
+import static org.lwjgl.system.MemoryUtil.memPutAddress;
 import static org.lwjgl.system.MemoryUtil.memUTF16;
 import static org.lwjgl.system.libffi.LibFFI.ffi_type_float;
 import static org.lwjgl.system.libffi.LibFFI.ffi_type_pointer;
@@ -36,7 +40,16 @@ public final class NgxCore {
 
     private static final long HKEY_LOCAL_MACHINE = 0xFFFFFFFF80000002L;
     private static final int RRF_RT_REG_SZ = 0x2;
-    /** The keys NVIDIA's loader reads, in its order, after its driver-store query (D3DKMT), which Chimera lacks. */
+    private static final int REG_SZ = 1;
+    /** KMTQAITYPE_QUERYREGISTRY, D3DKMTQueryAdapterInfo's read of a driver registry value. */
+    private static final int QUERY_REGISTRY = 48;
+    /** D3DDDI_QUERYREGISTRY_INFO: its fixed part, then room for a MAX_PATH string. */
+    private static final int REGISTRY_QUERY_BYTES = 552 + 260 * 2;
+    private static final int ADAPTER_INFO_BYTES = 20;
+    /** The values under the display driver's service key that NVIDIA's loader asks each adapter for first. */
+    private static final List<String> SERVICE_KEY_VALUES = List.of("Parameters\\NGXCore\\NGXPath",
+            "NGXCore\\NGXPath");
+    /** The keys NVIDIA's loader reads, in its order, when no adapter answers. */
     private static final List<String[]> CORE_PATH_KEYS = List.of(
             new String[] {"System\\CurrentControlSet\\Services\\nvlddmkm\\Parameters\\NGXCore", "NGXPath"},
             new String[] {"System\\CurrentControlSet\\Services\\nvlddmkm\\NGXCore", "NGXPath"},
@@ -91,21 +104,84 @@ public final class NgxCore {
     }
 
     private static Path windowsCorePath() {
+        List<String> directories = new ArrayList<>(adapterCoreDirectories());
+        directories.addAll(registryCoreDirectories());
+        for (String directory : directories) {
+            for (String name : List.of("_nvngx.dll", "nvngx.dll")) {
+                Path core = Path.of(directory, name);
+                if (Files.isRegularFile(core)) return core;
+            }
+        }
+        throw new IllegalStateException("no NGX core in the driver's registry values");
+    }
+
+    /** The core directories the display adapters' drivers name, read through the kernel as NVIDIA's loader does. */
+    static List<String> adapterCoreDirectories() {
+        SharedLibrary gdi = apiCreateLibrary("gdi32.dll");
+        try (MemoryStack stack = MemoryStack.stackPush()) {
+            long enumerate = gdi.getFunctionAddress("D3DKMTEnumAdapters2");
+            long query = gdi.getFunctionAddress("D3DKMTQueryAdapterInfo");
+            long close = gdi.getFunctionAddress("D3DKMTCloseAdapter");
+            if (enumerate == NULL || query == NULL || close == NULL) return List.of();
+            // D3DKMT_ENUMADAPTERS2: the count, then the adapter array; a first call with none gives the count
+            ByteBuffer enumeration = stack.calloc(8, 16);
+            if (POINTER_TO_INT.call(enumerate, memAddress(enumeration)) < 0) return List.of();
+            ByteBuffer adapters = memCalloc(Math.max(1, enumeration.getInt(0)) * ADAPTER_INFO_BYTES);
+            List<String> directories = new ArrayList<>();
+            int count = 0;
+            try {
+                memPutAddress(memAddress(enumeration) + 8, memAddress(adapters));
+                if (POINTER_TO_INT.call(enumerate, memAddress(enumeration)) < 0) return List.of();
+                count = enumeration.getInt(0);
+                for (int index = 0; index < count; index++) {
+                    int adapter = adapters.getInt(index * ADAPTER_INFO_BYTES);
+                    for (String value : SERVICE_KEY_VALUES) {
+                        String directory = serviceKeyString(query, adapter, value, stack);
+                        if (directory != null) directories.add(directory);
+                    }
+                }
+                return directories;
+            } finally {
+                for (int index = 0; index < count; index++) {
+                    POINTER_TO_INT.call(close, memAddress(stack.ints(adapters.getInt(index * ADAPTER_INFO_BYTES))));
+                }
+                memFree(adapters);
+            }
+        } finally {
+            gdi.free();
+        }
+    }
+
+    /** A string value under {@code adapter}'s driver service key, or null when it has none. */
+    private static String serviceKeyString(long query, int adapter, String value, MemoryStack stack) {
+        try (MemoryStack frame = stack.push()) {
+            // D3DDDI_QUERYREGISTRY_INFO: a service-key REG_SZ named value, answered after a status at 540
+            ByteBuffer info = frame.calloc(8, REGISTRY_QUERY_BYTES);
+            for (int index = 0; index < value.length(); index++) info.putChar(8 + index * 2, value.charAt(index));
+            info.putInt(528, REG_SZ);
+            // D3DKMT_QUERYADAPTERINFO: adapter, query type, then the info and its size
+            ByteBuffer arguments = frame.calloc(8, 24);
+            arguments.putInt(0, adapter).putInt(4, QUERY_REGISTRY).putInt(16, REGISTRY_QUERY_BYTES);
+            memPutAddress(memAddress(arguments) + 8, memAddress(info));
+            if (POINTER_TO_INT.call(query, memAddress(arguments)) < 0 || info.getInt(540) != 0) return null;
+            return memUTF16(memAddress(info) + 544);
+        }
+    }
+
+    /** The core directories the driver's registry keys name, in NVIDIA's loader's order. */
+    static List<String> registryCoreDirectories() {
         SharedLibrary advapi = apiCreateLibrary("advapi32.dll");
         try {
             long regGetValue = advapi.getFunctionAddress("RegGetValueW");
+            List<String> directories = new ArrayList<>();
             for (String[] key : CORE_PATH_KEYS) {
                 String directory = registryString(regGetValue, key[0], key[1]);
-                if (directory == null) continue;
-                for (String name : List.of("_nvngx.dll", "nvngx.dll")) {
-                    Path core = Path.of(directory, name);
-                    if (Files.isRegularFile(core)) return core;
-                }
+                if (directory != null) directories.add(directory);
             }
+            return directories;
         } finally {
             advapi.free();
         }
-        throw new IllegalStateException("no NGX core in the driver's registry keys");
     }
 
     private static String registryString(long regGetValue, String key, String value) {

@@ -61,9 +61,11 @@ final class PackFinalUpscale {
         }
         Dlss.Upscale upscale = pass.targets.upscale();
         Framebuffer window = pass.targets.compositeFramebuffer;
-        // the loaded pack's world programs shift only when the load took the jitter
+        // the loaded pack's world programs shift only when the load took the jitter; without the motion pass DLSS
+        // starts afresh each frame, and a jittered frame alone would shake
+        boolean motion = !this.cameraMotionBuilt || this.cameraMotion != null;
         boolean jitters = this.jitterGate.beginFrame(upscale != null && window != null && Dlss.on()
-                && WorldJitter.enabled());
+                && WorldJitter.enabled() && motion);
         float[] offset = jitters ? DlssJitter.offset(this.worldFrame,
                 DlssJitter.phases(window.getWidth(), upscale.width())) : new float[2];
         this.jitterX = offset[0];
@@ -107,7 +109,8 @@ final class PackFinalUpscale {
             // the record leaves the output sampled, even when DLSS fails
             this.output.setCurrentLayout(VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
             boolean restart = history.restarts(this.worldFrame, newInstance, PackUniformProvider.cameraHistoryEpoch(),
-                    !Minecraft.getInstance().options.getCameraType().isFirstPerson(), PackUniformProvider.cameraStep());
+                    !Minecraft.getInstance().options.getCameraType().isFirstPerson(), PackUniformProvider.cameraStep(),
+                    camera != null);
             // DLSS takes the jitter as the content's shift, and the motion as it stands (DlssConventionTest)
             DlssUpscale.record(command, dlss, new DlssFeature.Frame(colour, depthView, colour(this.motion),
                     colour(this.output), this.jitterX, this.jitterY, 1, 1, restart), outputLayout);

@@ -27,7 +27,7 @@ import static org.lwjgl.vulkan.VK10.*;
 final class DlssConventionTest {
     private static final int DISPLAY_WIDTH = 1280;
     private static final int DISPLAY_HEIGHT = 720;
-    /** One Halton cycle at Performance, which renders at half the display size: 8 x 2 x 2. */
+    /** One jitter cycle at Performance, which renders at half the display size: 8 x 2 x 2. */
     private static final int FRAMES = 32;
     /** Display pixels left out at each edge, where DLSS has less to go on. */
     private static final int BORDER = 16;
@@ -113,17 +113,6 @@ final class DlssConventionTest {
         return text.toString().trim();
     }
 
-    /** Halton's sequence in {@code base}, from index 1. */
-    static double halton(int index, int base) {
-        double scale = 1;
-        double result = 0;
-        for (int rest = index; rest > 0; rest /= base) {
-            scale /= base;
-            result += scale * (rest % base);
-        }
-        return result;
-    }
-
     /** DLSS at Performance into a display-sized output, fed one CPU-drawn frame at a time. */
     private static final class Upscaler implements AutoCloseable {
         private final NgxTestDevice device;
@@ -174,9 +163,11 @@ final class DlssConventionTest {
                         DISPLAY_HEIGHT, Ngx.Quality.PERFORMANCE, DlssUpscale.FEATURE_FLAGS)) {
                     gpu.submitAndWait(stack);
                     int outputLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+                    assertTrue(DlssJitter.phases(DISPLAY_WIDTH, width) == FRAMES, "one cycle at Performance");
                     for (int frame = 0; frame < FRAMES; frame++) {
-                        double jitterX = halton(frame + 1, 2) - 0.5;
-                        double jitterY = halton(frame + 1, 3) - 0.5;
+                        float[] jitter = DlssJitter.offset(frame, FRAMES);
+                        double jitterX = jitter[0];
+                        double jitterY = jitter[1];
                         fillColour(jitterX + panX * frame, jitterY + panY * frame);
                         command = gpu.begin();
                         upload(stack, command, frame == 0);

@@ -34,7 +34,10 @@ final class DlssConventionTest {
     /** How much worse a flipped sign must be. */
     private static final double CLEARLY_WORSE = 1.5;
 
-    /** DLSS's jitter is how far the content moved, in render pixels and stored rows. */
+    /**
+     * DLSS's jitter is how far the content moved, in render pixels and stored rows: any flipped axis, and DLSS
+     * without history, is clearly worse.
+     */
     @Test
     void jitterIsTheContentsShift(@TempDir Path data) {
         try (NgxTestDevice device = new NgxTestDevice("dlss-jitter", data); Upscaler upscaler = new Upscaler(device)) {
@@ -42,30 +45,41 @@ final class DlssConventionTest {
             Map<String, Double> errors = new LinkedHashMap<>();
             for (int signX : new int[] {1, -1}) {
                 for (int signY : new int[] {1, -1}) {
-                    errors.put(signX + "," + signY, error(upscaler.run(signX, signY, 0, 0, 1), reference));
+                    errors.put(signX + "," + signY, error(upscaler.run(signX, signY, 0, 0, 0, 0, true), reference));
                 }
             }
-            System.out.println("[chimera] DLSS error by jitter sign " + format(errors));
-            double right = errors.get("1,1");
-            errors.forEach((signs, error) -> assertTrue(signs.equals("1,1") || error > CLEARLY_WORSE * right,
-                    "jitter signs " + signs + " are not clearly worse: " + format(errors)));
+            errors.put("no history", error(upscaler.run(1, 1, 0, 0, 0, 0, false), reference));
+            assertBest("1,1", "jitter", errors);
         }
     }
 
-    /** DLSS's motion vectors point from a pixel to where its content was last frame. */
+    /**
+     * DLSS's motion vectors point from a pixel to where its content was last frame, in render pixels: a flipped
+     * axis, twice the length, and DLSS without history are clearly worse.
+     */
     @Test
     void motionPointsToLastFrame(@TempDir Path data) {
-        double panX = 0.75;
-        double panY = -0.5;
+        float panX = 0.6F;
+        float panY = -0.8F;
         try (NgxTestDevice device = new NgxTestDevice("dlss-motion", data); Upscaler upscaler = new Upscaler(device)) {
             double[] reference = reference(panX * (FRAMES - 1), panY * (FRAMES - 1));
             Map<String, Double> errors = new LinkedHashMap<>();
-            errors.put("back", error(upscaler.run(1, 1, panX, panY, 1), reference));
-            errors.put("forward", error(upscaler.run(1, 1, panX, panY, -1), reference));
-            System.out.println("[chimera] DLSS error by motion direction " + format(errors));
-            assertTrue(errors.get("forward") > CLEARLY_WORSE * errors.get("back"),
-                    "forward motion is not clearly worse: " + format(errors));
+            errors.put("back", error(upscaler.run(1, 1, panX, panY, -panX, -panY, true), reference));
+            errors.put("forward", error(upscaler.run(1, 1, panX, panY, panX, panY, true), reference));
+            errors.put("x forward", error(upscaler.run(1, 1, panX, panY, panX, -panY, true), reference));
+            errors.put("y forward", error(upscaler.run(1, 1, panX, panY, -panX, panY, true), reference));
+            errors.put("twice back", error(upscaler.run(1, 1, panX, panY, -2 * panX, -2 * panY, true), reference));
+            errors.put("no history", error(upscaler.run(1, 1, panX, panY, -panX, -panY, false), reference));
+            assertBest("back", "motion", errors);
         }
+    }
+
+    /** {@code best}'s error must beat every other's by CLEARLY_WORSE. */
+    private static void assertBest(String best, String what, Map<String, Double> errors) {
+        System.out.println("[chimera] DLSS error by " + what + " " + format(errors));
+        double right = errors.get(best);
+        errors.forEach((name, error) -> assertTrue(name.equals(best) || error > CLEARLY_WORSE * right,
+                what + " " + name + " is not clearly worse than " + best + ": " + format(errors)));
     }
 
     /** Hard-edged stripes, one set mostly across each axis, in display pixels and stored rows. */
@@ -135,28 +149,34 @@ final class DlssConventionTest {
             height = size.height();
             assertTrue(width * 2 == DISPLAY_WIDTH && height * 2 == DISPLAY_HEIGHT, "Performance renders at " + size);
             int input = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
-            colour = new GpuImage(gpu, VK_FORMAT_R8G8B8A8_UNORM, width, height, input, VK_IMAGE_ASPECT_COLOR_BIT,
-                    VK_IMAGE_ASPECT_COLOR_BIT);
-            depth = new GpuImage(gpu, VK_FORMAT_D32_SFLOAT_S8_UINT, width, height, input,
-                    VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT, VK_IMAGE_ASPECT_DEPTH_BIT);
-            motion = new GpuImage(gpu, VK_FORMAT_R16G16_SFLOAT, width, height, input, VK_IMAGE_ASPECT_COLOR_BIT,
-                    VK_IMAGE_ASPECT_COLOR_BIT);
-            output = new GpuImage(gpu, VK_FORMAT_R8G8B8A8_UNORM, DISPLAY_WIDTH, DISPLAY_HEIGHT,
-                    VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT,
-                    VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_ASPECT_COLOR_BIT);
-            colourUpload = new HostBuffer(gpu, (long) width * height * 4, VK_BUFFER_USAGE_TRANSFER_SRC_BIT);
-            motionUpload = new HostBuffer(gpu, (long) width * height * 4, VK_BUFFER_USAGE_TRANSFER_SRC_BIT);
-            readback = new HostBuffer(gpu, (long) DISPLAY_WIDTH * DISPLAY_HEIGHT * 4,
-                    VK_BUFFER_USAGE_TRANSFER_DST_BIT);
+            try {
+                colour = new GpuImage(gpu, VK_FORMAT_R8G8B8A8_UNORM, width, height, input,
+                        VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_ASPECT_COLOR_BIT);
+                depth = new GpuImage(gpu, VK_FORMAT_D32_SFLOAT_S8_UINT, width, height, input,
+                        VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT, VK_IMAGE_ASPECT_DEPTH_BIT);
+                motion = new GpuImage(gpu, VK_FORMAT_R16G16_SFLOAT, width, height, input, VK_IMAGE_ASPECT_COLOR_BIT,
+                        VK_IMAGE_ASPECT_COLOR_BIT);
+                output = new GpuImage(gpu, VK_FORMAT_R8G8B8A8_UNORM, DISPLAY_WIDTH, DISPLAY_HEIGHT,
+                        VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT,
+                        VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_ASPECT_COLOR_BIT);
+                colourUpload = new HostBuffer(gpu, (long) width * height * 4, VK_BUFFER_USAGE_TRANSFER_SRC_BIT);
+                motionUpload = new HostBuffer(gpu, (long) width * height * 4, VK_BUFFER_USAGE_TRANSFER_SRC_BIT);
+                readback = new HostBuffer(gpu, (long) DISPLAY_WIDTH * DISPLAY_HEIGHT * 4,
+                        VK_BUFFER_USAGE_TRANSFER_DST_BIT);
+            } catch (RuntimeException | Error failure) {
+                close();
+                throw failure;
+            }
         }
 
         /**
-         * One Halton cycle of the pattern panning by {@code panX}, {@code panY} render pixels a frame, with the
-         * jitter's axes passed times their signs and motion vectors of {@code motionSign} times the pan's way
-         * back. Returns the last output's red channel, from 0 to 1.
+         * One jitter cycle of the pattern panning by {@code panX}, {@code panY} render pixels a frame, with the
+         * jitter's axes passed times their signs and the motion vectors given; without {@code history}, DLSS starts
+         * afresh every frame. Returns the last output's red channel, from 0 to 1.
          */
-        double[] run(int jitterSignX, int jitterSignY, double panX, double panY, int motionSign) {
-            fillMotion((float) (-panX * motionSign), (float) (-panY * motionSign));
+        double[] run(int jitterSignX, int jitterSignY, float panX, float panY, float motionX, float motionY,
+                boolean history) {
+            fillMotion(motionX, motionY);
             try (MemoryStack stack = MemoryStack.stackPush()) {
                 VkCommandBuffer command = gpu.begin();
                 try (DlssFeature feature = DlssFeature.create(device.ngx, command, width, height, DISPLAY_WIDTH,
@@ -173,12 +193,13 @@ final class DlssConventionTest {
                         upload(stack, command, frame == 0);
                         DlssUpscale.record(command, feature, new DlssFeature.Frame(image(colour), image(depth),
                                 image(motion), image(output), (float) (jitterX * jitterSignX),
-                                (float) (jitterY * jitterSignY), 1, 1, frame == 0), outputLayout);
+                                (float) (jitterY * jitterSignY), 1, 1, frame == 0 || !history), outputLayout);
                         outputLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
                         if (frame == FRAMES - 1) {
                             output.transition(stack, command, outputLayout, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
                             vkCmdCopyImageToBuffer(command, output.image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
                                     readback.buffer, output.region(stack));
+                            HostBuffer.hostReads(stack, command);
                         }
                         gpu.submitAndWait(stack);
                     }
@@ -237,13 +258,14 @@ final class DlssConventionTest {
 
         @Override
         public void close() {
-            readback.close();
-            motionUpload.close();
-            colourUpload.close();
-            output.close();
-            motion.close();
-            depth.close();
-            colour.close();
+            for (AutoCloseable made : new AutoCloseable[] {readback, motionUpload, colourUpload, output, motion, depth,
+                    colour}) {
+                try {
+                    if (made != null) made.close();
+                } catch (Exception failure) {
+                    throw new IllegalStateException(failure);
+                }
+            }
         }
     }
 }

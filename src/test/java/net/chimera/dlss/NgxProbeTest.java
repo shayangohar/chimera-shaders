@@ -121,6 +121,7 @@ class NgxProbeTest {
                         VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
                 vkCmdCopyImageToBuffer(command, output.image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, readback.buffer,
                         output.region(stack));
+                HostBuffer.hostReads(stack, command);
                 gpu.submitAndWait(stack);
             }
             int[][] centres = new int[4][3];

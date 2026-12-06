@@ -5,7 +5,9 @@ package net.chimera.testing;
 import org.lwjgl.PointerBuffer;
 import org.lwjgl.system.MemoryStack;
 import org.lwjgl.vulkan.VkBufferCreateInfo;
+import org.lwjgl.vulkan.VkCommandBuffer;
 import org.lwjgl.vulkan.VkDevice;
+import org.lwjgl.vulkan.VkMemoryBarrier;
 import org.lwjgl.vulkan.VkMemoryRequirements;
 
 import java.nio.ByteBuffer;
@@ -40,6 +42,13 @@ public final class HostBuffer implements AutoCloseable {
             ok(vkMapMemory(device, memory, 0, bytes, 0, pointer));
             mapped = memByteBuffer(pointer.get(0), (int) bytes).order(ByteOrder.nativeOrder());
         }
+    }
+
+    /** Makes the transfers recorded so far visible to the host, which a fence wait alone doesn't. */
+    public static void hostReads(MemoryStack stack, VkCommandBuffer command) {
+        vkCmdPipelineBarrier(command, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_HOST_BIT, 0,
+                VkMemoryBarrier.calloc(1, stack).sType$Default().srcAccessMask(VK_ACCESS_TRANSFER_WRITE_BIT)
+                        .dstAccessMask(VK_ACCESS_HOST_READ_BIT), null, null);
     }
 
     @Override

@@ -208,6 +208,7 @@ final class CameraMotionTest {
                 motion.transition(stack, command, VK_IMAGE_LAYOUT_GENERAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
                 vkCmdCopyImageToBuffer(command, motion.image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, readback.buffer,
                         motion.region(stack));
+                HostBuffer.hostReads(stack, command);
                 gpu.submitAndWait(stack);
             }
             float[] result = new float[WIDTH * HEIGHT * 2];

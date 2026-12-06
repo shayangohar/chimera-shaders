@@ -9,6 +9,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 import static org.lwjgl.vulkan.VK10.VK_QUEUE_COMPUTE_BIT;
 import static org.lwjgl.vulkan.VK10.VK_QUEUE_GRAPHICS_BIT;
@@ -38,12 +39,16 @@ final class NgxTestDevice implements AutoCloseable {
                     deviceExtensions.addAll(Ngx.deviceExtensions(core, physical, setup));
                     return deviceExtensions;
                 });
+        Ngx started = null;
         try {
-            ngx = Ngx.init(core, gpu.device(), setup);
+            started = Ngx.init(core, gpu.device(), setup);
+            assertTrue(started.support().available(), "DLSS unavailable: " + started.support());
         } catch (RuntimeException | Error failure) {
+            if (started != null) started.close();
             gpu.close();
             throw failure;
         }
+        ngx = started;
     }
 
     /** {@code image} as DLSS takes it. */
@@ -54,7 +59,10 @@ final class NgxTestDevice implements AutoCloseable {
 
     @Override
     public void close() {
-        ngx.close();
-        gpu.close();
+        try {
+            ngx.close();
+        } finally {
+            gpu.close();
+        }
     }
 }

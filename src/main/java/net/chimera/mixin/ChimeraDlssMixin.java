@@ -46,9 +46,9 @@ public abstract class ChimeraDlssMixin {
         return withNgx.flip();
     }
 
-    /** Shuts NGX down once VulkanMod's renderer cleanup has released every DLSS instance; the device still lives. */
+    /** Shuts NGX down after the last frame ops have released every DLSS instance, while the device still lives. */
     @Inject(method = "cleanUp", at = @At(value = "INVOKE",
-            target = "Lnet/vulkanmod/vulkan/Renderer;cleanUpResources()V", shift = At.Shift.AFTER), require = 1)
+            target = "Lnet/vulkanmod/vulkan/device/DeviceManager;destroy()V"), require = 1)
     private static void chimera$shutDownNgx(CallbackInfo info) {
         Dlss.shutdown();
     }

@@ -29,8 +29,8 @@ import static org.lwjgl.system.libffi.LibFFI.ffi_type_uint32;
 import static org.lwjgl.system.libffi.LibFFI.ffi_type_uint64;
 
 /**
- * The driver's NGX core and the Vulkan exports Chimera calls. Its signatures are the core's own, which the SDK's
- * static library wraps: the SDK version comes before the feature info.
+ * The driver's NGX core. Its exports take the core's own signatures, which the SDK's static library wraps: the SDK
+ * version comes before the feature info.
  */
 public final class NgxCore {
     static final int RESULT_SUCCESS = 0x1;
@@ -194,7 +194,7 @@ public final class NgxCore {
         }
     }
 
-    /** An export's address, looked up once, since evaluation runs every frame. */
+    /** An export's address, cached since evaluation runs every frame. */
     long function(String name) {
         return functions.computeIfAbsent(name, this::lookUp);
     }

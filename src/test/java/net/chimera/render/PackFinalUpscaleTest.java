@@ -26,10 +26,7 @@ final class PackFinalUpscaleTest {
     private static final String PASS = "net/chimera/render/ChimeraMainPass";
     private static final String POST_CHAIN = "net/chimera/render/PackPostChain";
 
-    /**
-     * The final pass, a pack without one, and a frame whose post chain is off all resolve the upscale's result,
-     * not the image they gave it.
-     */
+    /** Final, a pack without final, and a frame with the post chain off all resolve what the upscale returns. */
     @Test
     void theResolveDrawsWhatTheUpscaleReturns() throws IOException {
         assertEquals(2, upscalesResolved(POST_CHAIN, "finishPackFinalBeforeHand"));
@@ -47,10 +44,7 @@ final class PackFinalUpscaleTest {
                 && loaded.var == stored.var);
     }
 
-    /**
-     * A pack whose final is skipped shows colortex0 from before final, which need not be display-ready, so the
-     * frame returns after the check without reaching DLSS.
-     */
+    /** A skipped final shows colortex0 from before final, which may not be display-ready, so DLSS is skipped too. */
     @Test
     void aSkippedFinalStretches() throws IOException {
         List<AbstractInsnNode> code = ownCode(POST_CHAIN, "finishPackFinalBeforeHand");

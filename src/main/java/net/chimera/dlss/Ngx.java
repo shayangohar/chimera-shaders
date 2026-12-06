@@ -29,24 +29,21 @@ import static org.lwjgl.system.MemoryUtil.memPutByte;
 import static org.lwjgl.system.MemoryUtil.memPutInt;
 import static org.lwjgl.system.MemoryUtil.memUTF8;
 
-/** NGX on one Vulkan device: the driver's core, initialised for Chimera, and the DLSS support it reports. */
+/** NGX initialised on one Vulkan device, and the DLSS support it reports. */
 public final class Ngx implements AutoCloseable {
     /** Chimera's NGX project, GUID-like as NGX asks of a custom engine. */
     static final String PROJECT_ID = "6d1d8a3e-5b0c-4f7e-9a42-c4e1d7b0f35a";
     static final int FEATURE_SUPER_SAMPLING = 1;
     private static final int LOGGING_ON = 1;
 
-    /**
-     * What NGX is told about Chimera: its version, the folder NGX writes to, and the folders it loads feature
-     * libraries such as nvngx_dlss.dll from.
-     */
+    /** Chimera's version, the folder NGX writes to, and the folders it loads nvngx_dlss.dll from. */
     public record Setup(String engineVersion, Path dataFolder, List<Path> featureFolders) {}
 
-    /** Whether DLSS may run on the device NGX was initialised on, and if not, why. */
+    /** Whether DLSS may run on NGX's device, and if not, why. */
     public record Support(boolean available, boolean needsUpdatedDriver, int minDriverMajor, int minDriverMinor,
             int initResult) {}
 
-    /** NGX's render size for a display size and quality, and the range dynamic resolution may use. */
+    /** NGX's render size for a display size and quality, and the dynamic resolution range. */
     public record RenderSize(int width, int height, int minWidth, int minHeight, int maxWidth, int maxHeight) {}
 
     /** NVSDK_NGX_PerfQuality_Value. */
@@ -88,7 +85,6 @@ public final class Ngx implements AutoCloseable {
         }
     }
 
-    /** The device extensions NGX needs for DLSS on {@code physical}. */
     public static List<String> deviceExtensions(NgxCore core, VkPhysicalDevice physical, Setup setup) {
         try (Application application = new Application(setup); MemoryStack stack = MemoryStack.stackPush()) {
             IntBuffer count = stack.callocInt(1);
@@ -101,7 +97,7 @@ public final class Ngx implements AutoCloseable {
         }
     }
 
-    /** The legacy query, which the core answers where the per-feature one is not implemented. */
+    /** The legacy query, for cores without the per-feature one. */
     private static List<String> required(NgxCore core, boolean instance) {
         try (MemoryStack stack = MemoryStack.stackPush()) {
             IntBuffer instanceCount = stack.callocInt(1);
@@ -129,7 +125,7 @@ public final class Ngx implements AutoCloseable {
         return names;
     }
 
-    /** Initialises NGX on {@code device}, whose instance and device have the extensions NGX asked for. */
+    /** Initialises NGX on {@code device}, created with the extensions NGX asked for. */
     public static Ngx init(NgxCore core, VkDevice device, Setup setup) {
         Application application = new Application(setup);
         boolean initialised = false;
@@ -162,7 +158,6 @@ public final class Ngx implements AutoCloseable {
                 capabilities.getInt("SuperSampling.FeatureInitResult", 0));
     }
 
-    /** NGX's render size for {@code width} x {@code height} at {@code quality}. */
     public RenderSize renderSize(int width, int height, Quality quality) {
         long callback = capabilities.getPointer("DLSSOptimalSettingsCallback");
         if (callback == NULL) throw new IllegalStateException("DLSS reports no optimal settings");
@@ -191,7 +186,7 @@ public final class Ngx implements AutoCloseable {
         application.close();
     }
 
-    /** Whether RenderDoc's Vulkan layer is on; it wraps the handles NGX is given, and NGX's queries fail. */
+    /** Whether RenderDoc's Vulkan layer is on; it wraps the handles NGX gets, so NGX's queries fail. */
     static boolean renderDocLayer() {
         return "1".equals(System.getenv("ENABLE_VULKAN_RENDERDOC_CAPTURE"));
     }

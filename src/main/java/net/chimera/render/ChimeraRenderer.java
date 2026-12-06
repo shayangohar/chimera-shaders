@@ -328,7 +328,7 @@ public final class ChimeraRenderer {
         return chimeraPass;
     }
 
-    /** The size the pack renders at, which viewWidth and viewHeight report, as Iris reports its main target's. */
+    /** The pack's render size; viewWidth and viewHeight report it, as Iris reports its main target's. */
     public static PackRenderSize packRenderSize() {
         if (chimeraPass != null) return chimeraPass.targets.renderSize();
         var window = Minecraft.getInstance().getWindow();

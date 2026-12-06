@@ -47,7 +47,7 @@ public abstract class ChimeraDeviceFeaturesMixin {
     /** The features the device is created with, VulkanMod's among them. */
     @Unique
     private static final Set<String> chimera$features = new TreeSet<>();
-    /** Whether the device offers bufferDeviceAddress, which NGX uses once its extensions are on. */
+    /** Whether the device offers bufferDeviceAddress, which NGX needs. */
     @Unique
     private static boolean chimera$offersBufferDeviceAddress;
 

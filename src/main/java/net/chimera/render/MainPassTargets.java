@@ -59,10 +59,10 @@ final class MainPassTargets {
     /** The swapchain format the present render pass was built for. */
     private int presentFormat;
 
-    /** The size the pack renders at, set when the targets are made; null when there are none. */
+    /** The pack's render size; null without targets. */
     private PackRenderSize renderSize;
 
-    /** How DLSS upscales the pack, set with the render size; null when it doesn't. */
+    /** How DLSS upscales the pack; null when it doesn't. */
     private Dlss.Upscale upscale;
 
     MainPassTargets(ChimeraMainPass pass) {
@@ -90,7 +90,6 @@ final class MainPassTargets {
         int width = Math.max(swapChain.getWidth(), 1);
         int height = Math.max(swapChain.getHeight(), 1);
         this.presentFormat = swapChain.getFormat();
-        // the pack renders at the window's size unless DLSS renders it smaller
         this.upscale = Dlss.upscale(width, height);
         this.renderSize = this.upscale == null ? new PackRenderSize(width, height)
                 : new PackRenderSize(this.upscale.width(), this.upscale.height());
@@ -139,10 +138,7 @@ final class MainPassTargets {
                 swapChain.getWidth(), swapChain.getHeight(), swapChain.getFormat(), Dlss::upscale);
     }
 
-    /**
-     * Whether targets built at one size, format and upscale serve the swapchain now: the same, and DLSS wants the
-     * same upscale for it. A 0x0 swapchain draws nothing.
-     */
+    /** Whether targets built at one size, format and upscale serve the swapchain; a 0x0 one draws nothing. */
     static boolean serves(int builtWidth, int builtHeight, int builtFormat, Dlss.Upscale builtUpscale, int width,
             int height, int format, BiFunction<Integer, Integer, Dlss.Upscale> upscale) {
         if (width == 0 && height == 0) return true;
@@ -262,14 +258,14 @@ final class MainPassTargets {
         this.packFinalFramebuffer = framebuffer(render.width(), render.height(), 37);
     }
 
-    /** The size the pack renders at; the swapchain's when there are no targets. */
+    /** The pack's render size; the swapchain's without targets. */
     PackRenderSize renderSize() {
         if (this.renderSize != null) return this.renderSize;
         SwapChain swapChain = Vulkan.getSwapChain();
         return new PackRenderSize(swapChain.getWidth(), swapChain.getHeight());
     }
 
-    /** How DLSS upscales the pack the targets were made for; null when it doesn't. */
+    /** How DLSS upscales these targets; null when it doesn't. */
     Dlss.Upscale upscale() {
         return this.upscale;
     }

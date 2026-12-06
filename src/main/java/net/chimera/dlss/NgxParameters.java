@@ -71,7 +71,6 @@ final class NgxParameters {
         return raw == null ? NULL : raw;
     }
 
-    /** The int under {@code name}, or {@code fallback} when the map has none. */
     int getInt(String name, int fallback) {
         Long raw = get(layout.getInt(), name);
         return raw == null ? fallback : raw.intValue();

@@ -156,7 +156,7 @@ final class OpaqueDepthCapture {
         }
     }
 
-    /** The HDR depth, sampled, for a reader after the level such as DLSS, whether or not the pack reads it. */
+    /** The HDR depth in a sampled layout for DLSS, even if the pack doesn't read it. */
     VulkanImage sampledHdrDepth(MemoryStack stack, VkCommandBuffer commandBuffer) {
         VulkanImage hdrDepth = pass.targets.hdrFramebuffer.getDepthAttachment();
         ChimeraMainPass.trace("resolveWorldDepth", "hdrDepth", hdrDepth, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);

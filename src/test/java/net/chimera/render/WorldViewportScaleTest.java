@@ -78,7 +78,7 @@ final class WorldViewportScaleTest {
                 "no overflow past the right edge");
     }
 
-    /** Chimera's own full viewports on the world target go through the helper that knows the window's units. */
+    /** Chimera's world-target viewports and binds go through WorldViewportScale. */
     @Test
     void worldTargetBindsSetTheirViewportInWindowUnits() throws IOException {
         for (String[] bind : new String[][] {
@@ -97,8 +97,8 @@ final class WorldViewportScaleTest {
     }
 
     /**
-     * A depth capture can run with nothing bound, and the next draw's bind of the main target restores Reforged's
-     * viewport box, scaling it as window pixels; the capture must leave that box alone.
+     * A depth capture can run with nothing bound, and the next main-target bind restores Reforged's viewport box
+     * as window pixels, so the capture must leave that box alone.
      */
     @Test
     void depthCaptureLeavesTheViewportBox() throws IOException {

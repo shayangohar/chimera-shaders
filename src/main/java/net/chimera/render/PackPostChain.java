@@ -333,7 +333,7 @@ final class PackPostChain {
         PackFailureNotices.publish();
     }
 
-    /** Runs final after the world's post passes and before the host hand; DLSS upscales what the window shows. */
+    /** Runs final after the world's post passes and before the host hand, upscaled by DLSS when on. */
     public void finishPackFinalBeforeHand() {
         if (!pass.packWorldResolved || pass.packFinalApplied) {
             return;
@@ -353,7 +353,7 @@ final class PackPostChain {
             return;
         }
         if (!finalStageRunnable()) {
-            // colortex0 before final need not be display-ready colour, which DLSS's LDR mode needs; it stretches
+            // colortex0 before final may not be the display-ready colour DLSS's LDR mode needs, so it stays stretched
             pass.packFinalApplied = true;
             return;
         }

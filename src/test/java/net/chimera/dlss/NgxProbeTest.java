@@ -92,9 +92,8 @@ class NgxProbeTest {
     }
 
     /**
-     * One DLSS frame as the game records it: an RGBA8 image with four flat quadrants, a depth-stencil depth read
-     * through a depth view, and no motion, into an RGBA8 storage image at the display size. Returns the centre of
-     * each output quadrant, which also proves the image keeps its orientation.
+     * One DLSS frame as the game records it, from four flat RGBA8 quadrants, a depth view of a depth-stencil image
+     * and no motion. Returns each output quadrant's centre, which also proves the orientation.
      */
     private static int[][] upscale(HeadlessVulkan.Device gpu, Ngx ngx, int width, int height) {
         try (MemoryStack stack = MemoryStack.stackPush();
@@ -175,7 +174,7 @@ class NgxProbeTest {
                 .imageExtent(extent -> extent.set(width, height, 1));
     }
 
-    /** A device-local image, with a view of {@code viewAspect}: the depth of a depth-stencil image, as the game. */
+    /** A device-local image with a view of {@code viewAspect}, such as a depth-stencil image's depth, as in game. */
     private static final class GpuImage implements AutoCloseable {
         private final VkDevice device;
         private final int format;

@@ -19,7 +19,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 /**
  * While a pack geometry window is pending, VulkanMod's render pass opens it instead: dynamic rendering into
  * the pack's attachments, in the replaced pass's row order. It ends where VulkanMod ends its render pass.
- * Either way, a world target rendering smaller takes viewports in window pixels from its bind.
+ * Either way, a smaller world target takes window-pixel viewports from its bind.
  */
 @Mixin(value = Framebuffer.class, remap = false)
 public abstract class ChimeraFramebufferRenderPassMixin {

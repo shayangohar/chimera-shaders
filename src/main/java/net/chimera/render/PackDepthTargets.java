@@ -153,7 +153,7 @@ public final class PackDepthTargets {
             vkCmdBeginRenderingKHR(commandBuffer, snapshotRendering(stack, images[index], 0.0f));
             renderer.setBoundRenderPass(ChimeraRenderingPass.of(new int[] {images[index].format}, 0, false));
             renderingActive = true;
-            // set directly: Reforged's viewport box stays the game's, which a later bind of the main target restores
+            // set directly: Reforged keeps the game's viewport box, which a later main-target bind restores
             vkCmdSetViewport(commandBuffer, 0, VkViewport.malloc(1, stack).x(0).y(images[index].height)
                     .width(images[index].width).height(-images[index].height).minDepth(0).maxDepth(1));
             renderer.bindGraphicsPipeline(this.conversionPipeline);

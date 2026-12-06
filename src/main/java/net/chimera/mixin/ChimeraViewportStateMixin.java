@@ -18,10 +18,9 @@ import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 
 /**
- * The viewport and scissor rectangles VulkanMod hands Vulkan. Chimera flips them in its GL-oriented passes to
- * keep GL row order, and fits window-pixel ones to the world target while it renders smaller (WorldViewportScale).
- * Reforged still records the rectangles it was asked for, since its render-state snapshots restore them and a
- * world model drawn under an open screen takes such a snapshot.
+ * VulkanMod's viewport and scissor as handed to Vulkan: flipped in GL-oriented passes, and fitted to the world
+ * target while it renders smaller. Reforged still records the requested rectangles: its render-state snapshots,
+ * such as one for a world model drawn under an open screen, restore them.
  */
 @Mixin(value = Renderer.class, remap = false)
 public abstract class ChimeraViewportStateMixin {
@@ -41,7 +40,7 @@ public abstract class ChimeraViewportStateMixin {
         original.call(commandBuffer, first, viewports);
     }
 
-    // the reset covers the swapchain in window pixels, unscaled; a post chain ends with it
+    // VulkanMod leaves its reset in window pixels; a post chain ends with it
     @WrapOperation(method = "resetViewport",
             at = @At(value = "INVOKE", target = "Lorg/lwjgl/vulkan/VK10;vkCmdSetViewport("
                     + "Lorg/lwjgl/vulkan/VkCommandBuffer;ILorg/lwjgl/vulkan/VkViewport$Buffer;)V"), require = 1)
@@ -52,7 +51,7 @@ public abstract class ChimeraViewportStateMixin {
         original.call(commandBuffer, first, viewports);
     }
 
-    // applyScissor issues the full framebuffer while the scissor test is off, else the box in Vulkan rows
+    // two calls: the full framebuffer with the scissor test off, else the box in Vulkan rows
     @WrapOperation(method = "applyScissor()V", at = @At(value = "INVOKE", target = "Lorg/lwjgl/vulkan/VK10;"
             + "vkCmdSetScissor(Lorg/lwjgl/vulkan/VkCommandBuffer;ILorg/lwjgl/vulkan/VkRect2D$Buffer;)V"), require = 2)
     private static void chimera$glScissor(VkCommandBuffer commandBuffer, int first, VkRect2D.Buffer scissors,

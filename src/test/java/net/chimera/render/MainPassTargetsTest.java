@@ -51,7 +51,7 @@ final class MainPassTargetsTest {
                 NO_DLSS));
     }
 
-    /** DLSS turning off, or on, resizes the pack, and a swapchain update after it rebuilds the targets. */
+    /** DLSS turning on or off resizes the pack, so the next swapchain update rebuilds the targets. */
     @Test
     void aChangedUpscaleRebuildsTheResources() {
         assertTrue(MainPassTargets.serves(2560, 1361, FORMAT, QUALITY, 2560, 1361, FORMAT,
@@ -61,7 +61,7 @@ final class MainPassTargetsTest {
                 (width, height) -> QUALITY));
     }
 
-    /** Minimized, DLSS is never asked: it refuses tiny outputs, and the targets wait for the restore. */
+    /** Minimised, DLSS is never asked: it refuses tiny outputs, and the targets wait for the restore. */
     @Test
     void aMinimizedWindowKeepsTheUpscale() {
         assertTrue(MainPassTargets.serves(2560, 1361, FORMAT, QUALITY, 0, 0, FORMAT,

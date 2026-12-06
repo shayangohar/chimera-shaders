@@ -89,7 +89,7 @@ final class DeviceFeatureChainTest {
         }
     }
 
-    /** NGX reads buffers by device address, so its extensions bring the feature, alone or with the others. */
+    /** NGX reads buffers by device address; the pack features alone leave it off. */
     @Test
     void ngxGetsBufferDeviceAddress() {
         try (MemoryStack stack = MemoryStack.stackPush()) {

@@ -28,16 +28,16 @@ import java.util.stream.Stream;
 import static org.lwjgl.vulkan.VK10.vkEnumerateInstanceExtensionProperties;
 
 /**
- * DLSS for the session, on VulkanMod's device. NGX's Vulkan extensions go on whenever the driver's NGX core and
- * the DLSS library in the game folder's chimera/dlss are found; NGX itself starts when {@code -Dchimera.dlss}
- * names a mode and the pack's targets are first sized. Any NGX failure turns DLSS off until the game restarts.
+ * DLSS on VulkanMod's device. NGX's extensions go on whenever the NGX core and the DLSS library in chimera/dlss
+ * are found; NGX itself starts only when {@code -Dchimera.dlss} names a mode. Any NGX failure turns DLSS off
+ * until restart.
  */
 public final class Dlss {
     private static final Logger LOGGER = LoggerFactory.getLogger("chimera");
     /** DLSS refuses smaller outputs (NVIDIA's guide, 3.3.1). */
     static final int MIN_OUTPUT = 32;
 
-    /** DLSS at {@code quality} renders the pack at {@code width} x {@code height}. */
+    /** The pack's render size at {@code quality}. */
     public record Upscale(Ngx.Quality quality, int width, int height) {}
 
     private static NgxCore core;
@@ -112,10 +112,7 @@ public final class Dlss {
         return quality != null;
     }
 
-    /**
-     * A DLSS instance for {@code upscale} into a {@code displayWidth} x {@code displayHeight} output, created through
-     * VulkanMod's immediate command buffer, which the call waits on.
-     */
+    /** A DLSS instance for {@code upscale}, created on VulkanMod's immediate command buffer, which this waits on. */
     public static DlssFeature createFeature(Upscale upscale, int displayWidth, int displayHeight) {
         if (ngx == null) throw new IllegalStateException("NGX is not up");
         VkCommandBuffer command = Vulkan.beginImmediateCmd();
@@ -165,7 +162,7 @@ public final class Dlss {
         }
     }
 
-    /** The mode a {@code -Dchimera.dlss} value names, or null for none, off or an unknown name, which is logged. */
+    /** The mode a {@code -Dchimera.dlss} value names, or null for none, off or an unknown name. */
     static Ngx.Quality mode(String value) {
         if (value == null || value.isBlank() || value.equalsIgnoreCase("off")) return null;
         try {
@@ -177,7 +174,6 @@ public final class Dlss {
         }
     }
 
-    /** Whether {@code folder} holds the DLSS library for this platform. */
     static boolean hasLibrary(Path folder) {
         String prefix = Platform.get() == Platform.LINUX ? "libnvidia-ngx-dlss.so" : "nvngx_dlss.dll";
         try (Stream<Path> files = Files.list(folder)) {

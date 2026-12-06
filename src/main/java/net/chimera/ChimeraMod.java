@@ -58,7 +58,7 @@ public final class ChimeraMod {
         return version;
     }
 
-    /** The version in the mod's metadata, from NeoForge's loading mod list; "dev" outside NeoForge. */
+    /** The version in NeoForge's loading mod list; "dev" outside NeoForge. */
     private static String loadingVersion() {
         LoadingModList mods = LoadingModList.get();
         ModFileInfo file = mods == null ? null : mods.getModFileById(MOD_ID);

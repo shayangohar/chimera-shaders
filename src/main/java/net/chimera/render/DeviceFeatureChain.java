@@ -26,9 +26,9 @@ public final class DeviceFeatureChain {
     private DeviceFeatureChain() {}
 
     /**
-     * Enables the ChimeraDevice.VULKAN12_FEATURES named in {@code offered}, {@code bufferDeviceAddress} when set
-     * (NGX's), and, when {@code dynamicRendering}, the dynamic rendering feature on {@code info}'s chain. New
-     * structs are allocated on {@code stack}, whose frame must outlast vkCreateDevice.
+     * Enables on {@code info}'s chain the ChimeraDevice.VULKAN12_FEATURES named in {@code offered}, and NGX's buffer
+     * device address and dynamic rendering when asked. New structs go on {@code stack}, whose frame must outlast
+     * vkCreateDevice.
      */
     public static void apply(VkDeviceCreateInfo info, MemoryStack stack, Collection<String> offered,
                              boolean dynamicRendering, boolean bufferDeviceAddress) {

@@ -16,11 +16,11 @@ import org.lwjgl.vulkan.VkImageSubresourceRange;
 import static org.lwjgl.vulkan.VK10.*;
 
 /**
- * DLSS from the pack's last world image to the window. Owns the DLSS instance, the window-size image it writes
- * and the render-size motion vectors it reads, made on first use and remade when what they serve changes.
+ * DLSS from the pack's last world image to the window. The DLSS feature and its images are made on first use and
+ * remade when what they serve changes.
  */
 final class PackFinalUpscale {
-    /** What a DLSS instance serves: the targets' upscale, the window, and the format of the image it takes. */
+    /** What a DLSS feature is made for; a change remakes it. */
     private record Use(Dlss.Upscale upscale, int windowWidth, int windowHeight, int format) {}
 
     private final ChimeraMainPass pass;
@@ -45,8 +45,8 @@ final class PackFinalUpscale {
     }
 
     /**
-     * The image the resolve draws: {@code source} upscaled to the window by DLSS, or {@code source} itself, which
-     * the resolve stretches, when DLSS doesn't run or fails. A run ends the open render pass.
+     * {@code source} upscaled to the window, or {@code source} itself for the resolve to stretch when DLSS doesn't
+     * run or fails. A run ends the open render pass.
      */
     VulkanImage upscale(VkCommandBuffer command, VulkanImage source) {
         if (!runs(source)) return source;
@@ -73,7 +73,6 @@ final class PackFinalUpscale {
         }
     }
 
-    /** The DLSS instance for {@code use}, made once and remade when the use changes. */
     private DlssFeature feature(Use use) {
         if (use.equals(this.featureUse)) return this.feature;
         releaseFeature();
@@ -118,7 +117,7 @@ final class PackFinalUpscale {
                 VK_IMAGE_ASPECT_COLOR_BIT);
     }
 
-    /** Releases DLSS and frees the images once no frame uses them; the next upscale makes them again. */
+    /** Releases DLSS and frees the images once no frame uses them; the next upscale remakes them. */
     void cleanUp() {
         releaseFeature();
         if (this.output != null) this.output.free();

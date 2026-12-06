@@ -9,22 +9,21 @@ import org.lwjgl.vulkan.VkRect2D;
 import org.lwjgl.vulkan.VkViewport;
 
 /**
- * Viewports and scissor boxes on the world target while it renders smaller than the window. The game gives them
- * in window pixels. VulkanMod scales viewports from a logical size until the pass ends, so each bind of the world
- * target sets it; Chimera scales the scissor and VulkanMod's viewport reset, which VulkanMod leaves unscaled.
+ * The game's window-pixel viewports and scissor boxes on the world target while it renders smaller. VulkanMod
+ * scales viewports from a logical size until the pass ends, so each world-target bind sets it; Chimera scales the
+ * scissor and VulkanMod's viewport reset, which VulkanMod leaves unscaled.
  */
 public final class WorldViewportScale {
     private WorldViewportScale() {}
 
-    /** Whether {@code framebuffer} is the world target. */
     public static boolean isWorldTarget(Framebuffer framebuffer) {
         ChimeraMainPass pass = ChimeraRenderer.getMainPass();
         return framebuffer != null && pass != null && framebuffer == pass.targets.hdrFramebuffer;
     }
 
     /**
-     * Whether VulkanMod may scale viewports onto {@code framebuffer}. While Chimera's pass draws, only onto the
-     * world target, since VulkanMod restores a logical size around other passes; its own pass keeps its scaling.
+     * Under Chimera's pass VulkanMod scales viewports only onto the world target, since it restores a logical size
+     * around other passes. VulkanMod's own pass keeps its scaling.
      */
     public static boolean mayScale(Framebuffer framebuffer) {
         ChimeraMainPass pass = ChimeraRenderer.getMainPass();
@@ -36,8 +35,8 @@ public final class WorldViewportScale {
     }
 
     /**
-     * After {@code framebuffer} binds: on the world target below the window's size, viewports are in window
-     * pixels until the pass ends. VulkanMod's full viewport and scissor from the bind are reissued in them.
+     * After a bind of the world target below the window's size: viewports are in window pixels until the pass
+     * ends, so the bind's full viewport and scissor are reissued in them.
      */
     public static void afterBind(Framebuffer framebuffer) {
         ChimeraMainPass pass = ChimeraRenderer.getMainPass();
@@ -50,7 +49,7 @@ public final class WorldViewportScale {
         Renderer.applyScissor();
     }
 
-    /** Sets a viewport over all of {@code framebuffer}, the bound one, in the units VulkanMod scales from. */
+    /** A viewport over all of the bound {@code framebuffer}, in the units VulkanMod scales from. */
     public static void setFullViewport(Framebuffer framebuffer, MemoryStack stack) {
         Renderer renderer = Renderer.getInstance();
         if (scalesOnto(framebuffer)) {
@@ -60,7 +59,7 @@ public final class WorldViewportScale {
         }
     }
 
-    /** Scales a viewport VulkanMod sets in window pixels without scaling, such as its reset after a post chain. */
+    /** Scales a window-pixel viewport VulkanMod leaves unscaled, such as its reset after a post chain. */
     public static void scaleViewport(VkViewport viewport) {
         Framebuffer bound = ChimeraMainPass.boundFramebuffer();
         if (!scalesOnto(bound)) return;
@@ -73,7 +72,7 @@ public final class WorldViewportScale {
                 .height(scale(Math.round(viewport.height()), logicalHeight, bound.getHeight()));
     }
 
-    /** Rebuilds VulkanMod's scissor from the GL box, in window pixels, while viewports scale to the world target. */
+    /** Rebuilds VulkanMod's scissor from the window-pixel GL box while viewports scale to the world target. */
     public static void scaleScissor(VkRect2D scissor) {
         if (!Renderer.isScissorEnabled()) return;
         Framebuffer bound = ChimeraMainPass.boundFramebuffer();
@@ -108,10 +107,7 @@ public final class WorldViewportScale {
         return value < 0 ? -magnitude : magnitude;
     }
 
-    /**
-     * VulkanMod's applyScissor for a GL box in logical pixels: each edge scaled, then clamped to the framebuffer.
-     * Returns the Vulkan offset and extent.
-     */
+    /** VulkanMod's applyScissor for a logical-pixel GL box, each edge scaled and clamped: Vulkan offset and extent. */
     static int[] scissor(int x, int y, int width, int height, int logicalWidth, int logicalHeight,
                          int framebufferWidth, int framebufferHeight, boolean rowsBottomUp) {
         int left = edge(x, logicalWidth, framebufferWidth);

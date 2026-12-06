@@ -86,7 +86,7 @@ public final class ChimeraMainPass implements MainPass {
         if (boundFramebuffer == null) {
             boundFramebuffer = this.currentFramebuffer;
         }
-        // viewports on the world target are in window pixels while it renders smaller (WorldViewportScale)
+        // world-target viewports are in window pixels while it renders smaller
         Framebuffer viewportUnits = this.targets.rendersBelowOutput(boundFramebuffer)
                 ? this.targets.compositeFramebuffer : boundFramebuffer;
         int viewportWidth = viewportUnits == null ? 0 : viewportUnits.getWidth();
@@ -508,7 +508,7 @@ public final class ChimeraMainPass implements MainPass {
         resolveWorldToOutput(commandBuffer, packWorldImage(hdrColor));
     }
 
-    /** The pack's world image before final: colortex0 as the post passes left it, or {@code hdrColor}. */
+    /** The pack's world image before final: colortex0 after the post passes, else {@code hdrColor}. */
     VulkanImage packWorldImage(VulkanImage hdrColor) {
         VulkanImage resolved = this.packPostTargets.activeTarget(0);
         return resolved == null ? hdrColor : resolved;

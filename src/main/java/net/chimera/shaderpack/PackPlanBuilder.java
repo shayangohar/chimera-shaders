@@ -186,7 +186,7 @@ public final class PackPlanBuilder {
             this.tessControl = stageSource(stages, "tess_control", null);
             this.tessEvaluation = stageSource(stages, "tess_evaluation", null);
             this.familyAdapter = FamilyAdapterRegistry.forProgram(name);
-            this.terrainMaterial = TerrainMaterialPlan.forProgram(name, vertex, fragment);
+            this.terrainMaterial = TerrainMaterialPlan.forProgram(name, vertex, fragment, jittered(name));
             this.preparedSnapshot = !program.preparedSources().isEmpty();
             this.stage = FamilyAdapterRegistry.stageFor(name);
             Map<Integer, Integer> formats = config == null ? Map.of() : config.colortexFormats();
@@ -215,6 +215,7 @@ public final class PackPlanBuilder {
             renameHostNameCollisions();
             repairStageInterfaces();
             injectAlphaTest();
+            injectJitter();
             planInterface();
             collectPlanningDeviations();
             executable = admitted();
@@ -440,6 +441,23 @@ public final class PackPlanBuilder {
             vertex = served.vertex();
             geometry = served.geometry();
             fragment = served.fragment();
+        }
+
+        /** Whether this load shifts the program by DLSS's jitter. */
+        private static boolean jittered(String name) {
+            return WorldJitter.enabled() && WorldJitter.jitters(FamilyAdapterRegistry.stageFor(name));
+        }
+
+        /** Shifts a world program's last stage before rasterisation by DLSS's jitter, when this load takes it. */
+        private void injectJitter() {
+            if (!jittered(name)) return;
+            if (tessellationRuns()) {
+                tessEvaluation = WorldJitter.afterEntry(tessEvaluation);
+            } else if (geometryStageRuns()) {
+                geometry = WorldJitter.atEmits(geometry);
+            } else if (vertex != null) {
+                vertex = WorldJitter.afterEntry(vertex);
+            }
         }
 
         /**

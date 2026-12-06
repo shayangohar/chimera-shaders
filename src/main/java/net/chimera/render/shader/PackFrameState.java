@@ -90,6 +90,8 @@ final class PackFrameState {
     private final float[] shaderColor = new float[4];
     private final float[] lightDirection0 = new float[3];
     private final float[] lightDirection1 = new float[3];
+    /** DLSS's sub-pixel jitter in clip units; zero while DLSS keeps no history. */
+    private final float[] clipJitter = new float[2];
 
     private final int[] eyeBrightness = new int[2];
     // the block atlas per frame, per draw for entities
@@ -241,6 +243,7 @@ final class PackFrameState {
         floats(table, shaderColor, "ColorModulator");
         floats(table, lightDirection0, "Light0_Direction");
         floats(table, lightDirection1, "Light1_Direction");
+        floats(table, clipJitter, UniformRegistry.CLIP_JITTER);
 
         matrix(table, modelView, "gbufferModelView", "ModelViewMat");
         matrix(table, modelViewInverse, "gbufferModelViewInverse");

@@ -18,8 +18,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * Corpus pack checks: each pack is analysed once and goes through every per-pack check, the compile check
- * (PackCompileTest) last since it may change the report. Gradle forks a JVM per test class, so keep one
- * CorpusShardNTest class per {@link #SHARDS} shard.
+ * (PackCompileTest) last since it may change the report; then again with DLSS's jitter (WorldJitterTest).
+ * Gradle forks a JVM per test class, so keep one CorpusShardNTest class per {@link #SHARDS} shard.
  */
 final class CorpusChecks {
     static final int SHARDS = 8;
@@ -34,6 +34,7 @@ final class CorpusChecks {
         List<String> failures = new ArrayList<>();
         int paths = 0;
         int steps = 0;
+        int jittered = 0;
         for (Path pack : packs) {
             PackProbe.Analysis analysis = PackProbe.analyze(pack);
             if (analysis.plan() == null) {
@@ -44,12 +45,14 @@ final class CorpusChecks {
             paths += ClipDepthTest.checkPack(pack, analysis, failures);
             steps += FlipSidesCorpus.check(pack, analysis, failures);
             PackCompileTest.checkPack(pack, analysis, baseline, recorded, failures);
+            jittered += WorldJitterTest.checkCorpusPack(pack, analysis, failures);
         }
         if (Boolean.getBoolean("chimera.packCompile.updateAdmission") && !recorded.isEmpty()) {
             PackCompileTest.writeBaseline(baselinePath, recorded);
         }
-        System.out.printf("[chimera] corpus shard %d of %d: %d packs, %d rasterizer paths, %d flip steps %s%n",
-                shard, SHARDS, packs.size(), paths, steps, packs.stream().map(Path::getFileName).toList());
+        System.out.printf("[chimera] corpus shard %d of %d: %d packs, %d rasterizer paths, %d flip steps,"
+                + " %d jittered world paths %s%n", shard, SHARDS, packs.size(), paths, steps, jittered,
+                packs.stream().map(Path::getFileName).toList());
         assertTrue(failures.isEmpty(), "corpus gate failed:\n  " + String.join("\n  ", failures));
     }
 }

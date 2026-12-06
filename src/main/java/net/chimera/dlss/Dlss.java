@@ -107,8 +107,9 @@ public final class Dlss {
         }
     }
 
-    /** Whether DLSS still runs this session. */
+    /** Whether DLSS still runs this session; starts NGX once. */
     public static boolean on() {
+        if (!started) start();
         return quality != null;
     }
 

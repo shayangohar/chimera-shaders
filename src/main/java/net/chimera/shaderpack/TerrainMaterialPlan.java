@@ -26,10 +26,15 @@ public record TerrainMaterialPlan(
         return modern ? 24 + 12 : 24;
     }
 
+    /**
+     * The program's plan. A {@code jittered} terrain or water program reads DLSS's jitter uniform, which only the
+     * modern bridge serves, so it takes that bridge even where the legacy one would do.
+     */
     public static TerrainMaterialPlan forProgram(
             String name,
             String vertexSource,
-            String fragmentSource
+            String fragmentSource,
+            boolean jittered
     ) {
         String lane = FamilyAdapterRegistry.laneProgram(name);
         if (!lane.equals("gbuffers_terrain") && !lane.equals("gbuffers_water") && !lane.equals("shadow")) {
@@ -38,7 +43,8 @@ public record TerrainMaterialPlan(
         boolean supportedModern = lane.equals("shadow")
                 ? TerrainVertexBridge.supportsModernShadow(vertexSource, fragmentSource)
                 : TerrainVertexBridge.requiresExtendedTerrain(vertexSource)
-                || TerrainVertexBridge.requiresExtendedTerrain(fragmentSource);
+                || TerrainVertexBridge.requiresExtendedTerrain(fragmentSource)
+                || jittered && vertexSource != null && GlslVersion.supportedIfDeclared(vertexSource);
         if (!supportedModern) {
             return legacy();
         }

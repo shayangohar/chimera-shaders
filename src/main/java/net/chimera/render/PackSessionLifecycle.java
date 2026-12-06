@@ -4,6 +4,7 @@ package net.chimera.render;
 
 import net.chimera.config.ChimeraConfig;
 import net.chimera.config.ShaderpackDirectory;
+import net.chimera.dlss.Dlss;
 import net.chimera.render.shader.ChimeraEntityBridge;
 import net.chimera.render.shader.ChimeraSkyBridge;
 import net.chimera.render.shader.ChimeraTerrainPipelines;
@@ -32,6 +33,7 @@ import net.chimera.shaderpack.ShadowPassUse;
 import net.chimera.shaderpack.StagedOptions;
 import net.chimera.shaderpack.TerrainMaterialPlan;
 import net.chimera.shaderpack.TerrainShadingDirectives;
+import net.chimera.shaderpack.WorldJitter;
 import net.chimera.shaderpack.options.PendingOptions;
 import net.minecraft.client.Minecraft;
 import net.vulkanmod.vulkan.Renderer;
@@ -582,6 +584,7 @@ final class PackSessionLifecycle {
         // Iris reads MC_MIPMAP_LEVEL once per pack load; reading it on a dimension switch would mix two levels
         if (fresh) {
             PackEngineDefines.setMipmapLevel(Minecraft.getInstance().options.mipmapLevels().get());
+            WorldJitter.setEnabled(Dlss.on());
         }
         PackSource.LoadResult result = fresh
                 ? PackSource.loadResult(dir, this.currentDimension, PendingOptions.drain(dir)) : pass.packSource;

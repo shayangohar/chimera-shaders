@@ -3,6 +3,7 @@
 package net.chimera.render;
 
 import net.chimera.render.shader.GlslCompiler;
+import net.chimera.render.shader.PackUniformProvider;
 import net.chimera.shaderpack.ComputeValueBlock;
 import net.chimera.testing.GpuCompute;
 import net.chimera.testing.GpuImage;
@@ -20,6 +21,7 @@ import org.lwjgl.vulkan.VkCommandBuffer;
 import java.nio.ByteBuffer;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.lwjgl.vulkan.VK10.*;
 
@@ -42,6 +44,14 @@ final class CameraMotionTest {
             // the GPU reads float matrices, so the reference starts from the same values
             return new Camera(new Matrix4d(new Matrix4f(projection)), new Matrix4d(new Matrix4f(modelView)), x, y,
                     z);
+        }
+    }
+
+    /** What each name serves is CameraHistoryUniformTest's; here, that the kernel asks for served names. */
+    @Test
+    void everyValueIsServed() {
+        for (ComputeValueBlock.Value value : CameraMotion.VALUES) {
+            assertNotNull(PackUniformProvider.resolveUniform(value.name(), value.type()), value.name());
         }
     }
 

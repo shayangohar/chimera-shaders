@@ -27,8 +27,8 @@ public record TerrainMaterialPlan(
     }
 
     /**
-     * The program's plan. A {@code jittered} terrain or water program reads DLSS's jitter uniform, which only the
-     * modern bridge serves, so it takes that bridge even where the legacy one would do.
+     * The program's plan. A {@code jittered} terrain or water vertex stage reads DLSS's jitter uniform, which only
+     * the modern bridge serves, so it takes that bridge even where the legacy one would do.
      */
     public static TerrainMaterialPlan forProgram(
             String name,

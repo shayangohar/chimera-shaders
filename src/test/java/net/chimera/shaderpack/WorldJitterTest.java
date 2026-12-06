@@ -16,6 +16,7 @@ import java.util.TreeSet;
 import java.util.stream.Collectors;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -127,6 +128,37 @@ final class WorldJitterTest {
             PackProgramPlan textured = PackProbe.analyze(root, loaded).plan().programs().stream()
                     .filter(plan -> plan.name().equals("gbuffers_textured")).findFirst().orElseThrow();
             assertEquals(1, WorldJitter.count(textured.convertedVertex()));
+        }
+    }
+
+    /** A legacy terrain program with a geometry stage is refused with or without the jitter, on the legacy format. */
+    @Test
+    void legacyTerrainWithAGeometryStageStaysRefused(@TempDir Path root) throws IOException {
+        Path shaders = Files.createDirectories(root.resolve("shaders"));
+        Files.writeString(shaders.resolve("gbuffers_terrain.vsh"), VERTEX.replace("texcoord", "vertexTexcoord"));
+        Files.writeString(shaders.resolve("gbuffers_terrain.gsh"), """
+                #version 150
+                layout(triangles) in;
+                layout(triangle_strip, max_vertices = 3) out;
+                in vec2 vertexTexcoord[];
+                out vec2 texcoord;
+                void main() {
+                    for (int i = 0; i < 3; i++) {
+                        gl_Position = gl_in[i].gl_Position;
+                        texcoord = vertexTexcoord[i];
+                        EmitVertex();
+                    }
+                    EndPrimitive();
+                }
+                """);
+        Files.writeString(shaders.resolve("gbuffers_terrain.fsh"), FRAGMENT);
+        for (boolean jitter : new boolean[] {false, true}) {
+            WorldJitter.setEnabled(jitter);
+            PackPlan plan = PackProbe.analyze(root).plan();
+            PackProgramPlan terrain = plan.programs().stream()
+                    .filter(program -> program.name().equals("gbuffers_terrain")).findFirst().orElseThrow();
+            assertFalse(terrain.executable(), "jitter " + jitter);
+            assertFalse(terrain.terrainMaterial().modern(), "jitter " + jitter);
         }
     }
 

@@ -87,7 +87,7 @@ final class PackFinalUpscale {
         return this.feature;
     }
 
-    /** The camera motion pass, built once; null when its kernel fails, which leaves the motion zero. */
+    /** The camera motion pass, built once; null when it fails to build, which leaves the motion zero. */
     private CameraMotion cameraMotion() {
         if (!this.cameraMotionBuilt) {
             this.cameraMotionBuilt = true;

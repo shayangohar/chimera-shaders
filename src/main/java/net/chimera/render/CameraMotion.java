@@ -6,6 +6,8 @@ import net.chimera.shaderpack.ComputeValueBlock;
 import net.vulkanmod.vulkan.texture.VulkanImage;
 import org.lwjgl.system.MemoryStack;
 import org.lwjgl.vulkan.VkCommandBuffer;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -29,6 +31,7 @@ import static org.lwjgl.vulkan.VK10.vkCmdDispatch;
  * Things that move by themselves get the camera's motion only.
  */
 final class CameraMotion implements AutoCloseable {
+    private static final Logger LOGGER = LoggerFactory.getLogger("chimera");
     /** The pack hand, which moves with the camera, ends here: ChimeraHandRenderer scales its depth by 0.125. */
     static final float HAND_DEPTH = 0.5625F;
     static final int GROUP_SIZE = 8;
@@ -73,12 +76,17 @@ final class CameraMotion implements AutoCloseable {
         this.kernel = kernel;
     }
 
-    /** The pass, or null, with the reason logged, when its kernel doesn't build. */
+    /** The pass, or null, with the reason logged, when its kernel doesn't build; DLSS then runs without motion. */
     static CameraMotion create() {
-        ComputeKernel kernel = ComputeKernel.create("chimera_camera_motion.csh", SOURCE,
-                new int[] {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE},
-                ComputeValueBlock.bufferSize(VALUES));
-        return kernel == null ? null : new CameraMotion(kernel);
+        try {
+            ComputeKernel kernel = ComputeKernel.create("chimera_camera_motion.csh", SOURCE,
+                    new int[] {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE},
+                    ComputeValueBlock.bufferSize(VALUES));
+            return kernel == null ? null : new CameraMotion(kernel);
+        } catch (RuntimeException failure) {
+            LOGGER.warn("[chimera] dlss: the camera motion kernel failed, so no motion: {}", failure.toString());
+            return null;
+        }
     }
 
     /** The camera's values in the kernel's block, in its order. */

@@ -347,8 +347,13 @@ final class PackPostChain {
             pass.packFinalApplied = true;
             return;
         }
-        if (pass.pipelines.finalPost == null || !finalStageRunnable()) {
+        if (pass.pipelines.finalPost == null) {
             upscaleWorldWithoutFinal(commandBuffer);
+            pass.packFinalApplied = true;
+            return;
+        }
+        if (!finalStageRunnable()) {
+            // colortex0 before final need not be display-ready colour, which DLSS's LDR mode needs; it stretches
             pass.packFinalApplied = true;
             return;
         }

@@ -16,11 +16,12 @@ import java.util.Set;
 
 /**
  * The options a loaded pack was staged with. {@code pack} holds the stored values, pending screen changes
- * included; {@code applied} adds the JVM overrides, and {@code undeclared} holds the overrides the pack does not
- * declare, left to the preprocessor as locked macros.
+ * included; {@code applied} adds the JVM overrides and then DLSS's, and {@code undeclared} holds the overrides the
+ * pack does not declare, left to the preprocessor as locked macros.
  */
 public record StagedOptions(ShaderPackOptions pack, OptionValues applied, Map<String, String> undeclared,
-                            Set<String> disabledPrograms, boolean optionFileReadable) {
+                            Set<String> disabledPrograms, boolean optionFileReadable,
+                            DlssPackOverrides.Overrides dlss) {
     public StagedOptions {
         undeclared = Map.copyOf(undeclared);
         disabledPrograms = Set.copyOf(disabledPrograms);
@@ -28,12 +29,19 @@ public record StagedOptions(ShaderPackOptions pack, OptionValues applied, Map<St
 
     /** The applied values as shaders.properties sees them. */
     PackOptionEnvironment environment() {
-        return PackOptionEnvironment.of(pack, applied, disabledPrograms);
+        return PackOptionEnvironment.of(pack, applied, disabledPrograms, dlss.zeroedUniforms());
     }
 
-    /** The profile the applied values match, or {@code Custom} when none does, as Iris names it. */
+    /** The values the player chose: the applied ones without DLSS's overrides. */
+    public OptionValues chosen() {
+        OptionValues chosen = applied.copy();
+        chosen.apply(dlss.previous());
+        return chosen;
+    }
+
+    /** The profile the chosen values match, or {@code Custom} when none does, as Iris names it. */
     public String profileName() {
-        return pack.profiles().match(applied).current().map(PackProfiles.Profile::name).orElse("Custom");
+        return pack.profiles().match(chosen()).current().map(PackProfiles.Profile::name).orElse("Custom");
     }
 
     /**
@@ -41,10 +49,11 @@ public record StagedOptions(ShaderPackOptions pack, OptionValues applied, Map<St
      * counting the changes beyond those the profile makes (ShaderPack.profileInfo).
      */
     public String profileInfo() {
-        Optional<PackProfiles.Profile> profile = pack.profiles().match(applied).current();
-        int byProfile = profile.map(match -> OptionValues.of(applied.options(), match.values()).changedCount())
+        OptionValues chosen = chosen();
+        Optional<PackProfiles.Profile> profile = pack.profiles().match(chosen).current();
+        int byProfile = profile.map(match -> OptionValues.of(chosen.options(), match.values()).changedCount())
                 .orElse(0);
-        int byUser = applied.changedCount() - byProfile;
+        int byUser = chosen.changedCount() - byProfile;
         return "Profile: " + profile.map(PackProfiles.Profile::name).orElse("Custom") + " (+" + byUser + " option"
                 + (byUser == 1 ? "" : "s") + " changed by user)";
     }
@@ -66,6 +75,6 @@ public record StagedOptions(ShaderPackOptions pack, OptionValues applied, Map<St
     /** The options of a pack whose sources could not be read. */
     static StagedOptions none() {
         ShaderPackOptions pack = ShaderPackOptions.empty();
-        return new StagedOptions(pack, pack.values(), Map.of(), Set.of(), true);
+        return new StagedOptions(pack, pack.values(), Map.of(), Set.of(), true, DlssPackOverrides.Overrides.NONE);
     }
 }

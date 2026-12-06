@@ -20,6 +20,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.TreeSet;
 import java.util.stream.Stream;
 
 /**
@@ -43,7 +44,7 @@ final class PackOptionStaging {
                         List<String> deviations) {
         Stored stored = stored(packPath, pending, deviations);
         ShaderPackOptions pack = ShaderPackOptions.load(shadersDir, stored.values());
-        StagedOptions options = withOverrides(pack, stored.readable(), deviations);
+        StagedOptions options = withOverrides(packPath, pack, stored.readable(), deviations);
         Map<String, String> edits = pack.editedFiles(options.applied());
         if (edits.isEmpty()) return new Staged(shadersDir, temporaryRoot, options);
         return writeEdits(shadersDir, temporaryRoot, edits, options, deviations);
@@ -71,22 +72,35 @@ final class PackOptionStaging {
         return new Stored(values, readable);
     }
 
-    /** Stored values with JVM overrides for declared options on top. */
-    private static StagedOptions withOverrides(ShaderPackOptions pack, boolean fileReadable,
+    /** Stored values with JVM overrides for declared options on top, then DLSS's but where a JVM override set one. */
+    private static StagedOptions withOverrides(Path packPath, ShaderPackOptions pack, boolean fileReadable,
                                                List<String> deviations) {
         OptionValues applied = pack.values().copy();
         Map<String, String> undeclared = new TreeMap<>();
+        Set<String> overridden = new TreeSet<>();
         PackOptionSources.systemOverrides().forEach((name, text) -> {
             String declared = declaredText(pack.options(), name, text);
             if (declared == null) {
                 undeclared.put(name, text);
             } else {
                 applied.apply(Map.of(name, declared));
+                overridden.add(name);
             }
         });
         applied.changes().keySet().forEach(name -> deviations.add("PACK_OPTION_OVERRIDE:" + name));
-        return new StagedOptions(pack, applied, undeclared, Set.copyOf(pack.profileDisabledPrograms(applied)),
-                fileReadable);
+        DlssPackOverrides.Overrides dlss = DlssPackOverrides.Overrides.NONE;
+        if (DlssPackOverrides.enabled()) {
+            dlss = DlssPackOverrides.apply(DlssPackOverrides.forPack(pack.options()), applied, overridden);
+            dlss.options().keySet().forEach(name -> deviations.add("DLSS_OPTION_OVERRIDE:" + name));
+            dlss.skippedPrograms().forEach(name -> deviations.add("DLSS_PROGRAM_SKIPPED:" + name));
+            if (!dlss.isEmpty()) {
+                LOGGER.info("[chimera] DLSS sets {} ({}): {}", packPath == null ? "the pack" : packPath.getFileName(),
+                        dlss.family(), dlss.describe());
+            }
+        }
+        Set<String> disabled = new TreeSet<>(pack.profileDisabledPrograms(applied));
+        disabled.addAll(dlss.skippedPrograms());
+        return new StagedOptions(pack, applied, undeclared, disabled, fileReadable, dlss);
     }
 
     /** Writes edited lines into the extracted tree, or into a copy of a folder pack. */

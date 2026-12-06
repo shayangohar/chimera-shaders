@@ -2,11 +2,13 @@
 
 package net.chimera.render;
 
+import net.chimera.ChimeraMod;
 import net.chimera.dlss.Dlss;
 import net.chimera.dlss.DlssFeature;
 import net.chimera.dlss.DlssJitter;
 import net.chimera.dlss.DlssUpscale;
 import net.chimera.render.shader.PackUniformProvider;
+import net.chimera.shaderpack.DlssPackOverrides;
 import net.chimera.shaderpack.WorldJitter;
 import net.minecraft.client.Minecraft;
 import net.vulkanmod.vulkan.Renderer;
@@ -41,6 +43,8 @@ final class PackFinalUpscale {
     /** This frame's jitter in render pixels, which the world's draws took; zero when DLSS won't upscale it. */
     private float jitterX;
     private float jitterY;
+    /** Whether the pack was queued to load again without DLSS's jitter and overrides, once DLSS went off. */
+    private boolean reloadQueued;
 
     PackFinalUpscale(ChimeraMainPass pass) {
         this.pass = pass;
@@ -49,6 +53,11 @@ final class PackFinalUpscale {
     /** Picks this frame's jitter before the world draws: the next in the cycle, or none when DLSS won't run. */
     void beginFrame() {
         this.worldFrame++;
+        // the pack was loaded for DLSS with its own TAA off; without DLSS it loads again to get that back
+        if (!Dlss.on() && (WorldJitter.enabled() || DlssPackOverrides.enabled()) && !this.reloadQueued) {
+            this.reloadQueued = ChimeraRenderer.reloadPack() != ChimeraRenderer.PackRequestResult.NOT_READY;
+            if (this.reloadQueued) ChimeraMod.LOGGER.info("[chimera] dlss: reloading the pack with its own TAA");
+        }
         Dlss.Upscale upscale = pass.targets.upscale();
         Framebuffer window = pass.targets.compositeFramebuffer;
         // the loaded pack's world programs shift only when the load took the jitter

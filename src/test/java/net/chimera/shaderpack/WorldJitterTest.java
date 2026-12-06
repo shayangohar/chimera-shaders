@@ -220,24 +220,58 @@ final class WorldJitterTest {
     }
 
     /**
-     * Plans a corpus pack as a DLSS session loads it, against its {@code plain} analysis, and compiles its world
-     * programs, the only ones the jitter changes; returns the world paths checked.
+     * Plans a corpus pack as a DLSS session loads it: with DLSS's option overrides alone, held against its
+     * {@code plain} analysis, then with the jitter too, held against that. Compiles the programs the overrides change
+     * and the jittered world programs; returns the world paths checked.
      */
     static int checkCorpusPack(Path pack, PackProbe.Analysis plain, List<String> failures) throws Exception {
-        WorldJitter.setEnabled(true);
+        DlssPackOverrides.setEnabled(true);
         try {
+            PackProbe.Analysis overridden = PackProbe.analyze(pack);
+            if (overridden.plan() == null) {
+                failures.add(pack.getFileName() + ": no plan with DLSS's overrides");
+                return 0;
+            }
+            checkOverrides(pack, plain, overridden, failures);
+            WorldJitter.setEnabled(true);
             PackProbe.Analysis jittered = PackProbe.analyze(pack);
             if (jittered.plan() == null) {
                 failures.add(pack.getFileName() + ": no plan with the jitter");
                 return 0;
             }
-            int paths = checkPack(pack, plain, jittered, failures);
+            int paths = checkPack(pack, overridden, jittered, failures);
             PackCompileTest.compilePrograms(pack, jittered,
                             name -> WorldJitter.jitters(FamilyAdapterRegistry.stageFor(name)))
                     .forEach(failure -> failures.add(pack.getFileName() + " with the jitter " + failure));
             return paths;
         } finally {
             WorldJitter.setEnabled(false);
+            DlssPackOverrides.setEnabled(false);
         }
+    }
+
+    /**
+     * DLSS's overrides stop no program a switch doesn't turn off, so none falls back, and every program they change
+     * compiles.
+     */
+    static void checkOverrides(Path pack, PackProbe.Analysis plain, PackProbe.Analysis overridden,
+                               List<String> failures) {
+        String key = pack.getFileName().toString();
+        Set<String> stopped = executable(plain);
+        stopped.removeAll(executable(overridden));
+        for (String name : stopped) {
+            ConformanceReport.ProgramReport report = overridden.report().program(name);
+            List<String> deviations = report == null ? List.of() : report.deviations();
+            if (deviations.stream().noneMatch(deviation -> deviation.startsWith("PROGRAM_DISABLED"))) {
+                failures.add(key + " " + name + ": DLSS's overrides stop it " + deviations);
+            }
+        }
+        Map<String, List<String>> before = new HashMap<>();
+        plain.plan().programs().forEach(plan -> before.putIfAbsent(plan.name(), converted(plan)));
+        Set<String> changed = overridden.plan().programs().stream().filter(PackProgramPlan::executable)
+                .filter(plan -> !converted(plan).equals(before.get(plan.name()))).map(PackProgramPlan::name)
+                .collect(Collectors.toSet());
+        PackCompileTest.compilePrograms(pack, overridden, changed::contains)
+                .forEach(failure -> failures.add(key + " with DLSS's overrides " + failure));
     }
 }

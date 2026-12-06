@@ -49,23 +49,53 @@ final class GlslMacroExpander {
     private record Call(List<List<Tok>> arguments, int newlines) {}
 
     private final Map<String, Macro> macros;
+    // a conditional's definitions, parsed into macros as names come up; null for a source
+    private final Map<String, String> definitions;
     private final List<Tok> input;
     private final Deque<Tok> pending = new ArrayDeque<>();
     private final List<Tok> output = new ArrayList<>();
     private int position;
     private long produced;
+    // a conditional's expression, where the operand of defined is read as written
+    private boolean condition;
 
-    private GlslMacroExpander(Map<String, Macro> macros, List<Tok> input) {
+    private GlslMacroExpander(Map<String, Macro> macros, Map<String, String> definitions, List<Tok> input) {
         this.macros = macros;
+        this.definitions = definitions;
         this.input = input;
     }
 
     /** The source with its macros expanded, or the source itself when it defines none. */
     static String expand(String source) {
         if (source == null || !DEFINE_OR_UNDEF.matcher(source).find()) return source;
-        GlslMacroExpander expander = new GlslMacroExpander(new HashMap<>(), sourceTokens(GlslLexer.lex(source)));
+        GlslMacroExpander expander = new GlslMacroExpander(new HashMap<>(), null,
+                sourceTokens(GlslLexer.lex(source)));
         expander.run();
         return render(expander.output);
+    }
+
+    /**
+     * A conditional's expression with its macros expanded, as JCPP's expr_token reads it: the operand of each
+     * {@code defined} stays as written. {@code definitions} maps a name to its replacement, or a function-like
+     * macro to {@code NAME(params) replacement}.
+     */
+    static String expandCondition(String expression, Map<String, String> definitions) {
+        GlslMacroExpander expander = new GlslMacroExpander(new HashMap<>(), definitions,
+                sourceTokens(GlslLexer.lex(expression)));
+        expander.condition = true;
+        expander.run();
+        return render(expander.output);
+    }
+
+    /** The macro {@code name} names, if any; a conditional's definition is parsed when first met. */
+    private Macro macro(String name) {
+        Macro macro = macros.get(name);
+        String definition = macro == null && definitions != null ? definitions.get(name) : null;
+        if (definition == null) return macro;
+        String line = definition.startsWith(name + "(") ? definition : name + " " + definition;
+        macro = parse(sourceTokens(GlslLexer.lex("#define " + line)));
+        macros.put(name, macro);
+        return macro;
     }
 
     private static List<Tok> sourceTokens(List<GlslLexer.Token> tokens) {
@@ -96,10 +126,21 @@ final class GlslMacroExpander {
         for (Tok token = next(); token != null; token = next()) {
             if (token.directive()) {
                 directive(token);
+            } else if (condition && token.kind() == GlslLexer.Kind.IDENTIFIER && token.text().equals("defined")) {
+                add(token);
+                addDefinedOperand();
             } else if (!expandsHere(token) || !expand(token)) {
                 add(token);
             }
         }
+    }
+
+    /** The name after {@code defined}, and the '(' before it if any, read from where they stand unexpanded. */
+    private void addDefinedOperand() {
+        List<Tok> read = new ArrayList<>();
+        Tok operand = nextSignificant(read);
+        if (operand != null && operand.symbol("(")) nextSignificant(read);
+        read.forEach(this::add);
     }
 
     private void add(Tok token) {
@@ -111,8 +152,8 @@ final class GlslMacroExpander {
     }
 
     private boolean expandsHere(Tok token) {
-        return token.kind() == GlslLexer.Kind.IDENTIFIER && macros.containsKey(token.text())
-                && !token.hidden().contains(token.text());
+        return token.kind() == GlslLexer.Kind.IDENTIFIER && !token.hidden().contains(token.text())
+                && macro(token.text()) != null;
     }
 
     /**
@@ -134,7 +175,7 @@ final class GlslMacroExpander {
         List<Tok> words = line.stream().filter(Tok::significant).toList();
         String name = words.size() > 1 ? words.get(1).text() : "";
         if (name.equals("define") && words.size() > 2) {
-            define(line);
+            macros.put(words.get(2).text(), parse(line));
         } else if (name.equals("undef") && words.size() > 2) {
             macros.remove(words.get(2).text());
         } else {
@@ -143,10 +184,9 @@ final class GlslMacroExpander {
         if (rest != null) add(new Tok(TRIVIA, rest, false, Set.of(), true, false));
     }
 
-    /** Records {@code #define NAME[(params)] replacement}; a '(' right after the name makes it function-like. */
-    private void define(List<Tok> line) {
+    /** The macro {@code #define NAME[(params)] replacement} makes; a '(' right after NAME makes it function-like. */
+    private static Macro parse(List<Tok> line) {
         int index = indexOfSignificant(line, 0, 2);
-        String name = line.get(index).text();
         List<String> parameters = null;
         int body = index + 1;
         if (body < line.size() && line.get(body).symbol("(")) {
@@ -158,7 +198,7 @@ final class GlslMacroExpander {
             body++;
         }
         List<Tok> replacement = line.subList(Math.min(body, line.size()), line.size());
-        macros.put(name, new Macro(parameters, replacementList(replacement)));
+        return new Macro(parameters, replacementList(replacement));
     }
 
     private static int indexOfSignificant(List<Tok> tokens, int from, int nth) {
@@ -192,7 +232,7 @@ final class GlslMacroExpander {
 
     /** Expands the macro named by {@code name} in place; false when a function-like name is not a call. */
     private boolean expand(Tok name) {
-        Macro macro = macros.get(name.text());
+        Macro macro = macro(name.text());
         Set<String> hidden = new HashSet<>(name.hidden());
         hidden.add(name.text());
         Set<String> hide = Set.copyOf(hidden);
@@ -318,7 +358,7 @@ final class GlslMacroExpander {
 
     /** An argument fully expanded on its own, as C expands it before substitution. */
     private List<Tok> expandArgument(List<Tok> argument) {
-        GlslMacroExpander inner = new GlslMacroExpander(macros, argument);
+        GlslMacroExpander inner = new GlslMacroExpander(macros, definitions, argument);
         inner.produced = produced;
         inner.run();
         return inner.output;

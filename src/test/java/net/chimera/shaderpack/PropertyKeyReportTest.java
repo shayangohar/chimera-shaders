@@ -172,9 +172,10 @@ final class PropertyKeyReportTest {
         assertEquals(List.of(), deviations, "JCPP evaluates it, so nothing is unsupported");
 
         deviations.clear();
-        assertEquals(Map.of("*", "world0", "minecraft:the_nether", "world-1"),
-                DimensionProperties.read(shaders, Map.of("F", "F(x) x"), deviations).worlds());
-        assertEquals(List.of("PREPROCESSOR_CONDITION_UNSUPPORTED"), deviations);
+        assertEquals(Map.of("*", "world0", "minecraft:overworld", "world_never", "minecraft:the_nether", "world-1"),
+                DimensionProperties.read(shaders, Map.of("F", "F(x) x"), deviations).worlds(),
+                "a function-like macro expands, so F(1) holds");
+        assertEquals(List.of(), deviations);
     }
 
     /**

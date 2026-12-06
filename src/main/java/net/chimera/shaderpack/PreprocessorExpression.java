@@ -3,11 +3,9 @@
 package net.chimera.shaderpack;
 
 import java.util.ArrayList;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.Set;
 import java.util.function.LongBinaryOperator;
 import java.util.function.LongSupplier;
 import java.util.regex.Matcher;
@@ -25,7 +23,6 @@ final class PreprocessorExpression {
             "\\s*(?:([A-Za-z_]\\w*)|(\\.?\\d(?:[eEpP][-+]|[\\w.])*)"
                     + "|(&&|\\|\\||<<|>>|<=|>=|==|!=|[-+*/%<>&^|!~?:()])|(\\S))");
     private static final Pattern DECIMAL = Pattern.compile("(\\d*)(?:\\.\\d*)?(?:[eE]([-+]?\\d+))?[uUlLfF]*");
-    private static final int MAX_TOKENS = 100_000;
 
     private final List<String> tokens;
     private int index;
@@ -47,7 +44,7 @@ final class PreprocessorExpression {
 
     /** Whether {@code expression} holds under {@code macros}; throws where Chimera cannot match JCPP. */
     static boolean evaluate(String expression, Map<String, String> macros) {
-        List<String> expanded = expand(lex(expression), macros, new HashSet<>(), new int[1]);
+        List<String> expanded = resolveDefined(lex(GlslMacroExpander.expandCondition(expression, macros)), macros);
         PreprocessorExpression parser = new PreprocessorExpression(expanded);
         long value;
         try {
@@ -74,27 +71,15 @@ final class PreprocessorExpression {
         return result;
     }
 
-    /** {@code tokens} with each object-like macro replaced by its expansion; a macro is hidden inside its own. */
-    private static List<String> expand(List<String> tokens, Map<String, String> macros, Set<String> hidden,
-                                       int[] budget) {
+    /** The expanded {@code tokens} with each {@code defined NAME} read as 1 or 0. */
+    private static List<String> resolveDefined(List<String> tokens, Map<String, String> macros) {
         List<String> result = new ArrayList<>();
         for (int at = 0; at < tokens.size(); at++) {
-            if ((budget[0] += 1) > MAX_TOKENS) throw new IllegalArgumentException("expression is too long");
-            String token = tokens.get(at);
-            if (token.equals("defined")) {
+            if (tokens.get(at).equals("defined")) {
                 at = defined(tokens, at, macros, result);
-                continue;
+            } else {
+                result.add(tokens.get(at));
             }
-            String value = identifier(token) && !hidden.contains(token) ? macros.get(token) : null;
-            if (value == null) {
-                result.add(token);
-                continue;
-            }
-            // ShaderSourcePreprocessor keeps a function-like macro as "NAME(params) body"
-            if (value.startsWith(token + "(")) throw new IllegalArgumentException("function-like macro in condition");
-            hidden.add(token);
-            result.addAll(expand(lex(value), macros, hidden, budget));
-            hidden.remove(token);
         }
         return result;
     }

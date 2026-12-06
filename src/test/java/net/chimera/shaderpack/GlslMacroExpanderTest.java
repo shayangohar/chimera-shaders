@@ -5,8 +5,10 @@ package net.chimera.shaderpack;
 import org.junit.jupiter.api.Test;
 
 import java.nio.file.Path;
+import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** Macros expand as a C preprocessor (Iris's JCPP) expands them, before any analysis reads the source. */
@@ -96,6 +98,56 @@ final class GlslMacroExpanderTest {
         assertTrue(result.successful() && result.source().contains("float off;")
                 && !result.source().contains("float on;"), result.source());
         assertTrue(result.source().contains("#define FEATURE -> feature is enabled"), "the comment stays as written");
+    }
+
+    /**
+     * Super Duper Vanilla 1.3.9 names each dimension's settings by pasting: WORLD_LIGHT is W_SYM(_LIGHT), which
+     * becomes WORLD0_LIGHT. JCPP expands a function-like macro in a condition as it does anywhere else.
+     */
+    @Test
+    void pastedSettingsSelectBranches() {
+        String source = """
+                #version 120
+                #define _MACRO_CONCAT(prefix, suffix) prefix##suffix
+                #define MACRO_CONCAT(prefix, suffix) _MACRO_CONCAT(prefix, suffix)
+                #define W_SYM(suffix) MACRO_CONCAT(WORLD_PREFIX, suffix)
+                #define WORLD_PREFIX WORLD0
+                #define WORLD0_LIGHT 1
+                #define WORLD0_WEATHER 0
+                #define WORLD_LIGHT W_SYM(_LIGHT)
+                #define WORLD_WEATHER W_SYM(_WEATHER)
+                #define SHADOW_MAPPING
+                #if WORLD_LIGHT == 1 && defined SHADOW_MAPPING
+                float lit;
+                #endif
+                #if WORLD_WEATHER == 1
+                float rain;
+                #endif
+                """;
+        ShaderSourcePreprocessor.Result result = ShaderSourcePreprocessor.prepare(Path.of("."), null, source);
+        assertTrue(result.successful() && result.source().contains("float lit;")
+                && !result.source().contains("float rain;"), result.deviations() + "\n" + result.source());
+    }
+
+    @Test
+    void conditionsPasteAndExpandAsJcppDoes() {
+        Map<String, String> macros = Map.of(
+                "PASTE", "PASTE(a, b) a##b",
+                "CONCAT", "CONCAT(a, b) PASTE(a, b)",
+                "PREFIX", "WORLD0",
+                "WORLD0_LIGHT", "1",
+                "NAME", "UNDEFINED_NAME",
+                "ZERO", "0",
+                "HAS_ZERO", "defined ZERO");
+        assertTrue(PreprocessorExpression.evaluate("CONCAT(PREFIX, _LIGHT) == 1", macros),
+                "an argument expands before it is passed on");
+        assertFalse(PreprocessorExpression.evaluate("PASTE(PREFIX, _LIGHT)", macros),
+                "an operand of ## is pasted as written: PREFIX_LIGHT is undefined");
+        assertFalse(PreprocessorExpression.evaluate("PASTE", macros), "a function-like name with no call reads 0");
+        assertTrue(PreprocessorExpression.evaluate("defined NAME && defined(NAME)", macros),
+                "the name after defined is read as written");
+        assertTrue(PreprocessorExpression.evaluate("HAS_ZERO", macros),
+                "so is the name after a defined that an expansion makes");
     }
 
     @Test

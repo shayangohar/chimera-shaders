@@ -17,7 +17,6 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
-import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** Forms real packs use that run in Iris; Chimera runs each as Iris does. */
@@ -328,7 +327,8 @@ final class IrisParityCasesTest {
         assertTrue(PackConditionals.evaluate("SIZE > 2 ? (1 << 4) & 16 : 0", macros));
         assertTrue(PackConditionals.evaluate("0x10 == 16 && 010 == 8 && -SIZE < ~0", macros));
         assertTrue(PackConditionals.evaluate("SELF", macros), "a macro does not expand inside itself");
-        assertThrows(IllegalArgumentException.class, () -> PackConditionals.evaluate("F(1)", macros));
+        assertTrue(PackConditionals.evaluate("F(1)", macros), "a function-like macro expands as anywhere else");
+        assertFalse(PackConditionals.evaluate("F", macros), "a function-like name with no call reads 0");
         // a macro defined with no body expands to nothing
         // JCPP reads a missing operand as 0 at the expr() call that wanted it
         // a directive whose top-level operand is missing is false

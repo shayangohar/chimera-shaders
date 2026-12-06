@@ -361,10 +361,11 @@ final class BlockPropertiesResolverTest {
         assertEquals(2, items.resolver().resolve("minecraft:torch"), "the item map reads on too");
         assertFalse(items.deviations().contains("ITEM_PROPERTIES_CONDITION_UNSUPPORTED"),
                 "JCPP reads F(1) as 0 and skips the rest, so nothing is unsupported: " + items.deviations());
-        PackItemIdResolver.ParseResult unread = PackItemIdResolver.parse(root, Map.of("F", "F(x) x"));
-        assertEquals(2, unread.resolver().resolve("minecraft:torch"), "a function-like macro is skipped too");
-        assertTrue(unread.deviations().contains("ITEM_PROPERTIES_CONDITION_UNSUPPORTED"),
-                unread.deviations().toString());
+        PackItemIdResolver.ParseResult expanded = PackItemIdResolver.parse(root, Map.of("F", "F(x) x"));
+        assertEquals(1, expanded.resolver().resolve("minecraft:stick"), "a function-like macro expands: F(1) holds");
+        assertEquals(2, expanded.resolver().resolve("minecraft:torch"));
+        assertFalse(expanded.deviations().contains("ITEM_PROPERTIES_CONDITION_UNSUPPORTED"),
+                expanded.deviations().toString());
     }
 
     /**

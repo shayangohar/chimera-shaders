@@ -9,11 +9,14 @@ import org.lwjgl.system.SharedLibrary;
 import java.nio.ByteBuffer;
 import java.nio.IntBuffer;
 import java.nio.file.Files;
+import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Predicate;
+import java.util.function.Supplier;
 
 import static org.lwjgl.system.APIUtil.apiCreateLibrary;
 import static org.lwjgl.system.MemoryUtil.NULL;
@@ -104,15 +107,41 @@ public final class NgxCore {
     }
 
     private static Path windowsCorePath() {
-        List<String> directories = new ArrayList<>(adapterCoreDirectories());
-        directories.addAll(registryCoreDirectories());
+        Path core = firstCore(NgxCore::adapterCoreDirectories, NgxCore::registryCoreDirectories, Files::isRegularFile);
+        if (core == null) throw new IllegalStateException("no NGX core in the driver's registry values");
+        return core;
+    }
+
+    /**
+     * The first core in the adapters' directories, then the registry's. A failed adapter lookup leaves the registry,
+     * and a relative directory is skipped, since it would load a DLL from the game folder.
+     */
+    static Path firstCore(Supplier<List<String>> adapters, Supplier<List<String>> registry, Predicate<Path> exists) {
+        List<String> directories = new ArrayList<>();
+        try {
+            directories.addAll(adapters.get());
+        } catch (RuntimeException failure) {
+            // the registry still names the core
+        }
+        directories.addAll(registry.get());
         for (String directory : directories) {
+            Path folder = absolute(directory);
+            if (folder == null) continue;
             for (String name : List.of("_nvngx.dll", "nvngx.dll")) {
-                Path core = Path.of(directory, name);
-                if (Files.isRegularFile(core)) return core;
+                Path core = folder.resolve(name);
+                if (exists.test(core)) return core;
             }
         }
-        throw new IllegalStateException("no NGX core in the driver's registry values");
+        return null;
+    }
+
+    private static Path absolute(String directory) {
+        try {
+            Path folder = Path.of(directory);
+            return folder.isAbsolute() ? folder : null;
+        } catch (InvalidPathException unreadable) {
+            return null;
+        }
     }
 
     /** The core directories the display adapters' drivers name, read through the kernel as NVIDIA's loader does. */

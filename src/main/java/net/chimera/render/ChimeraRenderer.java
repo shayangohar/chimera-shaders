@@ -321,7 +321,9 @@ public final class ChimeraRenderer {
             ChimeraMod.LOGGER.debug("[chimera] level segment: resuming a frame a nested tick submitted");
             Renderer.getInstance().beginFrame();
         }
-        return segmentsActive();
+        boolean active = segmentsActive();
+        if (active && chimeraPass != null) chimeraPass.upscale.beginFrame();
+        return active;
     }
 
     public static ChimeraMainPass getMainPass() {

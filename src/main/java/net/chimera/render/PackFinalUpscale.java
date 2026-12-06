@@ -4,7 +4,11 @@ package net.chimera.render;
 
 import net.chimera.dlss.Dlss;
 import net.chimera.dlss.DlssFeature;
+import net.chimera.dlss.DlssJitter;
 import net.chimera.dlss.DlssUpscale;
+import net.chimera.render.shader.PackUniformProvider;
+import net.chimera.shaderpack.WorldJitter;
+import net.minecraft.client.Minecraft;
 import net.vulkanmod.vulkan.Renderer;
 import net.vulkanmod.vulkan.framebuffer.Framebuffer;
 import net.vulkanmod.vulkan.texture.VulkanImage;
@@ -31,9 +35,30 @@ final class PackFinalUpscale {
     private CameraMotion cameraMotion;
     /** Whether the camera motion pass was built, or failed to, this session. */
     private boolean cameraMotionBuilt;
+    private final DlssHistory history = new DlssHistory();
+    /** World frames begun this session. */
+    private long worldFrame;
+    /** This frame's jitter in render pixels, which the world's draws took; zero when DLSS won't upscale it. */
+    private float jitterX;
+    private float jitterY;
 
     PackFinalUpscale(ChimeraMainPass pass) {
         this.pass = pass;
+    }
+
+    /** Picks this frame's jitter before the world draws: the next in the cycle, or none when DLSS won't run. */
+    void beginFrame() {
+        this.worldFrame++;
+        Dlss.Upscale upscale = pass.targets.upscale();
+        Framebuffer window = pass.targets.compositeFramebuffer;
+        // the loaded pack's world programs shift only when the load took the jitter
+        boolean jitters = upscale != null && window != null && Dlss.on() && WorldJitter.enabled();
+        float[] offset = jitters ? DlssJitter.offset(this.worldFrame,
+                DlssJitter.phases(window.getWidth(), upscale.width())) : new float[2];
+        this.jitterX = offset[0];
+        this.jitterY = offset[1];
+        float[] clip = jitters ? DlssJitter.clipUnits(offset, upscale.width(), upscale.height()) : new float[2];
+        PackUniformProvider.setClipJitter(clip[0], clip[1]);
     }
 
     /** Whether DLSS upscales {@code source} this frame. */
@@ -56,8 +81,9 @@ final class PackFinalUpscale {
         Framebuffer window = pass.targets.compositeFramebuffer;
         Renderer.getInstance().endRenderPass(command);
         try (MemoryStack stack = MemoryStack.stackPush()) {
-            DlssFeature dlss = feature(new Use(pass.targets.upscale(), window.getWidth(), window.getHeight(),
-                    source.format));
+            Use use = new Use(pass.targets.upscale(), window.getWidth(), window.getHeight(), source.format);
+            boolean newInstance = !use.equals(this.featureUse);
+            DlssFeature dlss = feature(use);
             prepareImages(stack, command, source.width, source.height, window.getWidth(), window.getHeight());
             source.transitionImageLayout(stack, command, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
             VulkanImage depth = pass.depth.sampledHdrDepth(stack, command);
@@ -69,9 +95,11 @@ final class PackFinalUpscale {
             int outputLayout = this.output.getCurrentLayout();
             // the record leaves the output sampled, even when DLSS fails
             this.output.setCurrentLayout(VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
-            // history reset each frame until the world takes DLSS's jitter
+            boolean restart = history.restarts(this.worldFrame, newInstance, PackUniformProvider.cameraHistoryEpoch(),
+                    !Minecraft.getInstance().options.getCameraType().isFirstPerson(), PackUniformProvider.cameraStep());
+            // DLSS takes the jitter as the content's shift, and the motion as it stands (DlssConventionTest)
             DlssUpscale.record(command, dlss, new DlssFeature.Frame(colour, depthView, colour(this.motion),
-                    colour(this.output), 0, 0, 1, 1, true), outputLayout);
+                    colour(this.output), this.jitterX, this.jitterY, 1, 1, restart), outputLayout);
             return this.output;
         } catch (RuntimeException failure) {
             Dlss.fail("the upscale", failure);

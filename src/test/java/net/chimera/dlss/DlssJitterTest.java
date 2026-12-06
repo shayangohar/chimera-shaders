@@ -44,6 +44,13 @@ final class DlssJitterTest {
         }
     }
 
+    /** Two clip units span the render size; signs carry over, as DlssConventionTest settled. */
+    @Test
+    void clipUnitsSpanTheRenderSize() {
+        assertArrayEquals(new float[] {2 * 0.25F / 1280, 2 * -0.5F / 720},
+                DlssJitter.clipUnits(new float[] {0.25F, -0.5F}, 1280, 720));
+    }
+
     @Test
     void haltonStartsAsTheSequenceDoes() {
         assertEquals(0.5, DlssJitter.halton(1, 2));

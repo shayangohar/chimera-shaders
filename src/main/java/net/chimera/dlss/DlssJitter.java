@@ -18,6 +18,14 @@ public final class DlssJitter {
         return new float[] {(float) (halton(phase, 2) - 0.5), (float) (halton(phase, 3) - 0.5)};
     }
 
+    /**
+     * An offset as the world's clip-space shift: two clip units span the render size, and the world's GL rows
+     * run up, so DLSS reads the same offset as the content's shift in stored rows.
+     */
+    public static float[] clipUnits(float[] offset, int renderWidth, int renderHeight) {
+        return new float[] {2 * offset[0] / renderWidth, 2 * offset[1] / renderHeight};
+    }
+
     /** Halton's sequence in {@code base}; index 0 is 0. */
     static double halton(int index, int base) {
         double scale = 1;

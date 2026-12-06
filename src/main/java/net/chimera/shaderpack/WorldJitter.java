@@ -23,7 +23,8 @@ public final class WorldJitter {
         enabled = on;
     }
 
-    static boolean enabled() {
+    /** Whether the loads from now on, and so the loaded pack, take the jitter. */
+    public static boolean enabled() {
         return enabled;
     }
 

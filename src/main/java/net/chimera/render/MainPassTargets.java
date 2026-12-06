@@ -2,6 +2,7 @@
 
 package net.chimera.render;
 
+import net.chimera.dlss.Dlss;
 import net.chimera.mixin.ChimeraRenderPassAccessor;
 import net.chimera.render.shader.PackGeometryContext;
 import net.chimera.shaderpack.PackConfig;
@@ -16,6 +17,8 @@ import net.vulkanmod.vulkan.texture.VulkanImage;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
+import java.util.function.BiFunction;
 
 import static org.lwjgl.vulkan.VK10.*;
 
@@ -59,6 +62,9 @@ final class MainPassTargets {
     /** The size the pack renders at, set when the targets are made; null when there are none. */
     private PackRenderSize renderSize;
 
+    /** How DLSS upscales the pack, set with the render size; null when it doesn't. */
+    private Dlss.Upscale upscale;
+
     MainPassTargets(ChimeraMainPass pass) {
         this.pass = pass;
     }
@@ -84,8 +90,14 @@ final class MainPassTargets {
         int width = Math.max(swapChain.getWidth(), 1);
         int height = Math.max(swapChain.getHeight(), 1);
         this.presentFormat = swapChain.getFormat();
-        // the pack renders at the window's size until an upscaler renders it smaller
-        this.renderSize = new PackRenderSize(width, height);
+        // the pack renders at the window's size unless DLSS renders it smaller
+        this.upscale = Dlss.upscale(width, height);
+        this.renderSize = this.upscale == null ? new PackRenderSize(width, height)
+                : new PackRenderSize(this.upscale.width(), this.upscale.height());
+        if (this.upscale != null) {
+            ChimeraMainPass.LOGGER.debug("[chimera] DLSS {} renders {}x{} for {}x{}", this.upscale.quality(),
+                    this.upscale.width(), this.upscale.height(), width, height);
+        }
 
         pass.sessions.loadPackConfig();
         PackConfig.ShadowSettings shadowSettings = pass.packConfig != null
@@ -123,14 +135,19 @@ final class MainPassTargets {
             return false;
         }
         SwapChain swapChain = Vulkan.getSwapChain();
-        return serves(output.getWidth(), output.getHeight(), this.presentFormat,
-                swapChain.getWidth(), swapChain.getHeight(), swapChain.getFormat());
+        return serves(output.getWidth(), output.getHeight(), this.presentFormat, this.upscale,
+                swapChain.getWidth(), swapChain.getHeight(), swapChain.getFormat(), Dlss::upscale);
     }
 
-    /** Whether an output built at one size and format serves the swapchain now; a 0x0 swapchain draws nothing. */
-    static boolean serves(int builtWidth, int builtHeight, int builtFormat, int width, int height, int format) {
+    /**
+     * Whether targets built at one size, format and upscale serve the swapchain now: the same, and DLSS wants the
+     * same upscale for it. A 0x0 swapchain draws nothing.
+     */
+    static boolean serves(int builtWidth, int builtHeight, int builtFormat, Dlss.Upscale builtUpscale, int width,
+            int height, int format, BiFunction<Integer, Integer, Dlss.Upscale> upscale) {
         if (width == 0 && height == 0) return true;
-        return builtWidth == width && builtHeight == height && builtFormat == format;
+        return builtWidth == width && builtHeight == height && builtFormat == format
+                && Objects.equals(builtUpscale, upscale.apply(width, height));
     }
 
     void invalidateWorldResources() {
@@ -250,6 +267,11 @@ final class MainPassTargets {
         if (this.renderSize != null) return this.renderSize;
         SwapChain swapChain = Vulkan.getSwapChain();
         return new PackRenderSize(swapChain.getWidth(), swapChain.getHeight());
+    }
+
+    /** How DLSS upscales the pack the targets were made for; null when it doesn't. */
+    Dlss.Upscale upscale() {
+        return this.upscale;
     }
 
     /** Whether {@code framebuffer} is the world target, rendering smaller than the output. */
@@ -390,6 +412,7 @@ final class MainPassTargets {
         this.compositeFramebuffer = null;
         this.packFinalFramebuffer = null;
         this.renderSize = null;
+        this.upscale = null;
         pass.currentFramebuffer = null;
         this.hdrRenderPass = null;
         this.hdrAuxRenderPass = null;

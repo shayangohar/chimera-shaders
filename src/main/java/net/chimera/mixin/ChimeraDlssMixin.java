@@ -2,7 +2,7 @@
 
 package net.chimera.mixin;
 
-import net.chimera.dlss.DlssStartupCheck;
+import net.chimera.dlss.Dlss;
 import net.vulkanmod.vulkan.Vulkan;
 import org.lwjgl.PointerBuffer;
 import org.lwjgl.system.MemoryStack;
@@ -16,7 +16,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 
-/** DLSS's hooks into VulkanMod's start: NGX's instance extensions, then the startup check once Vulkan is up. */
+/** DLSS's hooks into VulkanMod's start and end: NGX's instance extensions, and NGX's shutdown. */
 @Mixin(value = Vulkan.class, remap = false)
 public abstract class ChimeraDlssMixin {
     /** Adds NGX's instance extensions; new names live on createInstance's stack frame, which outlasts the call. */
@@ -29,7 +29,7 @@ public abstract class ChimeraDlssMixin {
             require = 1
     )
     private static PointerBuffer chimera$addNgxInstanceExtensions(PointerBuffer extensions) {
-        List<String> ngx = DlssStartupCheck.instanceExtensions();
+        List<String> ngx = Dlss.instanceExtensions();
         if (ngx.isEmpty()) return extensions;
         Set<String> names = new HashSet<>();
         for (int index = extensions.position(); index < extensions.limit(); index++) {
@@ -46,8 +46,10 @@ public abstract class ChimeraDlssMixin {
         return withNgx.flip();
     }
 
-    @Inject(method = "initVulkan", at = @At("TAIL"))
-    private static void chimera$checkDlss(long window, CallbackInfo info) {
-        DlssStartupCheck.run();
+    /** Shuts NGX down once VulkanMod's renderer cleanup has released every DLSS instance; the device still lives. */
+    @Inject(method = "cleanUp", at = @At(value = "INVOKE",
+            target = "Lnet/vulkanmod/vulkan/Renderer;cleanUpResources()V", shift = At.Shift.AFTER), require = 1)
+    private static void chimera$shutDownNgx(CallbackInfo info) {
+        Dlss.shutdown();
     }
 }

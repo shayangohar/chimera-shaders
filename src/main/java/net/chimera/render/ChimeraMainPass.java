@@ -361,7 +361,7 @@ public final class ChimeraMainPass implements MainPass {
 
             postChain.commitPostFrame();
             // post chain blocked or unconfigured: only HDR target 0 exists, so resolve it through the identity path
-            resolveWorldToOutput(commandBuffer, hdrColor);
+            resolveWorldToOutput(commandBuffer, upscale.upscale(commandBuffer, hdrColor));
             this.currentFramebuffer = this.targets.compositeFramebuffer;
         }
     }

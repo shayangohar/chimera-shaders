@@ -2,7 +2,7 @@
 
 package net.chimera.mixin;
 
-import net.chimera.dlss.DlssStartupCheck;
+import net.chimera.dlss.Dlss;
 import net.chimera.render.ChimeraDevice;
 import net.chimera.render.DeviceFeatureChain;
 import net.chimera.shaderpack.PackDevice;
@@ -178,7 +178,7 @@ public abstract class ChimeraDeviceFeaturesMixin {
                 added.add(pack);
             }
         }
-        for (String ngx : DlssStartupCheck.deviceExtensions(DeviceManager.physicalDevice)) {
+        for (String ngx : Dlss.deviceExtensions(DeviceManager.physicalDevice)) {
             if (!names.contains(ngx) && ChimeraDevice.supportsExtension(DeviceManager.physicalDevice, ngx)) {
                 names.add(ngx);
                 added.add(ngx);

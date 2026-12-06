@@ -18,20 +18,27 @@ final class PackFinalUpscaleTest {
     private static final String UPSCALE = "net/chimera/render/PackFinalUpscale";
     private static final String PASS = "net/chimera/render/ChimeraMainPass";
 
-    /** Both the final pass and a pack without one resolve the upscale's result, not the image they gave it. */
+    /**
+     * The final pass, a pack without one, and a frame whose post chain is off all resolve the upscale's result,
+     * not the image they gave it.
+     */
     @Test
     void theResolveDrawsWhatTheUpscaleReturns() throws IOException {
-        List<AbstractInsnNode> code = MixinBytecode.instructionsThrough(
-                MixinBytecode.nativeClass("net/chimera/render/PackPostChain"), "finishPackFinalBeforeHand").stream()
-                .filter(instruction -> instruction.getOpcode() >= 0).toList();
+        assertEquals(2, upscalesResolved("net/chimera/render/PackPostChain", "finishPackFinalBeforeHand"));
+        assertEquals(1, upscalesResolved(PASS, "finishLevelSegment"));
+    }
+
+    /** How many upscales {@code method} makes, each checked to go straight to the resolve as its image. */
+    private static int upscalesResolved(String owner, String method) throws IOException {
+        List<AbstractInsnNode> code = MixinBytecode.instructionsThrough(MixinBytecode.nativeClass(owner), method)
+                .stream().filter(instruction -> instruction.getOpcode() >= 0).toList();
         int upscales = 0;
         for (int index = 0; index < code.size(); index++) {
             if (!calls(code.get(index), UPSCALE, "upscale")) continue;
             upscales++;
-            // the result goes straight to the resolve as its image
-            assertTrue(calls(code.get(index + 1), PASS, "resolveWorldToOutput"), "upscale at instruction " + index);
+            assertTrue(calls(code.get(index + 1), PASS, "resolveWorldToOutput"), method + " at " + index);
         }
-        assertEquals(2, upscales);
+        return upscales;
     }
 
     private static boolean calls(AbstractInsnNode instruction, String owner, String name) {

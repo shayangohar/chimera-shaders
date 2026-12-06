@@ -2,6 +2,7 @@
 
 package net.chimera.render;
 
+import net.chimera.dlss.Dlss;
 import net.chimera.dlss.DlssFeature;
 import net.chimera.dlss.DlssUpscale;
 import net.vulkanmod.vulkan.Renderer;
@@ -11,19 +12,20 @@ import org.lwjgl.system.MemoryStack;
 import org.lwjgl.vulkan.VkClearColorValue;
 import org.lwjgl.vulkan.VkCommandBuffer;
 import org.lwjgl.vulkan.VkImageSubresourceRange;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 
 import static org.lwjgl.vulkan.VK10.*;
 
 /**
- * DLSS from the pack's last world image to the window. Owns the window-size image DLSS writes and the
- * render-size motion vectors it reads, made on first use and remade when a size changes.
+ * DLSS from the pack's last world image to the window. Owns the DLSS instance, the window-size image it writes
+ * and the render-size motion vectors it reads, made on first use and remade when what they serve changes.
  */
 final class PackFinalUpscale {
-    private static final Logger LOGGER = LoggerFactory.getLogger("chimera");
+    /** What a DLSS instance serves: the targets' upscale, the window, and the format of the image it takes. */
+    private record Use(Dlss.Upscale upscale, int windowWidth, int windowHeight, int format) {}
+
     private final ChimeraMainPass pass;
     private DlssFeature feature;
+    private Use featureUse;
     private VulkanImage motion;
     private VulkanImage output;
 
@@ -31,16 +33,11 @@ final class PackFinalUpscale {
         this.pass = pass;
     }
 
-    /** Hands the frame a DLSS instance, or none; its owner releases it. */
-    void use(DlssFeature feature) {
-        this.feature = feature;
-    }
-
-    /** Whether DLSS upscales {@code source} this frame: it is on, and sized for this image and the window. */
+    /** Whether DLSS upscales {@code source} this frame: it runs, and the targets were sized for it at this size. */
     boolean runs(VulkanImage source) {
-        Framebuffer window = pass.targets.compositeFramebuffer;
-        return this.feature != null && window != null
-                && this.feature.fits(source.width, source.height, window.getWidth(), window.getHeight());
+        Dlss.Upscale upscale = pass.targets.upscale();
+        return upscale != null && Dlss.on() && pass.targets.compositeFramebuffer != null
+                && source.width == upscale.width() && source.height == upscale.height();
     }
 
     /**
@@ -50,9 +47,10 @@ final class PackFinalUpscale {
     VulkanImage upscale(VkCommandBuffer command, VulkanImage source) {
         if (!runs(source)) return source;
         Framebuffer window = pass.targets.compositeFramebuffer;
-        DlssFeature dlss = this.feature;
         Renderer.getInstance().endRenderPass(command);
         try (MemoryStack stack = MemoryStack.stackPush()) {
+            DlssFeature dlss = feature(new Use(pass.targets.upscale(), window.getWidth(), window.getHeight(),
+                    source.format));
             prepareImages(stack, command, source.width, source.height, window.getWidth(), window.getHeight());
             source.transitionImageLayout(stack, command, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
             VulkanImage depth = pass.depth.sampledHdrDepth(stack, command);
@@ -64,12 +62,25 @@ final class PackFinalUpscale {
                     colour(this.motion), colour(this.output), outputLayout);
             return this.output;
         } catch (RuntimeException failure) {
-            this.feature = null;
-            LOGGER.warn("[chimera] dlss: upscale failed, DLSS stops and the pack image stretches to the window: {}",
-                    failure.toString());
-            LOGGER.debug("[chimera] dlss: upscale failure", failure);
+            Dlss.fail("the upscale", failure);
             return source;
         }
+    }
+
+    /** The DLSS instance for {@code use}, made once and remade when the use changes. */
+    private DlssFeature feature(Use use) {
+        if (use.equals(this.featureUse)) return this.feature;
+        releaseFeature();
+        this.feature = Dlss.createFeature(use.upscale(), use.windowWidth(), use.windowHeight());
+        this.featureUse = use;
+        return this.feature;
+    }
+
+    private void releaseFeature() {
+        DlssFeature released = this.feature;
+        this.feature = null;
+        this.featureUse = null;
+        if (released != null) HandleRetirement.retire(released::close);
     }
 
     private void prepareImages(MemoryStack stack, VkCommandBuffer command, int renderWidth, int renderHeight,
@@ -98,8 +109,9 @@ final class PackFinalUpscale {
                 VK_IMAGE_ASPECT_COLOR_BIT);
     }
 
-    /** Frees the images once no frame uses them; the next upscale makes them again. */
+    /** Releases DLSS and frees the images once no frame uses them; the next upscale makes them again. */
     void cleanUp() {
+        releaseFeature();
         if (this.output != null) this.output.free();
         if (this.motion != null) this.motion.free();
         this.output = null;

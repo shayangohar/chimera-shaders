@@ -12,10 +12,15 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 
+import static org.lwjgl.vulkan.VK10.VK_ACCESS_SHADER_READ_BIT;
+import static org.lwjgl.vulkan.VK10.VK_ACCESS_SHADER_WRITE_BIT;
+import static org.lwjgl.vulkan.VK10.VK_ACCESS_TRANSFER_WRITE_BIT;
 import static org.lwjgl.vulkan.VK10.VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
 import static org.lwjgl.vulkan.VK10.VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
 import static org.lwjgl.vulkan.VK10.VK_IMAGE_LAYOUT_GENERAL;
 import static org.lwjgl.vulkan.VK10.VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+import static org.lwjgl.vulkan.VK10.VK_PIPELINE_STAGE_ALL_COMMANDS_BIT;
+import static org.lwjgl.vulkan.VK10.VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT;
 import static org.lwjgl.vulkan.VK10.vkCmdDispatch;
 
 /**
@@ -96,15 +101,19 @@ final class CameraMotion implements AutoCloseable {
      * sampled; call outside any render pass.
      */
     void record(MemoryStack stack, VkCommandBuffer command, VulkanImage depth, VulkanImage motion) {
-        motion.transitionImageLayout(stack, command, VK_IMAGE_LAYOUT_GENERAL);
+        // VulkanMod's transitionImageLayout has no case for GENERAL and throws
+        VulkanImage.transitionLayout(stack, command, motion, motion.getCurrentLayout(), VK_IMAGE_LAYOUT_GENERAL,
+                VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_TRANSFER_WRITE_BIT,
+                VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_ACCESS_SHADER_WRITE_BIT);
         ComputeKernel.FrameSlot frame = kernel.currentFrame();
         kernel.writeImage(frame, 0, depth.getSampledImageView(), sampler, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
         kernel.writeImage(frame, 1, motion.getImageView(), 0L, VK_IMAGE_LAYOUT_GENERAL);
         PackVulkanBarriers.beforeCompute(command, stack);
         kernel.bind(command, stack, frame, VALUES);
         vkCmdDispatch(command, groups(motion.width), groups(motion.height), 1);
-        PackVulkanBarriers.afterCompute(command, stack);
-        motion.transitionImageLayout(stack, command, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+        VulkanImage.transitionLayout(stack, command, motion, VK_IMAGE_LAYOUT_GENERAL,
+                VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+                VK_ACCESS_SHADER_WRITE_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_ACCESS_SHADER_READ_BIT);
     }
 
     static int groups(int pixels) {

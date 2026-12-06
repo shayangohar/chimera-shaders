@@ -4,6 +4,7 @@ package net.chimera.dlss;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.lwjgl.system.Platform;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -36,8 +37,8 @@ final class DlssTest {
         assertFalse(Dlss.hasLibrary(folder));
         Files.createFile(folder.resolve("readme.txt"));
         assertFalse(Dlss.hasLibrary(folder));
-        Files.createFile(folder.resolve(System.getProperty("os.name").startsWith("Windows")
-                ? "NVNGX_DLSS.DLL" : "libnvidia-ngx-dlss.so.310.4.0"));
+        Files.createFile(folder.resolve(Platform.get() == Platform.LINUX
+                ? "libnvidia-ngx-dlss.so.310.4.0" : "NVNGX_DLSS.DLL"));
         assertTrue(Dlss.hasLibrary(folder));
     }
 

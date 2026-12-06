@@ -54,12 +54,14 @@ final class PackFinalUpscale {
             prepareImages(stack, command, source.width, source.height, window.getWidth(), window.getHeight());
             source.transitionImageLayout(stack, command, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
             VulkanImage depth = pass.depth.sampledHdrDepth(stack, command);
+            DlssFeature.Image colour = colour(source);
+            DlssFeature.Image depthView = new DlssFeature.Image(depth.getSampledImageView(), depth.getId(),
+                    depth.format, depth.width, depth.height, VK_IMAGE_ASPECT_DEPTH_BIT);
             int outputLayout = this.output.getCurrentLayout();
             // the record leaves the output sampled, even when DLSS fails
             this.output.setCurrentLayout(VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
-            DlssUpscale.record(command, dlss, colour(source), new DlssFeature.Image(depth.getSampledImageView(),
-                    depth.getId(), depth.format, depth.width, depth.height, VK_IMAGE_ASPECT_DEPTH_BIT),
-                    colour(this.motion), colour(this.output), outputLayout);
+            DlssUpscale.record(command, dlss, colour, depthView, colour(this.motion), colour(this.output),
+                    outputLayout);
             return this.output;
         } catch (RuntimeException failure) {
             Dlss.fail("the upscale", failure);
@@ -85,16 +87,19 @@ final class PackFinalUpscale {
 
     private void prepareImages(MemoryStack stack, VkCommandBuffer command, int renderWidth, int renderHeight,
             int windowWidth, int windowHeight) {
+        // made before the old one is freed, so a failed allocation leaves no freed image in a field
         if (this.output == null || this.output.width != windowWidth || this.output.height != windowHeight) {
-            if (this.output != null) this.output.free();
-            this.output = VulkanImage.builder(windowWidth, windowHeight).setFormat(VK_FORMAT_R8G8B8A8_UNORM)
+            VulkanImage made = VulkanImage.builder(windowWidth, windowHeight).setFormat(VK_FORMAT_R8G8B8A8_UNORM)
                     .setUsage(VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT)
                     .setLinearFiltering(true).setClamp(true).createVulkanImage();
+            if (this.output != null) this.output.free();
+            this.output = made;
         }
         if (this.motion == null || this.motion.width != renderWidth || this.motion.height != renderHeight) {
-            if (this.motion != null) this.motion.free();
-            this.motion = VulkanImage.builder(renderWidth, renderHeight).setFormat(VK_FORMAT_R16G16_SFLOAT)
+            VulkanImage made = VulkanImage.builder(renderWidth, renderHeight).setFormat(VK_FORMAT_R16G16_SFLOAT)
                     .setUsage(VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT).createVulkanImage();
+            if (this.motion != null) this.motion.free();
+            this.motion = made;
             // milestone 2's DLSS sees no motion
             this.motion.transitionImageLayout(stack, command, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
             vkCmdClearColorImage(command, this.motion.getId(), VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,

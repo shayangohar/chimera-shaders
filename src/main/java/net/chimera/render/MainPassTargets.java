@@ -2,6 +2,7 @@
 
 package net.chimera.render;
 
+import net.chimera.dlss.Dlss;
 import net.chimera.mixin.ChimeraRenderPassAccessor;
 import net.chimera.render.shader.PackGeometryContext;
 import net.chimera.shaderpack.PackConfig;
@@ -16,6 +17,8 @@ import net.vulkanmod.vulkan.texture.VulkanImage;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
+import java.util.function.BiFunction;
 
 import static org.lwjgl.vulkan.VK10.*;
 
@@ -56,6 +59,12 @@ final class MainPassTargets {
     /** The swapchain format the present render pass was built for. */
     private int presentFormat;
 
+    /** The pack's render size; null without targets. */
+    private PackRenderSize renderSize;
+
+    /** How DLSS upscales the pack; null when it doesn't. */
+    private Dlss.Upscale upscale;
+
     MainPassTargets(ChimeraMainPass pass) {
         this.pass = pass;
     }
@@ -81,6 +90,13 @@ final class MainPassTargets {
         int width = Math.max(swapChain.getWidth(), 1);
         int height = Math.max(swapChain.getHeight(), 1);
         this.presentFormat = swapChain.getFormat();
+        this.upscale = Dlss.upscale(width, height);
+        this.renderSize = this.upscale == null ? new PackRenderSize(width, height)
+                : new PackRenderSize(this.upscale.width(), this.upscale.height());
+        if (this.upscale != null) {
+            ChimeraMainPass.LOGGER.debug("[chimera] DLSS {} renders {}x{} for {}x{}", this.upscale.quality(),
+                    this.upscale.width(), this.upscale.height(), width, height);
+        }
 
         pass.sessions.loadPackConfig();
         PackConfig.ShadowSettings shadowSettings = pass.packConfig != null
@@ -91,8 +107,8 @@ final class MainPassTargets {
                         Map.of(), List.of());
         pass.shadowPass.shadowMap.init(shadowSettings,
                 pass.packPassComputes == null ? Map.of() : pass.packPassComputes.shadowTargets());
-        createHdrFramebuffer(width, height);
-        createOutputFramebuffer(width, height);
+        createHdrFramebuffer(this.renderSize.width(), this.renderSize.height());
+        createOutputFramebuffer(width, height, this.renderSize);
         createRenderPasses();
         pass.createPipelines();
         createHdrInteropTextures();
@@ -101,7 +117,7 @@ final class MainPassTargets {
         this.outputResourcesReady = true;
         pass.currentFramebuffer = this.compositeFramebuffer;
         pass.earlyOutputPass = true;
-        pass.postChain.configurePackPostTargets(width, height);
+        pass.postChain.configurePackPostTargets(this.renderSize.width(), this.renderSize.height());
         pass.load.loadPackPipelines();
         if (pass.shadowPass.usePackShadowRuntime() && pass.shadowPass.shadowMap.isInitialized()) {
             pass.shadowPass.packShadowDepth.install();
@@ -118,14 +134,16 @@ final class MainPassTargets {
             return false;
         }
         SwapChain swapChain = Vulkan.getSwapChain();
-        return serves(output.getWidth(), output.getHeight(), this.presentFormat,
-                swapChain.getWidth(), swapChain.getHeight(), swapChain.getFormat());
+        return serves(output.getWidth(), output.getHeight(), this.presentFormat, this.upscale,
+                swapChain.getWidth(), swapChain.getHeight(), swapChain.getFormat(), Dlss::upscale);
     }
 
-    /** Whether an output built at one size and format serves the swapchain now; a 0x0 swapchain draws nothing. */
-    static boolean serves(int builtWidth, int builtHeight, int builtFormat, int width, int height, int format) {
+    /** Whether targets built at one size, format and upscale serve the swapchain; a 0x0 one draws nothing. */
+    static boolean serves(int builtWidth, int builtHeight, int builtFormat, Dlss.Upscale builtUpscale, int width,
+            int height, int format, BiFunction<Integer, Integer, Dlss.Upscale> upscale) {
         if (width == 0 && height == 0) return true;
-        return builtWidth == width && builtHeight == height && builtFormat == format;
+        return builtWidth == width && builtHeight == height && builtFormat == format
+                && Objects.equals(builtUpscale, upscale.apply(width, height));
     }
 
     void invalidateWorldResources() {
@@ -175,11 +193,8 @@ final class MainPassTargets {
     }
 
     void recreateWorldAttachments() {
-        Framebuffer output = this.compositeFramebuffer;
-        int width = output != null ? output.getWidth() : Math.max(Vulkan.getSwapChain().getWidth(), 1);
-        int height = output != null ? output.getHeight()
-                : Math.max(Vulkan.getSwapChain().getHeight(), 1);
-        createHdrFramebuffer(width, height);
+        PackRenderSize size = renderSize();
+        createHdrFramebuffer(size.width(), size.height());
         createHdrInteropTextures();
         pass.depth.hdrDepthReadable = false;
         this.worldResourcesReady = true;
@@ -236,11 +251,30 @@ final class MainPassTargets {
         return bound;
     }
 
-    void createOutputFramebuffer(int width, int height) {
+    void createOutputFramebuffer(int width, int height, PackRenderSize render) {
         // VK_FORMAT_R8G8B8A8_UNORM
         this.compositeFramebuffer = framebuffer(width, height, 37);
-        // pack final renders here in GL row order, with the output's formats
-        this.packFinalFramebuffer = framebuffer(width, height, 37);
+        // pack final renders here at the pack's size, in GL row order, with the output's formats
+        this.packFinalFramebuffer = framebuffer(render.width(), render.height(), 37);
+    }
+
+    /** The pack's render size; the swapchain's without targets. */
+    PackRenderSize renderSize() {
+        if (this.renderSize != null) return this.renderSize;
+        SwapChain swapChain = Vulkan.getSwapChain();
+        return new PackRenderSize(swapChain.getWidth(), swapChain.getHeight());
+    }
+
+    /** How DLSS upscales these targets; null when it doesn't. */
+    Dlss.Upscale upscale() {
+        return this.upscale;
+    }
+
+    /** Whether {@code framebuffer} is the world target, rendering smaller than the output. */
+    boolean rendersBelowOutput(Framebuffer framebuffer) {
+        Framebuffer output = this.compositeFramebuffer;
+        return framebuffer != null && framebuffer == this.hdrFramebuffer && output != null
+                && (framebuffer.getWidth() != output.getWidth() || framebuffer.getHeight() != output.getHeight());
     }
 
     /**
@@ -358,6 +392,7 @@ final class MainPassTargets {
         if (this.hdrFramebuffer != null) this.hdrFramebuffer.cleanUp();
         if (this.compositeFramebuffer != null) this.compositeFramebuffer.cleanUp();
         if (this.packFinalFramebuffer != null) this.packFinalFramebuffer.cleanUp();
+        pass.upscale.cleanUp();
         ChimeraRasterOrientation.unmark(this.hdrRenderPass);
         ChimeraRasterOrientation.unmark(this.hdrAuxRenderPass);
         ChimeraRasterOrientation.unmark(this.hdrAuxClearDepthRenderPass);
@@ -372,6 +407,8 @@ final class MainPassTargets {
         this.hdrFramebuffer = null;
         this.compositeFramebuffer = null;
         this.packFinalFramebuffer = null;
+        this.renderSize = null;
+        this.upscale = null;
         pass.currentFramebuffer = null;
         this.hdrRenderPass = null;
         this.hdrAuxRenderPass = null;

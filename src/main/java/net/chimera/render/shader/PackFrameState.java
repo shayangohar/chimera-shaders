@@ -339,12 +339,13 @@ final class PackFrameState {
         heldItems.install(items, oldHandLight);
     }
 
-    void begin(Minecraft minecraft, Camera camera, float partialTick,
-               Matrix4f capturedModelView, Matrix4f capturedProjection, float deltaSeconds) {
+    /** Captures the frame; viewWidth and viewHeight report the pack's render size. */
+    void begin(Minecraft minecraft, Camera camera, float partialTick, Matrix4f capturedModelView,
+               Matrix4f capturedProjection, float deltaSeconds, int renderWidth, int renderHeight) {
         advanceFrameTime(deltaSeconds);
         this.frameCounter = (this.frameCounter + 1) % FRAME_COUNTER_WRAP;
 
-        boolean viewportChanged = captureWindow(minecraft);
+        boolean viewportChanged = updateViewport(renderWidth, renderHeight);
         int[] blockAtlas = AtlasSizes.blocks();
         setAtlasSize(blockAtlas[0], blockAtlas[1]);
         captureMatrices(capturedModelView, capturedProjection);
@@ -655,12 +656,6 @@ final class PackFrameState {
 
     Matrix4f previousProjectionForTest() {
         return new Matrix4f(previousProjection);
-    }
-
-    private boolean captureWindow(Minecraft minecraft) {
-        int width = minecraft == null ? 1 : Math.max(minecraft.getWindow().getWidth(), 1);
-        int height = minecraft == null ? 1 : Math.max(minecraft.getWindow().getHeight(), 1);
-        return updateViewport(width, height);
     }
 
     /** A resize reseeds the reprojection history and returns true. */

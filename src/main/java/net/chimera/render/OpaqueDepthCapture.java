@@ -93,8 +93,7 @@ final class OpaqueDepthCapture {
         }
         try (MemoryStack stack = MemoryStack.stackPush()) {
             Renderer.getInstance().beginRendering(pass.targets.hdrAuxRenderPass, pass.targets.hdrFramebuffer);
-            Renderer.setViewport(0, 0, pass.targets.hdrFramebuffer.getWidth(),
-                    pass.targets.hdrFramebuffer.getHeight(), stack);
+            WorldViewportScale.setFullViewport(pass.targets.hdrFramebuffer, stack);
             VK10.vkCmdSetScissor(commandBuffer, 0, pass.targets.hdrFramebuffer.scissor(stack));
         }
         this.hdrDepthReadable = false;
@@ -157,13 +156,18 @@ final class OpaqueDepthCapture {
         }
     }
 
-    void transitionHdrDepthForSampling(MemoryStack stack, VkCommandBuffer commandBuffer) {
-        if (!pass.packNeedsHdrDepth || this.hdrDepthReadable || pass.targets.hdrFramebuffer == null) {
-            return;
-        }
+    /** The HDR depth in a sampled layout for DLSS, even if the pack doesn't read it. */
+    VulkanImage sampledHdrDepth(MemoryStack stack, VkCommandBuffer commandBuffer) {
         VulkanImage hdrDepth = pass.targets.hdrFramebuffer.getDepthAttachment();
         ChimeraMainPass.trace("resolveWorldDepth", "hdrDepth", hdrDepth, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
         hdrDepth.transitionImageLayout(stack, commandBuffer, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
         this.hdrDepthReadable = true;
+        return hdrDepth;
+    }
+
+    void transitionHdrDepthForSampling(MemoryStack stack, VkCommandBuffer commandBuffer) {
+        if (pass.packNeedsHdrDepth && !this.hdrDepthReadable && pass.targets.hdrFramebuffer != null) {
+            sampledHdrDepth(stack, commandBuffer);
+        }
     }
 }

@@ -36,7 +36,7 @@ final class DeviceFeatureChainTest {
         try (MemoryStack stack = MemoryStack.stackPush()) {
             VkDeviceCreateInfo info = VkDeviceCreateInfo.calloc(stack).sType$Default()
                     .pNext(VkPhysicalDeviceVulkan11Features.calloc(stack).sType$Default());
-            DeviceFeatureChain.apply(info, stack, VULKAN12, true);
+            DeviceFeatureChain.apply(info, stack, VULKAN12, true, false);
             assertEquals(List.of(VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DYNAMIC_RENDERING_FEATURES_KHR,
                     VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES,
                     VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_1_FEATURES), sTypes(info));
@@ -58,7 +58,7 @@ final class DeviceFeatureChainTest {
                     .calloc(stack).sType$Default();
             VkDeviceCreateInfo info = VkDeviceCreateInfo.calloc(stack).sType$Default()
                     .pNext(hostVulkan12).pNext(hostDynamic);
-            DeviceFeatureChain.apply(info, stack, VULKAN12, true);
+            DeviceFeatureChain.apply(info, stack, VULKAN12, true, false);
             assertEquals(List.of(VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DYNAMIC_RENDERING_FEATURES_KHR,
                     VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES), sTypes(info));
             assertTrue(hostVulkan12.descriptorIndexing() && hostVulkan12.shaderFloat16()
@@ -73,7 +73,7 @@ final class DeviceFeatureChainTest {
             VkPhysicalDeviceVulkan13Features hostVulkan13 = VkPhysicalDeviceVulkan13Features.calloc(stack)
                     .sType$Default();
             VkDeviceCreateInfo info = VkDeviceCreateInfo.calloc(stack).sType$Default().pNext(hostVulkan13);
-            DeviceFeatureChain.apply(info, stack, Set.of(), true);
+            DeviceFeatureChain.apply(info, stack, Set.of(), true, false);
             assertEquals(List.of(VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES), sTypes(info),
                     "no dynamic rendering struct beside a Vulkan 1.3 one, and no empty 1.2 struct");
             assertTrue(hostVulkan13.dynamicRendering());
@@ -84,8 +84,23 @@ final class DeviceFeatureChainTest {
     void aDeviceWithoutDynamicRenderingGetsNoStruct() {
         try (MemoryStack stack = MemoryStack.stackPush()) {
             VkDeviceCreateInfo info = VkDeviceCreateInfo.calloc(stack).sType$Default();
-            DeviceFeatureChain.apply(info, stack, Set.of(), false);
+            DeviceFeatureChain.apply(info, stack, Set.of(), false, false);
             assertEquals(NULL, info.pNext());
+        }
+    }
+
+    /** NGX reads buffers by device address; the pack features alone leave it off. */
+    @Test
+    void ngxGetsBufferDeviceAddress() {
+        try (MemoryStack stack = MemoryStack.stackPush()) {
+            VkDeviceCreateInfo info = VkDeviceCreateInfo.calloc(stack).sType$Default();
+            DeviceFeatureChain.apply(info, stack, Set.of(), false, true);
+            assertEquals(List.of(VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES), sTypes(info));
+            assertTrue(VkPhysicalDeviceVulkan12Features.create(info.pNext()).bufferDeviceAddress());
+            VkDeviceCreateInfo withPacks = VkDeviceCreateInfo.calloc(stack).sType$Default();
+            DeviceFeatureChain.apply(withPacks, stack, VULKAN12, false, false);
+            assertFalse(VkPhysicalDeviceVulkan12Features.create(withPacks.pNext()).bufferDeviceAddress(),
+                    "only with NGX");
         }
     }
 

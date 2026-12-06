@@ -70,6 +70,7 @@ public final class ChimeraMainPass implements MainPass {
     final OpaqueDepthCapture depth = new OpaqueDepthCapture(this);
     final MaterialMapRuntime materials = new MaterialMapRuntime();
     final PackFamilyWindows windows = new PackFamilyWindows(this);
+    final PackFinalUpscale upscale = new PackFinalUpscale(this);
 
     static final Logger LOGGER = LoggerFactory.getLogger("chimera");
 
@@ -85,8 +86,11 @@ public final class ChimeraMainPass implements MainPass {
         if (boundFramebuffer == null) {
             boundFramebuffer = this.currentFramebuffer;
         }
-        int viewportWidth = boundFramebuffer == null ? 0 : boundFramebuffer.getWidth();
-        int viewportHeight = boundFramebuffer == null ? 0 : boundFramebuffer.getHeight();
+        // world-target viewports are in window pixels while it renders smaller
+        Framebuffer viewportUnits = this.targets.rendersBelowOutput(boundFramebuffer)
+                ? this.targets.compositeFramebuffer : boundFramebuffer;
+        int viewportWidth = viewportUnits == null ? 0 : viewportUnits.getWidth();
+        int viewportHeight = viewportUnits == null ? 0 : viewportUnits.getHeight();
         return new PackRenderState(HostPipelineState.capture(), viewportWidth, viewportHeight);
     }
 
@@ -245,8 +249,8 @@ public final class ChimeraMainPass implements MainPass {
             String unfit = this.packStorageBufferOwner.fitRelativeBuffers(Renderer.getCommandBuffer(),
                     this.targets.hdrFramebuffer.getWidth(), this.targets.hdrFramebuffer.getHeight());
             if (unfit != null && !this.session.packPostChainRejected) {
-                postChain.turnPackOff("STORAGE_BUFFER_REFIT_FAILED",
-                        "a storage buffer", "it cannot grow to the window's size", new IllegalStateException(unfit));
+                postChain.turnPackOff("STORAGE_BUFFER_REFIT_FAILED", "a storage buffer",
+                        "it cannot grow to the size the pack renders at", new IllegalStateException(unfit));
             }
             boolean initialized = this.packStorageBufferOwner.initialize(Renderer.getCommandBuffer());
             if (initialized || !this.session.packStorageInitializationLogged) {
@@ -283,8 +287,7 @@ public final class ChimeraMainPass implements MainPass {
             VulkanImage hdrColor = this.targets.hdrFramebuffer.getColorAttachment();
             trace("openHdr", "hdrColor", hdrColor, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
             Renderer.getInstance().beginRendering(this.targets.worldOpenPass(), this.targets.hdrFramebuffer);
-            Renderer.setViewport(0, 0, this.targets.hdrFramebuffer.getWidth(), this.targets.hdrFramebuffer.getHeight(),
-                    stack);
+            WorldViewportScale.setFullViewport(this.targets.hdrFramebuffer, stack);
             VK10.vkCmdSetScissor(commandBuffer, 0, this.targets.hdrFramebuffer.scissor(stack));
             clearWorldTarget(fogColor);
             this.levelPhase = true;
@@ -358,7 +361,7 @@ public final class ChimeraMainPass implements MainPass {
 
             postChain.commitPostFrame();
             // post chain blocked or unconfigured: only HDR target 0 exists, so resolve it through the identity path
-            resolveWorldToOutput(commandBuffer, hdrColor);
+            resolveWorldToOutput(commandBuffer, upscale.upscale(commandBuffer, hdrColor));
             this.currentFramebuffer = this.targets.compositeFramebuffer;
         }
     }
@@ -502,8 +505,13 @@ public final class ChimeraMainPass implements MainPass {
     }
 
     private void resolvePackWorldToOutput(VkCommandBuffer commandBuffer, VulkanImage hdrColor) {
+        resolveWorldToOutput(commandBuffer, packWorldImage(hdrColor));
+    }
+
+    /** The pack's world image before final: colortex0 after the post passes, else {@code hdrColor}. */
+    VulkanImage packWorldImage(VulkanImage hdrColor) {
         VulkanImage resolved = this.packPostTargets.activeTarget(0);
-        resolveWorldToOutput(commandBuffer, resolved == null ? hdrColor : resolved);
+        return resolved == null ? hdrColor : resolved;
     }
 
     /** Draws {@code source} into the output target through the host resolve pipeline, never a pack program. */

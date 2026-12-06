@@ -1,0 +1,128 @@
+// SPDX-License-Identifier: LGPL-3.0-only
+
+package net.chimera.render;
+
+import net.chimera.dlss.Dlss;
+import net.chimera.dlss.DlssFeature;
+import net.chimera.dlss.DlssUpscale;
+import net.vulkanmod.vulkan.Renderer;
+import net.vulkanmod.vulkan.framebuffer.Framebuffer;
+import net.vulkanmod.vulkan.texture.VulkanImage;
+import org.lwjgl.system.MemoryStack;
+import org.lwjgl.vulkan.VkClearColorValue;
+import org.lwjgl.vulkan.VkCommandBuffer;
+import org.lwjgl.vulkan.VkImageSubresourceRange;
+
+import static org.lwjgl.vulkan.VK10.*;
+
+/**
+ * DLSS from the pack's last world image to the window. The DLSS feature and its images are made on first use and
+ * remade when what they serve changes.
+ */
+final class PackFinalUpscale {
+    /** What a DLSS feature is made for; a change remakes it. */
+    private record Use(Dlss.Upscale upscale, int windowWidth, int windowHeight, int format) {}
+
+    private final ChimeraMainPass pass;
+    private DlssFeature feature;
+    private Use featureUse;
+    private VulkanImage motion;
+    private VulkanImage output;
+
+    PackFinalUpscale(ChimeraMainPass pass) {
+        this.pass = pass;
+    }
+
+    /** Whether DLSS upscales {@code source} this frame. */
+    boolean runs(VulkanImage source) {
+        return runs(pass.targets.upscale(), Dlss.on(), pass.targets.compositeFramebuffer != null, source.width,
+                source.height);
+    }
+
+    /** Whether DLSS takes a {@code width} x {@code height} image: it runs, and the targets were sized for that. */
+    static boolean runs(Dlss.Upscale upscale, boolean dlssOn, boolean window, int width, int height) {
+        return upscale != null && dlssOn && window && width == upscale.width() && height == upscale.height();
+    }
+
+    /**
+     * {@code source} upscaled to the window, or {@code source} itself for the resolve to stretch when DLSS doesn't
+     * run or fails. A run ends the open render pass.
+     */
+    VulkanImage upscale(VkCommandBuffer command, VulkanImage source) {
+        if (!runs(source)) return source;
+        Framebuffer window = pass.targets.compositeFramebuffer;
+        Renderer.getInstance().endRenderPass(command);
+        try (MemoryStack stack = MemoryStack.stackPush()) {
+            DlssFeature dlss = feature(new Use(pass.targets.upscale(), window.getWidth(), window.getHeight(),
+                    source.format));
+            prepareImages(stack, command, source.width, source.height, window.getWidth(), window.getHeight());
+            source.transitionImageLayout(stack, command, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+            VulkanImage depth = pass.depth.sampledHdrDepth(stack, command);
+            DlssFeature.Image colour = colour(source);
+            DlssFeature.Image depthView = new DlssFeature.Image(depth.getSampledImageView(), depth.getId(),
+                    depth.format, depth.width, depth.height, VK_IMAGE_ASPECT_DEPTH_BIT);
+            int outputLayout = this.output.getCurrentLayout();
+            // the record leaves the output sampled, even when DLSS fails
+            this.output.setCurrentLayout(VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+            DlssUpscale.record(command, dlss, colour, depthView, colour(this.motion), colour(this.output),
+                    outputLayout);
+            return this.output;
+        } catch (RuntimeException failure) {
+            Dlss.fail("the upscale", failure);
+            return source;
+        }
+    }
+
+    private DlssFeature feature(Use use) {
+        if (use.equals(this.featureUse)) return this.feature;
+        releaseFeature();
+        this.feature = Dlss.createFeature(use.upscale(), use.windowWidth(), use.windowHeight());
+        this.featureUse = use;
+        return this.feature;
+    }
+
+    private void releaseFeature() {
+        DlssFeature released = this.feature;
+        this.feature = null;
+        this.featureUse = null;
+        if (released != null) HandleRetirement.retire(released::close);
+    }
+
+    private void prepareImages(MemoryStack stack, VkCommandBuffer command, int renderWidth, int renderHeight,
+            int windowWidth, int windowHeight) {
+        // made before the old one is freed, so a failed allocation leaves no freed image in a field
+        if (this.output == null || this.output.width != windowWidth || this.output.height != windowHeight) {
+            VulkanImage made = VulkanImage.builder(windowWidth, windowHeight).setFormat(VK_FORMAT_R8G8B8A8_UNORM)
+                    .setUsage(VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT)
+                    .setLinearFiltering(true).setClamp(true).createVulkanImage();
+            if (this.output != null) this.output.free();
+            this.output = made;
+        }
+        if (this.motion == null || this.motion.width != renderWidth || this.motion.height != renderHeight) {
+            VulkanImage made = VulkanImage.builder(renderWidth, renderHeight).setFormat(VK_FORMAT_R16G16_SFLOAT)
+                    .setUsage(VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT).createVulkanImage();
+            if (this.motion != null) this.motion.free();
+            this.motion = made;
+            // no motion until Chimera makes motion vectors
+            this.motion.transitionImageLayout(stack, command, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
+            vkCmdClearColorImage(command, this.motion.getId(), VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                    VkClearColorValue.calloc(stack), VkImageSubresourceRange.calloc(stack)
+                            .aspectMask(VK_IMAGE_ASPECT_COLOR_BIT).levelCount(1).layerCount(1));
+            this.motion.transitionImageLayout(stack, command, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+        }
+    }
+
+    private static DlssFeature.Image colour(VulkanImage image) {
+        return new DlssFeature.Image(image.getImageView(), image.getId(), image.format, image.width, image.height,
+                VK_IMAGE_ASPECT_COLOR_BIT);
+    }
+
+    /** Releases DLSS and frees the images once no frame uses them; the next upscale remakes them. */
+    void cleanUp() {
+        releaseFeature();
+        if (this.output != null) this.output.free();
+        if (this.motion != null) this.motion.free();
+        this.output = null;
+        this.motion = null;
+    }
+}

@@ -162,9 +162,10 @@ final class CameraMotionTest {
     private static final class Gpu implements AutoCloseable {
         private final HeadlessVulkan.Device gpu = new HeadlessVulkan.Device("Chimera camera motion test",
                 VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT);
-        private final GpuImage depth = new GpuImage(gpu, VK_FORMAT_D32_SFLOAT, WIDTH, HEIGHT,
-                VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT, VK_IMAGE_ASPECT_DEPTH_BIT,
-                VK_IMAGE_ASPECT_DEPTH_BIT);
+        /** A depth-stencil image read through a depth view, as in game. */
+        private final GpuImage depth = new GpuImage(gpu, VK_FORMAT_D32_SFLOAT_S8_UINT, WIDTH, HEIGHT,
+                VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT,
+                VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT, VK_IMAGE_ASPECT_DEPTH_BIT);
         private final GpuImage motion = new GpuImage(gpu, VK_FORMAT_R16G16_SFLOAT, WIDTH, HEIGHT,
                 VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT, VK_IMAGE_ASPECT_COLOR_BIT,
                 VK_IMAGE_ASPECT_COLOR_BIT);

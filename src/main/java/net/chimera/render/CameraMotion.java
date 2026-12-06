@@ -32,8 +32,8 @@ import static org.lwjgl.vulkan.VK10.vkCmdDispatch;
  */
 final class CameraMotion implements AutoCloseable {
     private static final Logger LOGGER = LoggerFactory.getLogger("chimera");
-    /** The pack hand, which moves with the camera, ends here: ChimeraHandRenderer scales its depth by 0.125. */
-    static final float HAND_DEPTH = 0.5625F;
+    /** The pack hand, which moves with the camera, ends here: ChimeraHandRenderer squeezes it around the middle. */
+    static final float HAND_DEPTH = 0.5F + ChimeraHandRenderer.DEPTH / 2;
     static final int GROUP_SIZE = 8;
     static final List<ComputeValueBlock.Value> VALUES = ComputeValueBlock.layout(values());
     static final String SOURCE = String.format(Locale.ROOT, """

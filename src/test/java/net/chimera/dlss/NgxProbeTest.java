@@ -14,7 +14,6 @@ import org.lwjgl.vulkan.VkClearDepthStencilValue;
 import org.lwjgl.vulkan.VkCommandBuffer;
 
 import java.nio.file.Path;
-import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 
@@ -46,29 +45,17 @@ class NgxProbeTest {
 
     @Test
     void dlssUpscalesThePackImageToTheWindow(@TempDir Path data) {
-        HeadlessVulkan.assumeEnabled();
-        String folder = System.getProperty("chimera.dlss.dir", "");
-        assumeTrue(!folder.isEmpty(), "DLSS runs with -Pchimera.dlss.dir=<folder holding nvngx_dlss.dll>");
-        NgxCore core = NgxCore.load();
-        assumeTrue(!Ngx.renderDocLayer(), "NGX fails under RenderDoc's Vulkan layer");
-        Ngx.Setup setup = new Ngx.Setup("test", data, List.of(Path.of(folder)));
-        List<String> instanceExtensions = Ngx.instanceExtensions(core, setup);
-        List<String> deviceExtensions = new ArrayList<>();
-        try (HeadlessVulkan.Device gpu = new HeadlessVulkan.Device("ngx-probe",
-                VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT, instanceExtensions, physical -> {
-                    deviceExtensions.addAll(Ngx.deviceExtensions(core, physical, setup));
-                    return deviceExtensions;
-                });
-                Ngx ngx = Ngx.init(core, gpu.device(), setup)) {
-            System.out.println("NGX core " + core.path + ", parameter layout " + ngx.layout.name()
-                    + "\n  instance extensions " + instanceExtensions + "\n  device extensions " + deviceExtensions
-                    + "\n  " + ngx.support());
+        try (NgxTestDevice device = new NgxTestDevice("ngx-probe", data)) {
+            Ngx ngx = device.ngx;
+            System.out.println("NGX core " + device.core.path + ", parameter layout " + ngx.layout.name()
+                    + "\n  instance extensions " + device.instanceExtensions
+                    + "\n  device extensions " + device.deviceExtensions + "\n  " + ngx.support());
             assertTrue(ngx.support().available(), "DLSS unavailable: " + ngx.support());
             for (Ngx.Quality quality : Ngx.Quality.values()) {
                 System.out.println("  " + quality + " " + ngx.renderSize(DISPLAY_WIDTH, DISPLAY_HEIGHT, quality));
             }
             Ngx.RenderSize size = ngx.renderSize(DISPLAY_WIDTH, DISPLAY_HEIGHT, Ngx.Quality.PERFORMANCE);
-            int[][] centres = upscale(gpu, ngx, size.width(), size.height());
+            int[][] centres = upscale(device.gpu, ngx, size.width(), size.height());
             System.out.println("  quadrant centres " + Arrays.deepToString(centres));
             for (int quadrant = 0; quadrant < QUADRANTS.length; quadrant++) {
                 for (int channel = 0; channel < 3; channel++) {
@@ -128,8 +115,8 @@ class NgxProbeTest {
                     Ngx.Quality.PERFORMANCE, DlssUpscale.FEATURE_FLAGS)) {
                 gpu.submitAndWait(stack);
                 command = gpu.begin();
-                DlssUpscale.record(command, dlss, ngx(colour), ngx(depth), ngx(motion), ngx(output),
-                        VK_IMAGE_LAYOUT_UNDEFINED);
+                DlssUpscale.record(command, dlss, new DlssFeature.Frame(ngx(colour), ngx(depth), ngx(motion),
+                        ngx(output), 0, 0, 1, 1, true), VK_IMAGE_LAYOUT_UNDEFINED);
                 output.transition(stack, command, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
                         VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
                 vkCmdCopyImageToBuffer(command, output.image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, readback.buffer,
@@ -149,7 +136,6 @@ class NgxProbeTest {
     }
 
     private static DlssFeature.Image ngx(GpuImage image) {
-        return new DlssFeature.Image(image.view, image.image, image.format, image.width, image.height,
-                image.viewAspect);
+        return NgxTestDevice.image(image);
     }
 }

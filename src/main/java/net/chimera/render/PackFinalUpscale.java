@@ -69,8 +69,9 @@ final class PackFinalUpscale {
             int outputLayout = this.output.getCurrentLayout();
             // the record leaves the output sampled, even when DLSS fails
             this.output.setCurrentLayout(VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
-            DlssUpscale.record(command, dlss, colour, depthView, colour(this.motion), colour(this.output),
-                    outputLayout);
+            // history reset each frame until the world takes DLSS's jitter
+            DlssUpscale.record(command, dlss, new DlssFeature.Frame(colour, depthView, colour(this.motion),
+                    colour(this.output), 0, 0, 1, 1, true), outputLayout);
             return this.output;
         } catch (RuntimeException failure) {
             Dlss.fail("the upscale", failure);

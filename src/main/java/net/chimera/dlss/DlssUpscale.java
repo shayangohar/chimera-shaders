@@ -10,8 +10,8 @@ import org.lwjgl.vulkan.VkMemoryBarrier;
 import static org.lwjgl.vulkan.VK10.*;
 
 /**
- * One DLSS frame from the pack's image to the window, with its history reset and no jitter or motion. NGX's
- * passes are opaque, so the barriers around them cover every stage.
+ * One DLSS frame from the pack's image to the window, with its history reset, so no jitter and its motion unread.
+ * NGX's passes are opaque, so the barriers around them cover every stage.
  */
 public final class DlssUpscale {
     /** Display-ready colour (LDR), motion vectors at the render size, standard depth with far at 1. */

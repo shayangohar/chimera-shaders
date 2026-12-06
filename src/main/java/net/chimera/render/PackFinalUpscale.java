@@ -28,6 +28,9 @@ final class PackFinalUpscale {
     private Use featureUse;
     private VulkanImage motion;
     private VulkanImage output;
+    private CameraMotion cameraMotion;
+    /** Whether the camera motion pass was built, or failed to, since the last clean-up. */
+    private boolean cameraMotionBuilt;
 
     PackFinalUpscale(ChimeraMainPass pass) {
         this.pass = pass;
@@ -58,6 +61,8 @@ final class PackFinalUpscale {
             prepareImages(stack, command, source.width, source.height, window.getWidth(), window.getHeight());
             source.transitionImageLayout(stack, command, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
             VulkanImage depth = pass.depth.sampledHdrDepth(stack, command);
+            CameraMotion camera = cameraMotion();
+            if (camera != null) camera.record(stack, command, depth, this.motion);
             DlssFeature.Image colour = colour(source);
             DlssFeature.Image depthView = new DlssFeature.Image(depth.getSampledImageView(), depth.getId(),
                     depth.format, depth.width, depth.height, VK_IMAGE_ASPECT_DEPTH_BIT);
@@ -81,6 +86,15 @@ final class PackFinalUpscale {
         return this.feature;
     }
 
+    /** The camera motion pass, built once; null when its kernel fails, which leaves the motion zero. */
+    private CameraMotion cameraMotion() {
+        if (!this.cameraMotionBuilt) {
+            this.cameraMotionBuilt = true;
+            this.cameraMotion = CameraMotion.create();
+        }
+        return this.cameraMotion;
+    }
+
     private void releaseFeature() {
         DlssFeature released = this.feature;
         this.feature = null;
@@ -100,10 +114,11 @@ final class PackFinalUpscale {
         }
         if (this.motion == null || this.motion.width != renderWidth || this.motion.height != renderHeight) {
             VulkanImage made = VulkanImage.builder(renderWidth, renderHeight).setFormat(VK_FORMAT_R16G16_SFLOAT)
-                    .setUsage(VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT).createVulkanImage();
+                    .setUsage(VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT)
+                    .createVulkanImage();
             if (this.motion != null) this.motion.free();
             this.motion = made;
-            // no motion until Chimera makes motion vectors
+            // no motion where the camera motion pass doesn't build
             this.motion.transitionImageLayout(stack, command, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
             vkCmdClearColorImage(command, this.motion.getId(), VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
                     VkClearColorValue.calloc(stack), VkImageSubresourceRange.calloc(stack)
@@ -117,9 +132,12 @@ final class PackFinalUpscale {
                 VK_IMAGE_ASPECT_COLOR_BIT);
     }
 
-    /** Releases DLSS and frees the images once no frame uses them; the next upscale remakes them. */
+    /** Releases DLSS, the images and the motion pass once no frame uses them; the next upscale remakes them. */
     void cleanUp() {
         releaseFeature();
+        if (this.cameraMotion != null) this.cameraMotion.close();
+        this.cameraMotion = null;
+        this.cameraMotionBuilt = false;
         if (this.output != null) this.output.free();
         if (this.motion != null) this.motion.free();
         this.output = null;

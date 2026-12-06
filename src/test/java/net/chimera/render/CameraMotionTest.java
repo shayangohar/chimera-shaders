@@ -59,20 +59,14 @@ final class CameraMotionTest {
         try (Gpu gpu = new Gpu()) {
             // turning, a wider view, and a step over a block edge far from the origin
             Camera moved = Camera.of(72, 35, -9.5, 1_000_001.25, 64.37, -2_000_000.35);
-            float[] motion = gpu.run(depth, moved, start);
-            int checked = 0;
-            for (int y = 0; y < HEIGHT; y++) {
-                for (int x = 0; x < WIDTH; x++) {
-                    double[] expected = expected(x, y, depth[y * WIDTH + x], moved, start);
-                    for (int axis = 0; axis < 2; axis++) {
-                        float actual = motion[(y * WIDTH + x) * 2 + axis];
-                        assertEquals(expected[axis], actual, 0.02 + 0.002 * Math.abs(expected[axis]),
-                                "texel " + x + "," + y + " axis " + axis);
-                    }
-                    if (Math.abs(expected[0]) > 0.5) checked++;
-                }
-            }
-            assertTrue(checked > WIDTH * HEIGHT / 2, "most texels move: " + checked);
+            int[] counts = compare(gpu.run(depth, moved, start), depth, moved, start);
+            assertTrue(counts[0] > WIDTH * HEIGHT / 2, "most texels move: " + counts[0]);
+
+            // a sharp turn: some points were behind last frame's camera, some fly off screen
+            Camera turned = Camera.of(70, 150, -10, 1_000_000.95, 64.25, -2_000_000.1);
+            counts = compare(gpu.run(depth, turned, start), depth, turned, start);
+            assertTrue(counts[1] > 0, "some points were behind last frame's camera");
+            assertTrue(counts[2] > 0, "some points are held at the screen's reach");
 
             float[] still = gpu.run(depth, start, start);
             for (float value : still) assertEquals(0.0F, value, 1e-3F, "a still camera moves nothing");
@@ -107,9 +101,34 @@ final class CameraMotionTest {
         return depth;
     }
 
-    /** The kernel's formula in doubles. */
+    /**
+     * Checks each texel of {@code motion} against the formula; returns how many move by more than half a pixel,
+     * were behind last frame's camera, and are held at twice the image's size.
+     */
+    private static int[] compare(float[] motion, float[] depth, Camera current, Camera previous) {
+        int[] counts = new int[3];
+        for (int y = 0; y < HEIGHT; y++) {
+            for (int x = 0; x < WIDTH; x++) {
+                double[] expected = expected(x, y, depth[y * WIDTH + x], current, previous);
+                for (int axis = 0; axis < 2; axis++) {
+                    float actual = motion[(y * WIDTH + x) * 2 + axis];
+                    assertEquals(expected[axis], actual, 0.02 + 0.002 * Math.abs(expected[axis]),
+                            "texel " + x + "," + y + " axis " + axis);
+                }
+                if (Math.abs(expected[0]) > 0.5) counts[0]++;
+                if (expected[2] > 0) {
+                    counts[1]++;
+                } else if (Math.abs(expected[0]) == 2 * WIDTH || Math.abs(expected[1]) == 2 * HEIGHT) {
+                    counts[2]++;
+                }
+            }
+        }
+        return counts;
+    }
+
+    /** The kernel's formula in doubles: x and y, then 1 where the point was behind last frame's camera. */
     private static double[] expected(int x, int y, float depth, Camera current, Camera previous) {
-        if (depth < CameraMotion.HAND_DEPTH) return new double[2];
+        if (depth < CameraMotion.HAND_DEPTH) return new double[3];
         double u = (x + 0.5) / WIDTH;
         double v = (y + 0.5) / HEIGHT;
         Vector4d view = new Vector4d(u * 2 - 1, v * 2 - 1, depth * 2.0 - 1, 1)
@@ -120,8 +139,13 @@ final class CameraMotionTest {
             player.add(current.x() - previous.x(), current.y() - previous.y(), current.z() - previous.z(), 0);
         }
         Vector4d clip = player.mul(previous.modelView()).mul(previous.projection());
-        if (clip.w <= 0) return new double[2];
-        return new double[] {(clip.x / clip.w * 0.5 + 0.5 - u) * WIDTH, (clip.y / clip.w * 0.5 + 0.5 - v) * HEIGHT};
+        if (clip.w <= 0) return new double[] {2 * WIDTH, 2 * HEIGHT, 1};
+        return new double[] {held((clip.x / clip.w * 0.5 + 0.5 - u) * WIDTH, 2 * WIDTH),
+                held((clip.y / clip.w * 0.5 + 0.5 - v) * HEIGHT, 2 * HEIGHT), 0};
+    }
+
+    private static double held(double value, double reach) {
+        return Math.max(-reach, Math.min(reach, value));
     }
 
     /** The kernel with a depth image, a motion image and its value block, on a headless device. */

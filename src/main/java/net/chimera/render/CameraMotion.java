@@ -49,6 +49,7 @@ final class CameraMotion implements AutoCloseable {
                 ivec2 texel = ivec2(gl_GlobalInvocationID.xy);
                 ivec2 size = imageSize(motion);
                 if (any(greaterThanEqual(texel, size))) return;
+                vec2 offScreen = vec2(size) * 2.0;
                 float depth = texelFetch(worldDepth, texel, 0).r;
                 vec2 moved = vec2(0.0);
                 if (depth >= HAND_DEPTH) {
@@ -61,10 +62,11 @@ final class CameraMotion implements AutoCloseable {
                                 + (cameraPositionFract - previousCameraPositionFract);
                     }
                     vec4 clip = gbufferPreviousProjection * (gbufferPreviousModelView * vec4(player, 1.0));
-                    // a point behind last frame's camera came from nowhere on screen
-                    if (clip.w > 0.0) moved = (clip.xy / clip.w * 0.5 + 0.5 - current) * vec2(size);
+                    // a point behind last frame's camera points off screen, so DLSS drops its history
+                    moved = clip.w > 0.0 ? (clip.xy / clip.w * 0.5 + 0.5 - current) * vec2(size) : offScreen;
                 }
-                imageStore(motion, texel, vec4(moved, 0.0, 0.0));
+                // a point by the eye can fly far off screen, past what a half float holds
+                imageStore(motion, texel, vec4(clamp(moved, -offScreen, offScreen), 0.0, 0.0));
             }
             """, GROUP_SIZE, GROUP_SIZE, ComputeValueBlock.declaration("ChimeraCameraMotionValues", VALUES, 2),
             HAND_DEPTH);

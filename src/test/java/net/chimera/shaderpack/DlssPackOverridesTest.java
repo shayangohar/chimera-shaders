@@ -146,21 +146,19 @@ final class DlssPackOverridesTest {
     @Test
     void theLoadSaysWhatBecameOfThePacksTaa(@TempDir Path dir) throws IOException {
         DlssPackOverrides.setEnabled(true);
-        assertEquals("Pack's own TAA is off (BSL): TAA=false", dlss(pack(dir.resolve("a"),
-                "#define TAA\n#define TAA_MODE 0 //[0 1]\n#define TAA_SELECTIVE\n", "")).summary("Pack"));
+        assertEquals("pack TAA off (BSL)", dlss(pack(dir.resolve("a"),
+                "#define TAA\n#define TAA_MODE 0 //[0 1]\n#define TAA_SELECTIVE\n", "")).status());
         Path already = pack(dir.resolve("b"), "#define TAA_DEFINE -1 //[-1 0 1]\n", "");
         Files.writeString(dir.resolve("b/Pack.txt"), "TAA_DEFINE=0\n");
         try (PackSource.LoadResult loaded = PackSource.loadResult(already)) {
             DlssPackOverrides.Overrides dlss = loaded.options().dlss();
-            assertEquals(DlssPackOverrides.TaaState.OFF, dlss.state());
-            assertEquals("Pack's own TAA is off (Complementary): already off in its settings", dlss.summary("Pack"));
+            assertEquals("pack TAA off (Complementary)", dlss.status());
+            assertEquals(Map.of(), dlss.previous());
             assertFalse(loaded.deviations().contains("DLSS_OPTION_OVERRIDE:TAA_DEFINE"), "nothing to override");
         }
-        assertEquals("Pack's own TAA is down as far as its settings go (Kappa): ResolutionScale=1.0, "
-                + "TAAU_FXAA_PostPass=false, uniform taaOffset=0; its temporal upscaler always runs and still blends "
-                + "some history into fine detail", dlss(pack(dir.resolve("c"), "#define taaEnabled\n"
-                + "#define TAAU_FXAA_PostPass\n#define ResolutionScale 0.75 //[0.5 0.75 1.0]\n", "")).summary("Pack"));
-        assertEquals("Pack has no TAA", dlss(pack(dir.resolve("d"), "#define FXAA\n", "")).summary("Pack"));
+        assertEquals("pack TAA partial (Kappa)", dlss(pack(dir.resolve("c"), "#define taaEnabled\n"
+                + "#define TAAU_FXAA_PostPass\n#define ResolutionScale 0.75 //[0.5 0.75 1.0]\n", "")).status());
+        assertEquals("no pack TAA", dlss(pack(dir.resolve("d"), "#define FXAA\n", "")).status());
     }
 
     @Test
@@ -176,8 +174,8 @@ final class DlssPackOverridesTest {
             assertEquals(DlssPackOverrides.TaaState.UNKNOWN, dlss.state());
             // a denoiser's TEMPORAL isn't TAA, and a setting no screen shows keeps its default
             assertEquals(Map.of("AA_METHOD", "1"), dlss.unknown(), "named by a value's label, at the player's value");
-            assertEquals("Pack has TAA settings Chimera has no rule for (AA_METHOD=1); turn its TAA off in its "
-                    + "settings while DLSS runs", dlss.summary("Pack"));
+            assertEquals("pack TAA unknown (AA_METHOD)", dlss.status());
+            assertEquals("AA_METHOD=1", dlss.describe());
             assertEquals("1", loaded.options().applied().choiceOrDefault("AA_METHOD"), "left to the player");
         }
     }

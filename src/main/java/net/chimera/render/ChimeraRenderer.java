@@ -5,12 +5,15 @@ package net.chimera.render;
 import com.mojang.blaze3d.systems.RenderSystem;
 import net.chimera.ChimeraMod;
 import net.chimera.config.ChimeraConfig;
+import net.chimera.dlss.Dlss;
+import net.chimera.dlss.Ngx;
 import net.chimera.render.shader.ChimeraEntityBridge;
 import net.chimera.render.shader.ChimeraSkyBridge;
 import net.chimera.render.shader.ChimeraTerrainPipelines;
 import net.chimera.render.shader.PackUniformProvider;
 import net.chimera.render.shader.TerrainVertexUniforms;
 import net.chimera.shaderpack.CullingDirectives;
+import net.chimera.shaderpack.DlssPackOverrides;
 import net.chimera.shaderpack.ParticleDirectives;
 import net.chimera.shaderpack.ScreenOverlayDirectives;
 import net.chimera.shaderpack.ShadowCullingPlan;
@@ -19,6 +22,7 @@ import net.chimera.shaderpack.StagedOptions;
 import net.chimera.shaderpack.WeatherDirectives;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.network.chat.Component;
 import net.vulkanmod.vulkan.Renderer;
 import net.vulkanmod.vulkan.VRenderSystem;
 import net.vulkanmod.vulkan.pass.MainPass;
@@ -26,6 +30,7 @@ import net.vulkanmod.vulkan.pass.MainPass;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.OptionalInt;
 
 /**
@@ -192,9 +197,24 @@ public final class ChimeraRenderer {
         String name = PackSessionLifecycle.packLabel(pack);
         lines.add("[Chimera] Shaderpack: " + name + PackFailureNotices.label(name));
         LoadedPack loaded = loadedPack();
-        if (loaded != null && loaded.path().equals(pack)) lines.add("[Chimera] " + loaded.options().profileInfo());
+        if (loaded != null && !loaded.path().equals(pack)) loaded = null;
+        if (loaded != null) lines.add("[Chimera] " + loaded.options().profileInfo());
+        String dlss = dlssDebugLine(loaded);
+        if (dlss != null) lines.add(dlss);
         lines.add("[Chimera] Color space: " + ChimeraConfig.get().colorSpace().name());
         return lines;
+    }
+
+    /** DLSS's mode and render size, and what the load left of the pack's TAA; none where DLSS can't run. */
+    private static String dlssDebugLine(LoadedPack loaded) {
+        Ngx.Quality quality = Dlss.quality();
+        if (quality == null) return Dlss.unavailable() == null ? "[Chimera] DLSS: off" : null;
+        Dlss.Upscale upscale = chimeraPass == null ? null : chimeraPass.targets.upscale();
+        // a pack loaded before DLSS went on has no TAA status until it loads again
+        return "[Chimera] DLSS: " + Component.translatable("chimera.dlss.mode." + quality.name()
+                .toLowerCase(Locale.ROOT)).getString()
+                + (upscale == null ? "" : " " + upscale.width() + "x" + upscale.height())
+                + (loaded != null && DlssPackOverrides.enabled() ? ", " + loaded.options().dlss().status() : "");
     }
 
     /** F3's shadow line, Iris's shadow lines in one (C: sections kept of those that cast); empty without a pack. */

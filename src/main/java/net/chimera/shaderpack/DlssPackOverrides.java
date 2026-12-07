@@ -91,16 +91,13 @@ public final class DlssPackOverrides {
             return String.join(", ", parts);
         }
 
-        /** What DLSS did with {@code pack}'s own TAA, for the load log and a settings screen. */
-        public String summary(String pack) {
+        /** For the load log and F3: {@code pack TAA off (BSL)}. */
+        public String status() {
             return switch (state) {
-                case OFF -> pack + "'s own TAA is off (" + family + "): "
-                        + (isEmpty() ? "already off in its settings" : describe());
-                case PARTIAL -> pack + "'s own TAA is down as far as its settings go (" + family + "): " + describe()
-                        + "; " + remains;
-                case UNKNOWN -> pack + " has TAA settings Chimera has no rule for (" + describe()
-                        + "); turn its TAA off in its settings while DLSS runs";
-                case NONE -> pack + " has no TAA";
+                case OFF -> "pack TAA off (" + family + ")";
+                case PARTIAL -> "pack TAA partial (" + family + ")";
+                case UNKNOWN -> "pack TAA unknown (" + String.join(", ", new TreeSet<>(unknown.keySet())) + ")";
+                case NONE -> "no pack TAA";
             };
         }
     }

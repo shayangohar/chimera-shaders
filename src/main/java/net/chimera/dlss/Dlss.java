@@ -29,8 +29,8 @@ import static org.lwjgl.vulkan.VK10.vkEnumerateInstanceExtensionProperties;
 
 /**
  * DLSS on VulkanMod's device. NGX's extensions go on whenever the NGX core and the DLSS library in chimera/dlss
- * are found; NGX itself starts only when {@code -Dchimera.dlss} names a mode. Any NGX failure turns DLSS off
- * until restart.
+ * are found; NGX itself starts when {@code -Dchimera.dlss} names a mode or DLSS is first toggled on. Any NGX
+ * failure turns DLSS off until restart.
  */
 public final class Dlss {
     private static final Logger LOGGER = LoggerFactory.getLogger("chimera");
@@ -40,6 +40,15 @@ public final class Dlss {
     /** The pack's render size at {@code quality}. */
     public record Upscale(Ngx.Quality quality, int width, int height) {}
 
+    /** What a toggle did. */
+    public enum Toggle {
+        ON, OFF,
+        /** No NGX or no DLSS library, or RenderDoc's layer is on: {@link #unavailable()} says which. */
+        UNAVAILABLE,
+        /** DLSS failed earlier this session and stays off until restart. */
+        FAILED
+    }
+
     private static NgxCore core;
     private static Ngx.Setup setup;
     /** Why NGX can't start, or null while it can. */
@@ -48,6 +57,10 @@ public final class Dlss {
     private static Ngx ngx;
     /** The mode while DLSS runs; null when it doesn't. */
     private static Ngx.Quality quality;
+    /** The mode a toggle turns on: {@code -Dchimera.dlss}'s, else Quality. */
+    private static Ngx.Quality chosen = Ngx.Quality.QUALITY;
+    /** Whether NGX or DLSS failed this session, which keeps DLSS off until restart. */
+    private static boolean failed;
 
     private Dlss() {}
 
@@ -129,9 +142,43 @@ public final class Dlss {
     public static void fail(String step, RuntimeException failure) {
         if (quality == null) return;
         quality = null;
+        failed = true;
         LOGGER.warn("[chimera] dlss: {} failed, DLSS is off until restart: {}", step, failure.toString());
         LOGGER.debug("[chimera] dlss: failure", failure);
         Renderer.scheduleSwapChainUpdate();
+    }
+
+    /**
+     * Turns DLSS off, or on at {@code -Dchimera.dlss}'s mode or Quality, for this session; NGX starts on the first
+     * turn on. A swapchain update resizes the targets, and the pack loads again for or without DLSS.
+     */
+    public static Toggle toggle() {
+        if (!started) start();
+        if (quality != null) {
+            quality = null;
+            LOGGER.info("[chimera] DLSS off");
+        } else if (failed) {
+            return Toggle.FAILED;
+        } else if (unavailable != null) {
+            return Toggle.UNAVAILABLE;
+        } else if (ngx == null && !startNgx(chosen)) {
+            return Toggle.FAILED;
+        } else {
+            quality = chosen;
+            LOGGER.info("[chimera] DLSS {}", chosen);
+        }
+        Renderer.scheduleSwapChainUpdate();
+        return quality == null ? Toggle.OFF : Toggle.ON;
+    }
+
+    /** The mode while DLSS runs; null when it doesn't. */
+    public static Ngx.Quality quality() {
+        return quality;
+    }
+
+    /** Why DLSS can't run on this machine, or null when it can. */
+    public static String unavailable() {
+        return unavailable;
     }
 
     /** Shuts NGX down at VulkanMod's teardown, once every DLSS instance is released. */
@@ -146,20 +193,30 @@ public final class Dlss {
         started = true;
         Ngx.Quality mode = mode(System.getProperty("chimera.dlss"));
         if (mode == null) return;
+        chosen = mode;
         if (unavailable != null) {
             LOGGER.warn("[chimera] dlss: {} asked, but {}", mode, unavailable);
             return;
         }
+        if (startNgx(mode)) {
+            quality = mode;
+            LOGGER.info("[chimera] DLSS {}", mode);
+        }
+    }
+
+    /** Starts NGX for {@code mode}; false, with NGX shut down and DLSS off until restart, when it fails. */
+    private static boolean startNgx(Ngx.Quality mode) {
         try {
             ngx = Ngx.init(core, Vulkan.getVkDevice(), setup);
             Ngx.Support support = ngx.support();
             if (!support.available()) throw new IllegalStateException("NGX reports DLSS unavailable: " + support);
-            quality = mode;
-            LOGGER.info("[chimera] DLSS {}", mode);
+            return true;
         } catch (RuntimeException failure) {
             LOGGER.warn("[chimera] dlss: {} asked, but NGX failed: {}", mode, failure.toString());
             LOGGER.debug("[chimera] dlss: NGX failure", failure);
             shutdown();
+            failed = true;
+            return false;
         }
     }
 

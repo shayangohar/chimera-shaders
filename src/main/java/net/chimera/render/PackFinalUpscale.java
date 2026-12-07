@@ -44,7 +44,7 @@ final class PackFinalUpscale {
     /** This frame's jitter in render pixels, which the world's draws took; zero when DLSS won't upscale it. */
     private float jitterX;
     private float jitterY;
-    /** Whether the pack was queued to load again without DLSS's jitter and overrides, once DLSS went off. */
+    /** Whether the pack was queued to load again, for DLSS or without it, since DLSS went on or off. */
     private boolean reloadQueued;
 
     PackFinalUpscale(ChimeraMainPass pass) {
@@ -54,10 +54,15 @@ final class PackFinalUpscale {
     /** Picks this frame's jitter before the world draws: the next in the cycle, or none when DLSS won't run. */
     void beginFrame() {
         this.worldFrame++;
-        // the pack was loaded for DLSS with its own TAA off; without DLSS it loads again to get that back
-        if (!Dlss.on() && (WorldJitter.enabled() || DlssPackOverrides.enabled()) && !this.reloadQueued) {
+        // a pack loads for DLSS jittered with its own TAA off; once DLSS goes on or off it loads again to match
+        boolean on = Dlss.on();
+        if (on == (WorldJitter.enabled() || DlssPackOverrides.enabled())) {
+            this.reloadQueued = false;
+        } else if (!this.reloadQueued) {
             this.reloadQueued = ChimeraRenderer.reloadPack() != ChimeraRenderer.PackRequestResult.NOT_READY;
-            if (this.reloadQueued) ChimeraMod.LOGGER.info("[chimera] dlss: reloading the pack with its own TAA");
+            if (this.reloadQueued) {
+                ChimeraMod.LOGGER.info("[chimera] dlss: reloading the pack {}", on ? "for DLSS" : "with its own TAA");
+            }
         }
         Dlss.Upscale upscale = pass.targets.upscale();
         Framebuffer window = pass.targets.compositeFramebuffer;

@@ -27,13 +27,22 @@ final class DlssPackOverridesCorpusTest {
     @Test
     void everyCorpusPackTakesItsRecordedOverrides() throws Exception {
         Map<String, String> found = new TreeMap<>();
+        List<String> unknown = new ArrayList<>();
         for (Path pack : TestPacks.corpus()) {
             try (PackSource.LoadResult loaded = PackSource.loadResult(pack)) {
-                DlssPackOverrides.Overrides overrides = DlssPackOverrides.forPack(loaded.options().pack().options());
-                found.put(pack.getFileName().toString(),
-                        overrides.isEmpty() ? "none" : overrides.family() + ": " + overrides.describe());
+                DlssPackOverrides.Overrides overrides = DlssPackOverrides.forPack(loaded.options().pack());
+                String name = pack.getFileName().toString();
+                found.put(name, switch (overrides.state()) {
+                    case NONE -> "none";
+                    case UNKNOWN -> "unknown: " + overrides.describe();
+                    case OFF -> overrides.family() + ": " + overrides.describe();
+                    case PARTIAL -> overrides.family() + ": " + overrides.describe() + " (partial)";
+                });
+                if (overrides.state() == DlssPackOverrides.TaaState.UNKNOWN) unknown.add(name);
             }
         }
+        // every corpus pack's TAA was read from its source, so each has a family or none
+        assertTrue(unknown.isEmpty(), "corpus packs with TAA settings no family covers: " + unknown);
         Path baseline = TestPacks.baseline("dlss_overrides");
         Map<String, String> recorded = new TreeMap<>();
         if (Files.isRegularFile(baseline)) {

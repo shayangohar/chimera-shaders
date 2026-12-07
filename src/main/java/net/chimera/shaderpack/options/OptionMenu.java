@@ -9,6 +9,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.TreeSet;
 
 /**
  * The settings screens shaders.properties lays out over a pack's options: a main screen and the sub-screens
@@ -78,6 +79,19 @@ public final class OptionMenu {
     /** The sub-screens by id, in the order they were laid out. */
     public Map<String, Screen> subScreens() {
         return subScreens;
+    }
+
+    /** The options on any page of the settings screen, which a player can change. */
+    public Set<String> shownOptions() {
+        Set<String> shown = new TreeSet<>();
+        List<Screen> screens = new ArrayList<>(subScreens.values());
+        screens.add(main);
+        for (Screen screen : screens) {
+            for (Element element : screen.elements()) {
+                if (element instanceof OptionEntry entry) shown.add(entry.option().name());
+            }
+        }
+        return shown;
     }
 
     /** One {@code MENU_ELEMENT_UNKNOWN} entry per unknown entry: the main screen's, then each sub-screen's. */

@@ -3,7 +3,6 @@
 package net.chimera.shaderpack;
 
 import net.chimera.shaderpack.options.OptionFile;
-import net.chimera.shaderpack.options.OptionSet;
 import net.chimera.shaderpack.options.ShaderPackOptions;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -12,6 +11,7 @@ import org.junit.jupiter.api.io.TempDir;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
@@ -48,8 +48,8 @@ final class DlssPackOverridesTest {
         return shaders.getParent();
     }
 
-    private static OptionSet options(Path dir, String settings) throws IOException {
-        return ShaderPackOptions.load(pack(dir, settings, "").resolve("shaders"), Map.of()).options();
+    private static ShaderPackOptions options(Path dir, String settings) throws IOException {
+        return ShaderPackOptions.load(pack(dir, settings, "").resolve("shaders"), Map.of());
     }
 
     @Test
@@ -71,8 +71,11 @@ final class DlssPackOverridesTest {
         assertEquals(Map.of("ResolutionScale", "1.0", "TAAU_FXAA_PostPass", "false"), kappa.options(),
                 "only the names the pack declares");
         assertEquals(Set.of("taaOffset"), kappa.zeroedUniforms());
-        assertEquals(DlssPackOverrides.Overrides.NONE, DlssPackOverrides.forPack(options(dir.resolve("f"),
-                "#define TAA_MODE 0 //[0 1]\n")), "a lone TAA_MODE names no family");
+        assertEquals(DlssPackOverrides.TaaState.PARTIAL, kappa.state(), "Kappa's TAAU always runs");
+        DlssPackOverrides.Overrides lone = DlssPackOverrides.forPack(options(dir.resolve("f"),
+                "#define TAA_MODE 0 //[0 1]\n"));
+        assertEquals(DlssPackOverrides.TaaState.UNKNOWN, lone.state(), "a lone TAA_MODE names no family");
+        assertTrue(lone.isEmpty());
         // AstraLex's AA runs to 5 and Lux's to 2; both take 0
         assertEquals("AstraLex", DlssPackOverrides.forPack(options(dir.resolve("g"),
                 "#define AA 3 //[0 1 2 3 4 5]\n#define TAA_VERSION_1\n")).family());
@@ -137,6 +140,64 @@ final class DlssPackOverridesTest {
         } finally {
             if (previous == null) System.clearProperty("chimera.option.TAA_DEFINE");
             else System.setProperty("chimera.option.TAA_DEFINE", previous);
+        }
+    }
+
+    @Test
+    void theLoadSaysWhatBecameOfThePacksTaa(@TempDir Path dir) throws IOException {
+        DlssPackOverrides.setEnabled(true);
+        assertEquals("Pack's own TAA is off (BSL): TAA=false", dlss(pack(dir.resolve("a"),
+                "#define TAA\n#define TAA_MODE 0 //[0 1]\n#define TAA_SELECTIVE\n", "")).summary("Pack"));
+        Path already = pack(dir.resolve("b"), "#define TAA_DEFINE -1 //[-1 0 1]\n", "");
+        Files.writeString(dir.resolve("b/Pack.txt"), "TAA_DEFINE=0\n");
+        try (PackSource.LoadResult loaded = PackSource.loadResult(already)) {
+            DlssPackOverrides.Overrides dlss = loaded.options().dlss();
+            assertEquals(DlssPackOverrides.TaaState.OFF, dlss.state());
+            assertEquals("Pack's own TAA is off (Complementary): already off in its settings", dlss.summary("Pack"));
+            assertFalse(loaded.deviations().contains("DLSS_OPTION_OVERRIDE:TAA_DEFINE"), "nothing to override");
+        }
+        assertEquals("Pack's own TAA is down as far as its settings go (Kappa): ResolutionScale=1.0, "
+                + "TAAU_FXAA_PostPass=false, uniform taaOffset=0; its temporal upscaler always runs and still blends "
+                + "some history into fine detail", dlss(pack(dir.resolve("c"), "#define taaEnabled\n"
+                + "#define TAAU_FXAA_PostPass\n#define ResolutionScale 0.75 //[0.5 0.75 1.0]\n", "")).summary("Pack"));
+        assertEquals("Pack has no TAA", dlss(pack(dir.resolve("d"), "#define FXAA\n", "")).summary("Pack"));
+    }
+
+    @Test
+    void anUnknownPacksTaaSettingsAreNamedForThePlayer(@TempDir Path dir) throws IOException {
+        Path pack = pack(dir, "#define AA_METHOD 2 //[0 1 2]\n#define TEMPORAL_DENOISE\n#define TAA_ON 1 //[0 1]\n",
+                "screen=AA_METHOD TEMPORAL_DENOISE\n");
+        Files.createDirectories(pack.resolve("shaders/lang"));
+        Files.writeString(pack.resolve("shaders/lang/en_us.lang"), "value.AA_METHOD.2=§aTAA\n");
+        Files.writeString(dir.resolve("Pack.txt"), "AA_METHOD=1\n");
+        DlssPackOverrides.setEnabled(true);
+        try (PackSource.LoadResult loaded = PackSource.loadResult(pack)) {
+            DlssPackOverrides.Overrides dlss = loaded.options().dlss();
+            assertEquals(DlssPackOverrides.TaaState.UNKNOWN, dlss.state());
+            // a denoiser's TEMPORAL isn't TAA, and a setting no screen shows keeps its default
+            assertEquals(Map.of("AA_METHOD", "1"), dlss.unknown(), "named by a value's label, at the player's value");
+            assertEquals("Pack has TAA settings Chimera has no rule for (AA_METHOD=1); turn its TAA off in its "
+                    + "settings while DLSS runs", dlss.summary("Pack"));
+            assertEquals("1", loaded.options().applied().choiceOrDefault("AA_METHOD"), "left to the player");
+        }
+    }
+
+    @Test
+    void taaReadsFromAWordInTheName() {
+        for (String name : List.of("TAA", "taaEnabled", "SELECTIVE_TAA", "TAAU_RENDER_SCALE", "TEMPORAL_FILTER_ENABLED",
+                "TemporalAA", "TEMPORAL_REPROJECTION")) {
+            assertTrue(DlssPackOverrides.temporalName(name), name);
+        }
+        for (String name : List.of("FXAA", "TEMPORAL_UPDATE_SPEED_AO", "SETTING_GI_TEMPORAL_REUSE_LIMIT",
+                "TORCH_LIGHT_JITTER_SPEED", "SETTING_DENOISER_ACCUM", "CLOUDS_TEMPORAL_UPSCALING",
+                "cloudTemporalUpscaleEnabled")) {
+            assertFalse(DlssPackOverrides.temporalName(name), name);
+        }
+    }
+
+    private static DlssPackOverrides.Overrides dlss(Path pack) {
+        try (PackSource.LoadResult loaded = PackSource.loadResult(pack)) {
+            return loaded.options().dlss();
         }
     }
 

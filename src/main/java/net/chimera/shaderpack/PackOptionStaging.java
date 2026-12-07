@@ -90,12 +90,15 @@ final class PackOptionStaging {
         applied.changes().keySet().forEach(name -> deviations.add("PACK_OPTION_OVERRIDE:" + name));
         DlssPackOverrides.Overrides dlss = DlssPackOverrides.Overrides.NONE;
         if (DlssPackOverrides.enabled()) {
-            dlss = DlssPackOverrides.apply(DlssPackOverrides.forPack(pack.options()), applied, overridden);
+            dlss = DlssPackOverrides.apply(DlssPackOverrides.forPack(pack), applied, overridden);
             dlss.options().keySet().forEach(name -> deviations.add("DLSS_OPTION_OVERRIDE:" + name));
             dlss.skippedPrograms().forEach(name -> deviations.add("DLSS_PROGRAM_SKIPPED:" + name));
-            if (!dlss.isEmpty()) {
-                LOGGER.info("[chimera] DLSS sets {} ({}): {}", packPath == null ? "the pack" : packPath.getFileName(),
-                        dlss.family(), dlss.describe());
+            String summary = dlss.summary(packPath == null ? "the pack" : packPath.getFileName().toString());
+            // the player turns an unknown pack's TAA off; until a settings screen says so, the log does
+            if (dlss.state() == DlssPackOverrides.TaaState.UNKNOWN) {
+                LOGGER.warn("[chimera] DLSS: {}", summary);
+            } else {
+                LOGGER.info("[chimera] DLSS: {}", summary);
             }
         }
         Set<String> disabled = new TreeSet<>(pack.profileDisabledPrograms(applied));

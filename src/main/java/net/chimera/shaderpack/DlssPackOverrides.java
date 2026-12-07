@@ -32,8 +32,15 @@ public final class DlssPackOverrides {
     /** Words that make TEMPORAL mean an anti-aliasing filter, not a denoiser's or a light's accumulation. */
     private static final Set<String> TEMPORAL_FILTER_WORDS = Set.of("AA", "ANTIALIASING", "FILTER", "REPROJECTION",
             "UPSCALE", "UPSCALING");
+    /** Words of another effect, whose temporal filter or upscaling DLSS doesn't replace. */
+    private static final Set<String> OTHER_EFFECT_WORDS = Set.of("CLOUD", "CLOUDS", "GI", "SSGI", "RTGI", "PTGI",
+            "AO", "SSAO", "HBAO", "GTAO", "VL", "VOLUMETRIC", "VOLUMETRICS", "FOG", "SSR", "REFLECTION", "REFLECTIONS",
+            "SHADOW", "SHADOWS", "DENOISE", "DENOISER", "DENOISING", "LIGHTING");
+    /** Words that make an off toggle mean the effect runs. */
+    private static final Set<String> NEGATING_WORDS = Set.of("NO", "DISABLE", "DISABLED");
+    private static final Pattern TAA_LABEL = Pattern.compile("(?i)\\bTAAU?\\b");
     private static final Pattern TEMPORAL_LABEL = Pattern.compile(
-            "(?i)\\bTAAU?\\b|temporal[ -]?(anti|aa\\b|filter|upscal|reprojection)");
+            "(?i)temporal[ -]?(anti|aa\\b|filter|upscal|reprojection)");
 
     /** What a load left of a pack's own TAA while DLSS runs. */
     public enum TaaState {
@@ -59,9 +66,10 @@ public final class DlssPackOverrides {
     }
 
     /**
-     * A pack's overrides: its family and what they leave of its TAA, the option values DLSS holds, what those it
-     * changed held before, the custom uniforms read as zero, the programs skipped by name or folder/name, what
-     * remains of a partial TAA, and an unknown pack's settings that read as TAA with their values.
+     * A pack's overrides: its family, or the settings that turned an unknown pack's TAA off, and what they leave of
+     * its TAA; the option values DLSS holds, what those it changed held before, the custom uniforms read as zero, the
+     * programs skipped by name or folder/name, what remains of a partial TAA, and an unknown pack's settings that
+     * read as TAA with their values.
      */
     public record Overrides(String family, TaaState state, Map<String, String> options, Map<String, String> previous,
                             Set<String> zeroedUniforms, Set<String> skippedPrograms, String remains,
@@ -185,22 +193,52 @@ public final class DlssPackOverrides {
 
     /**
      * Sets {@code overrides} on {@code values} but for the names in {@code kept}, and returns what it holds with the
-     * values it changed; an unknown pack's TAA settings take their values from {@code values}.
+     * values it changed. A kept value that leaves the TAA on makes it partial. An unknown pack's TAA settings take
+     * their values from {@code values}; those all off make it off.
      */
     static Overrides apply(Overrides overrides, OptionValues values, Set<String> kept) {
         Map<String, String> set = new TreeMap<>();
         Map<String, String> previous = new TreeMap<>();
+        Set<String> keptOn = new TreeSet<>();
         overrides.options().forEach((name, value) -> {
-            if (kept.contains(name)) return;
-            set.put(name, value);
             String current = values.effectiveText(name);
+            if (kept.contains(name)) {
+                if (!value.equals(current)) keptOn.add(name);
+                return;
+            }
+            set.put(name, value);
             if (!value.equals(current)) previous.put(name, current);
         });
         values.apply(set);
+        TaaState state = overrides.state();
+        String family = overrides.family();
+        String remains = overrides.remains();
+        if (!keptOn.isEmpty()) {
+            state = TaaState.PARTIAL;
+            String held = "-Dchimera.option keeps " + String.join(", ", keptOn);
+            remains = remains.isEmpty() ? held : remains + "; " + held;
+        }
         Map<String, String> unknown = new TreeMap<>();
-        overrides.unknown().keySet().forEach(name -> unknown.put(name, values.effectiveText(name)));
-        return new Overrides(overrides.family(), overrides.state(), set, previous, overrides.zeroedUniforms(),
-                overrides.skippedPrograms(), overrides.remains(), unknown);
+        Set<String> turnedOff = new TreeSet<>();
+        overrides.unknown().keySet().forEach(name -> {
+            if (turnedOff(values, name)) {
+                turnedOff.add(name);
+            } else {
+                unknown.put(name, values.effectiveText(name));
+            }
+        });
+        if (state == TaaState.UNKNOWN && unknown.isEmpty()) {
+            state = TaaState.OFF;
+            family = String.join(", ", turnedOff);
+        }
+        return new Overrides(family, state, set, previous, overrides.zeroedUniforms(), overrides.skippedPrograms(),
+                remains, unknown);
+    }
+
+    /** A toggle the player turned off, whose name doesn't say off means on: ENABLE_TAA, not NO_TAA. */
+    private static boolean turnedOff(OptionValues values, String name) {
+        return values.options().isToggle(name) && !values.toggleOrDefault(name)
+                && words(name).stream().noneMatch(NEGATING_WORDS::contains);
     }
 
     /**
@@ -212,34 +250,52 @@ public final class DlssPackOverrides {
         PackLanguage language = pack.language();
         Set<String> found = new TreeSet<>();
         pack.options().toggles().keySet().forEach(name -> {
-            if (temporalName(name) || temporalLabel(language, "option." + name)) found.add(name);
+            if (readsAsTaa(language, name, List.of())) found.add(name);
         });
         pack.options().choices().forEach((name, declared) -> {
-            if (temporalName(name) || temporalLabel(language, "option." + name) || declared.option().values()
-                    .stream().anyMatch(value -> temporalLabel(language, "value." + name + "." + value))) {
-                found.add(name);
-            }
+            if (readsAsTaa(language, name, declared.option().values())) found.add(name);
         });
         // a setting no screen shows keeps its default, which the player can't change
         if (!shown.isEmpty()) found.retainAll(shown);
         return found;
     }
 
-    /**
-     * A name with the word TAA or TAAU, or TEMPORAL with a filter's word: TEMPORAL_FILTER, but not TEMPORAL_AO or
-     * the clouds' CLOUDS_TEMPORAL_UPSCALING.
-     */
-    static boolean temporalName(String name) {
-        List<String> words = Arrays.stream(WORD_BREAK.split(name)).map(word -> word.toUpperCase(Locale.ROOT))
-                .toList();
-        return words.contains("TAA") || words.contains("TAAU") || words.contains("TEMPORAL")
-                && words.stream().anyMatch(TEMPORAL_FILTER_WORDS::contains)
-                && !words.contains("CLOUD") && !words.contains("CLOUDS");
+    /** A setting whose name, label or a value's label reads as TAA; one named for another effect never does. */
+    private static boolean readsAsTaa(PackLanguage language, String name, List<String> values) {
+        if (temporalName(name)) return true;
+        if (otherEffect(words(name))) return false;
+        return temporalLabel(language, "option." + name)
+                || values.stream().anyMatch(value -> temporalLabel(language, "value." + name + "." + value));
     }
 
+    /**
+     * A name with the word TAA or TAAU, or TEMPORAL with a filter's word and no other effect's: TEMPORAL_FILTER,
+     * but not TEMPORAL_AO, GI_TEMPORAL_FILTER or the clouds' CLOUDS_TEMPORAL_UPSCALING.
+     */
+    static boolean temporalName(String name) {
+        List<String> words = words(name);
+        return words.contains("TAA") || words.contains("TAAU") || words.contains("TEMPORAL")
+                && words.stream().anyMatch(TEMPORAL_FILTER_WORDS::contains) && !otherEffect(words);
+    }
+
+    /** An English label with the word TAA, or a temporal filter's words and no other effect's. */
     private static boolean temporalLabel(PackLanguage language, String key) {
-        return language.translate("en_us", key)
-                .map(text -> TEMPORAL_LABEL.matcher(text.replaceAll("§.", "")).find()).orElse(false);
+        return language.translate("en_us", key).map(text -> text.replaceAll("§.", ""))
+                .filter(text -> TAA_LABEL.matcher(text).find()
+                        || TEMPORAL_LABEL.matcher(text).find() && !otherEffect(upper(text.split("[^A-Za-z]+"))))
+                .isPresent();
+    }
+
+    private static List<String> words(String name) {
+        return upper(WORD_BREAK.split(name));
+    }
+
+    private static List<String> upper(String[] words) {
+        return Arrays.stream(words).map(word -> word.toUpperCase(Locale.ROOT)).toList();
+    }
+
+    private static boolean otherEffect(List<String> words) {
+        return words.stream().anyMatch(OTHER_EFFECT_WORDS::contains);
     }
 
     /**

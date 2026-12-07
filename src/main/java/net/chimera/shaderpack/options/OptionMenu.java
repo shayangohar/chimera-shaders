@@ -2,8 +2,11 @@
 
 package net.chimera.shaderpack.options;
 
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Deque;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -81,14 +84,18 @@ public final class OptionMenu {
         return subScreens;
     }
 
-    /** The options on any page of the settings screen, which a player can change. */
+    /** The options on the main page and the pages its links reach, which a player can change. */
     public Set<String> shownOptions() {
         Set<String> shown = new TreeSet<>();
-        List<Screen> screens = new ArrayList<>(subScreens.values());
-        screens.add(main);
-        for (Screen screen : screens) {
-            for (Element element : screen.elements()) {
-                if (element instanceof OptionEntry entry) shown.add(entry.option().name());
+        Set<String> linked = new HashSet<>();
+        Deque<Screen> open = new ArrayDeque<>(List.of(main));
+        while (!open.isEmpty()) {
+            for (Element element : open.pop().elements()) {
+                if (element instanceof OptionEntry entry) {
+                    shown.add(entry.option().name());
+                } else if (element instanceof Link link && linked.add(link.screen())) {
+                    subScreen(link.screen()).ifPresent(open::add);
+                }
             }
         }
         return shown;

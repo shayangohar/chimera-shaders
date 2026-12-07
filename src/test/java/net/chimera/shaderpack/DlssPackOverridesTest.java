@@ -136,10 +136,36 @@ final class DlssPackOverridesTest {
         String previous = System.setProperty("chimera.option.TAA_DEFINE", "1");
         try (PackSource.LoadResult loaded = PackSource.loadResult(pack)) {
             assertEquals("1", loaded.options().applied().choiceOrDefault("TAA_DEFINE"));
-            assertTrue(loaded.options().dlss().options().isEmpty());
+            DlssPackOverrides.Overrides dlss = loaded.options().dlss();
+            assertTrue(dlss.options().isEmpty());
+            assertEquals("pack TAA partial (Complementary)", dlss.status(), "the override keeps it on");
+            assertEquals("-Dchimera.option keeps TAA_DEFINE", dlss.remains());
+            System.setProperty("chimera.option.TAA_DEFINE", "0");
+            assertEquals("pack TAA off (Complementary)", dlss(pack).status(), "the override turns it off itself");
         } finally {
             if (previous == null) System.clearProperty("chimera.option.TAA_DEFINE");
             else System.setProperty("chimera.option.TAA_DEFINE", previous);
+        }
+    }
+
+    @Test
+    void theProfileThePlayerChoseKeepsItsProgramsOff(@TempDir Path dir) throws IOException {
+        Path pack = pack(dir, "#define TAA_DEFINE -1 //[-1 0 1]\n", "profile.HIGH=TAA_DEFINE=1 !program.composite1\n");
+        Files.writeString(dir.resolve("Pack.txt"), "TAA_DEFINE=1\n");
+        DlssPackOverrides.setEnabled(true);
+        try (PackSource.LoadResult loaded = PackSource.loadResult(pack)) {
+            assertEquals("0", loaded.options().applied().choiceOrDefault("TAA_DEFINE"));
+            assertEquals(Set.of("composite1"), loaded.options().disabledPrograms(), "though DLSS's values match none");
+        }
+    }
+
+    @Test
+    void aToggleDlssTurnsOffStaysThePlayers(@TempDir Path dir) throws IOException {
+        Path pack = pack(dir, "#define TAA\n#define TAA_MODE 0 //[0 1]\n#define TAA_SELECTIVE\n", "");
+        DlssPackOverrides.setEnabled(true);
+        try (PackSource.LoadResult loaded = PackSource.loadResult(pack)) {
+            assertFalse(loaded.options().applied().toggleOrDefault("TAA"));
+            assertTrue(loaded.options().chosen().toggleOrDefault("TAA"));
         }
     }
 
@@ -181,6 +207,23 @@ final class DlssPackOverridesTest {
         }
     }
 
+    /** An unknown pack's TAA switch the player turned off is off; a choice, or a NO_ switch, can't be read so. */
+    @Test
+    void anUnknownPacksTaaThePlayerTurnedOffIsOff(@TempDir Path dir) throws IOException {
+        Path pack = pack(dir.resolve("a"), "#define ENABLE_TAA\n", "");
+        DlssPackOverrides.setEnabled(true);
+        assertEquals("pack TAA unknown (ENABLE_TAA)", dlss(pack).status());
+        Files.writeString(dir.resolve("a/Pack.txt"), "ENABLE_TAA=false\n");
+        assertEquals("pack TAA off (ENABLE_TAA)", dlss(pack).status());
+        Path negated = pack(dir.resolve("b"), "//#define NO_TAA\n", "");
+        assertEquals("pack TAA unknown (NO_TAA)", dlss(negated).status(), "off means the TAA runs");
+        Path mixed = pack(dir.resolve("c"), "#define ENABLE_TAA\n#define TAA_STRENGTH 1 //[0 1]\n", "");
+        Files.writeString(dir.resolve("c/Pack.txt"), "ENABLE_TAA=false\n");
+        DlssPackOverrides.Overrides dlss = dlss(mixed);
+        assertEquals("pack TAA unknown (TAA_STRENGTH)", dlss.status());
+        assertEquals("TAA_STRENGTH=1", dlss.describe());
+    }
+
     @Test
     void taaReadsFromAWordInTheName() {
         for (String name : List.of("TAA", "taaEnabled", "SELECTIVE_TAA", "TAAU_RENDER_SCALE", "TEMPORAL_FILTER_ENABLED",
@@ -189,9 +232,33 @@ final class DlssPackOverridesTest {
         }
         for (String name : List.of("FXAA", "TEMPORAL_UPDATE_SPEED_AO", "SETTING_GI_TEMPORAL_REUSE_LIMIT",
                 "TORCH_LIGHT_JITTER_SPEED", "SETTING_DENOISER_ACCUM", "CLOUDS_TEMPORAL_UPSCALING",
-                "cloudTemporalUpscaleEnabled")) {
+                "cloudTemporalUpscaleEnabled", "GI_TEMPORAL_FILTER", "VL_TEMPORAL_UPSCALING", "SSR_TEMPORAL_FILTER")) {
             assertFalse(DlssPackOverrides.temporalName(name), name);
         }
+    }
+
+    /** A label reads as TAA by the word TAA, or by a temporal filter's words for no other effect. */
+    @Test
+    void anotherEffectsTemporalFilterIsNotTaa(@TempDir Path dir) throws IOException {
+        Path pack = pack(dir, "#define cloudTemporalUpscaleEnabled\n#define CTU\n#define SMOOTHING\n#define FIX\n", "");
+        Files.createDirectories(pack.resolve("shaders/lang"));
+        Files.writeString(pack.resolve("shaders/lang/en_us.lang"), """
+                option.cloudTemporalUpscaleEnabled=Temporal Upscaling
+                option.CTU=Cloud Temporal Upscaling
+                option.SMOOTHING=Temporal Filter
+                option.FIX=TAA (less shadow flicker)
+                """);
+        assertEquals(Set.of("SMOOTHING", "FIX"), DlssPackOverrides.temporalOptions(
+                ShaderPackOptions.load(pack.resolve("shaders"), Map.of())));
+    }
+
+    /** A page no link reaches is hidden, as are the settings on it. */
+    @Test
+    void onlyPagesALinkReachesAreShown(@TempDir Path dir) throws IOException {
+        Path pack = pack(dir, "#define ENABLE_TAA\n#define TAA_SHARPEN\n",
+                "screen=[PAGE]\nscreen.PAGE=ENABLE_TAA\nscreen.ORPHAN=TAA_SHARPEN\n");
+        assertEquals(Set.of("ENABLE_TAA"), DlssPackOverrides.temporalOptions(
+                ShaderPackOptions.load(pack.resolve("shaders"), Map.of())));
     }
 
     private static DlssPackOverrides.Overrides dlss(Path pack) {

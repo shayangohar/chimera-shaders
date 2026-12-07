@@ -44,7 +44,7 @@ final class PackOptionStaging {
                         List<String> deviations) {
         Stored stored = stored(packPath, pending, deviations);
         ShaderPackOptions pack = ShaderPackOptions.load(shadersDir, stored.values());
-        StagedOptions options = withOverrides(packPath, pack, stored.readable(), deviations);
+        StagedOptions options = withOverrides(pack, stored.readable(), deviations);
         Map<String, String> edits = pack.editedFiles(options.applied());
         if (edits.isEmpty()) return new Staged(shadersDir, temporaryRoot, options);
         return writeEdits(shadersDir, temporaryRoot, edits, options, deviations);
@@ -73,8 +73,7 @@ final class PackOptionStaging {
     }
 
     /** Stored values with JVM overrides for declared options on top, then DLSS's but where a JVM override set one. */
-    private static StagedOptions withOverrides(Path packPath, ShaderPackOptions pack, boolean fileReadable,
-                                               List<String> deviations) {
+    private static StagedOptions withOverrides(ShaderPackOptions pack, boolean fileReadable, List<String> deviations) {
         OptionValues applied = pack.values().copy();
         Map<String, String> undeclared = new TreeMap<>();
         Set<String> overridden = new TreeSet<>();
@@ -88,6 +87,8 @@ final class PackOptionStaging {
             }
         });
         applied.changes().keySet().forEach(name -> deviations.add("PACK_OPTION_OVERRIDE:" + name));
+        // the profile the player chose disables its programs, whatever DLSS's values match
+        Set<String> disabled = new TreeSet<>(pack.profileDisabledPrograms(applied));
         DlssPackOverrides.Overrides dlss = DlssPackOverrides.Overrides.NONE;
         if (DlssPackOverrides.enabled()) {
             dlss = DlssPackOverrides.apply(DlssPackOverrides.forPack(pack), applied, overridden);
@@ -101,7 +102,6 @@ final class PackOptionStaging {
                 if (!dlss.isEmpty()) LOGGER.debug("[chimera] DLSS sets {}", dlss.describe());
             }
         }
-        Set<String> disabled = new TreeSet<>(pack.profileDisabledPrograms(applied));
         disabled.addAll(dlss.skippedPrograms());
         return new StagedOptions(pack, applied, undeclared, disabled, fileReadable, dlss);
     }

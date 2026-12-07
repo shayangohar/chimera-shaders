@@ -56,7 +56,7 @@ final class PackFinalUpscale {
         this.worldFrame++;
         // a pack loads for DLSS jittered with its own TAA off; once DLSS goes on or off it loads again to match
         boolean on = Dlss.on();
-        if (on == (WorldJitter.enabled() || DlssPackOverrides.enabled())) {
+        if (!loadsAgain(on, WorldJitter.enabled() || DlssPackOverrides.enabled())) {
             this.reloadQueued = false;
         } else if (!this.reloadQueued) {
             this.reloadQueued = ChimeraRenderer.reloadPack() != ChimeraRenderer.PackRequestResult.NOT_READY;
@@ -86,6 +86,11 @@ final class PackFinalUpscale {
      */
     static float mipBias(boolean jitters, Dlss.Upscale upscale, int windowWidth) {
         return jitters ? WorldMipBias.of(upscale.width(), windowWidth) : 0.0F;
+    }
+
+    /** Whether the pack loads again: DLSS went on or off since a load took its state. */
+    static boolean loadsAgain(boolean dlssOn, boolean loadedForDlss) {
+        return dlssOn != loadedForDlss;
     }
 
     /** Whether DLSS upscales {@code source} this frame. */

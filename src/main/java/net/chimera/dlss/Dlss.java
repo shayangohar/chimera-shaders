@@ -45,7 +45,7 @@ public final class Dlss {
         ON, OFF,
         /** No NGX or no DLSS library, or RenderDoc's layer is on: {@link #unavailable()} says which. */
         UNAVAILABLE,
-        /** DLSS failed earlier this session and stays off until restart. */
+        /** DLSS failed this session, just now or earlier, and stays off until restart. */
         FAILED
     }
 

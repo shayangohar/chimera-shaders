@@ -14,7 +14,7 @@
   "chimera.dlss.on": "DLSS on: %s",
   "chimera.dlss.off": "DLSS off",
   "chimera.dlss.unavailable": "DLSS isn't available: %s",
-  "chimera.dlss.failed": "DLSS failed earlier; restart the game to use it again",
+  "chimera.dlss.failed": "DLSS failed; restart the game to use it again",
   "chimera.dlss.mode.quality": "Quality",
   "chimera.dlss.mode.balanced": "Balanced",
   "chimera.dlss.mode.performance": "Performance",

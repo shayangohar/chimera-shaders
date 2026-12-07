@@ -59,9 +59,9 @@ public final class DlssPackOverrides {
     }
 
     /**
-     * A pack's overrides: its family and what they leave of its TAA, the option values set, what those options held
-     * before, the custom uniforms read as zero, the programs skipped by name or folder/name, what remains of a
-     * partial TAA, and an unknown pack's settings that read as TAA with their values.
+     * A pack's overrides: its family and what they leave of its TAA, the option values DLSS holds, what those it
+     * changed held before, the custom uniforms read as zero, the programs skipped by name or folder/name, what
+     * remains of a partial TAA, and an unknown pack's settings that read as TAA with their values.
      */
     public record Overrides(String family, TaaState state, Map<String, String> options, Map<String, String> previous,
                             Set<String> zeroedUniforms, Set<String> skippedPrograms, String remains,
@@ -184,17 +184,17 @@ public final class DlssPackOverrides {
     }
 
     /**
-     * Sets {@code overrides} on {@code values} but for the names in {@code kept} and those already so, and returns
-     * what it set with the values they replaced; an unknown pack's TAA settings take their values from {@code values}.
+     * Sets {@code overrides} on {@code values} but for the names in {@code kept}, and returns what it holds with the
+     * values it changed; an unknown pack's TAA settings take their values from {@code values}.
      */
     static Overrides apply(Overrides overrides, OptionValues values, Set<String> kept) {
         Map<String, String> set = new TreeMap<>();
         Map<String, String> previous = new TreeMap<>();
         overrides.options().forEach((name, value) -> {
-            String current = values.effectiveText(name);
-            if (kept.contains(name) || value.equals(current)) return;
-            previous.put(name, current);
+            if (kept.contains(name)) return;
             set.put(name, value);
+            String current = values.effectiveText(name);
+            if (!value.equals(current)) previous.put(name, current);
         });
         values.apply(set);
         Map<String, String> unknown = new TreeMap<>();

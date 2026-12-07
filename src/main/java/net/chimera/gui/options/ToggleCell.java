@@ -28,6 +28,16 @@ final class ToggleCell extends ValueCell {
     }
 
     @Override
+    String optionName() {
+        return option.name();
+    }
+
+    @Override
+    Component valueText(String value) {
+        return Component.translatable(Boolean.parseBoolean(value) ? "label.chimera.true" : "label.chimera.false");
+    }
+
+    @Override
     Component valueText() {
         boolean on = value();
         Component text = Component.translatable(on ? "label.chimera.true" : "label.chimera.false");
@@ -47,7 +57,7 @@ final class ToggleCell extends ValueCell {
 
     @Override
     boolean press(int button) {
-        if (button > 1) return false;
+        if (button > 1 || dlssValue() != null) return false;
         if (shiftDown()) {
             context.editor().reset(option.name());
         } else {
@@ -59,7 +69,7 @@ final class ToggleCell extends ValueCell {
 
     @Override
     boolean key(int key) {
-        if (!CommonInputs.selected(key)) return false;
+        if (!CommonInputs.selected(key) || dlssValue() != null) return false;
         if (controlDown()) {
             context.editor().reset(option.name());
         } else {

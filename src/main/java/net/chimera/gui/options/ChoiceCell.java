@@ -23,8 +23,18 @@ class ChoiceCell extends ValueCell {
     }
 
     @Override
+    String optionName() {
+        return option.name();
+    }
+
+    @Override
     Component valueText() {
-        return context.text().value(option, context.editor().shownChoice(option));
+        return valueText(context.editor().shownChoice(option));
+    }
+
+    @Override
+    Component valueText(String value) {
+        return context.text().value(option, value);
     }
 
     @Override
@@ -58,7 +68,7 @@ class ChoiceCell extends ValueCell {
 
     @Override
     boolean press(int button) {
-        if (button > 1) return false;
+        if (button > 1 || dlssValue() != null) return false;
         if (shiftDown()) {
             context.editor().reset(option.name());
         } else {
@@ -70,7 +80,7 @@ class ChoiceCell extends ValueCell {
 
     @Override
     boolean key(int key) {
-        if (!CommonInputs.selected(key)) return false;
+        if (!CommonInputs.selected(key) || dlssValue() != null) return false;
         if (controlDown()) {
             context.editor().reset(option.name());
         } else {

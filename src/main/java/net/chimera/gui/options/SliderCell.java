@@ -46,7 +46,7 @@ final class SliderCell extends ChoiceCell {
                 commit();
             }
         }
-        if (hot()) {
+        if (hot() && dlssValue() == null) {
             renderActive(graphics, mouseX, mouseY);
         } else {
             super.renderCell(graphics, mouseX, mouseY);
@@ -123,7 +123,7 @@ final class SliderCell extends ChoiceCell {
 
     @Override
     boolean press(int button) {
-        if (button != 0) return false;
+        if (button != 0 || dlssValue() != null) return false;
         if (shiftDown()) {
             context.editor().reset(option.name());
         } else {
@@ -137,6 +137,7 @@ final class SliderCell extends ChoiceCell {
 
     @Override
     boolean key(int key) {
+        if (dlssValue() != null) return false;
         if (CommonInputs.selected(key)) {
             confirm(shiftDown());
             return true;

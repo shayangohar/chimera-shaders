@@ -153,6 +153,7 @@ final class DlssPackOverridesTest {
         try (PackSource.LoadResult loaded = PackSource.loadResult(already)) {
             DlssPackOverrides.Overrides dlss = loaded.options().dlss();
             assertEquals("pack TAA off (Complementary)", dlss.status());
+            assertEquals(Map.of("TAA_DEFINE", "0"), dlss.options(), "held, so the settings screen shows it set");
             assertEquals(Map.of(), dlss.previous());
             assertFalse(loaded.deviations().contains("DLSS_OPTION_OVERRIDE:TAA_DEFINE"), "nothing to override");
         }

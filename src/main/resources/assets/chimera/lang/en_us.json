@@ -44,6 +44,7 @@
   "options.chimera.settingsFile.filter": "Shader Pack Settings (.txt)",
   "options.chimera.mustDisableFullscreen": "Please disable fullscreen first!",
   "options.chimera.setToDefault": "Set option to default value?",
+  "options.chimera.setByDlss": "Set by DLSS (yours: %s)",
   "options.chimera.profile": "Profile",
   "options.chimera.profile.custom": "Custom",
   "options.chimera.shaderPackOptions.tooManyFiles": "Cannot import multiple Shader Settings files!",

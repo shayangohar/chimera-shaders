@@ -109,6 +109,19 @@ final class WorldJitterTest {
         }
     }
 
+    /** The programs that take DLSS's mip bias are the ones it jitters; the output resolve is neither. */
+    @Test
+    void worldProgramsAreNamedAsTheyShift() {
+        for (String name : List.of("gbuffers_terrain", "gbuffers_water", "gbuffers_entities", "gbuffers_hand",
+                "gbuffers_skybasic", "gbuffers_weather", "gbuffers_particles")) {
+            assertTrue(WorldJitter.worldProgram(name), name);
+        }
+        for (String name : List.of("prepare", "deferred1", "composite", "final", "shadow", "shadow_entities",
+                "shadowcomp", "identity")) {
+            assertFalse(WorldJitter.worldProgram(name), name);
+        }
+    }
+
     @Test
     void postAndShadowProgramsNeverShift() {
         for (String name : List.of("composite", "final", "deferred", "shadow")) {

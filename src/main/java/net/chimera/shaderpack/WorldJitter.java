@@ -33,6 +33,11 @@ public final class WorldJitter {
         return stage != UniformRegistry.Stage.POST && !stage.shadowPass();
     }
 
+    /** Whether {@code program} draws the world DLSS upscales, so takes its jitter and mip bias. */
+    public static boolean worldProgram(String program) {
+        return jitters(FamilyAdapterRegistry.stageFor(program));
+    }
+
     /** A vertex or tessellation evaluation stage that shifts its position once its authored main returns. */
     static String afterEntry(String source) {
         if (!GlslTokenRewriter.containsIdentifier(source, "gl_Position")) return source;

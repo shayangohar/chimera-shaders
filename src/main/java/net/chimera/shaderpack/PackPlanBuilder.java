@@ -188,7 +188,7 @@ public final class PackPlanBuilder {
             this.tessControl = stageSource(stages, "tess_control", null);
             this.tessEvaluation = stageSource(stages, "tess_evaluation", null);
             this.familyAdapter = FamilyAdapterRegistry.forProgram(name);
-            this.jittered = WorldJitter.enabled() && WorldJitter.jitters(FamilyAdapterRegistry.stageFor(name));
+            this.jittered = WorldJitter.enabled() && WorldJitter.worldProgram(name);
             // a lone vertex stage only: the legacy bridge refuses more stages, jittered or not
             this.terrainMaterial = TerrainMaterialPlan.forProgram(name, vertex, fragment,
                     jittered && geometry == null && tessControl == null && tessEvaluation == null);

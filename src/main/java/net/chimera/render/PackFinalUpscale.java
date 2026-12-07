@@ -77,6 +77,15 @@ final class PackFinalUpscale {
         this.jitterY = offset[1];
         float[] clip = jitters ? DlssJitter.clipUnits(offset, upscale.width(), upscale.height()) : new float[2];
         PackUniformProvider.setClipJitter(clip[0], clip[1]);
+        WorldMipBias.set(mipBias(jitters, upscale, window == null ? 0 : window.getWidth()));
+    }
+
+    /**
+     * The world's texture LOD bias this frame: NVIDIA's for a jittered frame DLSS upscales, else none, since finer
+     * levels alias in a single frame and only the jittered history resolves them.
+     */
+    static float mipBias(boolean jitters, Dlss.Upscale upscale, int windowWidth) {
+        return jitters ? WorldMipBias.of(upscale.width(), windowWidth) : 0.0F;
     }
 
     /** Whether DLSS upscales {@code source} this frame. */

@@ -55,27 +55,44 @@ public final class DlssPackOverrides {
     }
 
     /**
-     * A family: what tells it apart, the option values it takes, the uniforms it zeroes, the programs it skips and,
-     * when no setting turns its TAA fully off, what remains.
+     * An edit to a pack file no setting reaches: {@code anchor}, which must occur once, becomes {@code replacement}.
+     * {@code file} is pack-relative, as the option scan reads it.
+     */
+    public record SourcePatch(String file, String anchor, String replacement) {
+        /** {@code text} patched, or null where the anchor isn't there exactly once. */
+        String applyTo(String text) {
+            int at = text == null ? -1 : text.indexOf(anchor);
+            if (at < 0 || text.indexOf(anchor, at + 1) >= 0) return null;
+            return text.substring(0, at) + replacement + text.substring(at + anchor.length());
+        }
+    }
+
+    /**
+     * A family: what tells it apart, the option values it takes, the uniforms it zeroes, the programs it skips, the
+     * patch that turns its TAA off where no setting does and, failing that, what remains.
      */
     record Family(String name, Predicate<OptionSet> matches, Map<String, String> options, Set<String> zeroedUniforms,
-                  Set<String> skippedPrograms, String remains) {
+                  Set<String> skippedPrograms, String remains, SourcePatch patch) {
         Family remaining(String what) {
-            return new Family(name, matches, options, zeroedUniforms, skippedPrograms, what);
+            return new Family(name, matches, options, zeroedUniforms, skippedPrograms, what, patch);
+        }
+
+        Family patched(SourcePatch with) {
+            return new Family(name, matches, options, zeroedUniforms, skippedPrograms, remains, with);
         }
     }
 
     /**
      * A pack's overrides: its family, or the settings that turned an unknown pack's TAA off, and what they leave of
      * its TAA; the option values DLSS holds, what those it changed held before, the custom uniforms read as zero, the
-     * programs skipped by name or folder/name, what remains of a partial TAA, and an unknown pack's settings that
-     * read as TAA with their values.
+     * programs skipped by name or folder/name, what remains of a partial TAA, an unknown pack's settings that read as
+     * TAA with their values, and the patches its files take.
      */
     public record Overrides(String family, TaaState state, Map<String, String> options, Map<String, String> previous,
                             Set<String> zeroedUniforms, Set<String> skippedPrograms, String remains,
-                            Map<String, String> unknown) {
+                            Map<String, String> unknown, List<SourcePatch> patches) {
         public static final Overrides NONE = new Overrides("", TaaState.NONE, Map.of(), Map.of(), Set.of(), Set.of(),
-                "", Map.of());
+                "", Map.of(), List.of());
 
         public Overrides {
             options = Map.copyOf(options);
@@ -83,18 +100,23 @@ public final class DlssPackOverrides {
             zeroedUniforms = Set.copyOf(zeroedUniforms);
             skippedPrograms = Set.copyOf(skippedPrograms);
             unknown = Map.copyOf(unknown);
+            patches = List.copyOf(patches);
         }
 
         public boolean isEmpty() {
-            return options.isEmpty() && zeroedUniforms.isEmpty() && skippedPrograms.isEmpty();
+            return options.isEmpty() && zeroedUniforms.isEmpty() && skippedPrograms.isEmpty() && patches.isEmpty();
         }
 
-        /** {@code TAA_DEFINE=0, uniform taaOffset=0, !world0/composite79}, or an unknown pack's TAA settings. */
+        /**
+         * {@code TAA_DEFINE=0, uniform taaOffset=0, !world0/composite79, patch /program/post/temporal.fsh}, or an
+         * unknown pack's TAA settings.
+         */
         public String describe() {
             List<String> parts = new ArrayList<>();
             new TreeMap<>(options).forEach((name, value) -> parts.add(name + "=" + value));
             zeroedUniforms.stream().sorted().forEach(name -> parts.add("uniform " + name + "=0"));
             skippedPrograms.stream().sorted().forEach(name -> parts.add("!" + name));
+            patches.forEach(patch -> parts.add("patch " + patch.file()));
             new TreeMap<>(unknown).forEach((name, value) -> parts.add(name + "=" + value));
             return String.join(", ", parts);
         }
@@ -123,10 +145,14 @@ public final class DlssPackOverrides {
                     "SETTING_TAA_JITTER=false"),
             family("Noble", declares("RENDER_SCALE_OPTION").and(choice("TAA", "0", "1")), "TAA=0",
                     "RENDER_SCALE_OPTION=100"),
-            // Kappa, Nostalgia and FastPBR always resolve through their TAAU: least history, no jitter in taaOffset
+            // Kappa, Nostalgia and FastPBR always resolve through their TAAU, with no jitter in taaOffset; the patch
+            // skips its history, leaving the tonemap and exposure the pass also writes; where it finds no line to
+            // patch, the settings keep the least history they can
             family("Kappa", declares("taaEnabled", "ResolutionScale", "TAAU_FXAA_PostPass"), "ResolutionScale=1.0",
                     "TAAU_FXAA_PostPass=false", "taaBlendWeight=1.00", "taaAntiFlicker=0.0", "uniform taaOffset")
-                    .remaining("its temporal upscaler always runs and still blends some history into fine detail"),
+                    .remaining("its temporal upscaler always runs and still blends some history into fine detail")
+                    .patched(new SourcePatch("/program/post/temporal.fsh",
+                            "if (saturate(HistoryUV) == HistoryUV) {", "if (false) {")),
             family("Vanilla Plus", toggle("taaEnabled"), "taaEnabled=false"),
             family("Photon", declares("TAAU", "TAAU_RENDER_SCALE").and(toggle("TAA")), "TAA=false", "TAAU=false"),
             family("Bliss", declares("TAA_UPSCALING").and(toggle("TAA")), "TAA=false", "TAA_UPSCALING=false"),
@@ -181,14 +207,17 @@ public final class DlssPackOverrides {
             family.options().forEach((name, value) -> {
                 if (options.isToggle(name) || options.isChoice(name)) declared.put(name, value);
             });
-            return new Overrides(family.name(), family.remains() == null ? TaaState.OFF : TaaState.PARTIAL,
-                    declared, Map.of(), family.zeroedUniforms(), family.skippedPrograms(),
-                    family.remains() == null ? "" : family.remains(), Map.of());
+            SourcePatch patch = family.patch();
+            boolean patched = patch != null && patch.applyTo(pack.sourceText(patch.file())) != null;
+            boolean off = family.remains() == null || patched;
+            return new Overrides(family.name(), off ? TaaState.OFF : TaaState.PARTIAL, declared, Map.of(),
+                    family.zeroedUniforms(), family.skippedPrograms(), off ? "" : family.remains(), Map.of(),
+                    patched ? List.of(patch) : List.of());
         }
         Map<String, String> unknown = new TreeMap<>();
         temporalOptions(pack).forEach(name -> unknown.put(name, pack.values().effectiveText(name)));
         return unknown.isEmpty() ? Overrides.NONE : new Overrides("", TaaState.UNKNOWN, Map.of(), Map.of(), Set.of(),
-                Set.of(), "", unknown);
+                Set.of(), "", unknown, List.of());
     }
 
     /**
@@ -232,7 +261,7 @@ public final class DlssPackOverrides {
             family = String.join(", ", turnedOff);
         }
         return new Overrides(family, state, set, previous, overrides.zeroedUniforms(), overrides.skippedPrograms(),
-                remains, unknown);
+                remains, unknown, overrides.patches());
     }
 
     /** A toggle the player turned off, whose name doesn't say off means on: ENABLE_TAA, not NO_TAA. */
@@ -315,7 +344,7 @@ public final class DlssPackOverrides {
                 options.put(setting.substring(0, setting.indexOf('=')), setting.substring(setting.indexOf('=') + 1));
             }
         }
-        return new Family(name, matches, options, zeroed, skipped, null);
+        return new Family(name, matches, options, zeroed, skipped, null, null);
     }
 
     private static Predicate<OptionSet> declares(String... names) {

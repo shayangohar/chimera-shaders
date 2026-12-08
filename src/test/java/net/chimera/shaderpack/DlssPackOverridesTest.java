@@ -261,6 +261,50 @@ final class DlssPackOverridesTest {
                 ShaderPackOptions.load(pack.resolve("shaders"), Map.of())));
     }
 
+    /** Kappa's TAAU has no setting that drops its history, so a patch of the line that reads it does. */
+    @Test
+    void kappasHistoryIsPatchedOutOfTheStagedCopy(@TempDir Path dir) throws IOException {
+        Path pack = pack(dir.resolve("a"), "#define taaEnabled\n#define TAAU_FXAA_PostPass\n"
+                + "#define ResolutionScale 0.75 //[0.5 0.75 1.0]\n", "");
+        Path temporal = Files.createDirectories(pack.resolve("shaders/program/post")).resolve("temporal.fsh");
+        String history = """
+                #define taaBlendWeight 0.05 //[0.05 0.50 1.00]
+                vec3 resolved(vec3 current, vec2 previous) {
+                    if (saturate(HistoryUV) == HistoryUV) {
+                        return mix(texture(colortex6, previous).rgb, current, 0.1);
+                    }
+                    return current;
+                }
+                """;
+        Files.writeString(temporal, history);
+        Files.createDirectories(pack.resolve("shaders/world0"));
+        Files.writeString(pack.resolve("shaders/world0/composite5.fsh"),
+                "#version 430\n#include \"/program/post/temporal.fsh\"\nvoid main() {}\n");
+        DlssPackOverrides.setEnabled(true);
+        try (PackSource.LoadResult loaded = PackSource.loadResult(pack)) {
+            DlssPackOverrides.Overrides dlss = loaded.options().dlss();
+            assertEquals("pack TAA off (Kappa)", dlss.status());
+            assertTrue(dlss.describe().endsWith("patch /program/post/temporal.fsh"), dlss.describe());
+            String staged = Files.readString(loaded.shadersDir().resolve("program/post/temporal.fsh"));
+            assertTrue(staged.contains("    if (false) {\n"), staged);
+            assertFalse(staged.contains("HistoryUV) == HistoryUV"));
+            assertTrue(staged.contains("#define taaBlendWeight 1.00"), "over the option the same file declares");
+        }
+        assertEquals(history, Files.readString(temporal), "the player's pack is left alone");
+        Files.writeString(temporal, history.replace("saturate(HistoryUV)", "clamp(HistoryUV, 0.0, 1.0)"));
+        assertEquals("pack TAA partial (Kappa)", dlss(pack).status(), "a version the patch misses");
+    }
+
+    /** A line that isn't there once is a version the patch wasn't written for, so it edits nothing. */
+    @Test
+    void aPatchEditsOnlyALineFoundOnce() {
+        DlssPackOverrides.SourcePatch patch = new DlssPackOverrides.SourcePatch("/a.fsh", "history();", "none();");
+        assertEquals("a();\nnone();\n", patch.applyTo("a();\nhistory();\n"));
+        assertEquals(null, patch.applyTo("history();\nhistory();\n"));
+        assertEquals(null, patch.applyTo("a();\n"));
+        assertEquals(null, patch.applyTo(null), "no such file");
+    }
+
     private static DlssPackOverrides.Overrides dlss(Path pack) {
         try (PackSource.LoadResult loaded = PackSource.loadResult(pack)) {
             return loaded.options().dlss();

@@ -45,9 +45,28 @@ final class PackOptionStaging {
         Stored stored = stored(packPath, pending, deviations);
         ShaderPackOptions pack = ShaderPackOptions.load(shadersDir, stored.values());
         StagedOptions options = withOverrides(pack, stored.readable(), deviations);
-        Map<String, String> edits = pack.editedFiles(options.applied());
+        Map<String, String> edits = patched(options.dlss(), pack, pack.editedFiles(options.applied()));
         if (edits.isEmpty()) return new Staged(shadersDir, temporaryRoot, options);
         return writeEdits(shadersDir, temporaryRoot, edits, options, deviations);
+    }
+
+    /** {@code edits} with DLSS's patches on top, each over its file's edited text or, unedited, its own. */
+    private static Map<String, String> patched(DlssPackOverrides.Overrides dlss, ShaderPackOptions pack,
+                                               Map<String, String> edits) {
+        if (dlss.patches().isEmpty()) return edits;
+        Map<String, String> patched = new TreeMap<>(edits);
+        for (DlssPackOverrides.SourcePatch patch : dlss.patches()) {
+            String text = patched.containsKey(patch.file()) ? patched.get(patch.file()) : pack.sourceText(patch.file());
+            String result = patch.applyTo(text);
+            // an option edit never rewrites the line the patch found
+            if (result == null) {
+                LOGGER.warn("[chimera] DLSS: {} no longer holds the line it patches, so its TAA keeps history",
+                        patch.file());
+            } else {
+                patched.put(patch.file(), result);
+            }
+        }
+        return patched;
     }
 
     /** Stored values and whether the option file was readable; an unreadable file is left as is. */

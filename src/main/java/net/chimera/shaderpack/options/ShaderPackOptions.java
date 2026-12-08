@@ -92,6 +92,11 @@ public final class ShaderPackOptions {
         return profiles.match(current).current().map(PackProfiles.Profile::disabledPrograms).orElse(List.of());
     }
 
+    /** The text of the source file at the pack-relative {@code path}, as the option scan read it; null if none. */
+    public String sourceText(String path) {
+        return discovery.sourceText(path);
+    }
+
     /** The source files {@code current} changes, with their new text, by pack-relative path. */
     public Map<String, String> editedFiles(OptionValues current) {
         return discovery.editedFiles(current);

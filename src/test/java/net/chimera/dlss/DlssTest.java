@@ -14,6 +14,7 @@ import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 import java.util.Locale;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -66,17 +67,25 @@ final class DlssTest {
         assertEquals("Vulkan is not up yet", Dlss.unavailable());
     }
 
-    /** Quality to 1440p (and 1600p), Performance to 4K and 5K, Ultra Performance at 8K; a picked mode stays. */
+    /** NVIDIA's RTX UI guidelines by output pixels, with DLAA where they turn DLSS off; a picked mode stays. */
     @Test
-    void autoModeFollowsTheScreensHeight() {
-        assertEquals(Ngx.Quality.QUALITY, DlssMode.AUTO.quality(1080));
-        assertEquals(Ngx.Quality.QUALITY, DlssMode.AUTO.quality(1600));
-        assertEquals(Ngx.Quality.PERFORMANCE, DlssMode.AUTO.quality(1601));
-        assertEquals(Ngx.Quality.PERFORMANCE, DlssMode.AUTO.quality(2160));
-        assertEquals(Ngx.Quality.PERFORMANCE, DlssMode.AUTO.quality(2880));
-        assertEquals(Ngx.Quality.ULTRA_PERFORMANCE, DlssMode.AUTO.quality(4320));
-        assertEquals(Ngx.Quality.DLAA, DlssMode.DLAA.quality(4320));
-        assertEquals(Ngx.Quality.BALANCED, DlssMode.BALANCED.quality(720));
+    void autoModeFollowsNvidiasTable() {
+        assertEquals(Ngx.Quality.DLAA, DlssMode.AUTO.quality(1600, 900), "below 1080p");
+        assertEquals(Ngx.Quality.QUALITY, DlssMode.AUTO.quality(1920, 1080));
+        assertEquals(Ngx.Quality.QUALITY, DlssMode.AUTO.quality(2560, 1440));
+        assertEquals(Ngx.Quality.PERFORMANCE, DlssMode.AUTO.quality(3440, 1440), "ultrawide 1440p");
+        assertEquals(Ngx.Quality.PERFORMANCE, DlssMode.AUTO.quality(3840, 2160));
+        assertEquals(Ngx.Quality.ULTRA_PERFORMANCE, DlssMode.AUTO.quality(5120, 2880));
+        assertEquals(Ngx.Quality.ULTRA_PERFORMANCE, DlssMode.AUTO.quality(7680, 4320));
+        assertEquals(Ngx.Quality.DLAA, DlssMode.DLAA.quality(7680, 4320));
+        assertEquals(Ngx.Quality.BALANCED, DlssMode.BALANCED.quality(1280, 720));
+    }
+
+    /** Off, Auto, Quality, Balanced, Performance, Ultra Performance, DLAA in NVIDIA's guidelines. */
+    @Test
+    void modesComeInNvidiasOrder() {
+        assertEquals(List.of(DlssMode.AUTO, DlssMode.QUALITY, DlssMode.BALANCED, DlssMode.PERFORMANCE,
+                DlssMode.ULTRA_PERFORMANCE, DlssMode.DLAA), List.of(DlssMode.values()));
     }
 
     /** NVIDIA's chip IDs: Turing and Ampere below 0x2600, Ada and Blackwell from it. */

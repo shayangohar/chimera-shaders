@@ -123,7 +123,7 @@ public final class Dlss {
     public static Upscale upscale(int width, int height) {
         if (!started) start();
         if (!running || width < MIN_OUTPUT || height < MIN_OUTPUT) return null;
-        Ngx.Quality quality = settings.mode().quality(height);
+        Ngx.Quality quality = settings.mode().quality(width, height);
         try {
             Ngx.RenderSize size = ngx.renderSize(width, height, quality);
             if (size.width() <= 0 || size.height() <= 0 || size.width() > width || size.height() > height) {

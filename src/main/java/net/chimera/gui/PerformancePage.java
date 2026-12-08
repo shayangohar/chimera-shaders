@@ -30,7 +30,7 @@ import java.util.Locale;
  * method's block shows only while it is picked, even before Apply.
  */
 final class PerformancePage {
-    /** Auto, then from the sharpest to the fastest. */
+    /** Auto, then NGX's modes from the sharpest upscale to the fastest, and DLAA last, as NVIDIA orders them. */
     static final DlssMode[] MODES = DlssMode.values();
     static final Ngx.Preset[] MODELS = {Ngx.Preset.AUTO, Ngx.Preset.K, Ngx.Preset.M, Ngx.Preset.L};
 
@@ -142,7 +142,8 @@ final class PerformancePage {
     private static Component modeTooltip(DlssMode mode) {
         MutableComponent text = Component.translatable("options.chimera.dlss.mode." + key(mode) + ".tooltip");
         if (mode != DlssMode.AUTO) return text;
-        Ngx.Quality now = mode.quality(Minecraft.getInstance().getWindow().getHeight());
+        Ngx.Quality now = mode.quality(Minecraft.getInstance().getWindow().getWidth(),
+                Minecraft.getInstance().getWindow().getHeight());
         return text.append("\n\n").append(Component.translatable("options.chimera.dlss.mode.auto.now",
                 Component.translatable("chimera.dlss.mode." + key(now))).withStyle(ChatFormatting.GOLD));
     }

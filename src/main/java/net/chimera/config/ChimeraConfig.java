@@ -147,7 +147,7 @@ public final class ChimeraConfig {
         return upscaling;
     }
 
-    /** Whether DLSS is the upscaling method, at which mode and with which model. */
+    /** DLSS's settings, enabled when it is the method. */
     public DlssSettings dlss() {
         return new DlssSettings(upscaling == Upscaling.DLSS, dlssMode, dlssModel, dlssSharpness);
     }

@@ -26,22 +26,18 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 
-/**
- * The Performance page of Chimera's video settings: the upscaling method, and the settings of the one picked. A
- * method's block shows only while it is picked, even before Apply.
- */
+/** Chimera's Performance page: the upscaling method and, while picked, its settings. */
 final class PerformancePage {
-    /** Auto, then NGX's modes from the sharpest upscale to the fastest, and DLAA last, as NVIDIA orders them. */
     static final DlssMode[] MODES = DlssMode.values();
     static final Ngx.Preset[] MODELS = {Ngx.Preset.AUTO, Ngx.Preset.K, Ngx.Preset.M, Ngx.Preset.L};
 
-    /** The method picked on {@code pickedOn} before Apply, which decides the blocks it shows. */
+    /** The method picked on {@code pickedOn} before Apply. */
     private static Upscaling picked;
     private static Screen pickedOn;
 
     private PerformancePage() {}
 
-    /** Built each time the screen opens or rebuilds, so it shows what this machine can run now. */
+    /** Built on each open and rebuild. */
     static OptionPage page() {
         ChimeraConfig config = ChimeraConfig.get();
         Component blocked = blocked();
@@ -84,17 +80,14 @@ final class PerformancePage {
         return new OptionBlock(title, new Option<?>[]{mode, model, sharpness});
     }
 
-    /** Runs the upscaling the page left, once the screen has applied its options. */
+    /** Runs the applied settings. */
     static void apply() {
         picked = null;
         pickedOn = null;
         Dlss.configure(ChimeraConfig.get().dlss());
     }
 
-    /**
-     * Rebuilds the open screen's pages around {@code method}, after the click that picked it. The rebuild puts
-     * the picked value back as a draft, which comes here again and must not rebuild once more.
-     */
+    /** Rebuilds the open screen around {@code method}, once: the rebuild's restored draft calls back here. */
     private static void pick(Upscaling method) {
         Minecraft minecraft = Minecraft.getInstance();
         Screen screen = minecraft.screen;
@@ -108,7 +101,7 @@ final class PerformancePage {
         });
     }
 
-    /** The method whose settings show: the one picked on this screen before Apply, else the saved one. */
+    /** The method picked on this screen before Apply, else the saved one. */
     private static Upscaling shown(Upscaling saved) {
         return picked != null && pickedOn == Minecraft.getInstance().screen ? picked : saved;
     }

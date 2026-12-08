@@ -33,13 +33,13 @@ final class PackFinalUpscale {
     private DlssFeature feature;
     private Use featureUse;
     private VulkanImage motion;
-    /** Motion that things moving by themselves wrote this frame, depth-tagged (CameraMotion); zero elsewhere. */
+    /** Things' own motion this frame, depth-tagged (CameraMotion). */
     private VulkanImage objectMotion;
     private VulkanImage output;
     private CameraMotion cameraMotion;
     /** Whether the camera motion pass was built, or failed to, this session. */
     private boolean cameraMotionBuilt;
-    /** DLSS's output sharpened, while the player asks for sharpening. */
+    /** DLSS's output, sharpened. */
     private VulkanImage sharpened;
     private DlssSharpen sharpen;
     /** Whether the sharpening pass was built, or failed to build or record, this session. */
@@ -142,10 +142,7 @@ final class PackFinalUpscale {
         }
     }
 
-    /**
-     * {@code upscaled} sharpened at the player's strength, or as it is when they ask for none or the pass fails; a
-     * failure ends sharpening for the session, never DLSS.
-     */
+    /** {@code upscaled} sharpened, or as it is; a failure stops sharpening, never DLSS. */
     private VulkanImage sharpened(MemoryStack stack, VkCommandBuffer command, VulkanImage upscaled) {
         float strength = DlssSharpen.strength(Dlss.sharpness());
         if (strength <= 0.0F) return upscaled;

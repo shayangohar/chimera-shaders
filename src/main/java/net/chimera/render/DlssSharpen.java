@@ -20,10 +20,7 @@ import static org.lwjgl.vulkan.VK10.VK_PIPELINE_STAGE_ALL_COMMANDS_BIT;
 import static org.lwjgl.vulkan.VK10.VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT;
 import static org.lwjgl.vulkan.VK10.vkCmdDispatch;
 
-/**
- * Sharpening after DLSS, which has none of its own: each pixel moves away from its four neighbours' mean by the
- * strength, then stays inside their range, so edges gain contrast without halos.
- */
+/** Sharpening after DLSS: an unsharp mask over the four neighbours, held to their range so it adds no halos. */
 final class DlssSharpen implements AutoCloseable {
     private static final Logger LOGGER = LoggerFactory.getLogger("chimera");
     static final int GROUP_SIZE = 8;

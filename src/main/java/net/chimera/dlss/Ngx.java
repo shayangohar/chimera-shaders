@@ -96,13 +96,10 @@ public final class Ngx implements AutoCloseable {
         }
     }
 
-    /** NGX's answer on DLSS for a GPU: the call's result, NVSDK_NGX_Feature_Support_Result bits, the minimum arch. */
+    /** NVSDK_NGX_FeatureRequirement, with the call's result. */
     record Requirement(int result, int unsupported, int minArchitecture) {}
 
-    /**
-     * NVSDK_NGX_Feature_Support_Result bits saying why DLSS can't run on {@code physical}: 0 when it can, or when
-     * the core can't say.
-     */
+    /** NVSDK_NGX_Feature_Support_Result bits for {@code physical}; 0 when supported or unknown. */
     public static int unsupported(NgxCore core, VkPhysicalDevice physical, Setup setup) {
         try {
             Requirement requirement = requirement(core, physical, setup);

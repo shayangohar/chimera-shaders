@@ -26,10 +26,9 @@ import static org.lwjgl.vulkan.VK10.VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT;
 import static org.lwjgl.vulkan.VK10.vkCmdDispatch;
 
 /**
- * DLSS's motion vectors: each pixel's point, rebuilt from depth with this frame's matrices and seen by last frame's
- * camera, as previous minus current position in render pixels and the image's own rows. Where a thing that moves
- * by itself wrote its own motion, tagged with the depth it drew at, and that depth is still the pixel's, its motion
- * stands instead; a tag that doesn't match leaves the camera's.
+ * DLSS's motion vectors: each pixel's point, rebuilt from depth and seen by last frame's camera, as previous minus
+ * current position in render pixels and stored rows. A thing that moved by itself keeps its own motion where its
+ * depth tag is still the pixel's.
  */
 final class CameraMotion implements AutoCloseable {
     private static final Logger LOGGER = LoggerFactory.getLogger("chimera");

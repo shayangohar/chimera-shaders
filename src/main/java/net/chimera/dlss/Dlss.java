@@ -49,7 +49,7 @@ public final class Dlss {
 
     private static NgxCore core;
     private static Ngx.Setup setup;
-    /** Why DLSS can't run on this machine, for the player, or null while it can. */
+    /** For the player; null while DLSS can run. */
     private static String unavailable = "Vulkan is not up yet";
     private static boolean started;
     private static Ngx ngx;
@@ -169,10 +169,7 @@ public final class Dlss {
         Renderer.scheduleSwapChainUpdate();
     }
 
-    /**
-     * Takes the player's settings from the Performance page. Once DLSS runs, a change rebuilds the targets at the
-     * new render size and DLSS's instance with the new model; turning DLSS on or off loads the pack again.
-     */
+    /** Takes the Performance page's settings; a change to what DLSS runs on rebuilds the targets. */
     public static void configure(DlssSettings next) {
         DlssSettings previous = settings;
         settings = next;
@@ -201,7 +198,7 @@ public final class Dlss {
         return failed;
     }
 
-    /** The GPU NGX looked at, or null before the device is chosen or without NGX. */
+    /** Null before the device is chosen, or without NGX. */
     public static DlssGpu gpu() {
         return gpu;
     }
@@ -223,7 +220,7 @@ public final class Dlss {
         follow();
     }
 
-    /** Runs DLSS as the settings say, as far as this machine and session allow; NGX starts the first time. */
+    /** Runs DLSS as the settings say, where this machine and session allow; starts NGX once. */
     private static void follow() {
         boolean was = running;
         running = settings.enabled() && !failed && unavailable == null && (ngx != null || startNgx());

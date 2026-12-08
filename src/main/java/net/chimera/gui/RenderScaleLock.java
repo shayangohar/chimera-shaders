@@ -10,9 +10,8 @@ import net.vulkanmod.config.option.Option;
 import java.util.function.Function;
 
 /**
- * Greys out VulkanMod's Render Scale while a shader pack renders: Chimera draws packs at full size, or at DLSS's
- * render size, and VulkanMod's scaled pass is not in use, as NVIDIA's guidelines ask of a scale beside DLSS. A
- * greyed option shows no tooltip, so its value says who sets the size.
+ * Greys out VulkanMod's Render Scale while a shader pack renders, which ignores it. A greyed option shows no
+ * tooltip, so the value says what sets the size.
  */
 public final class RenderScaleLock {
     private RenderScaleLock() {}

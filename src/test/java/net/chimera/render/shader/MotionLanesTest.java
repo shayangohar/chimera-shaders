@@ -6,6 +6,7 @@ import com.mojang.blaze3d.vertex.DefaultVertexFormat;
 import com.mojang.blaze3d.vertex.VertexFormat;
 import net.chimera.render.shader.ChimeraEntityBridge.Family;
 import net.chimera.render.vertex.ChimeraVertexFormats;
+import net.chimera.shaderpack.FamilyAdapterRegistry;
 import net.chimera.shaderpack.PackPipelines;
 import net.chimera.shaderpack.UniformRegistry.Stage;
 import net.chimera.shaderpack.WorldJitter;
@@ -20,8 +21,23 @@ import static net.chimera.render.vertex.ChimeraVertexFormats.EXTENDED_GLYPH;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 
-/** A pack loaded for DLSS draws each family vertex's move everywhere but the shadow pass. */
+/** A pack loaded for DLSS draws each family vertex's move in the world, but not the shadow pass or the hand. */
 final class MotionLanesTest {
+    /** Each family lane's program, whose stage picks the format its pipeline builds on. */
+    private static final Map<Family, String> PROGRAMS = Map.ofEntries(
+            Map.entry(Family.ENTITY, "gbuffers_entities"),
+            Map.entry(Family.ENTITY_TRANSLUCENT, "gbuffers_entities_translucent"),
+            Map.entry(Family.SPIDER_EYES, "gbuffers_spidereyes"),
+            Map.entry(Family.BLOCK, "gbuffers_block"),
+            Map.entry(Family.BLOCK_TRANSLUCENT, "gbuffers_block_translucent"),
+            Map.entry(Family.MOVING_BLOCK, "gbuffers_block"),
+            Map.entry(Family.DAMAGED_BLOCK, "gbuffers_damagedblock"),
+            Map.entry(Family.BEACON_BEAM, "gbuffers_beaconbeam"),
+            Map.entry(Family.HAND, "gbuffers_hand"),
+            Map.entry(Family.HAND_WATER, "gbuffers_hand_water"),
+            Map.entry(Family.SHADOW_ENTITIES, "shadow_entities"),
+            Map.entry(Family.SHADOW_BLOCK, "shadow_block"));
+
     @AfterEach
     void uninstall() {
         ChimeraEntityBridge.install(null);
@@ -31,7 +47,7 @@ final class MotionLanesTest {
     void worldLanesWriteTheMoveAndShadowLanesDoNot() {
         install(true);
         assertSame(moving(EXTENDED_ENTITY), widened(Family.ENTITY, DefaultVertexFormat.NEW_ENTITY));
-        assertSame(moving(EXTENDED_GLYPH), widened(Family.HAND, DefaultVertexFormat.POSITION_COLOR_TEX_LIGHTMAP));
+        assertSame(EXTENDED_GLYPH, widened(Family.HAND, DefaultVertexFormat.POSITION_COLOR_TEX_LIGHTMAP));
         assertSame(moving(EXTENDED_BLOCK), widened(Family.BEACON_BEAM, DefaultVertexFormat.BLOCK));
         assertSame(EXTENDED_ENTITY, widened(Family.SHADOW_ENTITIES, DefaultVertexFormat.NEW_ENTITY));
         assertSame(EXTENDED_BLOCK, widened(Family.SHADOW_BLOCK, DefaultVertexFormat.BLOCK));
@@ -47,12 +63,33 @@ final class MotionLanesTest {
         try {
             WorldJitter.setEnabled(true);
             assertSame(moving(EXTENDED_ENTITY), PackPipelines.drawnFormat(EXTENDED_ENTITY, Stage.ENTITY));
-            assertSame(moving(EXTENDED_GLYPH), PackPipelines.drawnFormat(EXTENDED_GLYPH, Stage.HAND));
+            assertSame(EXTENDED_GLYPH, PackPipelines.drawnFormat(EXTENDED_GLYPH, Stage.HAND));
             assertSame(EXTENDED_ENTITY, PackPipelines.drawnFormat(EXTENDED_ENTITY, Stage.SHADOW_ENTITY));
             assertSame(DefaultVertexFormat.PARTICLE,
                     PackPipelines.drawnFormat(DefaultVertexFormat.PARTICLE, Stage.PARTICLE));
             WorldJitter.setEnabled(false);
             assertSame(EXTENDED_ENTITY, PackPipelines.drawnFormat(EXTENDED_ENTITY, Stage.ENTITY));
+        } finally {
+            WorldJitter.setEnabled(jitter);
+        }
+    }
+
+    /** A lane writing another layout than its pipeline reads would draw garbage. */
+    @Test
+    void eachLaneWritesTheLayoutItsProgramBuildsOn() {
+        boolean jitter = WorldJitter.enabled();
+        try {
+            for (boolean motion : new boolean[] {true, false}) {
+                WorldJitter.setEnabled(motion);
+                install(motion);
+                for (Family family : Family.values()) {
+                    VertexFormat written = widened(family, DefaultVertexFormat.NEW_ENTITY);
+                    String program = PROGRAMS.get(family);
+                    VertexFormat built = program == null ? DefaultVertexFormat.NEW_ENTITY
+                            : PackPipelines.drawnFormat(EXTENDED_ENTITY, FamilyAdapterRegistry.stageFor(program));
+                    assertSame(built, written, family + (motion ? " for DLSS" : ""));
+                }
+            }
         } finally {
             WorldJitter.setEnabled(jitter);
         }

@@ -24,7 +24,6 @@ import net.vulkanmod.vulkan.texture.VulkanImage;
 import java.util.EnumSet;
 import java.util.HashSet;
 import java.util.Locale;
-import java.util.Objects;
 import java.util.Set;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
@@ -441,20 +440,21 @@ public final class ChimeraEntityBridge {
     }
 
     /**
-     * The vertex format a family lane writes for a host format: Iris's attributes appended, and outside the shadow
-     * pass each vertex's move when the lanes were built for DLSS.
+     * The vertex format a family lane writes for a host format: Iris's attributes appended, and in the world each
+     * vertex's move when the lanes were built for DLSS (PackPipelines.drawnFormat).
      */
     static VertexFormat widenedFormat(Family family, VertexFormat format) {
         return switch (family) {
-            case HAND, HAND_WATER, ENTITY, ENTITY_TRANSLUCENT, SPIDER_EYES, BLOCK, BLOCK_TRANSLUCENT, MOVING_BLOCK,
-                 DAMAGED_BLOCK, BEACON_BEAM -> widened(format, lanes.motion());
-            case SHADOW_ENTITIES, SHADOW_BLOCK -> widened(format, false);
+            case ENTITY, ENTITY_TRANSLUCENT, SPIDER_EYES, BLOCK, BLOCK_TRANSLUCENT, MOVING_BLOCK, DAMAGED_BLOCK,
+                 BEACON_BEAM -> widened(format, lanes.motion());
+            case HAND, HAND_WATER, SHADOW_ENTITIES, SHADOW_BLOCK -> widened(format, false);
             default -> format;
         };
     }
 
     private static VertexFormat widened(VertexFormat format, boolean motion) {
-        return Objects.requireNonNullElse(ChimeraVertexFormats.extendedLayout(format, motion), format);
+        VertexFormat family = ChimeraVertexFormats.extendedLayout(format);
+        return family == null ? format : ChimeraVertexFormats.family(family, motion);
     }
 
     /**

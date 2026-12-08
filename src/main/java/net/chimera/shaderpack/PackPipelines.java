@@ -495,9 +495,13 @@ public final class PackPipelines {
         return WorldJitter.enabled();
     }
 
-    /** The format a {@code stage} program draws {@code family} on: with the move outside the shadow pass. */
+    /**
+     * The format a {@code stage} program draws {@code family} on: with the move in the world, but not the shadow
+     * pass or the first-person hand, which moves with the camera and keeps DLSS's motion at zero (CameraMotion).
+     */
     public static VertexFormat drawnFormat(VertexFormat family, UniformRegistry.Stage stage) {
-        return ChimeraVertexFormats.family(family, drawsMotion() && !stage.shadowPass());
+        return ChimeraVertexFormats.family(family, drawsMotion() && !stage.shadowPass()
+                && stage != UniformRegistry.Stage.HAND);
     }
 
     /** Whether an executable plan has both converted stages, an interface, and a stage to build for. */

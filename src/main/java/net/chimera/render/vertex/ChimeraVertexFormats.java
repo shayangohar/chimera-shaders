@@ -160,12 +160,6 @@ public final class ChimeraVertexFormats {
         return host == DefaultVertexFormat.BLOCK ? EXTENDED_BLOCK : HAND_FORMATS.get(host);
     }
 
-    /** As {@link #extendedLayout(VertexFormat)}, with the move appended for a pack loaded for DLSS. */
-    public static VertexFormat extendedLayout(VertexFormat host, boolean motion) {
-        VertexFormat family = extendedLayout(host);
-        return family == null ? null : family(family, motion);
-    }
-
     /** {@code family}, or its variant carrying the move when {@code motion}. */
     public static VertexFormat family(VertexFormat family, boolean motion) {
         return motion ? WITH_MOTION.getOrDefault(family, family) : family;

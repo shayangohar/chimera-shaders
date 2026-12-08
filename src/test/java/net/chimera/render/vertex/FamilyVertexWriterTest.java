@@ -349,11 +349,8 @@ final class FamilyVertexWriterTest {
                     ChimeraVertexFormats.takesFaceNormal(moving, true), layout.name());
             assertSame(ChimeraVertexFormats.handHostFormat(family), ChimeraVertexFormats.handHostFormat(moving));
         }
-        assertSame(ChimeraVertexFormats.family(ChimeraVertexFormats.EXTENDED_BLOCK, true),
-                ChimeraVertexFormats.extendedLayout(DefaultVertexFormat.BLOCK, true));
         assertSame(ChimeraVertexFormats.EXTENDED_ENTITY,
-                ChimeraVertexFormats.extendedLayout(DefaultVertexFormat.NEW_ENTITY, false));
-        assertNull(ChimeraVertexFormats.extendedLayout(DefaultVertexFormat.POSITION, true));
+                ChimeraVertexFormats.family(ChimeraVertexFormats.EXTENDED_ENTITY, false));
         assertSame(DefaultVertexFormat.PARTICLE, ChimeraVertexFormats.family(DefaultVertexFormat.PARTICLE, true),
                 "a host layout has no variant");
     }
@@ -381,6 +378,18 @@ final class FamilyVertexWriterTest {
             assertArrayEquals(new float[] {0, 0, -0.5F, 0}, second[4 + vertex], "chest vertex " + vertex);
             assertArrayEquals(new float[4], second[8 + vertex], "hand vertex " + vertex);
         }
+    }
+
+    @Test
+    void aLayoutWithoutTheMoveFollowsNoOwner() {
+        ObjectMotionHistory history = new ObjectMotionHistory();
+        history.beginFrame(Vec3.ZERO);
+        try (FamilyBuilderHarness harness = new FamilyBuilderHarness(ENTITY.format(), Mode.QUADS, history)) {
+            harness.owner = new Object();
+            polygon(harness, SQUARE, SOUTH);
+            harness.build();
+        }
+        assertEquals(0, history.owners());
     }
 
     @Test

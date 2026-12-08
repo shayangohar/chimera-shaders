@@ -24,7 +24,8 @@ import java.util.Map;
  * @param shadowBlock shadow_block: a block entity's models in the shadow pass
  * @param levelTangents whether a program drawing family vertices outside the shadow pass reads at_tangent
  * @param shadowTangents whether one in the shadow pass does
- * @param motion whether the lanes outside the shadow pass draw each vertex's move (ChimeraVertexFormats.family)
+ * @param motion whether the world lanes, but not the shadow or hand lanes, draw each vertex's move
+ *               (PackPipelines.drawnFormat)
  */
 public record InstalledLanes(
         GraphicsPipeline entity,

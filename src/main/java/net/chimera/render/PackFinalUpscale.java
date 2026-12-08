@@ -33,6 +33,8 @@ final class PackFinalUpscale {
     private DlssFeature feature;
     private Use featureUse;
     private VulkanImage motion;
+    /** Motion that things moving by themselves wrote this frame, depth-tagged (CameraMotion); zero elsewhere. */
+    private VulkanImage objectMotion;
     private VulkanImage output;
     private CameraMotion cameraMotion;
     /** Whether the camera motion pass was built, or failed to, this session. */
@@ -115,7 +117,11 @@ final class PackFinalUpscale {
             source.transitionImageLayout(stack, command, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
             VulkanImage depth = pass.depth.sampledHdrDepth(stack, command);
             CameraMotion camera = cameraMotion();
-            if (camera != null) camera.record(stack, command, depth, this.motion);
+            if (camera != null) {
+                camera.record(stack, command, depth, this.objectMotion, this.motion);
+                // the next frame's things write afresh
+                clear(stack, command, this.objectMotion);
+            }
             DlssFeature.Image colour = colour(source);
             DlssFeature.Image depthView = new DlssFeature.Image(depth.getSampledImageView(), depth.getId(),
                     depth.format, depth.width, depth.height, VK_IMAGE_ASPECT_DEPTH_BIT);
@@ -210,12 +216,25 @@ final class PackFinalUpscale {
             if (this.motion != null) this.motion.free();
             this.motion = made;
             // no motion where the camera motion pass doesn't build
-            this.motion.transitionImageLayout(stack, command, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
-            vkCmdClearColorImage(command, this.motion.getId(), VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
-                    VkClearColorValue.calloc(stack), VkImageSubresourceRange.calloc(stack)
-                            .aspectMask(VK_IMAGE_ASPECT_COLOR_BIT).levelCount(1).layerCount(1));
-            this.motion.transitionImageLayout(stack, command, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+            clear(stack, command, this.motion);
         }
+        if (this.objectMotion == null || this.objectMotion.width != renderWidth
+                || this.objectMotion.height != renderHeight) {
+            VulkanImage made = VulkanImage.builder(renderWidth, renderHeight).setFormat(VK_FORMAT_R32G32_UINT)
+                    .setUsage(VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT).createVulkanImage();
+            if (this.objectMotion != null) this.objectMotion.free();
+            this.objectMotion = made;
+            clear(stack, command, this.objectMotion);
+        }
+    }
+
+    /** Zeroes {@code image}, which ends sampled; a zero depth tag means nothing wrote there. */
+    private static void clear(MemoryStack stack, VkCommandBuffer command, VulkanImage image) {
+        image.transitionImageLayout(stack, command, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
+        vkCmdClearColorImage(command, image.getId(), VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                VkClearColorValue.calloc(stack), VkImageSubresourceRange.calloc(stack)
+                        .aspectMask(VK_IMAGE_ASPECT_COLOR_BIT).levelCount(1).layerCount(1));
+        image.transitionImageLayout(stack, command, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
     }
 
     private static DlssFeature.Image colour(VulkanImage image) {
@@ -229,8 +248,10 @@ final class PackFinalUpscale {
         if (this.output != null) this.output.free();
         if (this.motion != null) this.motion.free();
         if (this.sharpened != null) this.sharpened.free();
+        if (this.objectMotion != null) this.objectMotion.free();
         this.output = null;
         this.motion = null;
+        this.objectMotion = null;
         this.sharpened = null;
     }
 

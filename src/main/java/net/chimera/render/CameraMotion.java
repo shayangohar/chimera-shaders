@@ -26,9 +26,10 @@ import static org.lwjgl.vulkan.VK10.VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT;
 import static org.lwjgl.vulkan.VK10.vkCmdDispatch;
 
 /**
- * DLSS's motion vectors from the camera alone: each pixel's point, rebuilt from depth with this frame's matrices
- * and seen by last frame's camera, as previous minus current position in render pixels and the image's own rows.
- * Things that move by themselves get the camera's motion only.
+ * DLSS's motion vectors: each pixel's point, rebuilt from depth with this frame's matrices and seen by last frame's
+ * camera, as previous minus current position in render pixels and the image's own rows. Where a thing that moves
+ * by itself wrote its own motion, tagged with the depth it drew at, and that depth is still the pixel's, its motion
+ * stands instead; a tag that doesn't match leaves the camera's.
  */
 final class CameraMotion implements AutoCloseable {
     private static final Logger LOGGER = LoggerFactory.getLogger("chimera");
@@ -42,6 +43,8 @@ final class CameraMotion implements AutoCloseable {
 
             layout(binding = 0) uniform sampler2D worldDepth;
             layout(binding = 1, rg16f) uniform writeonly image2D motion;
+            // x: the motion as packHalf2x16, y: the writer's depth as bits; zero where nothing wrote
+            layout(binding = 2) uniform usampler2D objectMotion;
             %s
             const float HAND_DEPTH = %s;
 
@@ -52,7 +55,12 @@ final class CameraMotion implements AutoCloseable {
                 vec2 offScreen = vec2(size) * 2.0;
                 float depth = texelFetch(worldDepth, texel, 0).r;
                 vec2 moved = vec2(0.0);
-                if (depth >= HAND_DEPTH) {
+                uvec2 object = texelFetch(objectMotion, texel, 0).xy;
+                if (depth < HAND_DEPTH) {
+                    // the pack hand moves with the camera
+                } else if (object.y != 0u && uintBitsToFloat(object.y) == depth) {
+                    moved = unpackHalf2x16(object.x);
+                } else {
                     vec2 current = (vec2(texel) + 0.5) / vec2(size);
                     vec4 view = gbufferProjectionInverse * vec4(vec3(current, depth) * 2.0 - 1.0, 1.0);
                     vec3 player = (gbufferModelViewInverse * vec4(view.xyz / view.w, 1.0)).xyz;
@@ -68,7 +76,7 @@ final class CameraMotion implements AutoCloseable {
                 // a point by the eye can fly far off screen, past what a half float holds
                 imageStore(motion, texel, vec4(clamp(moved, -offScreen, offScreen), 0.0, 0.0));
             }
-            """, GROUP_SIZE, GROUP_SIZE, ComputeValueBlock.declaration("ChimeraCameraMotionValues", VALUES, 2),
+            """, GROUP_SIZE, GROUP_SIZE, ComputeValueBlock.declaration("ChimeraCameraMotionValues", VALUES, 3),
             HAND_DEPTH);
 
     private final ComputeKernel kernel;
@@ -82,7 +90,8 @@ final class CameraMotion implements AutoCloseable {
     static CameraMotion create() {
         try {
             ComputeKernel kernel = ComputeKernel.create("chimera_camera_motion.csh", SOURCE,
-                    new int[] {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE},
+                    new int[] {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,
+                            VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER},
                     ComputeValueBlock.bufferSize(VALUES));
             return kernel == null ? null : new CameraMotion(kernel);
         } catch (RuntimeException failure) {
@@ -107,10 +116,11 @@ final class CameraMotion implements AutoCloseable {
     }
 
     /**
-     * Writes the motion for sampled {@code depth} into {@code motion}, a storage image of the same size, which ends
-     * sampled; call outside any render pass.
+     * Writes the motion for sampled {@code depth} and sampled {@code objectMotion} into {@code motion}, a storage
+     * image of the same size, which ends sampled; call outside any render pass.
      */
-    void record(MemoryStack stack, VkCommandBuffer command, VulkanImage depth, VulkanImage motion) {
+    void record(MemoryStack stack, VkCommandBuffer command, VulkanImage depth, VulkanImage objectMotion,
+            VulkanImage motion) {
         // VulkanMod's transitionImageLayout has no case for GENERAL and throws
         VulkanImage.transitionLayout(stack, command, motion, motion.getCurrentLayout(), VK_IMAGE_LAYOUT_GENERAL,
                 VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_TRANSFER_WRITE_BIT,
@@ -118,6 +128,7 @@ final class CameraMotion implements AutoCloseable {
         ComputeKernel.FrameSlot frame = kernel.currentFrame();
         kernel.writeImage(frame, 0, depth.getSampledImageView(), sampler, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
         kernel.writeImage(frame, 1, motion.getImageView(), 0L, VK_IMAGE_LAYOUT_GENERAL);
+        kernel.writeImage(frame, 2, objectMotion.getImageView(), sampler, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
         PackVulkanBarriers.beforeCompute(command, stack);
         kernel.bind(command, stack, frame, VALUES);
         vkCmdDispatch(command, groups(motion.width), groups(motion.height), 1);

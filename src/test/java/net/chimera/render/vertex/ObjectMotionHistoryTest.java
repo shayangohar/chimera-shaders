@@ -61,14 +61,32 @@ final class ObjectMotionHistoryTest {
     /** The swapped array still holds a vertex from three frames back, with the same UV. */
     @Test
     void aVertexPastLastFramesCountIsUnknown() {
-        int[] counts = {2, 2, 1};
+        int[] counts = {2, 1, 1};
         for (int count : counts) {
             history.beginFrame(Vec3.ZERO);
             for (int vertex = 0; vertex < count; vertex++) vertex(vertex * 5, 0, 0);
         }
         history.beginFrame(Vec3.ZERO);
-        vertex(0, 0, 0);
+        assertArrayEquals(STILL, vertex(0, 0, 0));
         assertArrayEquals(STILL, vertex(9, 0, 0));
+    }
+
+    /** A trail that grows each frame shifts its order, so a match would pair neighbours. */
+    @Test
+    void anOwnerWhoseCountChangedMatchesNothingUntilItSettles() {
+        int[] counts = {1, 2, 1, 1};
+        for (int count : counts) {
+            history.beginFrame(Vec3.ZERO);
+            for (int vertex = 0; vertex < count; vertex++) vertex(vertex * 5, 0, 0);
+        }
+        history.beginFrame(Vec3.ZERO);
+        assertArrayEquals(new float[] {-1, 0, 0}, vertex(1, 0, 0), "steady again");
+        for (int count : new int[] {2, 1}) {
+            history.beginFrame(Vec3.ZERO);
+            for (int vertex = 0; vertex < count; vertex++) vertex(vertex * 5, 0, 0);
+        }
+        history.beginFrame(Vec3.ZERO);
+        assertArrayEquals(STILL, vertex(1, 0, 0), "two frames ago it drew two");
     }
 
     /** The slot it would have filled holds two frames ago, with the same UV. */

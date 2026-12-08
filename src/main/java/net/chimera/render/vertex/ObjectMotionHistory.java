@@ -9,9 +9,10 @@ import java.util.Iterator;
 import java.util.Map;
 
 /**
- * Last frame's family vertices of each entity and block entity, for DLSS's motion. A vertex is known by its owner
- * and its place in the owner's vertex order, and must keep its UV; anything else reads as still in the world.
- * Positions are camera-relative, as the host writes them.
+ * Last frame's family vertices of each entity, block entity and particle, for DLSS's motion. A vertex is known by
+ * its owner and its place in the owner's vertex order, and must keep its UV; anything else reads as still in the
+ * world. An owner whose vertex count changed between its last two frames, such as a growing trail, matches nothing,
+ * since its order may have shifted. Positions are camera-relative, as the host writes them.
  */
 public final class ObjectMotionHistory {
     private static final ObjectMotionHistory SHARED = new ObjectMotionHistory();
@@ -33,6 +34,8 @@ public final class ObjectMotionHistory {
         private float[] previous = new float[FLOATS * 4];
         private int previousCount;
         private int next;
+        /** Whether last frame drew as many vertices as the frame before. */
+        private boolean steady;
 
         /** This frame's next vertex; unknown until {@link #record} fills it. */
         int nextOrdinal() {
@@ -66,6 +69,8 @@ public final class ObjectMotionHistory {
                 each.remove();
                 continue;
             }
+            // a new owner has no frame before
+            track.steady = track.previousCount == 0 || track.next == track.previousCount;
             float[] swapped = track.previous;
             track.previous = track.current;
             track.previousCount = track.next;
@@ -108,7 +113,7 @@ public final class ObjectMotionHistory {
         current[at + 2] = z;
         current[at + 3] = u;
         current[at + 4] = v;
-        if (ordinal >= track.previousCount) return;
+        if (!track.steady || ordinal >= track.previousCount) return;
         float[] previous = track.previous;
         if (previous[at + 3] != u || previous[at + 4] != v) return;
         moved[0] = half(previous[at] - x + cameraMoveX);

@@ -76,15 +76,6 @@ final class PackFinalUpscaleTest {
         assertFalse(PackFinalUpscale.runs(quality, true, true, 2560, 1440), "an image at another size");
     }
 
-    /** A pack loaded for DLSS loads again once DLSS goes off, and one loaded without it once DLSS goes on. */
-    @Test
-    void aPackLoadsAgainOnlyWhenDlssWentOnOrOff() {
-        assertTrue(PackFinalUpscale.loadsAgain(true, false));
-        assertTrue(PackFinalUpscale.loadsAgain(false, true));
-        assertFalse(PackFinalUpscale.loadsAgain(true, true));
-        assertFalse(PackFinalUpscale.loadsAgain(false, false));
-    }
-
     /** How many upscales {@code method} makes, each checked to go straight to the resolve as its image. */
     private static int upscalesResolved(String owner, String method) throws IOException {
         List<AbstractInsnNode> code = MixinBytecode.instructionsThrough(MixinBytecode.nativeClass(owner), method)

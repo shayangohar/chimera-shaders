@@ -44,8 +44,7 @@ final class PackFinalUpscale {
     /** This frame's jitter in render pixels, which the world's draws took; zero when DLSS won't upscale it. */
     private float jitterX;
     private float jitterY;
-    /** Whether the pack was queued to load again, for DLSS or without it, since DLSS went on or off. */
-    private boolean reloadQueued;
+    private final DlssReload reload = new DlssReload();
 
     PackFinalUpscale(ChimeraMainPass pass) {
         this.pass = pass;
@@ -56,13 +55,9 @@ final class PackFinalUpscale {
         this.worldFrame++;
         // a pack loads for DLSS jittered with its own TAA off; once DLSS goes on or off it loads again to match
         boolean on = Dlss.on();
-        if (!loadsAgain(on, WorldJitter.enabled() || DlssPackOverrides.enabled())) {
-            this.reloadQueued = false;
-        } else if (!this.reloadQueued) {
-            this.reloadQueued = ChimeraRenderer.reloadPack() != ChimeraRenderer.PackRequestResult.NOT_READY;
-            if (this.reloadQueued) {
-                ChimeraMod.LOGGER.info("[chimera] dlss: reloading the pack {}", on ? "for DLSS" : "with its own TAA");
-            }
+        if (this.reload.check(on, WorldJitter.enabled() || DlssPackOverrides.enabled(),
+                () -> ChimeraRenderer.reloadPack() != ChimeraRenderer.PackRequestResult.NOT_READY)) {
+            ChimeraMod.LOGGER.info("[chimera] dlss: reloading the pack {}", on ? "for DLSS" : "with its own TAA");
         }
         Dlss.Upscale upscale = pass.targets.upscale();
         Framebuffer window = pass.targets.compositeFramebuffer;
@@ -86,11 +81,6 @@ final class PackFinalUpscale {
      */
     static float mipBias(boolean jitters, Dlss.Upscale upscale, int windowWidth) {
         return jitters ? WorldMipBias.of(upscale.width(), windowWidth) : 0.0F;
-    }
-
-    /** Whether the pack loads again: DLSS went on or off since a load took its state. */
-    static boolean loadsAgain(boolean dlssOn, boolean loadedForDlss) {
-        return dlssOn != loadedForDlss;
     }
 
     /** Whether DLSS upscales {@code source} this frame. */

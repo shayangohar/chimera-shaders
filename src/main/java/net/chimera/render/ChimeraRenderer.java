@@ -12,6 +12,7 @@ import net.chimera.render.shader.ChimeraSkyBridge;
 import net.chimera.render.shader.ChimeraTerrainPipelines;
 import net.chimera.render.shader.PackUniformProvider;
 import net.chimera.render.shader.TerrainVertexUniforms;
+import net.chimera.render.vertex.ObjectMotionHistory;
 import net.chimera.shaderpack.CullingDirectives;
 import net.chimera.shaderpack.DlssPackOverrides;
 import net.chimera.shaderpack.ParticleDirectives;
@@ -458,6 +459,8 @@ public final class ChimeraRenderer {
     /** A level unloading under an open screen hands the frame to the host until a live level returns. */
     public static void onLevelUnloaded() {
         ShadowSectionQueue.release();
+        // it holds the level's entities and block entities, and through them the level
+        ObjectMotionHistory.shared().clear();
         if (!screenOpen || screenMode || !installed) {
             return;
         }

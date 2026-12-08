@@ -12,7 +12,8 @@ import java.util.Map;
  * Last frame's family vertices of each entity, block entity and particle, for DLSS's motion. A vertex is known by
  * its owner and its place in the owner's vertex order, and must keep its UV; anything else reads as still in the
  * world. An owner whose vertex count changed between its last two frames, such as a growing trail, matches nothing,
- * since its order may have shifted. Positions are camera-relative, as the host writes them.
+ * since its order may have shifted; the frame of a change still matches, as its count is only known after it.
+ * Positions are camera-relative, as the host writes them.
  */
 public final class ObjectMotionHistory {
     private static final ObjectMotionHistory SHARED = new ObjectMotionHistory();

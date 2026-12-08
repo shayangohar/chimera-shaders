@@ -14,7 +14,7 @@ import org.joml.Matrix4f;
 public final class ObjectMotionUniforms {
     private static final MappedBuffer CLIP = new MappedBuffer(64);
     private static final MappedBuffer PREVIOUS_CLIP = new MappedBuffer(64);
-    private static final MappedBuffer CLIP_MOTION = new MappedBuffer(64);
+    private static final MappedBuffer CLIP_SCALE = new MappedBuffer(16);
     private static final MappedBuffer PREVIOUS_CLIP_MOTION = new MappedBuffer(64);
     private static float previousTime;
 
@@ -24,20 +24,24 @@ public final class ObjectMotionUniforms {
     public static void register() {
         Uniforms.mat4f_uniformMap.put(ObjectMotionOutput.CLIP, () -> CLIP);
         Uniforms.mat4f_uniformMap.put(ObjectMotionOutput.PREVIOUS_CLIP, () -> PREVIOUS_CLIP);
-        Uniforms.mat4f_uniformMap.put(ObjectMotionOutput.CLIP_MOTION, () -> CLIP_MOTION);
+        Uniforms.vec4f_uniformMap.put(ObjectMotionOutput.CLIP_SCALE, () -> CLIP_SCALE);
         Uniforms.mat4f_uniformMap.put(ObjectMotionOutput.PREVIOUS_CLIP_MOTION, () -> PREVIOUS_CLIP_MOTION);
         Uniforms.vec1f_uniformMap.put(ObjectMotionOutput.PREVIOUS_TIME, () -> previousTime);
     }
 
     /**
-     * This frame's player space to clip now and last frame, then this frame's raster clip to the same two, each
-     * scaled so its divide gives render pixels, and the frameTimeCounter packs read last frame.
+     * This frame's player space to clip now and last frame, half the render size, by which a clip position's divide
+     * gives render pixels, this frame's raster clip to last frame's scaled clip, and the frameTimeCounter packs read
+     * last frame.
      */
-    static void set(Matrix4f clip, Matrix4f previousClip, Matrix4f clipMotion, Matrix4f previousClipMotion,
-                    float lastTime) {
+    static void set(Matrix4f clip, Matrix4f previousClip, float halfWidth, float halfHeight,
+                    Matrix4f previousClipMotion, float lastTime) {
         put(CLIP, clip);
         put(PREVIOUS_CLIP, previousClip);
-        put(CLIP_MOTION, clipMotion);
+        CLIP_SCALE.putFloat(0, halfWidth);
+        CLIP_SCALE.putFloat(4, halfHeight);
+        CLIP_SCALE.putFloat(8, 1.0F);
+        CLIP_SCALE.putFloat(12, 1.0F);
         put(PREVIOUS_CLIP_MOTION, previousClipMotion);
         previousTime = lastTime;
     }

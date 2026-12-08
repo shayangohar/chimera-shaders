@@ -27,13 +27,14 @@ public final class ObjectMotionOutput {
     /** What the program's DynamicTransforms block gains. */
     public static final List<PackDescriptorLayout.Field> FIELDS = List.of(
             new PackDescriptorLayout.Field("mat4", CLIP), new PackDescriptorLayout.Field("mat4", PREVIOUS_CLIP));
-    // terrain's: this frame's clip to the scaled clip of now and of last frame's camera, and last frame's time
-    public static final String CLIP_MOTION = "ChimeraClipMotion";
+    // terrain's: the scale of a clip position to render pixels, this frame's raster clip to last frame's scaled
+    // clip, and last frame's time
+    public static final String CLIP_SCALE = "ChimeraMotionScale";
     public static final String PREVIOUS_CLIP_MOTION = "ChimeraPreviousClipMotion";
     public static final String PREVIOUS_TIME = "ChimeraPreviousFrameTimeCounter";
     /** What a terrain or water program's view block gains. */
     public static final List<PackDescriptorLayout.Field> TERRAIN_FIELDS = List.of(
-            new PackDescriptorLayout.Field("mat4", CLIP_MOTION),
+            new PackDescriptorLayout.Field("vec4", CLIP_SCALE),
             new PackDescriptorLayout.Field("mat4", PREVIOUS_CLIP_MOTION),
             new PackDescriptorLayout.Field("float", PREVIOUS_TIME));
     /** The vec4 varyings an NVIDIA stage passes, 128 components; DLSS runs on nothing else. */
@@ -46,6 +47,8 @@ public final class ObjectMotionOutput {
     private static final String TERRAIN_VIEW = "uniform ViewUBO {";
     /** How far, in render pixels, a pack must have moved a terrain vertex since last frame to write its motion. */
     private static final String MOVED = "0.01";
+    /** How far away, in blocks, the copy still runs; past it a frame's sway is a fraction of a pixel. */
+    private static final String COPIED_WITHIN = "64.0";
     /** A half float's largest value, which CameraMotion clamps off screen. */
     private static final String OFF_SCREEN = "65504.0";
     /** Interpolation and precision qualifiers, which GLSL takes before or after in and out. */
@@ -102,6 +105,8 @@ public final class ObjectMotionOutput {
             return null;
         } catch (IllegalArgumentException uncopied) {
             return uncopied.getMessage();
+        } catch (RuntimeException failure) {
+            return "its vertex stage can't be copied: " + failure;
         }
     }
 
@@ -141,14 +146,25 @@ public final class ObjectMotionOutput {
         int varying = varyingLocation(vertex, fragment);
         Copied copied = copied(vertex);
         String position = PreviousFrameCopy.POSITION;
+        // a stage in GL's clip range converts its depth after the jitter, so after this point too
+        boolean glDepth = copied.jittered()
+                && vertex.indexOf(ClipDepth.TO_VULKAN) > vertex.indexOf(WorldJitter.SHIFT);
         String motion = String.join("\n    ",
-                CURRENT_VARYING + " = " + CLIP_MOTION + " * gl_Position;",
-                PreviousFrameCopy.entry(copied.authored()) + "();",
-                "// a vertex the pack didn't move keeps the camera's motion",
-                "vec4 chimeraStill = " + CLIP_MOTION + " * " + position + ";",
-                CURRENT_VARYING + ".z = distance(chimeraStill.xy / chimeraStill.w, " + CURRENT_VARYING + ".xy / "
-                        + CURRENT_VARYING + ".w) > " + MOVED + " ? 1.0 : 0.0;",
-                PREVIOUS_VARYING + " = " + PREVIOUS_CLIP_MOTION + " * " + position + ";");
+                CURRENT_VARYING + " = gl_Position * " + CLIP_SCALE + ";",
+                // a vertex the pack didn't move keeps the camera's motion: its own position, last frame's camera
+                "vec4 chimeraLast = gl_Position;",
+                CURRENT_VARYING + ".z = 0.0;",
+                "if (gl_Position.w < " + COPIED_WITHIN + ") {",
+                "    " + PreviousFrameCopy.entry(copied.authored()) + "();",
+                "    vec4 chimeraStill = " + position + " * " + CLIP_SCALE + ";",
+                "    if (distance(chimeraStill.xy / chimeraStill.w, " + CURRENT_VARYING + ".xy / " + CURRENT_VARYING
+                        + ".w) > " + MOVED + ") {",
+                "        " + CURRENT_VARYING + ".z = 1.0;",
+                "        chimeraLast = " + position + ";",
+                "    }",
+                "}",
+                glDepth ? "chimeraLast.z = 0.5 * (chimeraLast.z + chimeraLast.w);" : "// in Vulkan's depth range",
+                PREVIOUS_VARYING + " = " + PREVIOUS_CLIP_MOTION + " * chimeraLast;");
         String moving = copied.jittered()
                 ? copied.source().replace(WorldJitter.SHIFT, motion + "\n    " + WorldJitter.SHIFT)
                 : copied.source() + "\nvoid main() {\n    " + copied.authored() + "();\n    " + motion + "\n}\n";

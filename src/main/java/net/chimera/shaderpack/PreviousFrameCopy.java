@@ -47,10 +47,11 @@ final class PreviousFrameCopy {
         return function + SUFFIX;
     }
 
-    /** Whether {@code vertex} reads frameTimeCounter anywhere but where it declares it. */
+    /** Whether {@code vertex} reads frameTimeCounter anywhere main reaches, but where it declares it. */
     static boolean animates(String vertex) {
         if (vertex == null || !GlslTokenRewriter.containsIdentifier(vertex, TIME)) return false;
-        GlslTree tree = GlslTree.parse(vertex);
+        GlslTree tree = GlslTree.parse(GlslTokenRewriter.removeUnreachableFunctions(vertex,
+                GlslResourceUsage.analyze(vertex)));
         Map<Integer, Kind> kinds = kinds(tree);
         boolean[] directive = tree.directiveTokens();
         for (int token = 0; token < tree.tokens().size(); token++) {
@@ -90,6 +91,8 @@ final class PreviousFrameCopy {
                 }
                 case GlslTree.Declaration declaration when kindOf(declaration, kinds) == Kind.OUTPUT ->
                         privateOutputs(tree, declaration);
+                case GlslTree.InterfaceBlock block when qualifiers(tree, block.qualifiers()).contains("out") ->
+                        throw new IllegalArgumentException("it writes an output block");
                 default -> null;
             };
             if (copy == null) continue;

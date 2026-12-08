@@ -55,7 +55,6 @@ final class PackFrameState {
     private final Matrix4f previousProjection = new Matrix4f();
     private final Matrix4f motionClip = new Matrix4f();
     private final Matrix4f previousMotionClip = new Matrix4f();
-    private final Matrix4f clipMotion = new Matrix4f();
     private final Matrix4f previousClipMotion = new Matrix4f();
     private final Matrix4d clipToPlayer = new Matrix4d();
     private final Matrix4d clipToPrevious = new Matrix4d();
@@ -952,8 +951,9 @@ final class PackFrameState {
 
     /**
      * What object motion's programs read: this frame's player space to clip now and to last frame's clip, which
-     * first steps back to last frame's player space by the camera's move; the same two from this frame's raster
-     * clip, for terrain; and last frame's frameTimeCounter. The clips are in render pixels (CameraMotion).
+     * first steps back to last frame's player space by the camera's move; half the render size, and the second from
+     * this frame's raster clip, for terrain; and last frame's frameTimeCounter. The clips are in render pixels
+     * (CameraMotion).
      */
     private void writeObjectMotion(int renderWidth, int renderHeight) {
         float halfWidth = renderWidth * 0.5F;
@@ -965,10 +965,9 @@ final class PackFrameState {
                         (float) (cameraOrigin.rawY - cameraOrigin.previousRawY),
                         (float) (cameraOrigin.rawZ - cameraOrigin.previousRawZ));
         // terrain starts from this frame's raster clip; back to player space in doubles, since its depth row is steep
-        clipMotion.scaling(halfWidth, halfHeight, 1.0F);
         clipToPlayer.set(mvp).invert();
         previousClipMotion.set(clipToPrevious.set(previousMotionClip).mul(clipToPlayer));
-        ObjectMotionUniforms.set(motionClip, previousMotionClip, clipMotion, previousClipMotion,
+        ObjectMotionUniforms.set(motionClip, previousMotionClip, halfWidth, halfHeight, previousClipMotion,
                 previousFrameTimeCounter);
     }
 

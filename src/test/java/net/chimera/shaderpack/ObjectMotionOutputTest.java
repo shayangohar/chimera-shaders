@@ -216,10 +216,16 @@ final class ObjectMotionOutputTest {
         assertTrue(ObjectMotionOutput.appliesToTerrain(UniformRegistry.Stage.TRANSLUCENT));
         assertFalse(ObjectMotionOutput.appliesToTerrain(UniformRegistry.Stage.ENTITY));
         boolean jitter = WorldJitter.enabled();
+        // through the pack's projection, a stage runs in GL's clip range and converts its depth after the jitter
+        String glRange = SWAYING.replace("uniform mat4 gbufferModelView;",
+                "uniform mat4 gbufferModelView;\nuniform mat4 gbufferProjection;")
+                .replace("gl_ProjectionMatrix * gbufferModelView", "gbufferProjection * gbufferModelView");
         try {
-            for (boolean jittered : new boolean[] {true, false}) {
+            for (int variant = 0; variant < 4; variant++) {
+                boolean jittered = variant < 2;
+                boolean gl = variant % 2 == 1;
                 WorldJitter.setEnabled(jittered);
-                PackPlan packPlan = pack(pack, TERRAIN, SWAYING, TERRAIN_FRAGMENT);
+                PackPlan packPlan = pack(pack, TERRAIN, gl ? glRange : SWAYING, TERRAIN_FRAGMENT);
                 PackProgramPlan plan = packPlan.program(TERRAIN);
                 PackPipelines.PreparedPipeline prepared = PackPipelines.prepare(plan, packPlan.advancedResources(),
                         UniformRegistry.Stage.GEOMETRY, plan.convertedVertex());
@@ -228,14 +234,17 @@ final class ObjectMotionOutputTest {
                         packPlan.advancedResources()).fields(UniformRegistry.DYNAMIC_TRANSFORMS_BINDING);
                 ObjectMotionOutput.Stages written = ObjectMotionOutput.addToTerrain(prepared.vertex(),
                         prepared.fragment(), view, plan.geometryOutputPlan().objectMotionLocation());
-                assertTrue(written.vertex().contains("    vec4 ChimeraClipJitter;\n    mat4 "
-                        + ObjectMotionOutput.CLIP_MOTION + ";\n    mat4 " + ObjectMotionOutput.PREVIOUS_CLIP_MOTION
+                assertTrue(written.vertex().contains("    vec4 ChimeraClipJitter;\n    vec4 "
+                        + ObjectMotionOutput.CLIP_SCALE + ";\n    mat4 " + ObjectMotionOutput.PREVIOUS_CLIP_MOTION
                         + ";\n    float " + ObjectMotionOutput.PREVIOUS_TIME + ";\n};"),
                         "the layout's field the stage left off, then the terrain's: " + written.vertex());
                 assertTrue(written.vertex().contains(ObjectMotionOutput.PREVIOUS_TIME + " * 2.0"), "the copy's wave");
-                int captured = written.vertex().indexOf("chimeraMotionClip = " + ObjectMotionOutput.CLIP_MOTION);
+                int captured = written.vertex().indexOf("chimeraMotionClip = gl_Position * "
+                        + ObjectMotionOutput.CLIP_SCALE);
                 assertTrue(captured > 0 && (!jittered || captured < written.vertex().indexOf(WorldJitter.SHIFT)),
                         "this frame's clip before the jitter");
+                assertEquals(jittered && gl, written.vertex().contains(
+                        "chimeraLast.z = 0.5 * (chimeraLast.z + chimeraLast.w);"), "last frame's in Vulkan's range");
                 assertTrue(written.fragment().contains("layout(location = 1) out uvec2 chimeraObjectMotion;"));
                 assertTrue(written.fragment().contains("if (chimeraMotionClip.z <= 0.0) chimeraObjectMotion"),
                         "what the pack didn't move keeps the camera's");

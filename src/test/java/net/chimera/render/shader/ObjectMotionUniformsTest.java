@@ -98,7 +98,9 @@ final class ObjectMotionUniformsTest {
 
     /** The fragment's divides from a terrain vertex's clip now and its copy's at last frame's time. */
     private static float[] terrainMotion(Vector4f clip, Vector4f copied) {
-        Vector4f current = matrix(ObjectMotionOutput.CLIP_MOTION).transform(new Vector4f(clip));
+        MappedBuffer scale = Uniforms.vec4f_uniformMap.get(ObjectMotionOutput.CLIP_SCALE).get();
+        Vector4f current = new Vector4f(clip).mul(scale.getFloat(0), scale.getFloat(4), scale.getFloat(8),
+                scale.getFloat(12));
         Vector4f previous = matrix(ObjectMotionOutput.PREVIOUS_CLIP_MOTION).transform(new Vector4f(copied));
         return new float[] {previous.x / previous.w - current.x / current.w,
                 previous.y / previous.w - current.y / current.w};

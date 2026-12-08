@@ -75,6 +75,8 @@ final class PreviousFrameCopyTest {
         assertFalse(PreviousFrameCopy.animates(STAGE.replace("float wave = frameTimeCounter * 2.0;",
                 "float wave = 1.0;")), "a declaration and a local of the same name");
         assertFalse(PreviousFrameCopy.animates("#version 460\nvoid main() {}\n"));
+        assertFalse(PreviousFrameCopy.animates(STAGE.replace("float wave = frameTimeCounter * 2.0;",
+                "float wave = 1.0;\nfloat unused() { return frameTimeCounter; }")), "main never reaches it");
     }
 
     @Test
@@ -89,6 +91,9 @@ final class PreviousFrameCopyTest {
         assertThrows(IllegalArgumentException.class, () -> PreviousFrameCopy.copy(buffered, "previousTime"));
         assertThrows(IllegalArgumentException.class, () -> PreviousFrameCopy.copy(STAGE.replace(
                 "const float SPEED = 3.0;", "struct Leaf { float bend; } leaf;"), "previousTime"));
+        assertThrows(IllegalArgumentException.class, () -> PreviousFrameCopy.copy(STAGE.replace(
+                "layout(location = 0) out vec3 normal;", "out Shading { vec3 normal; };"), "previousTime"),
+                "an output block's members would take the copy's writes");
     }
 
     @Test

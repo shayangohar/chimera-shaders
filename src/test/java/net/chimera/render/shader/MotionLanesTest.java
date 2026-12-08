@@ -8,7 +8,6 @@ import net.chimera.render.shader.ChimeraEntityBridge.Family;
 import net.chimera.render.vertex.ChimeraVertexFormats;
 import net.chimera.shaderpack.FamilyAdapterRegistry;
 import net.chimera.shaderpack.PackPipelines;
-import net.chimera.shaderpack.UniformRegistry.Stage;
 import net.chimera.shaderpack.WorldJitter;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -50,7 +49,10 @@ final class MotionLanesTest {
         install(true);
         assertSame(moving(EXTENDED_ENTITY), widened(Family.ENTITY, DefaultVertexFormat.NEW_ENTITY));
         assertSame(EXTENDED_GLYPH, widened(Family.HAND, DefaultVertexFormat.POSITION_COLOR_TEX_LIGHTMAP));
-        assertSame(moving(EXTENDED_BLOCK), widened(Family.BEACON_BEAM, DefaultVertexFormat.BLOCK));
+        assertSame(moving(EXTENDED_BLOCK), widened(Family.MOVING_BLOCK, DefaultVertexFormat.BLOCK));
+        assertSame(EXTENDED_BLOCK, widened(Family.BEACON_BEAM, DefaultVertexFormat.BLOCK), "its UV scrolls");
+        assertSame(EXTENDED_BLOCK, widened(Family.DAMAGED_BLOCK, DefaultVertexFormat.BLOCK), "no depth");
+        assertSame(EXTENDED_ENTITY, widened(Family.SPIDER_EYES, DefaultVertexFormat.NEW_ENTITY), "no depth");
         assertSame(EXTENDED_ENTITY, widened(Family.SHADOW_ENTITIES, DefaultVertexFormat.NEW_ENTITY));
         assertSame(EXTENDED_BLOCK, widened(Family.SHADOW_BLOCK, DefaultVertexFormat.BLOCK));
         assertSame(DefaultVertexFormat.PARTICLE, widened(Family.PARTICLE, DefaultVertexFormat.PARTICLE));
@@ -64,14 +66,15 @@ final class MotionLanesTest {
         boolean jitter = WorldJitter.enabled();
         try {
             WorldJitter.setEnabled(true);
-            assertSame(moving(EXTENDED_ENTITY), PackPipelines.drawnFormat(EXTENDED_ENTITY, Stage.ENTITY));
-            assertSame(EXTENDED_GLYPH, PackPipelines.drawnFormat(EXTENDED_GLYPH, Stage.HAND));
-            assertSame(EXTENDED_ENTITY, PackPipelines.drawnFormat(EXTENDED_ENTITY, Stage.SHADOW_ENTITY));
-            assertSame(DefaultVertexFormat.PARTICLE,
-                    PackPipelines.drawnFormat(DefaultVertexFormat.PARTICLE, Stage.PARTICLE), "weather's layout");
+            assertSame(moving(EXTENDED_ENTITY), drawn(EXTENDED_ENTITY, "gbuffers_entities"));
+            assertSame(EXTENDED_GLYPH, drawn(EXTENDED_GLYPH, "gbuffers_hand"));
+            assertSame(EXTENDED_ENTITY, drawn(EXTENDED_ENTITY, "shadow_entities"));
+            assertSame(EXTENDED_ENTITY, drawn(EXTENDED_ENTITY, "gbuffers_spidereyes"));
+            assertSame(DefaultVertexFormat.PARTICLE, drawn(DefaultVertexFormat.PARTICLE, "gbuffers_weather"),
+                    "weather's layout");
             assertSame(ChimeraVertexFormats.MOVING_PARTICLE, PackPipelines.particleFormat());
             WorldJitter.setEnabled(false);
-            assertSame(EXTENDED_ENTITY, PackPipelines.drawnFormat(EXTENDED_ENTITY, Stage.ENTITY));
+            assertSame(EXTENDED_ENTITY, drawn(EXTENDED_ENTITY, "gbuffers_entities"));
             assertSame(DefaultVertexFormat.PARTICLE, PackPipelines.particleFormat());
         } finally {
             WorldJitter.setEnabled(jitter);
@@ -90,7 +93,7 @@ final class MotionLanesTest {
                     VertexFormat written = widened(family, DefaultVertexFormat.NEW_ENTITY);
                     String program = PROGRAMS.get(family);
                     VertexFormat built = program == null ? DefaultVertexFormat.NEW_ENTITY
-                            : PackPipelines.drawnFormat(EXTENDED_ENTITY, FamilyAdapterRegistry.stageFor(program));
+                            : drawn(EXTENDED_ENTITY, program);
                     assertSame(built, written, family + (motion ? " for DLSS" : ""));
                 }
             }
@@ -139,6 +142,12 @@ final class MotionLanesTest {
 
     private static VertexFormat widened(Family family, VertexFormat host) {
         return ChimeraEntityBridge.widenedFormat(family, host);
+    }
+
+    /** The format {@code program}'s pipeline builds {@code layout} on. */
+    private static VertexFormat drawn(VertexFormat layout, String program) {
+        return PackPipelines.drawnFormat(layout, FamilyAdapterRegistry.stageFor(program),
+                FamilyAdapterRegistry.forProgram(program).family());
     }
 
     private static VertexFormat moving(VertexFormat family) {

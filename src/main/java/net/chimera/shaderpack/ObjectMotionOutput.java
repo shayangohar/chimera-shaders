@@ -56,12 +56,9 @@ public final class ObjectMotionOutput {
     /**
      * Why {@code plan}'s program can't write the output, or null when it can: it draws things with moves of their
      * own, runs vertex and fragment stages only, has an attachment free under {@code attachmentLimit}, and leaves
-     * the depth to the rasterizer. The crumbling overlay has no owner, and a beacon beam's scrolling UV never matches.
+     * the depth to the rasterizer.
      */
     public static String refusal(PackProgramPlan plan, int attachmentLimit) {
-        if (plan.name().equals("gbuffers_damagedblock") || plan.name().equals("gbuffers_beaconbeam")) {
-            return "nothing it draws moves on its own";
-        }
         if (!plan.betweenStages().present().isEmpty()) return "it runs stages between vertex and fragment";
         GeometryOutputPlan outputs = plan.geometryOutputPlan();
         if (outputs == null || !outputs.executable()) return "it has no output plan";

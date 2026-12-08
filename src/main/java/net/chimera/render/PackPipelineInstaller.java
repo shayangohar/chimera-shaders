@@ -9,6 +9,7 @@ import net.chimera.render.shader.ChimeraTerrainPipelines;
 import net.chimera.render.shader.HostLayoutLane;
 import net.chimera.render.vertex.ChimeraVertexFormats;
 import net.chimera.shaderpack.ConformanceReport;
+import net.chimera.shaderpack.FamilyAdapterPlan;
 import net.chimera.shaderpack.FamilyAdapterRegistry;
 import net.chimera.shaderpack.PackAdvancedResourcePlan;
 import net.chimera.shaderpack.PackPipelines;
@@ -461,7 +462,7 @@ final class PackPipelineInstaller {
         LOGGER.debug("[chimera] pack gbuffers_entities: ok (entity pipeline installed, "
                 + "stride={}, samplers={})",
                 PackPipelines.drawnFormat(ChimeraVertexFormats.EXTENDED_ENTITY,
-                        UniformRegistry.Stage.ENTITY).getVertexSize(),
+                        UniformRegistry.Stage.ENTITY, FamilyAdapterPlan.Family.ENTITY).getVertexSize(),
                 Arrays.toString(entity.samplerSlots()));
         if (TRACE_TRANSITIONS) {
             LOGGER.info("[chimera] pack gbuffers_entities converted vertex:\n{}",
@@ -537,7 +538,7 @@ final class PackPipelineInstaller {
         LOGGER.debug("[chimera] pack gbuffers_block: ok (block adapter installed, "
                 + "stride={}, samplers={})",
                 PackPipelines.drawnFormat(ChimeraVertexFormats.EXTENDED_ENTITY,
-                        UniformRegistry.Stage.ENTITY).getVertexSize(),
+                        UniformRegistry.Stage.BLOCK, FamilyAdapterPlan.Family.BLOCK).getVertexSize(),
                 Arrays.toString(block.samplerSlots()));
         pipelines.movingBlock = buildLayoutVariant(name, programPlan, DefaultVertexFormat.BLOCK, "moving_block");
     }
@@ -712,7 +713,7 @@ final class PackPipelineInstaller {
         }
         LOGGER.debug("[chimera] pack {}: {} layout variant installed (stride={})", name, layout,
                 PackPipelines.drawnFormat(ChimeraVertexFormats.extendedLayout(host),
-                        programPlan.familyAdapter().stage()).getVertexSize());
+                        programPlan.familyAdapter().stage(), programPlan.familyAdapter().family()).getVertexSize());
         return variant;
     }
 

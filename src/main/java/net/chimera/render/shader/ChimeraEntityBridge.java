@@ -466,9 +466,10 @@ public final class ChimeraEntityBridge {
      */
     static VertexFormat widenedFormat(Family family, VertexFormat format) {
         return switch (family) {
-            case ENTITY, ENTITY_TRANSLUCENT, SPIDER_EYES, BLOCK, BLOCK_TRANSLUCENT, MOVING_BLOCK, DAMAGED_BLOCK,
-                 BEACON_BEAM -> widened(format, lanes.motion());
-            case HAND, HAND_WATER, SHADOW_ENTITIES, SHADOW_BLOCK -> widened(format, false);
+            case ENTITY, ENTITY_TRANSLUCENT, BLOCK, BLOCK_TRANSLUCENT, MOVING_BLOCK -> widened(format, lanes.motion());
+            // as PackPipelines.writesMoves builds them
+            case SPIDER_EYES, DAMAGED_BLOCK, BEACON_BEAM, HAND, HAND_WATER, SHADOW_ENTITIES, SHADOW_BLOCK ->
+                    widened(format, false);
             default -> format;
         };
     }

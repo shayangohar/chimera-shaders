@@ -103,9 +103,6 @@ final class ObjectMotionOutputTest {
         assertEquals("it writes its own depth", ObjectMotionOutput.refusal(depth, 8));
         assertEquals("it takes every attachment",
                 ObjectMotionOutput.refusal(entities(pack, FRAGMENT).program(ENTITIES), 2));
-        String crumbling = "gbuffers_damagedblock";
-        assertEquals("nothing it draws moves on its own",
-                ObjectMotionOutput.refusal(pack(pack, crumbling, FRAGMENT).program(crumbling), 8));
     }
 
     /** Two vec4 varyings past 30 would pass NVIDIA's 32. */

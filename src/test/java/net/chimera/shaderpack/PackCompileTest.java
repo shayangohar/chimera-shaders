@@ -302,9 +302,10 @@ final class PackCompileTest {
 
         /** The layout a load for DLSS draws the program's main variant on; null where nothing moves. */
         private static VertexFormat movingLayout(PackProgramPlan program, UniformRegistry.Stage stage) {
-            return switch (program.familyAdapter().family()) {
+            FamilyAdapterPlan.Family family = program.familyAdapter().family();
+            if (!PackPipelines.writesMoves(stage, family)) return null;
+            return switch (family) {
                 case PARTICLE, PARTICLE_TRANSLUCENT -> ChimeraVertexFormats.MOVING_PARTICLE;
-                case BEACON_BEAM -> ChimeraVertexFormats.family(ChimeraVertexFormats.EXTENDED_BLOCK, true);
                 default -> stage == UniformRegistry.Stage.ENTITY || stage == UniformRegistry.Stage.BLOCK
                         ? ChimeraVertexFormats.family(ChimeraVertexFormats.EXTENDED_ENTITY, true) : null;
             };

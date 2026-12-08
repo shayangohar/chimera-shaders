@@ -446,7 +446,7 @@ public final class PackPipelines {
         if (!buildsGeometry(plan, stage, convertedVertex)) {
             return null;
         }
-        VertexFormat format = drawnFormat(family, stage);
+        VertexFormat format = drawnFormat(family, stage, plan.familyAdapter().family());
         try {
             UniformRegistry.ProgramInterface interfacePlan = plan.interfacePlan().effective(stage);
             int[] declaredSlots = interfacePlan.samplers().stream()
@@ -542,13 +542,21 @@ public final class PackPipelines {
         return refusal == null;
     }
 
+    /** The format a {@code stage} program of {@code family} draws {@code layout} on: with the move if it writes it. */
+    public static VertexFormat drawnFormat(VertexFormat layout, UniformRegistry.Stage stage,
+                                           FamilyAdapterPlan.Family family) {
+        return ChimeraVertexFormats.family(layout, drawsMotion() && writesMoves(stage, family));
+    }
+
     /**
-     * The format a {@code stage} program draws {@code family} on: with the move in the world, but not the shadow
-     * pass or the first-person hand, which moves with the camera and keeps DLSS's motion at zero (CameraMotion).
+     * Whether a load for DLSS draws a {@code stage} program of {@code family} with each vertex's move: a world draw,
+     * but not the first-person hand, which moves with the camera and keeps DLSS's motion at zero (CameraMotion).
+     * Crumbling and spider eyes write no depth, so no motion; a beacon beam's scrolling UV never matches.
      */
-    public static VertexFormat drawnFormat(VertexFormat family, UniformRegistry.Stage stage) {
-        return ChimeraVertexFormats.family(family, drawsMotion() && !stage.shadowPass()
-                && stage != UniformRegistry.Stage.HAND);
+    public static boolean writesMoves(UniformRegistry.Stage stage, FamilyAdapterPlan.Family family) {
+        return !stage.shadowPass() && stage != UniformRegistry.Stage.HAND
+                && family != FamilyAdapterPlan.Family.SPIDER_EYES && family != FamilyAdapterPlan.Family.DAMAGED_BLOCK
+                && family != FamilyAdapterPlan.Family.BEACON_BEAM;
     }
 
     /** Whether an executable plan has both converted stages, an interface, and a stage to build for. */

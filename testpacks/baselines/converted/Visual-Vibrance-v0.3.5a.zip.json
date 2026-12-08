@@ -117,8 +117,6 @@
   "gbuffers_skytextured [sky input variant SKY_POSITION_UV].vsh": "b1ddf35ab3df6b39 7c2460b1ea595591",
   "gbuffers_skytextured.fsh": "724b32849fd2c884 6d59f42a34a90851",
   "gbuffers_skytextured.vsh": "98dc086c5b5dec11 535efaebb558f68d",
-  "gbuffers_spidereyes [object motion].fsh": "275f185a8cbfc3c3 a47edc56c5ff1ac5",
-  "gbuffers_spidereyes [object motion].vsh": "962d9de9957ca3ab 6db17760e08b4fa9",
   "gbuffers_spidereyes.fsh": "89105a5726bfe495 a949909f2f0a17ac",
   "gbuffers_spidereyes.vsh": "5a978101a6b8309e dea88a394f380315",
   "gbuffers_terrain.fsh": "47db466027e07296 8678f3daef9d57c7",

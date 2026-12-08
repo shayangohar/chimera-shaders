@@ -2,6 +2,7 @@
 
 package net.chimera.mixin;
 
+import net.chimera.ChimeraMod;
 import net.chimera.gui.RenderScaleLock;
 import net.vulkanmod.config.gui.OptionBlock;
 import net.vulkanmod.config.option.Option;
@@ -19,8 +20,12 @@ public abstract class ChimeraVulkanOptionsMixin {
     private static void chimera$lockRenderScale(CallbackInfoReturnable<OptionBlock[]> result) {
         for (OptionBlock block : result.getReturnValue()) {
             for (Option<?> option : block.options()) {
-                if (option.key().filter(OptionKeys.RENDER_SCALE::equals).isPresent()) RenderScaleLock.apply(option);
+                if (option.key().filter(OptionKeys.RENDER_SCALE::equals).isPresent()) {
+                    RenderScaleLock.apply(option);
+                    return;
+                }
             }
         }
+        ChimeraMod.LOGGER.warn("[chimera] VulkanMod's render scale option is gone, so it stays open under a pack");
     }
 }

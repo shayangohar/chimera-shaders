@@ -67,6 +67,9 @@ final class ObjectMotionOutputTest {
         ObjectMotionOutput.Stages written = ObjectMotionOutput.add(prepared.vertex(), prepared.fragment(), MOVING,
                 location);
         assertTrue(written.vertex().contains("layout(location = 9) in vec3 ChimeraMotionDelta;"), written.vertex());
+        String fields = "    mat4 TextureMat;\n    mat4 " + ObjectMotionOutput.CLIP + ";\n    mat4 "
+                + ObjectMotionOutput.PREVIOUS_CLIP + ";\n};";
+        assertTrue(written.vertex().contains(fields), "the host block's fields, in FIELDS order");
         assertTrue(written.fragment().contains("layout(location = 2) out uvec2 chimeraObjectMotion;"),
                 written.fragment());
         compile(written.vertex(), Shaderc.shaderc_glsl_vertex_shader);
@@ -100,6 +103,33 @@ final class ObjectMotionOutputTest {
         assertEquals("it writes its own depth", ObjectMotionOutput.refusal(depth, 8));
         assertEquals("it takes every attachment",
                 ObjectMotionOutput.refusal(entities(pack, FRAGMENT).program(ENTITIES), 2));
+        String crumbling = "gbuffers_damagedblock";
+        assertEquals("nothing it draws moves on its own",
+                ObjectMotionOutput.refusal(pack(pack, crumbling, FRAGMENT).program(crumbling), 8));
+    }
+
+    /** Two vec4 varyings past 30 would pass NVIDIA's 32. */
+    @Test
+    void aStageWithNoVaryingsToSpareIsRefused() {
+        String vertex = "#version 460\nlayout(binding = 0) uniform DynamicTransforms {\n    mat4 TextureMat;\n};\n"
+                + "layout(location = 0) in vec3 Position;\nlayout(location = 30) out vec4 last;\nvoid main() {}\n";
+        assertThrows(IllegalArgumentException.class, () -> ObjectMotionOutput.add(vertex,
+                "#version 460\nvoid main() {}\n", MOVING, 1));
+    }
+
+    /** The host fills them after the block's own fields, where the shader declares them. */
+    @Test
+    void theFieldsFollowTheHostTransformBlock() {
+        PackDescriptorLayout.UniformBlock transforms = new PackDescriptorLayout.UniformBlock(
+                UniformRegistry.DYNAMIC_TRANSFORMS_BINDING, 1, 0,
+                List.of(new PackDescriptorLayout.Field("mat4", "TextureMat")));
+        PackDescriptorLayout.UniformBlock projection = new PackDescriptorLayout.UniformBlock(
+                UniformRegistry.PROJECTION_BINDING, 1, 0, List.of(new PackDescriptorLayout.Field("mat4", "ProjMat")));
+        PackDescriptorLayout extended = new PackDescriptorLayout(List.of(transforms, projection), List.of(), null)
+                .withFieldsAfter(UniformRegistry.DYNAMIC_TRANSFORMS_BINDING, ObjectMotionOutput.FIELDS);
+        assertEquals(List.of("TextureMat", ObjectMotionOutput.CLIP, ObjectMotionOutput.PREVIOUS_CLIP),
+                extended.uniformBlocks().get(0).fields().stream().map(PackDescriptorLayout.Field::name).toList());
+        assertEquals(projection, extended.uniformBlocks().get(1));
     }
 
     @Test

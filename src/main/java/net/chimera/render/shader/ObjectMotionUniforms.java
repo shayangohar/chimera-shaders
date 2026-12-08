@@ -11,7 +11,6 @@ import org.joml.Matrix4f;
 public final class ObjectMotionUniforms {
     private static final MappedBuffer CLIP = new MappedBuffer(64);
     private static final MappedBuffer PREVIOUS_CLIP = new MappedBuffer(64);
-    private static final MappedBuffer CAMERA_MOVE = new MappedBuffer(16);
 
     private ObjectMotionUniforms() {}
 
@@ -19,18 +18,15 @@ public final class ObjectMotionUniforms {
     public static void register() {
         Uniforms.mat4f_uniformMap.put(ObjectMotionOutput.CLIP, () -> CLIP);
         Uniforms.mat4f_uniformMap.put(ObjectMotionOutput.PREVIOUS_CLIP, () -> PREVIOUS_CLIP);
-        Uniforms.vec4f_uniformMap.put(ObjectMotionOutput.CAMERA_MOVE, () -> CAMERA_MOVE);
     }
 
-    /** Player space to clip, now and last frame, each scaled so its divide gives render pixels; the camera's move. */
-    static void set(Matrix4f clip, Matrix4f previousClip, double moveX, double moveY, double moveZ) {
+    /** This frame's player space to clip now and last frame, each scaled so its divide gives render pixels. */
+    static void set(Matrix4f clip, Matrix4f previousClip) {
         put(CLIP, clip);
         put(PREVIOUS_CLIP, previousClip);
-        CAMERA_MOVE.putFloat(0, (float) moveX);
-        CAMERA_MOVE.putFloat(4, (float) moveY);
-        CAMERA_MOVE.putFloat(8, (float) moveZ);
     }
 
+    /** Column-major, as std140 lays out a mat4. */
     private static void put(MappedBuffer target, Matrix4f matrix) {
         for (int component = 0; component < 16; component++) {
             target.putFloat(component * 4, matrix.get(component / 4, component % 4));

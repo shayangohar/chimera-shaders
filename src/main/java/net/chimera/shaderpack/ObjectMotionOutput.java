@@ -18,15 +18,15 @@ import java.util.regex.Pattern;
 public final class ObjectMotionOutput {
     /** The fragment output, an R32G32_UINT attachment after the program's own. */
     static final String OUTPUT = "chimeraObjectMotion";
-    // host fields VulkanMod fills by name: player space to clip, scaled to render pixels, now and last frame, and
-    // the camera's move since
+    // host fields VulkanMod fills by name: this frame's player space to clip, and to last frame's clip, each scaled
+    // so its divide gives render pixels
     public static final String CLIP = "ChimeraMotionClip";
     public static final String PREVIOUS_CLIP = "ChimeraPreviousMotionClip";
-    public static final String CAMERA_MOVE = "ChimeraCameraMove";
     /** What the program's DynamicTransforms block gains. */
     public static final List<PackDescriptorLayout.Field> FIELDS = List.of(
-            new PackDescriptorLayout.Field("mat4", CLIP), new PackDescriptorLayout.Field("mat4", PREVIOUS_CLIP),
-            new PackDescriptorLayout.Field("vec4", CAMERA_MOVE));
+            new PackDescriptorLayout.Field("mat4", CLIP), new PackDescriptorLayout.Field("mat4", PREVIOUS_CLIP));
+    /** The vec4 varyings an NVIDIA stage passes, 128 components; DLSS runs on nothing else. */
+    private static final int VARYING_LOCATIONS = 32;
     private static final String CURRENT_VARYING = "chimeraMotionClip";
     private static final String PREVIOUS_VARYING = "chimeraPreviousMotionClip";
     private static final String MOVE_INPUT = "ChimeraMotionDelta";
@@ -46,10 +46,7 @@ public final class ObjectMotionOutput {
     /** A program's stages with the output added. */
     public record Stages(String vertex, String fragment) {}
 
-    /**
-     * Whether a {@code stage} program drawn on {@code drawn} could write the output: a world thing, particles and
-     * beacon beams among them, with moves.
-     */
+    /** Whether a {@code stage} program drawn on {@code drawn} could write the output: a world thing with moves. */
     public static boolean applies(UniformRegistry.Stage stage, VertexFormat drawn) {
         return (stage == UniformRegistry.Stage.ENTITY || stage == UniformRegistry.Stage.BLOCK
                 || stage == UniformRegistry.Stage.PARTICLE)
@@ -57,10 +54,14 @@ public final class ObjectMotionOutput {
     }
 
     /**
-     * Why {@code plan}'s program can't write the output, or null when it can: it runs vertex and fragment stages
-     * only, has an attachment free under {@code attachmentLimit}, and leaves the depth to the rasterizer.
+     * Why {@code plan}'s program can't write the output, or null when it can: it draws things with moves of their
+     * own, runs vertex and fragment stages only, has an attachment free under {@code attachmentLimit}, and leaves
+     * the depth to the rasterizer. The crumbling overlay has no owner, and a beacon beam's scrolling UV never matches.
      */
     public static String refusal(PackProgramPlan plan, int attachmentLimit) {
+        if (plan.name().equals("gbuffers_damagedblock") || plan.name().equals("gbuffers_beaconbeam")) {
+            return "nothing it draws moves on its own";
+        }
         if (!plan.betweenStages().present().isEmpty()) return "it runs stages between vertex and fragment";
         GeometryOutputPlan outputs = plan.geometryOutputPlan();
         if (outputs == null || !outputs.executable()) return "it has no output plan";
@@ -74,7 +75,7 @@ public final class ObjectMotionOutput {
     /**
      * Bound stages of a program drawn on {@code drawn} that also write the output at {@code location}.
      *
-     * @throws IllegalArgumentException when the stages aren't the entity bridge's
+     * @throws IllegalArgumentException when the stages aren't the entity bridge's, or have no varyings to spare
      */
     public static Stages add(String vertex, String fragment, VertexFormat drawn, int location) {
         int move = drawn.getElements().indexOf(ChimeraVertexFormats.MOTION_DELTA);
@@ -84,15 +85,15 @@ public final class ObjectMotionOutput {
             throw new IllegalArgumentException("not an entity bridge vertex stage");
         }
         int varying = Math.max(freeLocation(vertex, "out"), freeLocation(fragment, "in"));
+        if (varying + 2 > VARYING_LOCATIONS) throw new IllegalArgumentException("no varying locations to spare");
         String declared = vertex.substring(0, transformsEnd)
-                + "    mat4 " + CLIP + ";\n    mat4 " + PREVIOUS_CLIP + ";\n    vec4 " + CAMERA_MOVE + ";\n"
-                + vertex.substring(transformsEnd);
+                + "    mat4 " + CLIP + ";\n    mat4 " + PREVIOUS_CLIP + ";\n" + vertex.substring(transformsEnd);
         declared = LegacyGlslConverter.insertAfterFirstLine(declared,
                 "layout(location = " + move + ") in vec3 " + MOVE_INPUT + ";\n"
                         + "layout(location = " + varying + ") out vec4 " + CURRENT_VARYING + ";\n"
                         + "layout(location = " + (varying + 1) + ") out vec4 " + PREVIOUS_VARYING + ";\n");
         declared = LegacyGlslConverter.injectMainPrologue(declared, PREVIOUS_VARYING + " = " + PREVIOUS_CLIP
-                + " * vec4(Position + " + MOVE_INPUT + " + " + CAMERA_MOVE + ".xyz, 1.0);");
+                + " * vec4(Position + " + MOVE_INPUT + ", 1.0);");
         declared = LegacyGlslConverter.injectMainPrologue(declared,
                 CURRENT_VARYING + " = " + CLIP + " * vec4(Position, 1.0);");
 
@@ -126,13 +127,12 @@ public final class ObjectMotionOutput {
         return free;
     }
 
-    /** The locations a variable of {@code type} and {@code array} suffix takes. */
+    /** The locations a variable takes: one per matrix column. A miss overlaps, which glslang rejects. */
     private static int slots(String type, String array) {
-        int columns = type.matches("d?mat[234].*") ? type.charAt(type.indexOf("mat") + 3) - '0' : 1;
-        int perColumn = type.matches("dvec[34]|dmat.*") ? 2 : 1;
-        if (array == null) return columns * perColumn;
+        int columns = type.matches("mat[234].*") ? type.charAt(3) - '0' : 1;
+        if (array == null) return columns;
         String size = array.substring(1, array.length() - 1).trim();
         if (!size.matches("\\d+")) throw new IllegalArgumentException("array size isn't a literal: " + array);
-        return columns * perColumn * Integer.parseInt(size);
+        return columns * Integer.parseInt(size);
     }
 }

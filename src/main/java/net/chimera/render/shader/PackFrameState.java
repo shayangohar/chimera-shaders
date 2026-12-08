@@ -942,14 +942,25 @@ final class PackFrameState {
                 - Math.floor(cameraOrigin.previousRawZ));
     }
 
-    /** What object motion's programs read: player space to clip now and last frame, in render pixels (CameraMotion). */
+    /**
+     * What object motion's programs read: this frame's player space to clip now and to last frame's clip, which
+     * first steps back to last frame's player space by the camera's move. Both are in render pixels (CameraMotion).
+     */
     private void writeObjectMotion(int renderWidth, int renderHeight) {
         float halfWidth = renderWidth * 0.5F;
         float halfHeight = renderHeight * 0.5F;
         motionClip.scaling(halfWidth, halfHeight, 1.0F).mul(projection).mul(modelView);
-        previousMotionClip.scaling(halfWidth, halfHeight, 1.0F).mul(previousProjection).mul(previousModelView);
-        ObjectMotionUniforms.set(motionClip, previousMotionClip, cameraOrigin.rawX - cameraOrigin.previousRawX,
-                cameraOrigin.rawY - cameraOrigin.previousRawY, cameraOrigin.rawZ - cameraOrigin.previousRawZ);
+        // subtracted in doubles, so the step stays exact far from the origin
+        previousMotionClip.scaling(halfWidth, halfHeight, 1.0F).mul(previousProjection).mul(previousModelView)
+                .translate((float) (cameraOrigin.rawX - cameraOrigin.previousRawX),
+                        (float) (cameraOrigin.rawY - cameraOrigin.previousRawY),
+                        (float) (cameraOrigin.rawZ - cameraOrigin.previousRawZ));
+        ObjectMotionUniforms.set(motionClip, previousMotionClip);
+    }
+
+    /** {@link #writeObjectMotion} at a render size, for tests; ObjectMotionUniforms holds the result. */
+    void writeObjectMotionForTest(int renderWidth, int renderHeight) {
+        writeObjectMotion(renderWidth, renderHeight);
     }
 
     private void advanceCamera(double x, double y, double z, boolean reseedHistory) {

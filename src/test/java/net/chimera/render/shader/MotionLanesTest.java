@@ -66,9 +66,11 @@ final class MotionLanesTest {
             assertSame(EXTENDED_GLYPH, PackPipelines.drawnFormat(EXTENDED_GLYPH, Stage.HAND));
             assertSame(EXTENDED_ENTITY, PackPipelines.drawnFormat(EXTENDED_ENTITY, Stage.SHADOW_ENTITY));
             assertSame(DefaultVertexFormat.PARTICLE,
-                    PackPipelines.drawnFormat(DefaultVertexFormat.PARTICLE, Stage.PARTICLE));
+                    PackPipelines.drawnFormat(DefaultVertexFormat.PARTICLE, Stage.PARTICLE), "weather's layout");
+            assertSame(ChimeraVertexFormats.MOVING_PARTICLE, PackPipelines.particleFormat());
             WorldJitter.setEnabled(false);
             assertSame(EXTENDED_ENTITY, PackPipelines.drawnFormat(EXTENDED_ENTITY, Stage.ENTITY));
+            assertSame(DefaultVertexFormat.PARTICLE, PackPipelines.particleFormat());
         } finally {
             WorldJitter.setEnabled(jitter);
         }

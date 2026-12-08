@@ -10,10 +10,10 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * DLSS's motion for things that move by themselves, written by a world entity or block-entity program as one more
- * output. Its vertex stage passes this frame's and last frame's clip positions, the latter from the vertex's move
- * (ChimeraVertexFormats.family) and the camera's; its fragment stage writes their difference in render pixels with
- * its depth, the tag CameraMotion keeps it by.
+ * DLSS's motion for things that move by themselves, written by a world entity, block-entity or particle program as
+ * one more output. Its vertex stage passes this frame's and last frame's clip positions, the latter from the
+ * vertex's move (ChimeraVertexFormats) and the camera's; its fragment stage writes their difference in render pixels
+ * with its depth, the tag CameraMotion keeps it by.
  */
 public final class ObjectMotionOutput {
     /** The fragment output, an R32G32_UINT attachment after the program's own. */
@@ -46,9 +46,13 @@ public final class ObjectMotionOutput {
     /** A program's stages with the output added. */
     public record Stages(String vertex, String fragment) {}
 
-    /** Whether a {@code stage} program drawn on {@code drawn} could write the output: a world thing with moves. */
+    /**
+     * Whether a {@code stage} program drawn on {@code drawn} could write the output: a world thing, particles and
+     * beacon beams among them, with moves.
+     */
     public static boolean applies(UniformRegistry.Stage stage, VertexFormat drawn) {
-        return (stage == UniformRegistry.Stage.ENTITY || stage == UniformRegistry.Stage.BLOCK)
+        return (stage == UniformRegistry.Stage.ENTITY || stage == UniformRegistry.Stage.BLOCK
+                || stage == UniformRegistry.Stage.PARTICLE)
                 && drawn.getElements().contains(ChimeraVertexFormats.MOTION_DELTA);
     }
 

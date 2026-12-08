@@ -646,14 +646,14 @@ final class PackPipelineInstaller {
         }
         LOGGER.debug("[chimera] pack gbuffers_particles: ok (particle adapter installed, "
                 + "stride={}, samplers={})",
-                DefaultVertexFormat.PARTICLE.getVertexSize(),
+                PackPipelines.particleFormat().getVertexSize(),
                 Arrays.toString(particle.samplerSlots()));
     }
 
     /** gbuffers_particles_translucent on the host particle format. */
     void installTranslucentParticles(String name, PackProgramPlan programPlan) {
         PackPipelines.PackParticle particle = PackPipelines.buildParticleFamily(programPlan,
-                advancedResources(), storage);
+                PackPipelines.particleFormat(), advancedResources(), storage);
         if (particle == null) {
             markFamilyPipelineFallback(name, "PARTICLE_PIPELINE_BUILD_FAILED");
             return;
@@ -724,7 +724,8 @@ final class PackPipelineInstaller {
         PackAdvancedResourcePlan advanced = advancedResources();
         for (HostLayoutLane lane : HostLayoutLane.forProgram(name)) {
             PackPipelines.PackParticle built = switch (lane) {
-                case WEATHER -> PackPipelines.buildParticleFamily(programPlan, advanced, storage);
+                case WEATHER -> PackPipelines.buildParticleFamily(programPlan, DefaultVertexFormat.PARTICLE, advanced,
+                        storage);
                 case HAND_GLINT -> PackPipelines.buildHandGlint(programPlan, advanced, storage);
                 default -> PackPipelines.buildHostLayout(programPlan, advanced, storage);
             };

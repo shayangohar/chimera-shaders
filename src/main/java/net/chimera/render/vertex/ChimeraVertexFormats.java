@@ -139,6 +139,8 @@ public final class ChimeraVertexFormats {
     /** Each family layout with its move appended, for a pack loaded for DLSS; by identity, as formats compare. */
     private static final Map<VertexFormat, VertexFormat> WITH_MOTION = withMotion();
     private static final Map<VertexFormat, VertexFormat> WITHOUT_MOTION = invert(WITH_MOTION);
+    /** Vanilla's particle sheets with each vertex's move, for a pack loaded for DLSS; weather keeps the host's. */
+    public static final VertexFormat MOVING_PARTICLE = appendMotion(DefaultVertexFormat.PARTICLE);
 
     /** The order is fixed because each hand variant is named by its position, as pack_gbuffers_hand_N. */
     public static Map<VertexFormat, VertexFormat> handFormats() {
@@ -173,7 +175,7 @@ public final class ChimeraVertexFormats {
     /** No host program reads these layouts. */
     public static boolean isFamilyFormat(VertexFormat format) {
         VertexFormat family = withoutMotion(format);
-        return family == EXTENDED_BLOCK || HAND_FORMATS.containsValue(family);
+        return family == EXTENDED_BLOCK || format == MOVING_PARTICLE || HAND_FORMATS.containsValue(family);
     }
 
     /** Every family layout, without the move. */

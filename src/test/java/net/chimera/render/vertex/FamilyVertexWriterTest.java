@@ -380,6 +380,32 @@ final class FamilyVertexWriterTest {
         }
     }
 
+    /** A particle's vertex is the host's 28 bytes, as the host wrote them, then its move. */
+    @Test
+    void aParticleCarriesOnlyItsMove() {
+        VertexFormat format = ChimeraVertexFormats.MOVING_PARTICLE;
+        assertEquals(DefaultVertexFormat.PARTICLE.getVertexSize() + 8, format.getVertexSize());
+        ObjectMotionHistory history = new ObjectMotionHistory();
+        Object particle = new Object();
+        float[][] corners = SQUARE;
+        for (int frame = 0; frame < 2; frame++) {
+            history.beginFrame(Vec3.ZERO);
+            try (FamilyBuilderHarness harness = new FamilyBuilderHarness(format, Mode.QUADS, history)) {
+                harness.owner = particle;
+                polygon(harness, corners, null);
+                harness.build();
+                for (int vertex = 0; vertex < 4; vertex++) {
+                    assertEquals(corners[vertex][0], harness.floatAt(vertex, 0), "x of vertex " + vertex);
+                    assertEquals(corners[vertex][3], harness.floatAt(vertex, 12), "u of vertex " + vertex);
+                    byte[] bytes = harness.bytes(vertex, DefaultVertexFormat.PARTICLE.getVertexSize(), 6);
+                    float dy = Float.float16ToFloat((short) ((bytes[2] & 0xFF) | (bytes[3] << 8)));
+                    assertEquals(frame == 0 ? 0 : -0.5F, dy, "the move of vertex " + vertex);
+                }
+            }
+            corners = shifted(SQUARE, 0, 0.5F, 0);
+        }
+    }
+
     @Test
     void aLayoutWithoutTheMoveFollowsNoOwner() {
         ObjectMotionHistory history = new ObjectMotionHistory();

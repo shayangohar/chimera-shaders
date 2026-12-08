@@ -2,6 +2,7 @@
 
 package net.chimera.shaderpack;
 
+import com.mojang.blaze3d.vertex.DefaultVertexFormat;
 import com.mojang.blaze3d.vertex.VertexFormat;
 import net.chimera.render.shader.GlslCompiler;
 import net.chimera.render.vertex.ChimeraVertexFormats;
@@ -28,6 +29,7 @@ final class ObjectMotionOutputTest {
     private static final VertexFormat MOVING = ChimeraVertexFormats.family(ChimeraVertexFormats.EXTENDED_ENTITY,
             true);
     private static final String ENTITIES = "gbuffers_entities";
+    private static final String PARTICLES = "gbuffers_particles";
     private static final String VERTEX = """
             #version 120
             varying vec2 texcoord;
@@ -122,19 +124,41 @@ final class ObjectMotionOutputTest {
         assertEquals(List.of(0), withMotion.targetSlots(), "the pack's targets are unchanged");
     }
 
+    /** Particles take it on vanilla's sheets' layout with the move after the host's four inputs; weather doesn't. */
+    @Test
+    void aParticleProgramTakesItOnTheMovingLayout(@TempDir Path pack) throws IOException {
+        VertexFormat moving = ChimeraVertexFormats.MOVING_PARTICLE;
+        assertTrue(ObjectMotionOutput.applies(UniformRegistry.Stage.PARTICLE, moving));
+        assertFalse(ObjectMotionOutput.applies(UniformRegistry.Stage.PARTICLE, DefaultVertexFormat.PARTICLE));
+        PackPlan packPlan = pack(pack, PARTICLES, FRAGMENT);
+        PackProgramPlan plan = packPlan.program(PARTICLES);
+        assertNull(ObjectMotionOutput.refusal(plan, 8));
+        PackPipelines.PreparedPipeline prepared = PackPipelines.prepare(plan, packPlan.advancedResources(),
+                UniformRegistry.Stage.PARTICLE, PackPipelines.familyVertex(plan));
+        ObjectMotionOutput.Stages written = ObjectMotionOutput.add(prepared.vertex(), prepared.fragment(), moving,
+                plan.geometryOutputPlan().objectMotionLocation());
+        assertTrue(written.vertex().contains("layout(location = 4) in vec3 ChimeraMotionDelta;"), written.vertex());
+        compile(written.vertex(), Shaderc.shaderc_glsl_vertex_shader);
+        compile(written.fragment(), Shaderc.shaderc_glsl_fragment_shader);
+    }
+
     @Test
     void aStageWithoutTheBridgeIsRefused() {
         assertThrows(IllegalArgumentException.class, () -> ObjectMotionOutput.add(
                 "#version 460\nvoid main() {}\n", "#version 460\nvoid main() {}\n", MOVING, 1));
     }
 
-    /** A pack of {@link #VERTEX} and {@code fragment} as gbuffers_entities. */
     private static PackPlan entities(Path pack, String fragment) throws IOException {
+        return pack(pack, ENTITIES, fragment);
+    }
+
+    /** A pack of {@link #VERTEX} and {@code fragment} as {@code name}. */
+    private static PackPlan pack(Path pack, String name, String fragment) throws IOException {
         Path shaders = Files.createDirectories(pack.resolve("shaders"));
-        Files.writeString(shaders.resolve(ENTITIES + ".vsh"), VERTEX);
-        Files.writeString(shaders.resolve(ENTITIES + ".fsh"), fragment);
+        Files.writeString(shaders.resolve(name + ".vsh"), VERTEX);
+        Files.writeString(shaders.resolve(name + ".fsh"), fragment);
         PackPlan plan = PackProbe.analyze(pack).plan();
-        PackProgramPlan program = plan.program(ENTITIES);
+        PackProgramPlan program = plan.program(name);
         assertTrue(program != null && program.executable(),
                 program == null ? "missing" : program.deviations().toString());
         return plan;

@@ -18,10 +18,11 @@ public final class FamilyVertexWriter {
     private static final List<String> REQUIRED_ELEMENTS =
             List.of("Position", "UV0", "EntityIds", "MidTexCoord", "Tangent");
     private static final int DEFAULT_APPENDED_NORMAL = ChimeraEntityVertexData.pack(0.0f, 1.0f, 0.0f, 0.0f);
-    private static final List<Layout> LAYOUTS = ChimeraVertexFormats.families().stream()
-            .flatMap(family -> Stream.of(family, ChimeraVertexFormats.family(family, true)))
-            .filter(format -> format.getElementAttributeNames().containsAll(REQUIRED_ELEMENTS))
-            .map(Layout::new).toList();
+    // particles carry only the move, with no material inputs
+    private static final List<Layout> LAYOUTS = Stream.concat(ChimeraVertexFormats.families().stream()
+                    .flatMap(family -> Stream.of(family, ChimeraVertexFormats.family(family, true)))
+                    .filter(format -> format.getElementAttributeNames().containsAll(REQUIRED_ELEMENTS)),
+            Stream.of(ChimeraVertexFormats.MOVING_PARTICLE)).map(Layout::new).toList();
 
     /** A family format's offsets, found once per format. */
     private static final class Layout {
@@ -30,6 +31,7 @@ public final class FamilyVertexWriter {
         final int uv;
         /** -1 on a particle layout. */
         final int normal;
+        /** -1, as are midTexCoord and tangent, on the moving particle layout. */
         final int entityIds;
         final int midTexCoord;
         final int tangent;
@@ -52,7 +54,7 @@ public final class FamilyVertexWriter {
             this.levelFaceNormal = ChimeraVertexFormats.takesFaceNormal(format, true);
             this.ownElements = mask(format, "EntityIds") | mask(format, "MidTexCoord") | mask(format, "Tangent")
                     | (appendsNormal ? mask(format, "Normal") : 0)
-                    | (motionDelta >= 0 ? mask(format, "MotionDelta") : 0);
+                    | mask(format, "MotionDelta");
         }
     }
 
@@ -127,13 +129,15 @@ public final class FamilyVertexWriter {
      * never joins a complete polygon. {@code owner} is the entity or block entity drawing, or null.
      */
     public void startVertex(long base, long vertex, int entityId, int blockEntityId, int itemId, Object owner) {
-        long ids = vertex + entityIds;
-        MemoryUtil.memPutShort(ids, (short) entityId);
-        MemoryUtil.memPutShort(ids + 2, (short) blockEntityId);
-        MemoryUtil.memPutShort(ids + 4, (short) itemId);
-        MemoryUtil.memPutShort(ids + 6, (short) 0);
-        MemoryUtil.memPutLong(vertex + midTexCoord, 0L);
-        MemoryUtil.memPutInt(vertex + tangent, ChimeraEntityVertexData.FLAT_TANGENT);
+        if (entityIds >= 0) {
+            long ids = vertex + entityIds;
+            MemoryUtil.memPutShort(ids, (short) entityId);
+            MemoryUtil.memPutShort(ids + 2, (short) blockEntityId);
+            MemoryUtil.memPutShort(ids + 4, (short) itemId);
+            MemoryUtil.memPutShort(ids + 6, (short) 0);
+            MemoryUtil.memPutLong(vertex + midTexCoord, 0L);
+            MemoryUtil.memPutInt(vertex + tangent, ChimeraEntityVertexData.FLAT_TANGENT);
+        }
         if (appendsNormal) MemoryUtil.memPutInt(vertex + normal, DEFAULT_APPENDED_NORMAL);
         if (motionDelta >= 0) MemoryUtil.memPutLong(vertex + motionDelta, 0L);
         if (polygonSize == 0) return;
@@ -165,6 +169,7 @@ public final class FamilyVertexWriter {
             midV += v[corner];
             if (motionDelta >= 0) putMove(at, corner);
         }
+        if (midTexCoord < 0) return;
         midU /= polygonSize;
         midV /= polygonSize;
         boolean replacesNormal = normal >= 0 && renderingLevel && levelFaceNormal;
@@ -229,7 +234,8 @@ public final class FamilyVertexWriter {
     }
 
     private static int mask(VertexFormat format, String name) {
-        return element(format, name).mask();
+        VertexFormatElement element = element(format, name);
+        return element == null ? 0 : element.mask();
     }
 
     private static VertexFormatElement element(VertexFormat format, String name) {

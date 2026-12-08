@@ -205,8 +205,7 @@ final class PackCompileTest {
             boolean betweenCompiles = prepared.between().present().stream()
                     .map(between -> checkBetween(program.name(), between)).toList().stream().allMatch(ok -> ok);
             boolean variantsCompile = compileInputVariants(program, stage)
-                    & compileObjectMotion(program, stage, "object motion", prepared,
-                            ChimeraVertexFormats.EXTENDED_ENTITY);
+                    & compileObjectMotion(program, stage, "object motion", prepared, movingLayout(program, stage));
             // -Pchimera.packCompile.dumpProgram=<name> writes that program's prepared stages for review
             if (program.name().equals(System.getProperty("chimera.packCompile.dumpProgram"))) {
                 dump(pack, program.name() + ".vsh", prepared.vertex());
@@ -297,18 +296,27 @@ final class PackCompileTest {
                     ? null : check(variantKey(program, layout, ".fsh"), prepared.fragment(), false);
             if (fragmentError != null) failures.add(program.name() + " " + label + " fragment: " + fragmentError);
             boolean motion = compileObjectMotion(program, stage, layout + " object motion", prepared,
-                    ChimeraVertexFormats.extendedLayout(host));
+                    ChimeraVertexFormats.family(ChimeraVertexFormats.extendedLayout(host), true));
             return error == null && fragmentError == null && motion;
+        }
+
+        /** The layout a load for DLSS draws the program's main variant on; null where nothing moves. */
+        private static VertexFormat movingLayout(PackProgramPlan program, UniformRegistry.Stage stage) {
+            return switch (program.familyAdapter().family()) {
+                case PARTICLE, PARTICLE_TRANSLUCENT -> ChimeraVertexFormats.MOVING_PARTICLE;
+                case BEACON_BEAM -> ChimeraVertexFormats.family(ChimeraVertexFormats.EXTENDED_BLOCK, true);
+                default -> stage == UniformRegistry.Stage.ENTITY || stage == UniformRegistry.Stage.BLOCK
+                        ? ChimeraVertexFormats.family(ChimeraVertexFormats.EXTENDED_ENTITY, true) : null;
+            };
         }
 
         /**
          * The stages with DLSS's object motion output, as a load for DLSS builds a program that takes it on
-         * {@code family}; false when they don't compile. The snapshot keys list the programs that take it.
+         * {@code drawn}; false when they don't compile. The snapshot keys list the programs that take it.
          */
         private boolean compileObjectMotion(PackProgramPlan program, UniformRegistry.Stage stage, String label,
-                                            PackPipelines.PreparedPipeline prepared, VertexFormat family) {
-            VertexFormat drawn = ChimeraVertexFormats.family(family, true);
-            if (!ObjectMotionOutput.applies(stage, drawn)
+                                            PackPipelines.PreparedPipeline prepared, VertexFormat drawn) {
+            if (drawn == null || !ObjectMotionOutput.applies(stage, drawn)
                     || ObjectMotionOutput.refusal(program, MrtPipelineContext.LOGICAL_LIMIT) != null) {
                 return true;
             }

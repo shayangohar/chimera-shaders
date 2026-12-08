@@ -27,10 +27,10 @@ public final class ObjectMotionHistory {
     private float cameraMoveY;
     private float cameraMoveZ;
 
-    /** One owner's vertices: x, y, z, u, v each, this frame and last. */
+    /** One owner's vertices: x, y, z, u, v each, this frame and last; a particle's quad fits at first. */
     static final class Track {
-        private float[] current = new float[FLOATS * 64];
-        private float[] previous = new float[FLOATS * 64];
+        private float[] current = new float[FLOATS * 4];
+        private float[] previous = new float[FLOATS * 4];
         private int previousCount;
         private int next;
 

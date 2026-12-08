@@ -92,6 +92,9 @@ public final class ChimeraEntityBridge {
     /** True while the shadow pass draws its casters (Iris ShadowRenderer.ACTIVE). */
     private static boolean shadowCasterPass;
     private static boolean particleWindow;
+    private static final Set<ParticleRenderType> VANILLA_SHEETS = Set.of(ParticleRenderType.TERRAIN_SHEET,
+            ParticleRenderType.PARTICLE_SHEET_OPAQUE, ParticleRenderType.PARTICLE_SHEET_TRANSLUCENT,
+            ParticleRenderType.PARTICLE_SHEET_LIT);
     private static boolean particleTranslucent;
     private static boolean weatherWindow;
     /** The Iris rendering phase of the held lane batch drawing now (HeldLaneRenderType), or null. */
@@ -249,6 +252,21 @@ public final class ChimeraEntityBridge {
 
     public static void endParticles() {
         particleWindow = false;
+    }
+
+    /**
+     * Whether {@code sheet} writes MOVING_PARTICLE: one of vanilla's, whose layout and shader the particle lane
+     * draws, in a call whose program takes each vertex's move. A mod's sheet may set its own.
+     */
+    public static boolean movingParticles(ParticleRenderType sheet) {
+        return VANILLA_SHEETS.contains(sheet) && lanes.motion() && particleLane() != null;
+    }
+
+    /** Makes {@code owner}, such as a particle, own what draws next; returns the owner it replaces. */
+    public static Object swapOwner(Object owner) {
+        Object replaced = currentOwner;
+        currentOwner = owner;
+        return replaced;
     }
 
     /** Picks the particle program for one ParticleEngine.render call, as Iris's NeoForge MixinParticleEngine does. */
@@ -493,7 +511,14 @@ public final class ChimeraEntityBridge {
 
     /** A world draw's particle lane, the one host-mesh family outside the host-layout table. */
     private static Family worldHostLane(String shader, VertexFormat format) {
-        if (!particleWindow || !shader.equals("particle") || format != DefaultVertexFormat.PARTICLE) return null;
+        boolean particles = shader.equals("particle")
+                && (format == DefaultVertexFormat.PARTICLE || format == ChimeraVertexFormats.MOVING_PARTICLE);
+        return particles ? particleLane() : null;
+    }
+
+    /** The lane this particle call draws in, or null to leave it to the host. */
+    private static Family particleLane() {
+        if (!particleWindow) return null;
         // the call's program draws every sheet in it (beginParticleCall), each with its host blend
         if (particleTranslucent) return lanes.translucentParticle() != null ? Family.PARTICLE_TRANSLUCENT : null;
         return lanes.particle() != null ? Family.PARTICLE : null;

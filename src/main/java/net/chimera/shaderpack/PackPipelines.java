@@ -963,16 +963,24 @@ public final class PackPipelines {
     public static PackParticle buildParticle(
             PackProgramPlan plan, PackAdvancedResourcePlan advancedResources, PackStorageBufferOwner storageOwner
     ) {
-        return buildParticle(plan, "pack_gbuffers_particles", DefaultVertexFormat.PARTICLE,
-                advancedResources, storageOwner);
+        return buildParticle(plan, "pack_gbuffers_particles", particleFormat(), advancedResources, storageOwner);
     }
 
-    /** Builds an independent opaque or translucent particle-family pipeline. */
+    /** Builds an independent particle-family pipeline on {@code format}: translucent particles' or weather's. */
     public static PackParticle buildParticleFamily(
-            PackProgramPlan plan, PackAdvancedResourcePlan advancedResources, PackStorageBufferOwner storageOwner
+            PackProgramPlan plan, VertexFormat format, PackAdvancedResourcePlan advancedResources,
+            PackStorageBufferOwner storageOwner
     ) {
-        return plan == null ? null : buildParticle(plan, "pack_" + plan.name(),
-                DefaultVertexFormat.PARTICLE, advancedResources, storageOwner);
+        return plan == null ? null : buildParticle(plan, "pack_" + plan.name(), format, advancedResources,
+                storageOwner);
+    }
+
+    /**
+     * The layout particle programs draw vanilla's sheets on: with each vertex's move for a load for DLSS
+     * (ChimeraEntityBridge.movingParticles). Weather shares the host layout but not the move.
+     */
+    public static VertexFormat particleFormat() {
+        return drawsMotion() ? ChimeraVertexFormats.MOVING_PARTICLE : DefaultVertexFormat.PARTICLE;
     }
 
     /**

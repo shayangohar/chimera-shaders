@@ -96,7 +96,8 @@ final class DlssTest {
         assertFalse(new DlssSettings(true, DlssMode.QUALITY, Ngx.Preset.AUTO, 40).rebuildsFrom(quality), "sharper");
         assertTrue(new DlssSettings(false, DlssMode.QUALITY, Ngx.Preset.AUTO, 0).rebuildsFrom(quality), "off");
         assertTrue(new DlssSettings(true, DlssMode.DLAA, Ngx.Preset.AUTO, 0).rebuildsFrom(quality), "mode");
-        assertTrue(new DlssSettings(true, DlssMode.QUALITY, Ngx.Preset.K, 0).rebuildsFrom(quality), "model");
+        assertFalse(new DlssSettings(true, DlssMode.QUALITY, Ngx.Preset.K, 0).rebuildsFrom(quality),
+                "a model only remakes the DLSS instance");
         assertEquals(100, new DlssSettings(true, DlssMode.QUALITY, Ngx.Preset.AUTO, 300).sharpness(), "held");
     }
 

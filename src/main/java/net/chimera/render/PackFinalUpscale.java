@@ -7,6 +7,7 @@ import net.chimera.dlss.Dlss;
 import net.chimera.dlss.DlssFeature;
 import net.chimera.dlss.DlssJitter;
 import net.chimera.dlss.DlssUpscale;
+import net.chimera.dlss.Ngx;
 import net.chimera.render.shader.PackUniformProvider;
 import net.chimera.shaderpack.DlssPackOverrides;
 import net.chimera.shaderpack.WorldJitter;
@@ -27,7 +28,7 @@ import static org.lwjgl.vulkan.VK10.*;
  */
 final class PackFinalUpscale {
     /** What a DLSS feature is made for; a change remakes it. */
-    private record Use(Dlss.Upscale upscale, int windowWidth, int windowHeight, int format) {}
+    private record Use(Dlss.Upscale upscale, Ngx.Preset model, int windowWidth, int windowHeight, int format) {}
 
     private final ChimeraMainPass pass;
     private DlssFeature feature;
@@ -110,7 +111,8 @@ final class PackFinalUpscale {
         Framebuffer window = pass.targets.compositeFramebuffer;
         Renderer.getInstance().endRenderPass(command);
         try (MemoryStack stack = MemoryStack.stackPush()) {
-            Use use = new Use(pass.targets.upscale(), window.getWidth(), window.getHeight(), source.format);
+            Use use = new Use(pass.targets.upscale(), Dlss.model(), window.getWidth(), window.getHeight(),
+                    source.format);
             boolean newInstance = !use.equals(this.featureUse);
             DlssFeature dlss = feature(use);
             prepareImages(stack, command, source.width, source.height, window.getWidth(), window.getHeight());
@@ -175,7 +177,7 @@ final class PackFinalUpscale {
     private DlssFeature feature(Use use) {
         if (use.equals(this.featureUse)) return this.feature;
         releaseFeature();
-        this.feature = Dlss.createFeature(use.upscale(), use.windowWidth(), use.windowHeight());
+        this.feature = Dlss.createFeature(use.upscale(), use.model(), use.windowWidth(), use.windowHeight());
         this.featureUse = use;
         return this.feature;
     }

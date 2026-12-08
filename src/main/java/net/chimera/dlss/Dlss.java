@@ -44,8 +44,8 @@ public final class Dlss {
     static final int ADAPTER_UNSUPPORTED = 4;
     static final int OS_UNSUPPORTED = 8;
 
-    /** The pack's render size at {@code quality}, and the model DLSS upscales it with. */
-    public record Upscale(Ngx.Quality quality, int width, int height, Ngx.Preset model) {}
+    /** The pack's render size at {@code quality}. */
+    public record Upscale(Ngx.Quality quality, int width, int height) {}
 
     private static NgxCore core;
     private static Ngx.Setup setup;
@@ -129,11 +129,16 @@ public final class Dlss {
             if (size.width() <= 0 || size.height() <= 0 || size.width() > width || size.height() > height) {
                 throw new IllegalStateException("render size " + size + " for " + width + "x" + height);
             }
-            return new Upscale(quality, size.width(), size.height(), model(settings.model(), gpu));
+            return new Upscale(quality, size.width(), size.height());
         } catch (RuntimeException failure) {
             fail("the render size query", failure);
             return null;
         }
+    }
+
+    /** The model DLSS upscales with now. */
+    public static Ngx.Preset model() {
+        return settings == null ? Ngx.Preset.AUTO : model(settings.model(), gpu);
     }
 
     /** The preset NGX is asked for: the player's, or for Auto the one that suits {@code gpu}. */
@@ -148,12 +153,12 @@ public final class Dlss {
     }
 
     /** A DLSS instance for {@code upscale}, created on VulkanMod's immediate command buffer, which this waits on. */
-    public static DlssFeature createFeature(Upscale upscale, int displayWidth, int displayHeight) {
+    public static DlssFeature createFeature(Upscale upscale, Ngx.Preset model, int displayWidth, int displayHeight) {
         if (ngx == null) throw new IllegalStateException("NGX is not up");
         VkCommandBuffer command = Vulkan.beginImmediateCmd();
         try {
             return DlssFeature.create(ngx, command, upscale.width(), upscale.height(), displayWidth, displayHeight,
-                    upscale.quality(), upscale.model(), DlssUpscale.FEATURE_FLAGS);
+                    upscale.quality(), model, DlssUpscale.FEATURE_FLAGS);
         } finally {
             Vulkan.endImmediateCmd();
         }

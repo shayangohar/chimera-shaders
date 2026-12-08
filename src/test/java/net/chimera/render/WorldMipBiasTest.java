@@ -94,9 +94,9 @@ final class WorldMipBiasTest {
     @Test
     void theBiasFollowsTheJitter() {
         assertEquals(-2.0F, PackFinalUpscale.mipBias(true,
-                new Dlss.Upscale(Ngx.Quality.PERFORMANCE, 1280, 720, Ngx.Preset.AUTO), 2560));
+                new Dlss.Upscale(Ngx.Quality.PERFORMANCE, 1280, 720), 2560));
         assertEquals(0.0F, PackFinalUpscale.mipBias(false,
-                new Dlss.Upscale(Ngx.Quality.PERFORMANCE, 1280, 720, Ngx.Preset.AUTO), 2560),
+                new Dlss.Upscale(Ngx.Quality.PERFORMANCE, 1280, 720), 2560),
                 "a frame DLSS doesn't upscale jittered");
         assertEquals(0.0F, PackFinalUpscale.mipBias(false, null, 0), "DLSS off");
     }

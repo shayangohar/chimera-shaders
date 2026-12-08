@@ -13,8 +13,8 @@ public record DlssSettings(boolean enabled, DlssMode mode, Ngx.Preset model, int
         sharpness = Math.clamp(sharpness, 0, 100);
     }
 
-    /** Whether the change needs new targets and a new DLSS instance; sharpness doesn't. */
+    /** Whether the change needs new targets; a new model only remakes the DLSS instance, and sharpness nothing. */
     boolean rebuildsFrom(DlssSettings previous) {
-        return previous == null || enabled != previous.enabled || mode != previous.mode || model != previous.model;
+        return previous == null || enabled != previous.enabled || mode != previous.mode;
     }
 }

@@ -213,7 +213,7 @@ public final class ChimeraRenderer {
         return "[Chimera] DLSS: " + (upscale == null ? "on" : Component.translatable("chimera.dlss.mode."
                 + upscale.quality().name().toLowerCase(Locale.ROOT)).getString() + " " + upscale.width() + "x"
                 + upscale.height())
-                + (upscale == null || upscale.model() == Ngx.Preset.AUTO ? "" : ", preset " + upscale.model())
+                + (Dlss.model() == Ngx.Preset.AUTO ? "" : ", preset " + Dlss.model())
                 + (loaded != null && DlssPackOverrides.enabled() ? ", " + loaded.options().dlss().status() : "");
     }
 

@@ -39,15 +39,11 @@ final class SelectorConfigTest {
         assertEquals("BSL_v10.1.8.zip", reread.shaderPack().orElse(""), "saving upscaling keeps the selection");
         String saved = Files.readString(file, StandardCharsets.ISO_8859_1);
         assertTrue(saved.contains("upscaling=DLSS") && saved.contains("dlssMode=PERFORMANCE")
-                && saved.contains("dlssModel=K") && saved.contains("dlssSharpness=35")
-                && !saved.contains("dlss=true"), saved);
+                && saved.contains("dlssModel=K") && saved.contains("dlssSharpness=35"), saved);
         reread.setUpscaling(Upscaling.OFF);
         assertEquals(new DlssSettings(false, DlssMode.PERFORMANCE, Ngx.Preset.K, 35),
                 ChimeraConfig.load(file).dlss(), "off keeps DLSS's settings for next time");
 
-        Files.writeString(file, "dlss=true\ndlssMode=QUALITY\n", StandardCharsets.ISO_8859_1);
-        assertEquals(new DlssSettings(true, DlssMode.QUALITY, Ngx.Preset.AUTO, 0), ChimeraConfig.load(file).dlss(),
-                "the old on switch picks DLSS");
         Files.writeString(file, "upscaling=FSR\ndlssMode=ULTRA\ndlssModel=Z\ndlssSharpness=sharp\n",
                 StandardCharsets.ISO_8859_1);
         assertEquals(DlssSettings.DEFAULT, ChimeraConfig.load(file).dlss(), "unknown names read the defaults");

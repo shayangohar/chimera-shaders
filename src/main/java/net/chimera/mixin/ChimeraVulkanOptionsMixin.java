@@ -1,0 +1,26 @@
+// SPDX-License-Identifier: LGPL-3.0-only
+
+package net.chimera.mixin;
+
+import net.chimera.gui.RenderScaleLock;
+import net.vulkanmod.config.gui.OptionBlock;
+import net.vulkanmod.config.option.Option;
+import net.vulkanmod.config.option.OptionKeys;
+import net.vulkanmod.config.option.Options;
+import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
+
+/** VulkanMod's Render Scale only scales its own main pass, which Chimera replaces while a shader pack renders. */
+@Mixin(value = Options.class, remap = false)
+public abstract class ChimeraVulkanOptionsMixin {
+    @Inject(method = "getOtherOpts", at = @At("RETURN"), require = 1)
+    private static void chimera$lockRenderScale(CallbackInfoReturnable<OptionBlock[]> result) {
+        for (OptionBlock block : result.getReturnValue()) {
+            for (Option<?> option : block.options()) {
+                if (option.key().filter(OptionKeys.RENDER_SCALE::equals).isPresent()) RenderScaleLock.apply(option);
+            }
+        }
+    }
+}

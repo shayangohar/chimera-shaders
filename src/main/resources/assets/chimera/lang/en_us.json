@@ -59,6 +59,8 @@
   "options.chimera.dlss.model.m.tooltip": "DLSS 4.5's model for Performance: more detail from a lower resolution. Slower than K, and much slower on RTX 20 and 30 series cards.",
   "options.chimera.dlss.model.l": "Preset L",
   "options.chimera.dlss.model.l.tooltip": "DLSS 4.5's model for Ultra Performance: the most detail from the lowest resolution. The slowest of the three, and much slower on RTX 20 and 30 series cards.",
+  "options.chimera.renderScale.dlss": "Set by DLSS",
+  "options.chimera.renderScale.shaderPack": "Shader pack",
   "options.chimera.back": "Back",
   "options.chimera.reset": "Reset",
   "options.chimera.reset.tooltip": "Reset ALL options and apply?",

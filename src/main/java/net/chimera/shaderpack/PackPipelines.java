@@ -26,6 +26,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.function.Function;
 import java.util.function.UnaryOperator;
 import java.util.regex.Pattern;
 
@@ -473,17 +474,27 @@ public final class PackPipelines {
             PackDescriptorContracts.verifyAdvancedLayout(descriptors, plan.name(), advancedResources, vertexSource,
                     between, fragmentSource, storageOwner);
             ProgramImageBindingManifest imageBindings = ProgramImageBindingManifest.from(layout, ordinary);
-            GeometryOutputPlan outputPlan = stage.shadowPass() ? null : plan.geometryOutputPlan();
+            boolean motion = takesObjectMotion(plan, stage, format, pipelineName);
+            GeometryOutputPlan outputPlan = stage.shadowPass() ? null
+                    : motion ? plan.geometryOutputPlan().withObjectMotion() : plan.geometryOutputPlan();
+            PackDescriptorLayout bound = motion ? descriptors.withFieldsAfter(
+                    UniformRegistry.DYNAMIC_TRANSFORMS_BINDING, ObjectMotionOutput.FIELDS) : descriptors;
             int[] attachmentFormats = stage.shadowPass() ? shadowAttachmentFormats(plan)
                     : outputPlan != null && outputPlan.requiresDynamicAttachments()
                     ? outputPlan.outputFormatsArray() : null;
             PackBlendPlan.Mode[] attachmentBlends = stage.shadowPass()
                     ? plan.blendPlan().shadowAttachments(attachmentFormats.length)
                     : routedBlends(plan.blendPlan(), outputPlan, attachmentFormats);
-            GraphicsPipeline pipeline = createRouted(pipelineName, format, descriptors, vertexSource, between,
-                    fragmentSource, imageBindings, attachmentFormats, attachmentBlends, blendFuncOverride(plan, stage));
-            return new BuiltGeometry(pipeline, slots, vertexSource, fragmentSource, outputPlan, imageBindings,
-                    readsTangent(plan, format));
+            PackBlendPlan.Mode programBlend = blendFuncOverride(plan, stage);
+            Function<ObjectMotionOutput.Stages, GraphicsPipeline> create = stages -> createRouted(pipelineName,
+                    format, bound, stages.vertex(), between, stages.fragment(), imageBindings, attachmentFormats,
+                    attachmentBlends, programBlend);
+            ObjectMotionOutput.Stages plain = new ObjectMotionOutput.Stages(vertexSource, fragmentSource);
+            Created created = motion
+                    ? createWithObjectMotion(plain, format, outputPlan.objectMotionLocation(), pipelineName, create)
+                    : new Created(create.apply(plain), plain);
+            return new BuiltGeometry(created.pipeline(), slots, created.stages().vertex(), created.stages().fragment(),
+                    outputPlan, imageBindings, readsTangent(plan, format));
         } catch (Exception e) {
             handleBuildFailure(plan.name(), pipelineName, e);
             return null;
@@ -493,6 +504,41 @@ public final class PackPipelines {
     /** Whether this load's world family programs draw each vertex's move, for DLSS: a load that takes the jitter. */
     public static boolean drawsMotion() {
         return WorldJitter.enabled();
+    }
+
+    /** A built pipeline and the stages it was built from. */
+    private record Created(GraphicsPipeline pipeline, ObjectMotionOutput.Stages stages) {}
+
+    /**
+     * The pipeline {@code create} builds from {@code plain} with DLSS's object motion written at {@code location},
+     * or from {@code plain} alone, the failure logged, when that doesn't build. The attachment stays either way,
+     * so every variant of a lane draws in the same window.
+     */
+    private static Created createWithObjectMotion(ObjectMotionOutput.Stages plain, VertexFormat drawn, int location,
+            String pipelineName, Function<ObjectMotionOutput.Stages, GraphicsPipeline> create) {
+        try {
+            ObjectMotionOutput.Stages written = ObjectMotionOutput.add(plain.vertex(), plain.fragment(), drawn,
+                    location);
+            Created created = new Created(create.apply(written), written);
+            LOGGER.debug("[chimera] object motion: {} writes its own", pipelineName);
+            return created;
+        } catch (RuntimeException failure) {
+            LOGGER.warn("[chimera] object motion: {} keeps the camera's: {}", pipelineName, failure.toString());
+            LOGGER.debug("[chimera] object motion: {} failure", pipelineName, failure);
+            return new Created(create.apply(plain), plain);
+        }
+    }
+
+    /** Whether a {@code stage} program drawn on {@code drawn} writes DLSS's object motion; a refusal is logged. */
+    private static boolean takesObjectMotion(PackProgramPlan plan, UniformRegistry.Stage stage, VertexFormat drawn,
+                                             String pipelineName) {
+        if (!ObjectMotionOutput.applies(stage, drawn)) return false;
+        String refusal = ObjectMotionOutput.refusal(plan,
+                Math.min(MrtPipelineContext.LOGICAL_LIMIT, deviceMaxColorAttachments()));
+        if (refusal != null) {
+            LOGGER.debug("[chimera] object motion: {} keeps the camera's, as {}", pipelineName, refusal);
+        }
+        return refusal == null;
     }
 
     /**
@@ -520,12 +566,16 @@ public final class PackPipelines {
 
     /**
      * The blend modes for a world pipeline's attachments: the authored route's when it takes its own
-     * attachments, and the host pass's otherwise.
+     * attachments, and the host pass's otherwise. The object motion target never blends.
      */
     private static PackBlendPlan.Mode[] routedBlends(PackBlendPlan blendPlan, GeometryOutputPlan outputPlan,
                                                      int[] attachmentFormats) {
-        return attachmentFormats == null ? hostPassBlends(blendPlan)
-                : blendPlan.attachments(outputPlan.targetSlots());
+        if (attachmentFormats == null) return hostPassBlends(blendPlan);
+        PackBlendPlan.Mode[] blends = blendPlan.attachments(outputPlan.targetSlots());
+        if (blends == null || !outputPlan.objectMotion()) return blends;
+        PackBlendPlan.Mode[] withMotion = Arrays.copyOf(blends, blends.length + 1);
+        withMotion[blends.length] = PackBlendPlan.Mode.OFF;
+        return withMotion;
     }
 
     /**

@@ -8,6 +8,7 @@ import net.chimera.dlss.DlssFeature;
 import net.chimera.dlss.DlssJitter;
 import net.chimera.dlss.DlssUpscale;
 import net.chimera.dlss.Ngx;
+import net.chimera.render.shader.ChimeraEntityBridge;
 import net.chimera.render.shader.PackUniformProvider;
 import net.chimera.shaderpack.DlssPackOverrides;
 import net.chimera.shaderpack.WorldJitter;
@@ -119,11 +120,7 @@ final class PackFinalUpscale {
             source.transitionImageLayout(stack, command, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
             VulkanImage depth = pass.depth.sampledHdrDepth(stack, command);
             CameraMotion camera = cameraMotion();
-            if (camera != null) {
-                camera.record(stack, command, depth, this.objectMotion, this.motion);
-                // the next frame's things write afresh
-                clear(stack, command, this.objectMotion);
-            }
+            if (camera != null) camera.record(stack, command, depth, this.objectMotion, this.motion);
             DlssFeature.Image colour = colour(source);
             DlssFeature.Image depthView = new DlssFeature.Image(depth.getSampledImageView(), depth.getId(),
                     depth.format, depth.width, depth.height, VK_IMAGE_ASPECT_DEPTH_BIT);
@@ -217,14 +214,35 @@ final class PackFinalUpscale {
             // no motion where the camera motion pass doesn't build
             clear(stack, command, this.motion);
         }
-        if (this.objectMotion == null || this.objectMotion.width != renderWidth
-                || this.objectMotion.height != renderHeight) {
-            VulkanImage made = VulkanImage.builder(renderWidth, renderHeight).setFormat(VK_FORMAT_R32G32_UINT)
-                    .setUsage(VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT).createVulkanImage();
-            if (this.objectMotion != null) this.objectMotion.free();
-            this.objectMotion = made;
-            clear(stack, command, this.objectMotion);
+        sizeObjectMotion(stack, command, renderWidth, renderHeight);
+    }
+
+    /**
+     * Readies things' own motion before the world draws, outside any render pass: zeroed, so a tag from an earlier
+     * frame never stands, and sized to the world while its programs write it (ObjectMotionOutput).
+     */
+    void beginLevel(VkCommandBuffer command, int width, int height) {
+        try (MemoryStack stack = MemoryStack.stackPush()) {
+            if (ChimeraEntityBridge.drawsMotion()) sizeObjectMotion(stack, command, width, height);
+            if (this.objectMotion != null) clear(stack, command, this.objectMotion);
         }
+    }
+
+    /** The target entity and block-entity programs write their own motion to; null until a frame readies it. */
+    VulkanImage objectMotionTarget() {
+        return this.objectMotion;
+    }
+
+    private void sizeObjectMotion(MemoryStack stack, VkCommandBuffer command, int width, int height) {
+        if (this.objectMotion != null && this.objectMotion.width == width && this.objectMotion.height == height) {
+            return;
+        }
+        VulkanImage made = VulkanImage.builder(width, height).setFormat(VK_FORMAT_R32G32_UINT)
+                .setUsage(VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT
+                        | VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT).createVulkanImage();
+        if (this.objectMotion != null) this.objectMotion.free();
+        this.objectMotion = made;
+        clear(stack, command, this.objectMotion);
     }
 
     /** Zeroes {@code image}, which ends sampled; a zero depth tag means nothing wrote there. */

@@ -120,9 +120,9 @@ final class PackFamilyWindows {
             Renderer.getInstance().endRenderPass();
             pass.packPostTargets.beginGeometry(Renderer.getCommandBuffer(), hdrColor, outputs.targetSlots(),
                     outputs.snapshotTargets());
-            PackGeometryContext.beginGeometry(
-                    pass.packPostTargets.geometryAttachments(outputs.targetSlots()),
-                    pass.targets.hdrFramebuffer.getDepthAttachment());
+            List<VulkanImage> colors = new ArrayList<>(pass.packPostTargets.geometryAttachments(outputs.targetSlots()));
+            if (outputs.objectMotion()) colors.add(pass.upscale.objectMotionTarget());
+            PackGeometryContext.beginGeometry(colors, pass.targets.hdrFramebuffer.getDepthAttachment());
             return true;
         } catch (RuntimeException failure) {
             pass.packPostTargets.abortGeometry(pass.targets.hdrFramebuffer.getColorAttachment());

@@ -52,6 +52,8 @@ final class PackFrameState {
     private final Matrix4f projection = new Matrix4f();
     private final Matrix4f previousModelView = new Matrix4f();
     private final Matrix4f previousProjection = new Matrix4f();
+    private final Matrix4f motionClip = new Matrix4f();
+    private final Matrix4f previousMotionClip = new Matrix4f();
     private final Matrix4f modelViewInverse = new Matrix4f();
     private final Matrix4f projectionInverse = new Matrix4f();
     private final Matrix4f previousModelViewInverse = new Matrix4f();
@@ -358,6 +360,7 @@ final class PackFrameState {
 
         var position = camera.getPosition();
         advanceCamera(position.x, position.y, position.z, viewportChanged);
+        writeObjectMotion(renderWidth, renderHeight);
         irisPlayer.capture(minecraft, frameTime);
         irisWorld.capture(minecraft, partialTick);
         selectedBlock.capture(minecraft);
@@ -937,6 +940,16 @@ final class PackFrameState {
                 - Math.floor(cameraOrigin.previousRawY));
         previousCameraPositionFract[2] = (float) (cameraOrigin.previousRawZ
                 - Math.floor(cameraOrigin.previousRawZ));
+    }
+
+    /** What object motion's programs read: player space to clip now and last frame, in render pixels (CameraMotion). */
+    private void writeObjectMotion(int renderWidth, int renderHeight) {
+        float halfWidth = renderWidth * 0.5F;
+        float halfHeight = renderHeight * 0.5F;
+        motionClip.scaling(halfWidth, halfHeight, 1.0F).mul(projection).mul(modelView);
+        previousMotionClip.scaling(halfWidth, halfHeight, 1.0F).mul(previousProjection).mul(previousModelView);
+        ObjectMotionUniforms.set(motionClip, previousMotionClip, cameraOrigin.rawX - cameraOrigin.previousRawX,
+                cameraOrigin.rawY - cameraOrigin.previousRawY, cameraOrigin.rawZ - cameraOrigin.previousRawZ);
     }
 
     private void advanceCamera(double x, double y, double z, boolean reseedHistory) {

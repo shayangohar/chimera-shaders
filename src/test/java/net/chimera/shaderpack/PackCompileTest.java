@@ -9,6 +9,7 @@ import com.mojang.blaze3d.vertex.DefaultVertexFormat;
 import com.mojang.blaze3d.vertex.VertexFormat;
 import net.chimera.render.shader.ChimeraShaderLoader;
 import net.chimera.render.shader.GlslCompiler;
+import net.chimera.render.shader.MrtPipelineContext;
 import net.chimera.render.vertex.ChimeraVertexFormats;
 import net.chimera.testing.TestPacks;
 import org.junit.jupiter.api.Tag;
@@ -203,7 +204,9 @@ final class PackCompileTest {
             String fragmentError = check(program.name() + ".fsh", prepared.fragment(), false);
             boolean betweenCompiles = prepared.between().present().stream()
                     .map(between -> checkBetween(program.name(), between)).toList().stream().allMatch(ok -> ok);
-            boolean variantsCompile = compileInputVariants(program, stage);
+            boolean variantsCompile = compileInputVariants(program, stage)
+                    & compileObjectMotion(program, stage, "object motion", prepared,
+                            ChimeraVertexFormats.EXTENDED_ENTITY);
             // -Pchimera.packCompile.dumpProgram=<name> writes that program's prepared stages for review
             if (program.name().equals(System.getProperty("chimera.packCompile.dumpProgram"))) {
                 dump(pack, program.name() + ".vsh", prepared.vertex());
@@ -293,7 +296,35 @@ final class PackCompileTest {
             String fragmentError = fragment.equals(program.convertedFragment())
                     ? null : check(variantKey(program, layout, ".fsh"), prepared.fragment(), false);
             if (fragmentError != null) failures.add(program.name() + " " + label + " fragment: " + fragmentError);
-            return error == null && fragmentError == null;
+            boolean motion = compileObjectMotion(program, stage, layout + " object motion", prepared,
+                    ChimeraVertexFormats.extendedLayout(host));
+            return error == null && fragmentError == null && motion;
+        }
+
+        /**
+         * The stages with DLSS's object motion output, as a load for DLSS builds a program that takes it on
+         * {@code family}; false when they don't compile. The snapshot keys list the programs that take it.
+         */
+        private boolean compileObjectMotion(PackProgramPlan program, UniformRegistry.Stage stage, String label,
+                                            PackPipelines.PreparedPipeline prepared, VertexFormat family) {
+            VertexFormat drawn = ChimeraVertexFormats.family(family, true);
+            if (!ObjectMotionOutput.applies(stage, drawn)
+                    || ObjectMotionOutput.refusal(program, MrtPipelineContext.LOGICAL_LIMIT) != null) {
+                return true;
+            }
+            ObjectMotionOutput.Stages written;
+            try {
+                written = ObjectMotionOutput.add(prepared.vertex(), prepared.fragment(), drawn,
+                        program.geometryOutputPlan().objectMotionLocation());
+            } catch (IllegalArgumentException failure) {
+                failures.add(program.name() + " " + label + ": " + failure.getMessage());
+                return false;
+            }
+            String vertexError = check(variantKey(program, label, ".vsh"), written.vertex(), true);
+            String fragmentError = check(variantKey(program, label, ".fsh"), written.fragment(), false);
+            if (vertexError != null) failures.add(program.name() + " " + label + " vertex: " + vertexError);
+            if (fragmentError != null) failures.add(program.name() + " " + label + " fragment: " + fragmentError);
+            return vertexError == null && fragmentError == null;
         }
 
         private static String variantKey(PackProgramPlan program, String label, String extension) {

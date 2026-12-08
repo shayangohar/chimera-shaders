@@ -3,23 +3,30 @@
 package net.chimera.shaderpack;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
+import static org.lwjgl.vulkan.VK10.VK_FORMAT_R32G32_UINT;
+
 /**
  * The colour outputs of a geometry family's program, from its DRAWBUFFERS or RENDERTARGETS directives.
  * {@code snapshotTargets} are outputs the program also samples; Vulkan cannot sample an attachment inside its
- * render pass, so the program reads a copy taken as its window opens.
+ * render pass, so the program reads a copy taken as its window opens. {@code objectMotion} adds DLSS's object
+ * motion target after them (ObjectMotionOutput).
  */
 public record GeometryOutputPlan(
         String programName,
         PostTargetPlan targetPlan,
         List<String> deviations,
         boolean executable,
-        List<Integer> snapshotTargets
+        List<Integer> snapshotTargets,
+        boolean objectMotion
 ) {
+    /** The object motion target's format. */
+    public static final int OBJECT_MOTION_FORMAT = VK_FORMAT_R32G32_UINT;
     private static final Pattern TARGET_COMMENT = Pattern.compile(
             "(?is)/\\*\\s*(DRAWBUFFERS|RENDERTARGETS)\\s*:\\s*([^*]*?)\\*/");
 
@@ -31,12 +38,22 @@ public record GeometryOutputPlan(
 
     public static GeometryOutputPlan empty(String programName) {
         PostTargetPlan plan = PostTargetPlan.parse(programName, "", Map.of()).plan();
-        return new GeometryOutputPlan(programName, plan, List.of(), true, List.of());
+        return new GeometryOutputPlan(programName, plan, List.of(), true, List.of(), false);
     }
 
     /** This plan, with the outputs the program also samples. */
     public GeometryOutputPlan withSnapshotTargets(List<Integer> targets) {
-        return new GeometryOutputPlan(programName, targetPlan, deviations, executable, targets);
+        return new GeometryOutputPlan(programName, targetPlan, deviations, executable, targets, objectMotion);
+    }
+
+    /** This plan, with the object motion target after the program's own. */
+    public GeometryOutputPlan withObjectMotion() {
+        return new GeometryOutputPlan(programName, targetPlan, deviations, executable, snapshotTargets, true);
+    }
+
+    /** The object motion output's location and attachment: the one after the program's own. */
+    public int objectMotionLocation() {
+        return targetSlots().size();
     }
 
     public static GeometryOutputPlan parse(
@@ -64,7 +81,8 @@ public record GeometryOutputPlan(
                 .distinct().sorted().toList();
         boolean executable = parsed.plan().executable()
                 && deviations.stream().noneMatch(value -> value.startsWith("GEOMETRY_"));
-        return new GeometryOutputPlan(parsed.plan().programName(), parsed.plan(), deviations, executable, List.of());
+        return new GeometryOutputPlan(parsed.plan().programName(), parsed.plan(), deviations, executable, List.of(),
+                false);
     }
 
     private static List<List<Integer>> routes(String source) {
@@ -86,13 +104,14 @@ public record GeometryOutputPlan(
         return targetPlan == null ? List.of() : targetPlan.outputLocations();
     }
 
-    public List<Integer> outputFormats() {
-        return targetPlan == null ? List.of(PostTargetPlan.DEFAULT_FORMAT) : targetPlan.outputFormats();
-    }
-
+    /** Each attachment's format, the object motion target's last. */
     public int[] outputFormatsArray() {
-        return targetPlan == null ? new int[] {PostTargetPlan.DEFAULT_FORMAT}
+        int[] formats = targetPlan == null ? new int[] {PostTargetPlan.DEFAULT_FORMAT}
                 : targetPlan.outputFormatsArray();
+        if (!objectMotion) return formats;
+        int[] withMotion = Arrays.copyOf(formats, formats.length + 1);
+        withMotion[formats.length] = OBJECT_MOTION_FORMAT;
+        return withMotion;
     }
 
     public boolean requiresMrt() {
@@ -101,7 +120,7 @@ public record GeometryOutputPlan(
 
     /** Whether an executable plan writes more than target 0, which the host attachment alone serves. */
     public boolean requiresDynamicAttachments() {
-        return executable && !targetSlots().equals(List.of(0));
+        return executable && (objectMotion || !targetSlots().equals(List.of(0)));
     }
 
     public int targetForOutput(int location) {

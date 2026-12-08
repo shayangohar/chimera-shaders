@@ -10,6 +10,7 @@ import net.chimera.dlss.Ngx;
 import net.chimera.render.shader.ChimeraEntityBridge;
 import net.chimera.render.shader.ChimeraSkyBridge;
 import net.chimera.render.shader.ChimeraTerrainPipelines;
+import net.chimera.render.shader.ObjectMotionUniforms;
 import net.chimera.render.shader.PackUniformProvider;
 import net.chimera.render.shader.TerrainVertexUniforms;
 import net.chimera.render.vertex.ObjectMotionHistory;
@@ -91,6 +92,7 @@ public final class ChimeraRenderer {
         hostPass = current;
         // before the main pass and the terrain pipelines build the terrain and shadow configs
         TerrainVertexUniforms.register();
+        ObjectMotionUniforms.register();
         chimeraPass = new ChimeraMainPass();
         renderer.addOnResizeCallback(ChimeraRenderer::refreshIdleHostPass);
         ready = true;

@@ -147,6 +147,11 @@ public final class ChimeraEntityBridge {
         return shadowCasterPass ? lanes.shadowTangents() : lanes.levelTangents();
     }
 
+    /** Whether the installed lanes draw each vertex's move, so their programs may write DLSS's object motion. */
+    public static boolean drawsMotion() {
+        return lanes.motion();
+    }
+
     /** Switches the lanes on or off; off drops held level batches, which a mid-frame fallback would strand. */
     public static void setEnabled(boolean value) {
         enabled = value && isInstalled();

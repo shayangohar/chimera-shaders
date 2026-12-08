@@ -34,7 +34,6 @@ final class CameraMotion implements AutoCloseable {
     private static final Logger LOGGER = LoggerFactory.getLogger("chimera");
     /** The pack hand, which moves with the camera, ends here: ChimeraHandRenderer squeezes it around the middle. */
     static final float HAND_DEPTH = 0.5F + ChimeraHandRenderer.DEPTH / 2;
-    static final int GROUP_SIZE = 8;
     static final List<ComputeValueBlock.Value> VALUES = ComputeValueBlock.layout(values());
     static final String SOURCE = String.format(Locale.ROOT, """
             #version 450
@@ -75,8 +74,8 @@ final class CameraMotion implements AutoCloseable {
                 // a point by the eye can fly far off screen, past what a half float holds
                 imageStore(motion, texel, vec4(clamp(moved, -offScreen, offScreen), 0.0, 0.0));
             }
-            """, GROUP_SIZE, GROUP_SIZE, ComputeValueBlock.declaration("ChimeraCameraMotionValues", VALUES, 3),
-            HAND_DEPTH);
+            """, ComputeKernel.IMAGE_GROUP, ComputeKernel.IMAGE_GROUP,
+            ComputeValueBlock.declaration("ChimeraCameraMotionValues", VALUES, 3), HAND_DEPTH);
 
     private final ComputeKernel kernel;
     private final long sampler = ChimeraSamplers.flat(false, true);
@@ -130,14 +129,10 @@ final class CameraMotion implements AutoCloseable {
         kernel.writeImage(frame, 2, objectMotion.getImageView(), sampler, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
         PackVulkanBarriers.beforeCompute(command, stack);
         kernel.bind(command, stack, frame, VALUES);
-        vkCmdDispatch(command, groups(motion.width), groups(motion.height), 1);
+        vkCmdDispatch(command, ComputeKernel.imageGroups(motion.width), ComputeKernel.imageGroups(motion.height), 1);
         VulkanImage.transitionLayout(stack, command, motion, VK_IMAGE_LAYOUT_GENERAL,
                 VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
                 VK_ACCESS_SHADER_WRITE_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_ACCESS_SHADER_READ_BIT);
-    }
-
-    static int groups(int pixels) {
-        return (pixels + GROUP_SIZE - 1) / GROUP_SIZE;
     }
 
     @Override

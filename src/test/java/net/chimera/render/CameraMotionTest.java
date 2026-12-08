@@ -261,7 +261,7 @@ final class CameraMotionTest {
                 object.transition(stack, command, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
                         VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
                 motion.transition(stack, command, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_GENERAL);
-                kernel.dispatch(command, CameraMotion.groups(WIDTH), CameraMotion.groups(HEIGHT));
+                kernel.dispatch(command, ComputeKernel.imageGroups(WIDTH), ComputeKernel.imageGroups(HEIGHT));
                 motion.transition(stack, command, VK_IMAGE_LAYOUT_GENERAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
                 vkCmdCopyImageToBuffer(command, motion.image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, readback.buffer,
                         motion.region(stack));

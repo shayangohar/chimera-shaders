@@ -39,6 +39,7 @@ import java.util.TreeSet;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.LongConsumer;
 import java.util.function.Predicate;
+import java.util.function.Supplier;
 
 /**
  * Compiles every program a pack plan would install, as the runtime prepares and compiles it, so a converter
@@ -205,7 +206,8 @@ final class PackCompileTest {
             boolean betweenCompiles = prepared.between().present().stream()
                     .map(between -> checkBetween(program.name(), between)).toList().stream().allMatch(ok -> ok);
             boolean variantsCompile = compileInputVariants(program, stage)
-                    & compileObjectMotion(program, stage, "object motion", prepared, movingLayout(program, stage));
+                    & compileObjectMotion(program, stage, "object motion", prepared, movingLayout(program, stage))
+                    & compileTerrainMotion(program, stage, prepared);
             // -Pchimera.packCompile.dumpProgram=<name> writes that program's prepared stages for review
             if (program.name().equals(System.getProperty("chimera.packCompile.dumpProgram"))) {
                 dump(pack, program.name() + ".vsh", prepared.vertex());
@@ -321,10 +323,29 @@ final class PackCompileTest {
                     || ObjectMotionOutput.refusal(program, MrtPipelineContext.LOGICAL_LIMIT) != null) {
                 return true;
             }
+            return compileWritten(program, label, () -> ObjectMotionOutput.add(prepared.vertex(),
+                    prepared.fragment(), drawn, program.geometryOutputPlan().objectMotionLocation()));
+        }
+
+        /** The stages of a terrain or water program a load for DLSS gives its copy at last frame's time. */
+        private boolean compileTerrainMotion(PackProgramPlan program, UniformRegistry.Stage stage,
+                                             PackPipelines.PreparedPipeline prepared) {
+            if (!ObjectMotionOutput.appliesToTerrain(stage) || ObjectMotionOutput.terrainRefusal(program,
+                    prepared.vertex(), MrtPipelineContext.LOGICAL_LIMIT) != null) {
+                return true;
+            }
+            return compileWritten(program, "object motion", () -> ObjectMotionOutput.addToTerrain(prepared.vertex(),
+                    prepared.fragment(), PackPipelines.prepareLayout(prepared, program.name(), resources)
+                            .fields(UniformRegistry.DYNAMIC_TRANSFORMS_BINDING),
+                    program.geometryOutputPlan().objectMotionLocation()));
+        }
+
+        /** Compiles the stages {@code writer} gives, recorded under {@code label}; false when they don't compile. */
+        private boolean compileWritten(PackProgramPlan program, String label,
+                                       Supplier<ObjectMotionOutput.Stages> writer) {
             ObjectMotionOutput.Stages written;
             try {
-                written = ObjectMotionOutput.add(prepared.vertex(), prepared.fragment(), drawn,
-                        program.geometryOutputPlan().objectMotionLocation());
+                written = writer.get();
             } catch (IllegalArgumentException failure) {
                 failures.add(program.name() + " " + label + ": " + failure.getMessage());
                 return false;

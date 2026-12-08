@@ -28,6 +28,7 @@ import net.minecraft.world.phys.Vec3;
 import net.vulkanmod.vulkan.VRenderSystem;
 import net.vulkanmod.vulkan.shader.PipelineState;
 import net.vulkanmod.vulkan.util.MappedBuffer;
+import org.joml.Matrix4d;
 import org.joml.Matrix4f;
 import org.joml.Vector3f;
 import org.joml.Vector4f;
@@ -54,6 +55,10 @@ final class PackFrameState {
     private final Matrix4f previousProjection = new Matrix4f();
     private final Matrix4f motionClip = new Matrix4f();
     private final Matrix4f previousMotionClip = new Matrix4f();
+    private final Matrix4f clipMotion = new Matrix4f();
+    private final Matrix4f previousClipMotion = new Matrix4f();
+    private final Matrix4d clipToPlayer = new Matrix4d();
+    private final Matrix4d clipToPrevious = new Matrix4d();
     private final Matrix4f modelViewInverse = new Matrix4f();
     private final Matrix4f projectionInverse = new Matrix4f();
     private final Matrix4f previousModelViewInverse = new Matrix4f();
@@ -115,6 +120,8 @@ final class PackFrameState {
     private int frameCounter;
     private float frameTime;
     private float frameTimeCounter;
+    /** The frameTimeCounter packs read last frame. */
+    private float previousFrameTimeCounter;
     private int worldTime;
     private int worldDay;
     private int moonPhase;
@@ -490,6 +497,7 @@ final class PackFrameState {
     void advanceFrameTime(float deltaSeconds) {
         // as in Iris, frameTime is the whole elapsed frame, stalls included, and frameTimeCounter resets hourly
         this.frameTime = Math.max(deltaSeconds, 0.0f);
+        this.previousFrameTimeCounter = this.frameTimeCounter;
         this.frameTimeCounter = wrapFrameTimeCounter(this.frameTimeCounter + this.frameTime);
     }
 
@@ -944,7 +952,8 @@ final class PackFrameState {
 
     /**
      * What object motion's programs read: this frame's player space to clip now and to last frame's clip, which
-     * first steps back to last frame's player space by the camera's move. Both are in render pixels (CameraMotion).
+     * first steps back to last frame's player space by the camera's move; the same two from this frame's raster
+     * clip, for terrain; and last frame's frameTimeCounter. The clips are in render pixels (CameraMotion).
      */
     private void writeObjectMotion(int renderWidth, int renderHeight) {
         float halfWidth = renderWidth * 0.5F;
@@ -955,7 +964,12 @@ final class PackFrameState {
                 .translate((float) (cameraOrigin.rawX - cameraOrigin.previousRawX),
                         (float) (cameraOrigin.rawY - cameraOrigin.previousRawY),
                         (float) (cameraOrigin.rawZ - cameraOrigin.previousRawZ));
-        ObjectMotionUniforms.set(motionClip, previousMotionClip);
+        // terrain starts from this frame's raster clip; back to player space in doubles, since its depth row is steep
+        clipMotion.scaling(halfWidth, halfHeight, 1.0F);
+        clipToPlayer.set(mvp).invert();
+        previousClipMotion.set(clipToPrevious.set(previousMotionClip).mul(clipToPlayer));
+        ObjectMotionUniforms.set(motionClip, previousMotionClip, clipMotion, previousClipMotion,
+                previousFrameTimeCounter);
     }
 
     /** {@link #writeObjectMotion} at a render size, for tests; ObjectMotionUniforms holds the result. */
@@ -1051,6 +1065,7 @@ final class PackFrameState {
         frameCounter = 0;
         frameTime = 0.0f;
         frameTimeCounter = 0.0f;
+        previousFrameTimeCounter = 0.0f;
         viewInitialized = false;
         wetnessValue = 0.0f;
         eyeBrightnessBlockSmooth = 0.0f;

@@ -16,7 +16,8 @@ import static org.junit.jupiter.api.Assertions.assertNotEquals;
 
 /**
  * The matrices a motion-writing program reads, as ObjectMotionOutput's shader uses them: a still point moves as
- * CameraMotion reprojects it, and a moving point by its own move too. Positions are player space, far from origin.
+ * CameraMotion reprojects it, and a moving point by its own move too, from player space or terrain's clip. Points
+ * are player space, the camera far from the origin.
  */
 final class ObjectMotionUniformsTest {
     private static final int WIDTH = 1707;
@@ -54,13 +55,53 @@ final class ObjectMotionUniformsTest {
         assertEquals(expected[1], moved[1], 1e-3F);
     }
 
-    private static void written() {
+    /** Terrain starts from the host's raster clip; a still point moves as CameraMotion reprojects it. */
+    @Test
+    void aStillTerrainPointMovesAsCameraMotionReprojectsIt() {
+        Vector4f clip = written().mvpForTest().transform(new Vector4f(POINT, 1.0F));
+        float[] expected = reprojected(POINT, new Vector3f());
+        float[] moved = terrainMotion(clip, clip);
+        assertEquals(expected[0], moved[0], 1e-3F, "x in render pixels");
+        assertEquals(expected[1], moved[1], 1e-3F, "y in render pixels");
+    }
+
+    /** The copy puts a swaying vertex where last frame's time had it, as this frame's camera sees it. */
+    @Test
+    void aSwayingTerrainPointAlsoMovesByThePacksStep() {
+        Matrix4f mvp = written().mvpForTest();
+        Vector3f sway = new Vector3f(0.125F, 0.0F, 0.0625F);
+        float[] expected = reprojected(POINT, sway);
+        float[] moved = terrainMotion(mvp.transform(new Vector4f(POINT, 1.0F)),
+                mvp.transform(new Vector4f(new Vector3f(POINT).add(sway), 1.0F)));
+        assertEquals(expected[0], moved[0], 1e-3F);
+        assertEquals(expected[1], moved[1], 1e-3F);
+    }
+
+    @Test
+    void theCopyReadsTheTimePacksReadLastFrame() {
+        PackFrameState state = new PackFrameState();
+        state.advanceFrameTime(0.25F);
+        state.advanceFrameTime(0.125F);
+        state.writeObjectMotionForTest(WIDTH, HEIGHT);
+        assertEquals(0.25F, Uniforms.vec1f_uniformMap.get(ObjectMotionOutput.PREVIOUS_TIME).get());
+    }
+
+    private static PackFrameState written() {
         PackFrameState state = new PackFrameState();
         state.rotateViewForTest(PREVIOUS_VIEW, PROJECTION);
         state.rotateViewForTest(VIEW, PROJECTION);
         state.advanceCameraForTest(PREVIOUS_CAMERA[0], PREVIOUS_CAMERA[1], PREVIOUS_CAMERA[2], false);
         state.advanceCameraForTest(CAMERA[0], CAMERA[1], CAMERA[2], false);
         state.writeObjectMotionForTest(WIDTH, HEIGHT);
+        return state;
+    }
+
+    /** The fragment's divides from a terrain vertex's clip now and its copy's at last frame's time. */
+    private static float[] terrainMotion(Vector4f clip, Vector4f copied) {
+        Vector4f current = matrix(ObjectMotionOutput.CLIP_MOTION).transform(new Vector4f(clip));
+        Vector4f previous = matrix(ObjectMotionOutput.PREVIOUS_CLIP_MOTION).transform(new Vector4f(copied));
+        return new float[] {previous.x / previous.w - current.x / current.w,
+                previous.y / previous.w - current.y / current.w};
     }
 
     /** The fragment's previous divide minus the current one, from the uploaded matrices. */

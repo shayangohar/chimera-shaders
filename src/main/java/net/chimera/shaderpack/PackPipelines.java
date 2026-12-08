@@ -488,8 +488,9 @@ public final class PackPipelines {
                     createRouted(pipelineName, format, bound, stages.vertex(), between, stages.fragment(),
                             imageBindings, attachmentFormats, attachmentBlends, programBlend);
             ObjectMotionOutput.Stages plain = new ObjectMotionOutput.Stages(vertexSource, fragmentSource);
-            Created created = motion ? createWithObjectMotion(plain, descriptors, format,
-                    outputPlan.objectMotionLocation(), pipelineName, create)
+            Created created = motion ? createWithObjectMotion(plain, descriptors, ObjectMotionOutput.FIELDS,
+                    stages -> ObjectMotionOutput.add(stages.vertex(), stages.fragment(), format,
+                            outputPlan.objectMotionLocation()), pipelineName, create)
                     : new Created(create.apply(plain, descriptors), plain);
             if (motion) MrtPipelineContext.recordObjectMotion(created.pipeline(), outputPlan.objectMotionLocation());
             return new BuiltGeometry(created.pipeline(), slots, created.stages().vertex(), created.stages().fragment(),
@@ -509,18 +510,17 @@ public final class PackPipelines {
     private record Created(GraphicsPipeline pipeline, ObjectMotionOutput.Stages stages) {}
 
     /**
-     * The pipeline {@code create} builds from {@code plain} with DLSS's object motion written at {@code location}
-     * and its fields in the host block, or from {@code plain} and {@code layout} alone, the failure logged, when
-     * that doesn't build. The attachment stays either way, so every variant of a lane draws in the same window.
+     * The pipeline {@code create} builds from {@code plain} with DLSS's object motion, as {@code writer} adds it,
+     * and {@code fields} after the host block's, or from {@code plain} and {@code layout} alone, the failure logged,
+     * when that doesn't build. The attachment stays either way, so every variant of a lane draws in the same window.
      */
     private static Created createWithObjectMotion(ObjectMotionOutput.Stages plain, PackDescriptorLayout layout,
-            VertexFormat drawn, int location, String pipelineName,
-            BiFunction<ObjectMotionOutput.Stages, PackDescriptorLayout, GraphicsPipeline> create) {
+            List<PackDescriptorLayout.Field> fields, UnaryOperator<ObjectMotionOutput.Stages> writer,
+            String pipelineName, BiFunction<ObjectMotionOutput.Stages, PackDescriptorLayout, GraphicsPipeline> create) {
         try {
-            ObjectMotionOutput.Stages written = ObjectMotionOutput.add(plain.vertex(), plain.fragment(), drawn,
-                    location);
-            Created created = new Created(create.apply(written, layout.withFieldsAfter(
-                    UniformRegistry.DYNAMIC_TRANSFORMS_BINDING, ObjectMotionOutput.FIELDS)), written);
+            ObjectMotionOutput.Stages written = writer.apply(plain);
+            Created created = new Created(create.apply(written,
+                    layout.withFieldsAfter(UniformRegistry.DYNAMIC_TRANSFORMS_BINDING, fields)), written);
             LOGGER.debug("[chimera] object motion: {} writes its own", pipelineName);
             return created;
         } catch (RuntimeException failure) {
@@ -533,13 +533,26 @@ public final class PackPipelines {
     /** Whether a {@code stage} program drawn on {@code drawn} writes DLSS's object motion; a refusal is logged. */
     private static boolean takesObjectMotion(PackProgramPlan plan, UniformRegistry.Stage stage, VertexFormat drawn,
                                              String pipelineName) {
-        if (!ObjectMotionOutput.applies(stage, drawn)) return false;
-        String refusal = ObjectMotionOutput.refusal(plan,
-                Math.min(MrtPipelineContext.LOGICAL_LIMIT, deviceMaxColorAttachments()));
+        return ObjectMotionOutput.applies(stage, drawn)
+                && unrefused(ObjectMotionOutput.refusal(plan, attachmentLimit()), pipelineName);
+    }
+
+    /** Whether a terrain or water program on {@code vertex} writes DLSS's object motion; a refusal is logged. */
+    private static boolean takesTerrainMotion(PackProgramPlan plan, UniformRegistry.Stage stage, String vertex,
+                                              String pipelineName) {
+        return drawsMotion() && ObjectMotionOutput.appliesToTerrain(stage)
+                && unrefused(ObjectMotionOutput.terrainRefusal(plan, vertex, attachmentLimit()), pipelineName);
+    }
+
+    private static boolean unrefused(String refusal, String pipelineName) {
         if (refusal != null) {
             LOGGER.debug("[chimera] object motion: {} keeps the camera's, as {}", pipelineName, refusal);
         }
         return refusal == null;
+    }
+
+    private static int attachmentLimit() {
+        return Math.min(MrtPipelineContext.LOGICAL_LIMIT, deviceMaxColorAttachments());
     }
 
     /** The format a {@code stage} program of {@code family} draws {@code layout} on: with the move if it writes it. */
@@ -784,15 +797,27 @@ public final class PackPipelines {
             PackDescriptorContracts.verifyAdvancedLayout(descriptors, plan.name(), advancedResources, vertex, between,
                     fragment, storageOwner);
             ProgramImageBindingManifest imageBindings = ProgramImageBindingManifest.from(layout, ordinary);
+            String pipelineName = "pack_" + plan.name();
+            boolean motion = takesTerrainMotion(plan, stage, vertex, pipelineName);
             // an authored route takes its own attachments; otherwise the layer draws in the host pass
-            GeometryOutputPlan outputPlan = plan.geometryOutputPlan();
+            GeometryOutputPlan outputPlan = motion ? plan.geometryOutputPlan().withObjectMotion()
+                    : plan.geometryOutputPlan();
             boolean dynamicAttachments = outputPlan != null && outputPlan.requiresDynamicAttachments();
             int[] attachmentFormats = dynamicAttachments ? outputPlan.outputFormatsArray() : null;
             PackBlendPlan.Mode[] attachmentBlends = routedBlends(plan.blendPlan(), outputPlan, attachmentFormats);
-            GraphicsPipeline pipeline = createRouted("pack_" + plan.name(),
-                    ChimeraVertexFormats.terrainFormat(materialPlan), descriptors, vertex, between, fragment,
-                    imageBindings, attachmentFormats, attachmentBlends, blendFuncOverride(plan, stage));
-            return new PackTerrain(pipeline, slots, fragment, outputPlan, imageBindings);
+            VertexFormat format = ChimeraVertexFormats.terrainFormat(materialPlan);
+            PackBlendPlan.Mode programBlend = blendFuncOverride(plan, stage);
+            BiFunction<ObjectMotionOutput.Stages, PackDescriptorLayout, GraphicsPipeline> create = (stages, bound) ->
+                    createRouted(pipelineName, format, bound, stages.vertex(), between, stages.fragment(),
+                            imageBindings, attachmentFormats, attachmentBlends, programBlend);
+            ObjectMotionOutput.Stages plain = new ObjectMotionOutput.Stages(vertex, fragment);
+            Created created = motion ? createWithObjectMotion(plain, descriptors, ObjectMotionOutput.TERRAIN_FIELDS,
+                    stages -> ObjectMotionOutput.addToTerrain(stages.vertex(), stages.fragment(),
+                            descriptors.fields(UniformRegistry.DYNAMIC_TRANSFORMS_BINDING),
+                            outputPlan.objectMotionLocation()), pipelineName, create)
+                    : new Created(create.apply(plain, descriptors), plain);
+            if (motion) MrtPipelineContext.recordObjectMotion(created.pipeline(), outputPlan.objectMotionLocation());
+            return new PackTerrain(created.pipeline(), slots, fragment, outputPlan, imageBindings);
         } catch (Exception e) {
             handleBuildFailure(plan.name(), e);
             return null;

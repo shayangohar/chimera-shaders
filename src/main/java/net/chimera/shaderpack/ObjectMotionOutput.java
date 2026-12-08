@@ -5,15 +5,17 @@ package net.chimera.shaderpack;
 import com.mojang.blaze3d.vertex.VertexFormat;
 import net.chimera.render.vertex.ChimeraVertexFormats;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * DLSS's motion for things that move by themselves, written by a world entity, block-entity or particle program as
- * one more output. Its vertex stage passes this frame's and last frame's clip positions, the latter from the
- * vertex's move (ChimeraVertexFormats) and the camera's; its fragment stage writes their difference in render pixels
- * with its depth, the tag CameraMotion keeps it by.
+ * DLSS's motion for things that move by themselves, written by a world program as one more output. Its vertex stage
+ * passes this frame's and last frame's clip positions: an entity's, block entity's or particle's from the vertex's
+ * move (ChimeraVertexFormats) and the camera's, terrain's and water's from a copy of the stage run at last frame's
+ * time (PreviousFrameCopy). Its fragment stage writes their difference in render pixels with its depth, the tag
+ * CameraMotion keeps it by.
  */
 public final class ObjectMotionOutput {
     /** The fragment output, an R32G32_UINT attachment after the program's own. */
@@ -25,6 +27,15 @@ public final class ObjectMotionOutput {
     /** What the program's DynamicTransforms block gains. */
     public static final List<PackDescriptorLayout.Field> FIELDS = List.of(
             new PackDescriptorLayout.Field("mat4", CLIP), new PackDescriptorLayout.Field("mat4", PREVIOUS_CLIP));
+    // terrain's: this frame's clip to the scaled clip of now and of last frame's camera, and last frame's time
+    public static final String CLIP_MOTION = "ChimeraClipMotion";
+    public static final String PREVIOUS_CLIP_MOTION = "ChimeraPreviousClipMotion";
+    public static final String PREVIOUS_TIME = "ChimeraPreviousFrameTimeCounter";
+    /** What a terrain or water program's view block gains. */
+    public static final List<PackDescriptorLayout.Field> TERRAIN_FIELDS = List.of(
+            new PackDescriptorLayout.Field("mat4", CLIP_MOTION),
+            new PackDescriptorLayout.Field("mat4", PREVIOUS_CLIP_MOTION),
+            new PackDescriptorLayout.Field("float", PREVIOUS_TIME));
     /** The vec4 varyings an NVIDIA stage passes, 128 components; DLSS runs on nothing else. */
     private static final int VARYING_LOCATIONS = 32;
     private static final String CURRENT_VARYING = "chimeraMotionClip";
@@ -32,6 +43,9 @@ public final class ObjectMotionOutput {
     private static final String MOVE_INPUT = "ChimeraMotionDelta";
     private static final String AUTHORED_MAIN = "chimeraObjectMotionMain";
     private static final String TRANSFORMS = "uniform DynamicTransforms {";
+    private static final String TERRAIN_VIEW = "uniform ViewUBO {";
+    /** How far, in render pixels, a pack must have moved a terrain vertex since last frame to write its motion. */
+    private static final String MOVED = "0.01";
     /** A half float's largest value, which CameraMotion clamps off screen. */
     private static final String OFF_SCREEN = "65504.0";
     /** Interpolation and precision qualifiers, which GLSL takes before or after in and out. */
@@ -40,6 +54,7 @@ public final class ObjectMotionOutput {
     private static final Pattern LOCATED = Pattern.compile(
             "layout\\s*\\(\\s*location\\s*=\\s*(\\d+)\\s*\\)\\s*" + QUALIFIERS + "(in|out)\\s+" + QUALIFIERS
                     + "(\\w+)\\s+\\w+\\s*(\\[[^\\]]*\\])?\\s*;");
+    private static final Pattern MEMBER = Pattern.compile("(\\w+)\\s*;");
 
     private ObjectMotionOutput() {}
 
@@ -53,10 +68,14 @@ public final class ObjectMotionOutput {
                 && drawn.getElements().contains(ChimeraVertexFormats.MOTION_DELTA);
     }
 
+    /** Whether a {@code stage} program draws terrain or water, whose motion a copy of its vertex stage gives. */
+    public static boolean appliesToTerrain(UniformRegistry.Stage stage) {
+        return stage == UniformRegistry.Stage.GEOMETRY || stage == UniformRegistry.Stage.TRANSLUCENT;
+    }
+
     /**
-     * Why {@code plan}'s program can't write the output, or null when it can: it draws things with moves of their
-     * own, runs vertex and fragment stages only, has an attachment free under {@code attachmentLimit}, and leaves
-     * the depth to the rasterizer.
+     * Why {@code plan}'s program can't write the output, or null when it can: it runs vertex and fragment stages
+     * only, has an attachment free under {@code attachmentLimit}, and leaves the depth to the rasterizer.
      */
     public static String refusal(PackProgramPlan plan, int attachmentLimit) {
         if (!plan.betweenStages().present().isEmpty()) return "it runs stages between vertex and fragment";
@@ -67,6 +86,23 @@ public final class ObjectMotionOutput {
             return "it writes its own depth";
         }
         return null;
+    }
+
+    /**
+     * {@link #refusal} for a terrain or water program whose bound vertex stage is {@code vertex}, which must also
+     * move what it draws with time, and run twice as it did once (PreviousFrameCopy). Anything still keeps the
+     * camera's motion, which is exact for it.
+     */
+    public static String terrainRefusal(PackProgramPlan plan, String vertex, int attachmentLimit) {
+        String refusal = refusal(plan, attachmentLimit);
+        if (refusal != null) return refusal;
+        try {
+            if (!PreviousFrameCopy.animates(vertex)) return "nothing it draws moves on its own";
+            copied(vertex);
+            return null;
+        } catch (IllegalArgumentException uncopied) {
+            return uncopied.getMessage();
+        }
     }
 
     /**
@@ -81,25 +117,106 @@ public final class ObjectMotionOutput {
         if (move < 0 || transformsEnd < 0 || !GlslTokenRewriter.containsIdentifier(vertex, "Position")) {
             throw new IllegalArgumentException("not an entity bridge vertex stage");
         }
-        int varying = Math.max(freeLocation(vertex, "out"), freeLocation(fragment, "in"));
-        if (varying + 2 > VARYING_LOCATIONS) throw new IllegalArgumentException("no varying locations to spare");
+        int varying = varyingLocation(vertex, fragment);
         String declared = vertex.substring(0, transformsEnd)
                 + "    mat4 " + CLIP + ";\n    mat4 " + PREVIOUS_CLIP + ";\n" + vertex.substring(transformsEnd);
         declared = LegacyGlslConverter.insertAfterFirstLine(declared,
-                "layout(location = " + move + ") in vec3 " + MOVE_INPUT + ";\n"
-                        + "layout(location = " + varying + ") out vec4 " + CURRENT_VARYING + ";\n"
-                        + "layout(location = " + (varying + 1) + ") out vec4 " + PREVIOUS_VARYING + ";\n");
+                "layout(location = " + move + ") in vec3 " + MOVE_INPUT + ";\n" + varyings("out", varying));
         declared = LegacyGlslConverter.injectMainPrologue(declared, PREVIOUS_VARYING + " = " + PREVIOUS_CLIP
                 + " * vec4(Position + " + MOVE_INPUT + ", 1.0);");
         declared = LegacyGlslConverter.injectMainPrologue(declared,
                 CURRENT_VARYING + " = " + CLIP + " * vec4(Position, 1.0);");
+        return new Stages(declared, written(fragment, varying, location, false));
+    }
 
+    /**
+     * Bound stages of a terrain or water program that also write the output at {@code location} for the vertices
+     * the pack moved since last frame. {@code hostFields} are the view block's fields in the pipeline's layout.
+     *
+     * @throws IllegalArgumentException when the stages aren't the terrain bridge's, have no varyings to spare, or
+     *     can't run twice (PreviousFrameCopy)
+     */
+    public static Stages addToTerrain(String vertex, String fragment, List<PackDescriptorLayout.Field> hostFields,
+                                      int location) {
+        int varying = varyingLocation(vertex, fragment);
+        Copied copied = copied(vertex);
+        String position = PreviousFrameCopy.POSITION;
+        String motion = String.join("\n    ",
+                CURRENT_VARYING + " = " + CLIP_MOTION + " * gl_Position;",
+                PreviousFrameCopy.entry(copied.authored()) + "();",
+                "// a vertex the pack didn't move keeps the camera's motion",
+                "vec4 chimeraStill = " + CLIP_MOTION + " * " + position + ";",
+                CURRENT_VARYING + ".z = distance(chimeraStill.xy / chimeraStill.w, " + CURRENT_VARYING + ".xy / "
+                        + CURRENT_VARYING + ".w) > " + MOVED + " ? 1.0 : 0.0;",
+                PREVIOUS_VARYING + " = " + PREVIOUS_CLIP_MOTION + " * " + position + ";");
+        String moving = copied.jittered()
+                ? copied.source().replace(WorldJitter.SHIFT, motion + "\n    " + WorldJitter.SHIFT)
+                : copied.source() + "\nvoid main() {\n    " + copied.authored() + "();\n    " + motion + "\n}\n";
+        String declared = LegacyGlslConverter.insertAfterFirstLine(withTerrainFields(moving, hostFields),
+                varyings("out", varying));
+        return new Stages(declared, written(fragment, varying, location, true));
+    }
+
+    /** A terrain vertex stage with its copy, and the authored main the copy runs as {@link PreviousFrameCopy#entry}. */
+    private record Copied(String source, String authored, boolean jittered) {}
+
+    private static Copied copied(String vertex) {
+        int shifts = WorldJitter.count(vertex);
+        if (shifts > 1) throw new IllegalArgumentException("the position shifts more than once");
+        // the jitter's main runs the authored one, then shifts; the motion goes between
+        String authored = shifts == 1 ? WorldJitter.UNJITTERED_ENTRY : AUTHORED_MAIN;
+        String source = shifts == 1 ? vertex : GlslDeclarations.renameMain(vertex, AUTHORED_MAIN);
+        if (source == null || !GlslTokenRewriter.containsIdentifier(source, authored)) {
+            throw new IllegalArgumentException("its vertex stage has no main");
+        }
+        return new Copied(PreviousFrameCopy.copy(source, PREVIOUS_TIME), authored, shifts == 1);
+    }
+
+    /** The first varying location free in both stages, with two to spare. */
+    private static int varyingLocation(String vertex, String fragment) {
+        int varying = Math.max(freeLocation(vertex, "out"), freeLocation(fragment, "in"));
+        if (varying + 2 > VARYING_LOCATIONS) throw new IllegalArgumentException("no varying locations to spare");
+        return varying;
+    }
+
+    private static String varyings(String direction, int location) {
+        return "layout(location = " + location + ") " + direction + " vec4 " + CURRENT_VARYING + ";\n"
+                + "layout(location = " + (location + 1) + ") " + direction + " vec4 " + PREVIOUS_VARYING + ";\n";
+    }
+
+    /**
+     * The view block declaring every field of the layout's, those the stage leaves off included, then the terrain
+     * fields, so each sits at the offset the host fills.
+     */
+    private static String withTerrainFields(String vertex, List<PackDescriptorLayout.Field> hostFields) {
+        int view = vertex.indexOf(TERRAIN_VIEW);
+        int viewEnd = view < 0 ? -1 : vertex.indexOf("};", view);
+        if (viewEnd < 0) throw new IllegalArgumentException("not a terrain bridge vertex stage");
+        List<String> declared = new ArrayList<>();
+        Matcher member = MEMBER.matcher(GlslLexer.stripComments(
+                vertex.substring(view + TERRAIN_VIEW.length(), viewEnd)));
+        while (member.find()) declared.add(member.group(1));
+        List<String> names = hostFields.stream().map(PackDescriptorLayout.Field::name).toList();
+        if (declared.size() > names.size() || !declared.equals(names.subList(0, declared.size()))) {
+            throw new IllegalArgumentException("the view block isn't the layout's");
+        }
+        List<PackDescriptorLayout.Field> added = new ArrayList<>(hostFields.subList(declared.size(), names.size()));
+        added.addAll(TERRAIN_FIELDS);
+        StringBuilder fields = new StringBuilder();
+        added.forEach(field -> fields.append("    ").append(field.type()).append(' ').append(field.name())
+                .append(";\n"));
+        return vertex.substring(0, viewEnd) + fields + vertex.substring(viewEnd);
+    }
+
+    /**
+     * {@code fragment} writing the output at {@code location} from the varyings at {@code varying} after its own
+     * main; {@code flagged}, it writes zero where the vertex stage set the clip's z to say nothing moved.
+     */
+    private static String written(String fragment, int varying, int location, boolean flagged) {
         String renamed = GlslDeclarations.renameMain(fragment, AUTHORED_MAIN);
         if (renamed == null) throw new IllegalArgumentException("fragment stage has no main");
-        String written = LegacyGlslConverter.insertAfterFirstLine(renamed,
-                "layout(location = " + varying + ") in vec4 " + CURRENT_VARYING + ";\n"
-                        + "layout(location = " + (varying + 1) + ") in vec4 " + PREVIOUS_VARYING + ";\n"
-                        + "layout(location = " + location + ") out uvec2 " + OUTPUT + ";\n")
+        return LegacyGlslConverter.insertAfterFirstLine(renamed,
+                varyings("in", varying) + "layout(location = " + location + ") out uvec2 " + OUTPUT + ";\n")
                 + "\nvoid main() {\n"
                 + "    " + AUTHORED_MAIN + "();\n"
                 // a point behind last frame's camera reads off screen, so DLSS drops its history
@@ -109,8 +226,8 @@ public final class ObjectMotionOutput {
                 + "            : vec2(" + OFF_SCREEN + ");\n"
                 + "    " + OUTPUT + " = uvec2(packHalf2x16(clamp(chimeraMoved, -" + OFF_SCREEN + ", " + OFF_SCREEN
                 + ")), floatBitsToUint(gl_FragCoord.z));\n"
+                + (flagged ? "    if (" + CURRENT_VARYING + ".z <= 0.0) " + OUTPUT + " = uvec2(0u);\n" : "")
                 + "}\n";
-        return new Stages(declared, written);
     }
 
     /** The first location past every {@code direction} variable {@code source} places. */

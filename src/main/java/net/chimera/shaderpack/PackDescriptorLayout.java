@@ -87,6 +87,12 @@ public record PackDescriptorLayout(List<UniformBlock> uniformBlocks, List<Storag
         return new PackDescriptorLayout(uniformBlocks, storageBuffers, replacement, pushConstants);
     }
 
+    /** The fields of the block at {@code binding}, none without one. */
+    public List<Field> fields(int binding) {
+        return uniformBlocks.stream().filter(block -> block.binding() == binding).findFirst()
+                .map(UniformBlock::fields).orElse(List.of());
+    }
+
     /** The same layout with {@code fields} after those of the block at {@code binding}. */
     public PackDescriptorLayout withFieldsAfter(int binding, List<Field> fields) {
         List<UniformBlock> blocks = new ArrayList<>();

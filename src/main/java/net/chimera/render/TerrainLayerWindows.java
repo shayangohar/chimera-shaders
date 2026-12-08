@@ -50,8 +50,7 @@ final class TerrainLayerWindows {
             Renderer.getInstance().endRenderPass();
             pass.packPostTargets.beginGeometry(Renderer.getCommandBuffer(), hdrColor, outputs,
                     terrain.outputPlan().snapshotTargets());
-            PackGeometryContext.beginGeometry(
-                    pass.packPostTargets.geometryAttachments(outputs),
+            PackGeometryContext.beginGeometry(pass.windows.windowColors(terrain.outputPlan()),
                     pass.targets.hdrFramebuffer.getDepthAttachment());
         } catch (RuntimeException failure) {
             pass.packPostTargets.abortGeometry(pass.targets.hdrFramebuffer.getColorAttachment());

@@ -120,9 +120,7 @@ final class PackFamilyWindows {
             Renderer.getInstance().endRenderPass();
             pass.packPostTargets.beginGeometry(Renderer.getCommandBuffer(), hdrColor, outputs.targetSlots(),
                     outputs.snapshotTargets());
-            List<VulkanImage> colors = new ArrayList<>(pass.packPostTargets.geometryAttachments(outputs.targetSlots()));
-            if (outputs.objectMotion()) colors.add(pass.upscale.objectMotionTarget());
-            PackGeometryContext.beginGeometry(colors, pass.targets.hdrFramebuffer.getDepthAttachment());
+            PackGeometryContext.beginGeometry(windowColors(outputs), pass.targets.hdrFramebuffer.getDepthAttachment());
             return true;
         } catch (RuntimeException failure) {
             pass.packPostTargets.abortGeometry(pass.targets.hdrFramebuffer.getColorAttachment());
@@ -131,6 +129,13 @@ final class PackFamilyWindows {
             pass.logPackRuntimeFailure("family-begin", failure);
             return false;
         }
+    }
+
+    /** A window's colour attachments: the program's targets, then DLSS's object motion when it writes it. */
+    List<VulkanImage> windowColors(GeometryOutputPlan outputs) {
+        List<VulkanImage> colors = new ArrayList<>(pass.packPostTargets.geometryAttachments(outputs.targetSlots()));
+        if (outputs.objectMotion()) colors.add(pass.upscale.objectMotionTarget());
+        return colors;
     }
 
     /** Commits the family window's auxiliary outputs and reopens the HDR pass. */

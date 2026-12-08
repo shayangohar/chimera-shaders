@@ -55,6 +55,46 @@ final class ObjectMotionOutputTest {
             }
             """;
 
+    private static final String TERRAIN = "gbuffers_terrain";
+    /** Grass swaying with time, its wave set in a global as BSL's and Sildurs' are. */
+    private static final String SWAYING = """
+            #version 120
+            uniform float frameTimeCounter;
+            uniform mat4 gbufferModelView;
+            uniform mat4 gbufferModelViewInverse;
+            attribute vec4 mc_Entity;
+            varying vec2 texcoord;
+            varying vec4 tint;
+            float wave = frameTimeCounter * 2.0;
+            void main() {
+                texcoord = (gl_TextureMatrix[0] * gl_MultiTexCoord0).xy;
+                tint = gl_Color;
+                vec4 position = gbufferModelViewInverse * gl_ModelViewMatrix * gl_Vertex;
+                if (mc_Entity.x == 10.0) position.x += sin(wave + position.z) * 0.1;
+                gl_Position = gl_ProjectionMatrix * gbufferModelView * position;
+            }
+            """;
+    private static final String TERRAIN_FRAGMENT = """
+            #version 120
+            uniform sampler2D texture;
+            varying vec2 texcoord;
+            varying vec4 tint;
+            void main() {
+                /* DRAWBUFFERS:0 */
+                gl_FragData[0] = texture2D(texture, texcoord) * tint;
+            }
+            """;
+    /** A bound stage that reads the time, as the converter leaves it. */
+    private static final String SWAYING_CONVERTED = """
+            #version 460
+            layout(binding = 2) uniform Values { float frameTimeCounter; };
+            layout(location = 0) out vec2 texcoord;
+            void main() {
+                texcoord = vec2(0.0);
+                gl_Position = vec4(sin(frameTimeCounter));
+            }
+            """;
+
     @Test
     void theOutputFollowsTheProgramsOwnAndCompiles(@TempDir Path pack) throws IOException {
         PackPlan packPlan = entities(pack, FRAGMENT);
@@ -169,6 +209,54 @@ final class ObjectMotionOutputTest {
         compile(written.fragment(), Shaderc.shaderc_glsl_fragment_shader);
     }
 
+    /** Terrain and water take it for what the pack moves with time, from a copy run at last frame's time. */
+    @Test
+    void swayingTerrainTakesItFromACopyAtLastFramesTime(@TempDir Path pack) throws IOException {
+        assertTrue(ObjectMotionOutput.appliesToTerrain(UniformRegistry.Stage.GEOMETRY));
+        assertTrue(ObjectMotionOutput.appliesToTerrain(UniformRegistry.Stage.TRANSLUCENT));
+        assertFalse(ObjectMotionOutput.appliesToTerrain(UniformRegistry.Stage.ENTITY));
+        boolean jitter = WorldJitter.enabled();
+        try {
+            for (boolean jittered : new boolean[] {true, false}) {
+                WorldJitter.setEnabled(jittered);
+                PackPlan packPlan = pack(pack, TERRAIN, SWAYING, TERRAIN_FRAGMENT);
+                PackProgramPlan plan = packPlan.program(TERRAIN);
+                PackPipelines.PreparedPipeline prepared = PackPipelines.prepare(plan, packPlan.advancedResources(),
+                        UniformRegistry.Stage.GEOMETRY, plan.convertedVertex());
+                assertNull(ObjectMotionOutput.terrainRefusal(plan, prepared.vertex(), 8));
+                List<PackDescriptorLayout.Field> view = PackPipelines.prepareLayout(prepared, TERRAIN,
+                        packPlan.advancedResources()).fields(UniformRegistry.DYNAMIC_TRANSFORMS_BINDING);
+                ObjectMotionOutput.Stages written = ObjectMotionOutput.addToTerrain(prepared.vertex(),
+                        prepared.fragment(), view, plan.geometryOutputPlan().objectMotionLocation());
+                assertTrue(written.vertex().contains("    vec4 ChimeraClipJitter;\n    mat4 "
+                        + ObjectMotionOutput.CLIP_MOTION + ";\n    mat4 " + ObjectMotionOutput.PREVIOUS_CLIP_MOTION
+                        + ";\n    float " + ObjectMotionOutput.PREVIOUS_TIME + ";\n};"),
+                        "the layout's field the stage left off, then the terrain's: " + written.vertex());
+                assertTrue(written.vertex().contains(ObjectMotionOutput.PREVIOUS_TIME + " * 2.0"), "the copy's wave");
+                int captured = written.vertex().indexOf("chimeraMotionClip = " + ObjectMotionOutput.CLIP_MOTION);
+                assertTrue(captured > 0 && (!jittered || captured < written.vertex().indexOf(WorldJitter.SHIFT)),
+                        "this frame's clip before the jitter");
+                assertTrue(written.fragment().contains("layout(location = 1) out uvec2 chimeraObjectMotion;"));
+                assertTrue(written.fragment().contains("if (chimeraMotionClip.z <= 0.0) chimeraObjectMotion"),
+                        "what the pack didn't move keeps the camera's");
+                compile(written.vertex(), Shaderc.shaderc_glsl_vertex_shader);
+                compile(written.fragment(), Shaderc.shaderc_glsl_fragment_shader);
+            }
+        } finally {
+            WorldJitter.setEnabled(jitter);
+        }
+    }
+
+    @Test
+    void stillTerrainKeepsTheCamerasMotion(@TempDir Path pack) throws IOException {
+        PackPlan packPlan = pack(pack, TERRAIN, VERTEX, TERRAIN_FRAGMENT);
+        PackProgramPlan plan = packPlan.program(TERRAIN);
+        assertEquals("nothing it draws moves on its own",
+                ObjectMotionOutput.terrainRefusal(plan, plan.convertedVertex(), 8));
+        assertEquals("it writes storage", ObjectMotionOutput.terrainRefusal(plan, SWAYING_CONVERTED.replace(
+                "texcoord = vec2(0.0);", "texcoord = vec2(0.0);\n    imageStore(seen, ivec2(0), vec4(1.0));"), 8));
+    }
+
     @Test
     void aStageWithoutTheBridgeIsRefused() {
         assertThrows(IllegalArgumentException.class, () -> ObjectMotionOutput.add(
@@ -181,8 +269,12 @@ final class ObjectMotionOutputTest {
 
     /** A pack of {@link #VERTEX} and {@code fragment} as {@code name}. */
     private static PackPlan pack(Path pack, String name, String fragment) throws IOException {
+        return pack(pack, name, VERTEX, fragment);
+    }
+
+    private static PackPlan pack(Path pack, String name, String vertex, String fragment) throws IOException {
         Path shaders = Files.createDirectories(pack.resolve("shaders"));
-        Files.writeString(shaders.resolve(name + ".vsh"), VERTEX);
+        Files.writeString(shaders.resolve(name + ".vsh"), vertex);
         Files.writeString(shaders.resolve(name + ".fsh"), fragment);
         PackPlan plan = PackProbe.analyze(pack).plan();
         PackProgramPlan program = plan.program(name);

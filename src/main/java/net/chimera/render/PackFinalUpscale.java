@@ -11,6 +11,7 @@ import net.chimera.dlss.Ngx;
 import net.chimera.render.shader.ChimeraEntityBridge;
 import net.chimera.render.shader.PackUniformProvider;
 import net.chimera.shaderpack.DlssPackOverrides;
+import net.chimera.shaderpack.GeometryOutputPlan;
 import net.chimera.shaderpack.WorldJitter;
 import net.minecraft.client.Minecraft;
 import net.vulkanmod.vulkan.Renderer;
@@ -214,35 +215,40 @@ final class PackFinalUpscale {
             // no motion where the camera motion pass doesn't build
             clear(stack, command, this.motion);
         }
-        sizeObjectMotion(stack, command, renderWidth, renderHeight);
-    }
-
-    /**
-     * Readies things' own motion before the world draws, outside any render pass: zeroed, so a tag from an earlier
-     * frame never stands, and sized to the world while its programs write it (ObjectMotionOutput).
-     */
-    void beginLevel(VkCommandBuffer command, int width, int height) {
-        try (MemoryStack stack = MemoryStack.stackPush()) {
-            if (ChimeraEntityBridge.drawsMotion()) sizeObjectMotion(stack, command, width, height);
-            if (this.objectMotion != null) clear(stack, command, this.objectMotion);
+        // beginLevel sizes it to the world; this covers a frame that skipped it
+        if (this.objectMotion == null) {
+            sizeObjectMotion(renderWidth, renderHeight);
+            clear(stack, command, this.objectMotion);
         }
     }
 
-    /** The target entity and block-entity programs write their own motion to; null until a frame readies it. */
+    /**
+     * Readies things' own motion before the world draws, outside any render pass: sized to the world and zeroed, so
+     * a tag from an earlier frame never stands. Only while DLSS reads it or programs write it (ObjectMotionOutput).
+     */
+    void beginLevel(VkCommandBuffer command, int width, int height) {
+        if (!Dlss.on() && !ChimeraEntityBridge.drawsMotion()) return;
+        try (MemoryStack stack = MemoryStack.stackPush()) {
+            sizeObjectMotion(width, height);
+            clear(stack, command, this.objectMotion);
+        }
+    }
+
+    /** The target world programs write things' own motion to; null until a frame readies it. */
     VulkanImage objectMotionTarget() {
         return this.objectMotion;
     }
 
-    private void sizeObjectMotion(MemoryStack stack, VkCommandBuffer command, int width, int height) {
+    /** Remakes the object motion image at this size unless it is; a new one holds garbage until cleared. */
+    private void sizeObjectMotion(int width, int height) {
         if (this.objectMotion != null && this.objectMotion.width == width && this.objectMotion.height == height) {
             return;
         }
-        VulkanImage made = VulkanImage.builder(width, height).setFormat(VK_FORMAT_R32G32_UINT)
+        VulkanImage made = VulkanImage.builder(width, height).setFormat(GeometryOutputPlan.OBJECT_MOTION_FORMAT)
                 .setUsage(VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT
                         | VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT).createVulkanImage();
         if (this.objectMotion != null) this.objectMotion.free();
         this.objectMotion = made;
-        clear(stack, command, this.objectMotion);
     }
 
     /** Zeroes {@code image}, which ends sampled; a zero depth tag means nothing wrote there. */

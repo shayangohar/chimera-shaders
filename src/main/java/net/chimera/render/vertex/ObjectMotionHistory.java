@@ -30,7 +30,7 @@ public final class ObjectMotionHistory {
     /** One owner's vertices: x, y, z, u, v each, this frame and last. */
     static final class Track {
         private float[] current = new float[FLOATS * 64];
-        private float[] previous = new float[0];
+        private float[] previous = new float[FLOATS * 64];
         private int previousCount;
         private int next;
 
@@ -69,7 +69,7 @@ public final class ObjectMotionHistory {
             float[] swapped = track.previous;
             track.previous = track.current;
             track.previousCount = track.next;
-            track.current = swapped.length == 0 ? new float[track.previous.length] : swapped;
+            track.current = swapped;
             track.next = 0;
         }
     }
@@ -99,7 +99,8 @@ public final class ObjectMotionHistory {
         moved[0] = 0.0F;
         moved[1] = 0.0F;
         moved[2] = 0.0F;
-        if (track == null || ordinal < 0) return;
+        // an ordinal from before beginFrame is no longer this track's
+        if (track == null || ordinal < 0 || ordinal >= track.next) return;
         int at = ordinal * FLOATS;
         float[] current = track.current;
         current[at] = x;
@@ -115,9 +116,9 @@ public final class ObjectMotionHistory {
         moved[2] = half(previous[at + 2] - z + cameraMoveZ);
     }
 
-    /** Clamped to stay finite as a half float. */
+    /** Clamped to stay finite as a half float; NaN, from a pose that wasn't finite, reads as still. */
     private static float half(float value) {
-        return Math.max(-HALF_MAX, Math.min(HALF_MAX, value));
+        return Float.isNaN(value) ? 0.0F : Math.max(-HALF_MAX, Math.min(HALF_MAX, value));
     }
 
     /** Owners held, for tests. */

@@ -2,6 +2,7 @@
 
 package net.chimera.render.vertex;
 
+import net.chimera.render.shader.ChimeraEntityBridge;
 import net.minecraft.world.phys.Vec3;
 import org.junit.jupiter.api.Test;
 
@@ -47,6 +48,29 @@ final class ObjectMotionHistoryTest {
         assertArrayEquals(STILL, move(track, track.nextOrdinal(), 3, 0, 0, 0.75F, 0.5F), "a vertex more");
     }
 
+    @Test
+    void aVertexWithAnotherVIsUnknown() {
+        history.beginFrame(Vec3.ZERO);
+        ObjectMotionHistory.Track track = history.track(owner);
+        move(track, track.nextOrdinal(), 0, 0, 0, 0.25F, 0.5F);
+        history.beginFrame(Vec3.ZERO);
+        track = history.track(owner);
+        assertArrayEquals(STILL, move(track, track.nextOrdinal(), 1, 0, 0, 0.25F, 0.75F));
+    }
+
+    /** The swapped array still holds a vertex from three frames back, with the same UV. */
+    @Test
+    void aVertexPastLastFramesCountIsUnknown() {
+        int[] counts = {2, 2, 1};
+        for (int count : counts) {
+            history.beginFrame(Vec3.ZERO);
+            for (int vertex = 0; vertex < count; vertex++) vertex(vertex * 5, 0, 0);
+        }
+        history.beginFrame(Vec3.ZERO);
+        vertex(0, 0, 0);
+        assertArrayEquals(STILL, vertex(9, 0, 0));
+    }
+
     /** The slot it would have filled holds two frames ago, with the same UV. */
     @Test
     void aVertexStartedButNeverFilledIsUnknownNextFrame() {
@@ -79,6 +103,36 @@ final class ObjectMotionHistoryTest {
     }
 
     @Test
+    void aVertexStartedBeforeTheFrameIsDropped() {
+        history.beginFrame(Vec3.ZERO);
+        ObjectMotionHistory.Track track = history.track(owner);
+        int ordinal = 0;
+        for (int vertex = 0; vertex < 100; vertex++) ordinal = track.nextOrdinal();
+        history.beginFrame(Vec3.ZERO);
+        assertArrayEquals(STILL, move(track, ordinal, 0, 0, 0, 0, 0));
+    }
+
+    @Test
+    void anOwnerBackAfterAFrameAwayIsFollowedAgain() {
+        history.beginFrame(Vec3.ZERO);
+        vertex(0, 0, 0);
+        history.beginFrame(Vec3.ZERO);
+        history.beginFrame(Vec3.ZERO);
+        vertex(1, 0, 0);
+        history.beginFrame(Vec3.ZERO);
+        assertArrayEquals(new float[] {-2, 0, 0}, vertex(3, 0, 0));
+    }
+
+    @Test
+    void installingLanesForgetsTheOwners() {
+        ObjectMotionHistory shared = ObjectMotionHistory.shared();
+        shared.beginFrame(Vec3.ZERO);
+        shared.track(owner).nextOrdinal();
+        ChimeraEntityBridge.install(null);
+        assertEquals(0, shared.owners());
+    }
+
+    @Test
     void clearForgetsTheOwners() {
         history.beginFrame(Vec3.ZERO);
         vertex(0, 0, 0);
@@ -94,6 +148,14 @@ final class ObjectMotionHistoryTest {
         vertex(1.0e6F, -1.0e6F, 0);
         history.beginFrame(Vec3.ZERO);
         assertArrayEquals(new float[] {65504, -65504, 0}, vertex(0, 0, 0));
+    }
+
+    @Test
+    void aNanPoseReadsAsStill() {
+        history.beginFrame(Vec3.ZERO);
+        vertex(Float.NaN, Float.NaN, Float.NaN);
+        history.beginFrame(Vec3.ZERO);
+        assertArrayEquals(STILL, vertex(0, 0, 0));
     }
 
     @Test

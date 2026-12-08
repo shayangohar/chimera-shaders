@@ -59,11 +59,58 @@ final class DlssTest {
     }
 
     @Test
-    void withoutNgxDlssTurnedOnStaysOffAndSaysWhy() {
-        Dlss.configure(DlssSettings.DEFAULT.withEnabled(true));
+    void withoutNgxDlssPickedStaysOffAndSaysWhy() {
+        Dlss.configure(new DlssSettings(true, DlssMode.AUTO, Ngx.Preset.AUTO));
         assertFalse(Dlss.on());
-        assertNull(Dlss.quality());
+        assertFalse(Dlss.running());
         assertEquals("Vulkan is not up yet", Dlss.unavailable());
+    }
+
+    /** Quality to 1440p (and 1600p), Performance to 4K and 5K, Ultra Performance at 8K; a picked mode stays. */
+    @Test
+    void autoModeFollowsTheScreensHeight() {
+        assertEquals(Ngx.Quality.QUALITY, DlssMode.AUTO.quality(1080));
+        assertEquals(Ngx.Quality.QUALITY, DlssMode.AUTO.quality(1600));
+        assertEquals(Ngx.Quality.PERFORMANCE, DlssMode.AUTO.quality(1601));
+        assertEquals(Ngx.Quality.PERFORMANCE, DlssMode.AUTO.quality(2160));
+        assertEquals(Ngx.Quality.PERFORMANCE, DlssMode.AUTO.quality(2880));
+        assertEquals(Ngx.Quality.ULTRA_PERFORMANCE, DlssMode.AUTO.quality(4320));
+        assertEquals(Ngx.Quality.DLAA, DlssMode.DLAA.quality(4320));
+        assertEquals(Ngx.Quality.BALANCED, DlssMode.BALANCED.quality(720));
+    }
+
+    /** NVIDIA's chip IDs: Turing and Ampere below 0x2600, Ada and Blackwell from it. */
+    @Test
+    void rtx40AndNewerRunFp8() {
+        assertFalse(DlssGpu.of("NVIDIA GeForce RTX 2080 Ti", 0x10DE, 0x1E04).fp8());
+        assertFalse(DlssGpu.of("NVIDIA GeForce RTX 3060", 0x10DE, 0x2503).fp8());
+        assertFalse(DlssGpu.of("NVIDIA RTX A4000", 0x10DE, 0x24B0).fp8());
+        assertTrue(DlssGpu.of("NVIDIA GeForce RTX 4060", 0x10DE, 0x2882).fp8());
+        assertTrue(DlssGpu.of("NVIDIA GeForce RTX 4090", 0x10DE, 0x2684).fp8());
+        assertTrue(DlssGpu.of("NVIDIA GeForce RTX 5080", 0x10DE, 0x2C02).fp8());
+        assertFalse(DlssGpu.of("AMD Radeon RX 7900 XTX", 0x1002, 0x744C).fp8());
+    }
+
+    /** Auto leaves NVIDIA's pick where FP8 runs M and L fast, and asks for K everywhere else. */
+    @Test
+    void autoModelSuitsTheGpu() {
+        DlssGpu older = DlssGpu.of("NVIDIA GeForce RTX 3080", 0x10DE, 0x2206);
+        DlssGpu newer = DlssGpu.of("NVIDIA GeForce RTX 5080", 0x10DE, 0x2C02);
+        assertEquals(Ngx.Preset.K, Dlss.model(Ngx.Preset.AUTO, older));
+        assertEquals(Ngx.Preset.AUTO, Dlss.model(Ngx.Preset.AUTO, newer));
+        assertEquals(Ngx.Preset.M, Dlss.model(Ngx.Preset.M, older), "the player's pick stays");
+        assertEquals(Ngx.Preset.L, Dlss.model(Ngx.Preset.L, newer));
+        assertEquals(Ngx.Preset.AUTO, Dlss.model(Ngx.Preset.AUTO, null), "no GPU known");
+    }
+
+    /** NVSDK_NGX_Feature_Support_Result: the card first, then the driver, then the OS. */
+    @Test
+    void ngxSaysWhyTheGpuCantRunDlss() {
+        assertNull(Dlss.unsupportedReason(0));
+        assertNull(Dlss.unsupportedReason(1), "no check present");
+        assertEquals("DLSS needs an NVIDIA RTX graphics card.", Dlss.unsupportedReason(4 | 2));
+        assertEquals("DLSS needs a newer NVIDIA driver.", Dlss.unsupportedReason(2));
+        assertEquals("DLSS needs a newer version of Windows.", Dlss.unsupportedReason(8));
     }
 
     @Test

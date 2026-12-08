@@ -3,6 +3,7 @@
 package net.chimera.config;
 
 import net.chimera.ChimeraMod;
+import net.chimera.dlss.DlssMode;
 import net.chimera.dlss.DlssSettings;
 import net.chimera.dlss.Ngx;
 import net.neoforged.fml.loading.FMLPaths;
@@ -16,7 +17,7 @@ import java.nio.file.StandardCopyOption;
 import java.util.Optional;
 import java.util.Properties;
 
-/** Shader settings in {@code config/chimera.properties}, under Iris's keys, and Chimera's DLSS settings. */
+/** Shader settings in {@code config/chimera.properties}, under Iris's keys, and Chimera's upscaling. */
 public final class ChimeraConfig {
     /** Iris's default shadow distance and the slider's top, in chunks (IrisVideoSettings.shadowDistance). */
     public static final int MAX_SHADOW_RENDER_DISTANCE = 32;
@@ -24,7 +25,9 @@ public final class ChimeraConfig {
     private static final String ENABLE_SHADERS = "enableShaders";
     private static final String SHADOW_DISTANCE = "maxShadowRenderDistance";
     private static final String COLOR_SPACE = "colorSpace";
-    private static final String DLSS = "dlss";
+    private static final String UPSCALING = "upscaling";
+    /** Before the upscaling method: true picked DLSS. */
+    private static final String LEGACY_DLSS = "dlss";
     private static final String DLSS_MODE = "dlssMode";
     private static final String DLSS_MODEL = "dlssModel";
     private static ChimeraConfig instance;
@@ -34,7 +37,9 @@ public final class ChimeraConfig {
     private boolean enableShaders;
     private volatile int maxShadowRenderDistance = MAX_SHADOW_RENDER_DISTANCE;
     private volatile ColorSpace colorSpace = ColorSpace.SRGB;
-    private volatile DlssSettings dlss = DlssSettings.DEFAULT;
+    private volatile Upscaling upscaling = Upscaling.OFF;
+    private volatile DlssMode dlssMode = DlssSettings.DEFAULT.mode();
+    private volatile Ngx.Preset dlssModel = DlssSettings.DEFAULT.model();
 
     private ChimeraConfig(Path file) {
         this.file = file;
@@ -61,9 +66,11 @@ public final class ChimeraConfig {
             config.enableShaders = Boolean.parseBoolean(properties.getProperty(ENABLE_SHADERS, "false"));
             config.maxShadowRenderDistance = shadowDistance(properties.getProperty(SHADOW_DISTANCE), file);
             config.colorSpace = colorSpace(properties.getProperty(COLOR_SPACE), file);
-            config.dlss = new DlssSettings(Boolean.parseBoolean(properties.getProperty(DLSS, "false")),
-                    named(Ngx.Quality.class, properties.getProperty(DLSS_MODE), DlssSettings.DEFAULT.mode(), file),
-                    named(Ngx.Preset.class, properties.getProperty(DLSS_MODEL), DlssSettings.DEFAULT.model(), file));
+            boolean legacyDlss = Boolean.parseBoolean(properties.getProperty(LEGACY_DLSS, "false"));
+            config.upscaling = named(Upscaling.class, properties.getProperty(UPSCALING),
+                    legacyDlss ? Upscaling.DLSS : Upscaling.OFF, file);
+            config.dlssMode = named(DlssMode.class, properties.getProperty(DLSS_MODE), config.dlssMode, file);
+            config.dlssModel = named(Ngx.Preset.class, properties.getProperty(DLSS_MODEL), config.dlssModel, file);
         }
         return config;
     }
@@ -121,9 +128,14 @@ public final class ChimeraConfig {
         return colorSpace;
     }
 
-    /** Whether DLSS runs, at which mode and with which model. */
+    /** How the world is scaled up to the screen. */
+    public Upscaling upscaling() {
+        return upscaling;
+    }
+
+    /** Whether DLSS is the upscaling method, at which mode and with which model. */
     public DlssSettings dlss() {
-        return dlss;
+        return new DlssSettings(upscaling == Upscaling.DLSS, dlssMode, dlssModel);
     }
 
     public synchronized void setSelection(String pack, boolean enabled) {
@@ -142,8 +154,18 @@ public final class ChimeraConfig {
         save();
     }
 
-    public synchronized void setDlss(DlssSettings settings) {
-        this.dlss = settings == null ? DlssSettings.DEFAULT : settings;
+    public synchronized void setUpscaling(Upscaling method) {
+        this.upscaling = method == null ? Upscaling.OFF : method;
+        save();
+    }
+
+    public synchronized void setDlssMode(DlssMode mode) {
+        this.dlssMode = mode == null ? DlssSettings.DEFAULT.mode() : mode;
+        save();
+    }
+
+    public synchronized void setDlssModel(Ngx.Preset model) {
+        this.dlssModel = model == null ? DlssSettings.DEFAULT.model() : model;
         save();
     }
 
@@ -154,9 +176,9 @@ public final class ChimeraConfig {
         properties.setProperty(ENABLE_SHADERS, Boolean.toString(enableShaders));
         properties.setProperty(SHADOW_DISTANCE, Integer.toString(maxShadowRenderDistance));
         properties.setProperty(COLOR_SPACE, colorSpace.name());
-        properties.setProperty(DLSS, Boolean.toString(dlss.enabled()));
-        properties.setProperty(DLSS_MODE, dlss.mode().name());
-        properties.setProperty(DLSS_MODEL, dlss.model().name());
+        properties.setProperty(UPSCALING, upscaling.name());
+        properties.setProperty(DLSS_MODE, dlssMode.name());
+        properties.setProperty(DLSS_MODEL, dlssModel.name());
         try {
             Files.createDirectories(file.getParent());
             Path temporary = file.resolveSibling(file.getFileName() + ".tmp");

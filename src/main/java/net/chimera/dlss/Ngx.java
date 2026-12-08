@@ -96,6 +96,32 @@ public final class Ngx implements AutoCloseable {
         }
     }
 
+    /** NGX's answer on DLSS for a GPU: the call's result, NVSDK_NGX_Feature_Support_Result bits, the minimum arch. */
+    record Requirement(int result, int unsupported, int minArchitecture) {}
+
+    /**
+     * NVSDK_NGX_Feature_Support_Result bits saying why DLSS can't run on {@code physical}: 0 when it can, or when
+     * the core can't say.
+     */
+    public static int unsupported(NgxCore core, VkPhysicalDevice physical, Setup setup) {
+        try {
+            Requirement requirement = requirement(core, physical, setup);
+            return NgxCore.succeeded(requirement.result()) ? requirement.unsupported() : 0;
+        } catch (RuntimeException unknown) {
+            return 0;
+        }
+    }
+
+    static Requirement requirement(NgxCore core, VkPhysicalDevice physical, Setup setup) {
+        try (Application application = new Application(setup); MemoryStack stack = MemoryStack.stackPush()) {
+            // NVSDK_NGX_FeatureRequirement: support bits, minimum architecture, minimum OS version
+            ByteBuffer requirement = stack.calloc(264);
+            int result = core.featureRequirements(physical.getInstance().address(), physical.address(),
+                    application.discovery, memAddress(requirement));
+            return new Requirement(result, requirement.getInt(0), requirement.getInt(4));
+        }
+    }
+
     public static List<String> deviceExtensions(NgxCore core, VkPhysicalDevice physical, Setup setup) {
         try (Application application = new Application(setup); MemoryStack stack = MemoryStack.stackPush()) {
             IntBuffer count = stack.callocInt(1);

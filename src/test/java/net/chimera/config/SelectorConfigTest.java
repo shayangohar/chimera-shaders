@@ -2,6 +2,7 @@
 
 package net.chimera.config;
 
+import net.chimera.dlss.DlssMode;
 import net.chimera.dlss.DlssSettings;
 import net.chimera.dlss.Ngx;
 import org.junit.jupiter.api.Test;
@@ -21,23 +22,31 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 /** The shader selector's persisted state and Iris's rules for what a pack is. */
 final class SelectorConfigTest {
     @Test
-    void dlssSettingsRoundTrip(@TempDir Path root) throws IOException {
+    void upscalingRoundTrip(@TempDir Path root) throws IOException {
         Path file = root.resolve("config").resolve("chimera.properties");
         ChimeraConfig fresh = ChimeraConfig.load(file);
-        assertEquals(DlssSettings.DEFAULT, fresh.dlss(), "off, at Quality with NVIDIA's model");
+        assertEquals(Upscaling.OFF, fresh.upscaling(), "no upscaling until the player picks one");
+        assertEquals(DlssSettings.DEFAULT, fresh.dlss(), "DLSS off, Auto mode and model");
         fresh.setSelection("BSL_v10.1.8.zip", true);
-        DlssSettings chosen = new DlssSettings(true, Ngx.Quality.PERFORMANCE, Ngx.Preset.K);
-        fresh.setDlss(chosen);
+        fresh.setUpscaling(Upscaling.DLSS);
+        fresh.setDlssMode(DlssMode.PERFORMANCE);
+        fresh.setDlssModel(Ngx.Preset.K);
         ChimeraConfig reread = ChimeraConfig.load(file);
-        assertEquals(chosen, reread.dlss(), "DLSS survives a reload");
-        assertEquals("BSL_v10.1.8.zip", reread.shaderPack().orElse(""), "saving DLSS keeps the selection");
+        assertEquals(Upscaling.DLSS, reread.upscaling(), "the method survives a reload");
+        assertEquals(new DlssSettings(true, DlssMode.PERFORMANCE, Ngx.Preset.K), reread.dlss(), "DLSS's settings");
+        assertEquals("BSL_v10.1.8.zip", reread.shaderPack().orElse(""), "saving upscaling keeps the selection");
         String saved = Files.readString(file, StandardCharsets.ISO_8859_1);
-        assertTrue(saved.contains("dlss=true") && saved.contains("dlssMode=PERFORMANCE")
-                && saved.contains("dlssModel=K"), saved);
+        assertTrue(saved.contains("upscaling=DLSS") && saved.contains("dlssMode=PERFORMANCE")
+                && saved.contains("dlssModel=K") && !saved.contains("dlss=true"), saved);
+        reread.setUpscaling(Upscaling.OFF);
+        assertEquals(new DlssSettings(false, DlssMode.PERFORMANCE, Ngx.Preset.K), ChimeraConfig.load(file).dlss(),
+                "off keeps DLSS's settings for next time");
 
-        Files.writeString(file, "dlss=true\ndlssMode=ULTRA\ndlssModel=Z\n", StandardCharsets.ISO_8859_1);
-        assertEquals(DlssSettings.DEFAULT.withEnabled(true), ChimeraConfig.load(file).dlss(),
-                "unknown names read the defaults");
+        Files.writeString(file, "dlss=true\ndlssMode=QUALITY\n", StandardCharsets.ISO_8859_1);
+        assertEquals(new DlssSettings(true, DlssMode.QUALITY, Ngx.Preset.AUTO), ChimeraConfig.load(file).dlss(),
+                "the old on switch picks DLSS");
+        Files.writeString(file, "upscaling=FSR\ndlssMode=ULTRA\ndlssModel=Z\n", StandardCharsets.ISO_8859_1);
+        assertEquals(DlssSettings.DEFAULT, ChimeraConfig.load(file).dlss(), "unknown names read the defaults");
     }
 
     @Test

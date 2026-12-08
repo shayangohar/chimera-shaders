@@ -67,6 +67,8 @@ public final class NgxCore {
             ffi_type_pointer, ffi_type_pointer, ffi_type_pointer);
     private static final NativeCall REQUIRED_EXTENSIONS = NativeCall.returningInt(ffi_type_pointer, ffi_type_pointer,
             ffi_type_pointer, ffi_type_pointer);
+    private static final NativeCall FEATURE_REQUIREMENTS = NativeCall.returningInt(ffi_type_pointer, ffi_type_pointer,
+            ffi_type_pointer, ffi_type_pointer);
     private static final NativeCall INIT = NativeCall.returningInt(ffi_type_pointer, ffi_type_sint32,
             ffi_type_pointer, ffi_type_pointer, ffi_type_pointer, ffi_type_pointer, ffi_type_pointer,
             ffi_type_pointer, ffi_type_pointer, ffi_type_sint32, ffi_type_pointer);
@@ -246,6 +248,12 @@ public final class NgxCore {
     int requiredExtensions(long instanceCount, long instanceNames, long deviceCount, long deviceNames) {
         return REQUIRED_EXTENSIONS.call(function("NVSDK_NGX_VULKAN_RequiredExtensions"), instanceCount, instanceNames,
                 deviceCount, deviceNames);
+    }
+
+    /** NVSDK_NGX_FeatureRequirement for {@code physical}, written to {@code out}; NGX needs no init for it. */
+    int featureRequirements(long instance, long physical, long discovery, long out) {
+        return FEATURE_REQUIREMENTS.call(function("NVSDK_NGX_VULKAN_GetFeatureRequirements"), instance, physical,
+                discovery, out);
     }
 
     int deviceExtensions(long instance, long physical, long discovery, long count, long properties) {

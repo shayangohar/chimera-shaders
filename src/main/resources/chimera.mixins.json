@@ -8,6 +8,7 @@
     "RendererInitMixin",
     "SwapChainMixin",
     "ChimeraVOptionScreenMixin",
+    "ChimeraVOptionScreenAccess",
     "ChimeraVideoSettingsScreenMixin",
     "GameRendererDepthMixin",
     "ChimeraGameRendererHandAccess",

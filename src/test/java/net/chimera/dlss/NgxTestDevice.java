@@ -22,6 +22,8 @@ final class NgxTestDevice implements AutoCloseable {
     final NgxCore core;
     final List<String> instanceExtensions;
     final List<String> deviceExtensions = new ArrayList<>();
+    /** What NGX said about DLSS on the chosen GPU before its init. */
+    Ngx.Requirement requirement;
     final HeadlessVulkan.Device gpu;
     final Ngx ngx;
 
@@ -36,6 +38,7 @@ final class NgxTestDevice implements AutoCloseable {
         instanceExtensions = Ngx.instanceExtensions(core, setup);
         gpu = new HeadlessVulkan.Device(name, VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT, instanceExtensions,
                 physical -> {
+                    requirement = Ngx.requirement(core, physical, setup);
                     deviceExtensions.addAll(Ngx.deviceExtensions(core, physical, setup));
                     return deviceExtensions;
                 });

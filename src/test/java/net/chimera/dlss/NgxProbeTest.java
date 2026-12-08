@@ -43,6 +43,17 @@ class NgxProbeTest {
         assertTrue(adapters.stream().anyMatch(registry.get(0)::equalsIgnoreCase), adapters + " lacks " + registry);
     }
 
+    /** The query that greys out DLSS on other GPUs, read before NGX starts; this machine runs DLSS. */
+    @Test
+    void ngxSaysThisGpuRunsDlss(@TempDir Path data) {
+        try (NgxTestDevice device = new NgxTestDevice("ngx requirements", data)) {
+            Ngx.Requirement requirement = device.requirement;
+            assertTrue(NgxCore.succeeded(requirement.result()), "result " + requirement.result());
+            assertEquals(0, requirement.unsupported(), "support bits");
+            assertTrue(requirement.minArchitecture() > 0, "a minimum architecture: " + requirement);
+        }
+    }
+
     @Test
     void dlssUpscalesThePackImageToTheWindow(@TempDir Path data) {
         try (NgxTestDevice device = new NgxTestDevice("ngx-probe", data)) {

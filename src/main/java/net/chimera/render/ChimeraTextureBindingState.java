@@ -8,6 +8,7 @@ import org.slf4j.Logger;
 
 import java.util.HashMap;
 import java.util.Map;
+import java.util.function.UnaryOperator;
 
 /**
  * Pack sampler overrides per selector slot. The host owns an image and its sampler, so pack draws record an
@@ -37,14 +38,22 @@ public final class ChimeraTextureBindingState {
             clearPackBinding(0);
             return;
         }
-        SamplerProfile profile = WorldMipBias.apply(SamplerProfile.of(image).asGl(image));
+        bindTerrainAtlas(image, SamplerProfile.of(image).asGl(image), WorldMipBias::apply);
+    }
+
+    /**
+     * Binds the atlas at {@code bias}'s sampler but records {@code profile}: material maps derive their samplers
+     * from the record, and shadow draws read them, so DLSS's bias reaches them only through a world binding.
+     */
+    static void bindTerrainAtlas(VulkanImage image, SamplerProfile profile, UnaryOperator<SamplerProfile> bias) {
+        SamplerProfile bound = bias.apply(profile);
         synchronized (ChimeraTextureBindingState.class) {
-            STORE.bind(0, image, profile.id());
+            STORE.bind(0, image, bound.id());
             samplerProfiles.put(0, profile);
             if (image.getId() != loggedTerrainImage) {
                 loggedTerrainImage = image.getId();
                 LOGGER.debug("[chimera] pack terrain binding: image={} sampler={} key={} atlasMipLevels={}",
-                        image.getId(), profile.id(), profile.key(), image.mipLevels);
+                        image.getId(), bound.id(), bound.key(), image.mipLevels);
             }
         }
     }

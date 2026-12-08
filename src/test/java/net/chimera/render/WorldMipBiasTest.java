@@ -5,6 +5,7 @@ package net.chimera.render;
 import net.chimera.dlss.Dlss;
 import net.chimera.dlss.Ngx;
 import net.vulkanmod.vulkan.texture.SamplerManager;
+import net.vulkanmod.vulkan.texture.VulkanImage;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
@@ -13,6 +14,7 @@ import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.lwjgl.opengl.GL11.GL_LEQUAL;
 import static org.lwjgl.opengl.GL11.GL_LINEAR;
 import static org.lwjgl.opengl.GL11.GL_LINEAR_MIPMAP_LINEAR;
@@ -97,6 +99,21 @@ final class WorldMipBiasTest {
                 new Dlss.Upscale(Ngx.Quality.PERFORMANCE, 1280, 720), 2560),
                 "a frame DLSS doesn't upscale jittered");
         assertEquals(0.0F, PackFinalUpscale.mipBias(false, null, 0), "DLSS off");
+    }
+
+    /** Shadow draws derive material map samplers from slot 0's record, so only the atlas's binding is biased. */
+    @Test
+    void theAtlasBindsBiasedButRecordsItsOwnSampler() {
+        VulkanImage atlas = MaterialMapFixtures.markerImage();
+        SamplerProfile own = new SamplerProfile(0x10L, ATLAS);
+        SamplerProfile biased = new SamplerProfile(0x20L, WorldMipBias.biasedKey(ATLAS, -2.0F));
+        try {
+            ChimeraTextureBindingState.bindTerrainAtlas(atlas, own, profile -> biased);
+            assertEquals(0x20L, ChimeraTextureBindingState.capture(0, atlas).samplerOverride(), "bound");
+            assertSame(own, ChimeraTextureBindingState.samplerProfile(0), "recorded");
+        } finally {
+            ChimeraTextureBindingState.reset();
+        }
     }
 
     /** Sampler 7 is the atlas; each made sampler gets the next id from 100. */

@@ -43,6 +43,7 @@
     "GraphicsPipelineMrtMixin",
     "GraphicsPipelineGeometryStageMixin",
     "ChimeraPipelineSideMixin",
+    "ChimeraBufferBuilderAccessor",
     "ChimeraBufferBuilderMixin",
     "ChimeraByteBufferBuilderAccessor",
     "ChimeraPipelineBuilderAccessor",

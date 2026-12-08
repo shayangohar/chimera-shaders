@@ -92,9 +92,6 @@ public final class ChimeraEntityBridge {
     /** True while the shadow pass draws its casters (Iris ShadowRenderer.ACTIVE). */
     private static boolean shadowCasterPass;
     private static boolean particleWindow;
-    private static final Set<ParticleRenderType> VANILLA_SHEETS = Set.of(ParticleRenderType.TERRAIN_SHEET,
-            ParticleRenderType.PARTICLE_SHEET_OPAQUE, ParticleRenderType.PARTICLE_SHEET_TRANSLUCENT,
-            ParticleRenderType.PARTICLE_SHEET_LIT);
     private static boolean particleTranslucent;
     private static boolean weatherWindow;
     /** The Iris rendering phase of the held lane batch drawing now (HeldLaneRenderType), or null. */
@@ -255,11 +252,12 @@ public final class ChimeraEntityBridge {
     }
 
     /**
-     * Whether {@code sheet} writes MOVING_PARTICLE: one of vanilla's, whose layout and shader the particle lane
-     * draws, in a call whose program takes each vertex's move. A mod's sheet may set its own.
+     * Whether a sheet that began a {@code mode} builder on {@code format} under {@code shader} writes MOVING_PARTICLE
+     * instead: the particle lane's quads, in a call whose program takes each vertex's move.
      */
-    public static boolean movingParticles(ParticleRenderType sheet) {
-        return VANILLA_SHEETS.contains(sheet) && lanes.motion() && particleLane() != null;
+    public static boolean movingParticles(VertexFormat format, VertexFormat.Mode mode, ShaderInstance shader) {
+        return format == DefaultVertexFormat.PARTICLE && mode == VertexFormat.Mode.QUADS && shader != null
+                && shader.getName().equals("particle") && lanes.motion() && particleLane() != null;
     }
 
     /** Makes {@code owner}, such as a particle, own what draws next; returns the owner it replaces. */
@@ -509,11 +507,17 @@ public final class ChimeraEntityBridge {
         return weatherWindow ? HostLayoutLane.Pass.WEATHER : HostLayoutLane.Pass.WORLD;
     }
 
-    /** A world draw's particle lane, the one host-mesh family outside the host-layout table. */
+    /**
+     * A world draw's particle lane, the one host-mesh family outside the host-layout table, for the layout its
+     * pipelines read; a draw on the other one stays with the host.
+     */
     private static Family worldHostLane(String shader, VertexFormat format) {
-        boolean particles = shader.equals("particle")
-                && (format == DefaultVertexFormat.PARTICLE || format == ChimeraVertexFormats.MOVING_PARTICLE);
-        return particles ? particleLane() : null;
+        return shader.equals("particle") && particleLayout(format) ? particleLane() : null;
+    }
+
+    /** Whether the installed particle lanes read {@code format}: with each vertex's move for DLSS. */
+    static boolean particleLayout(VertexFormat format) {
+        return format == (lanes.motion() ? ChimeraVertexFormats.MOVING_PARTICLE : DefaultVertexFormat.PARTICLE);
     }
 
     /** The lane this particle call draws in, or null to leave it to the host. */

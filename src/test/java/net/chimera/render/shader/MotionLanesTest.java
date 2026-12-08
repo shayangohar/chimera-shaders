@@ -18,8 +18,10 @@ import java.util.Map;
 import static net.chimera.render.vertex.ChimeraVertexFormats.EXTENDED_BLOCK;
 import static net.chimera.render.vertex.ChimeraVertexFormats.EXTENDED_ENTITY;
 import static net.chimera.render.vertex.ChimeraVertexFormats.EXTENDED_GLYPH;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** A pack loaded for DLSS draws each family vertex's move in the world, but not the shadow pass or the hand. */
 final class MotionLanesTest {
@@ -95,6 +97,17 @@ final class MotionLanesTest {
         } finally {
             WorldJitter.setEnabled(jitter);
         }
+    }
+
+    /** A mod's sheet left on the host layout must not reach a pipeline reading the move. */
+    @Test
+    void particleLanesTakeOnlyTheLayoutTheyRead() {
+        install(true);
+        assertTrue(ChimeraEntityBridge.particleLayout(ChimeraVertexFormats.MOVING_PARTICLE));
+        assertFalse(ChimeraEntityBridge.particleLayout(DefaultVertexFormat.PARTICLE));
+        install(false);
+        assertTrue(ChimeraEntityBridge.particleLayout(DefaultVertexFormat.PARTICLE));
+        assertFalse(ChimeraEntityBridge.particleLayout(ChimeraVertexFormats.MOVING_PARTICLE));
     }
 
     @Test

@@ -5,6 +5,7 @@ package net.chimera.gui;
 import com.mojang.blaze3d.platform.InputConstants;
 import net.chimera.config.ChimeraConfig;
 import net.chimera.config.ShaderpackDirectory;
+import net.chimera.dlss.Dlss;
 import net.chimera.render.ChimeraRenderer;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.KeyMapping;
@@ -17,8 +18,9 @@ import net.neoforged.neoforge.common.NeoForge;
 import org.lwjgl.glfw.GLFW;
 
 import java.nio.file.Path;
+import java.util.Locale;
 
-/** Iris's shader key bindings; at most one acts per tick, in the order below. */
+/** Iris's shader key bindings and Chimera's DLSS toggle; at most one acts per tick, in the order below. */
 public final class ChimeraKeybinds {
     private static final String CATEGORY = "key.category.chimera.keybinds";
     private static final KeyMapping reload = new KeyMapping(
@@ -27,6 +29,8 @@ public final class ChimeraKeybinds {
             "chimera.keybind.toggleShaders", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_K, CATEGORY);
     private static final KeyMapping shaderPackScreen = new KeyMapping(
             "chimera.keybind.shaderPackSelection", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_O, CATEGORY);
+    private static final KeyMapping toggleDlss = new KeyMapping(
+            "chimera.keybind.toggleDlss", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_J, CATEGORY);
 
     private ChimeraKeybinds() {}
 
@@ -35,6 +39,7 @@ public final class ChimeraKeybinds {
             event.register(reload);
             event.register(toggleShaders);
             event.register(shaderPackScreen);
+            event.register(toggleDlss);
         });
         NeoForge.EVENT_BUS.addListener(ClientTickEvent.Post.class, event -> handle(Minecraft.getInstance()));
     }
@@ -46,7 +51,21 @@ public final class ChimeraKeybinds {
             toggleShaders(minecraft);
         } else if (shaderPackScreen.consumeClick() && minecraft.screen == null) {
             minecraft.setScreen(new ShaderPackScreen(null));
+        } else if (toggleDlss.consumeClick()) {
+            toggleDlss(minecraft);
         }
+    }
+
+    /** Turns DLSS on or off for the session; the pack loads again to match. */
+    private static void toggleDlss(Minecraft minecraft) {
+        tell(minecraft, switch (Dlss.toggle()) {
+            case ON -> Component.translatable("chimera.dlss.on", Component.translatable(
+                    "chimera.dlss.mode." + Dlss.quality().name().toLowerCase(Locale.ROOT)));
+            case OFF -> Component.translatable("chimera.dlss.off");
+            case UNAVAILABLE -> Component.translatable("chimera.dlss.unavailable", Dlss.unavailable())
+                    .withStyle(ChatFormatting.RED);
+            case FAILED -> Component.translatable("chimera.dlss.failed").withStyle(ChatFormatting.RED);
+        });
     }
 
     /** Reloads the running pack from disk, option file included. */

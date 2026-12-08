@@ -132,6 +132,8 @@ public final class PackPlanBuilder {
         private final Map<String, PreparedShaderSource> stages;
         private final boolean preparedSnapshot;
         private final UniformRegistry.Stage stage;
+        /** Whether this load shifts the program by DLSS's jitter. */
+        private final boolean jittered;
         private final TerrainMaterialPlan terrainMaterial;
         private final PostTargetPlan targetPlan;
         private GeometryOutputPlan geometryOutputPlan;
@@ -186,7 +188,10 @@ public final class PackPlanBuilder {
             this.tessControl = stageSource(stages, "tess_control", null);
             this.tessEvaluation = stageSource(stages, "tess_evaluation", null);
             this.familyAdapter = FamilyAdapterRegistry.forProgram(name);
-            this.terrainMaterial = TerrainMaterialPlan.forProgram(name, vertex, fragment);
+            this.jittered = WorldJitter.enabled() && WorldJitter.worldProgram(name);
+            // a lone vertex stage only: the legacy bridge refuses more stages, jittered or not
+            this.terrainMaterial = TerrainMaterialPlan.forProgram(name, vertex, fragment,
+                    jittered && geometry == null && tessControl == null && tessEvaluation == null);
             this.preparedSnapshot = !program.preparedSources().isEmpty();
             this.stage = FamilyAdapterRegistry.stageFor(name);
             Map<Integer, Integer> formats = config == null ? Map.of() : config.colortexFormats();
@@ -215,6 +220,7 @@ public final class PackPlanBuilder {
             renameHostNameCollisions();
             repairStageInterfaces();
             injectAlphaTest();
+            injectJitter();
             planInterface();
             collectPlanningDeviations();
             executable = admitted();
@@ -440,6 +446,18 @@ public final class PackPlanBuilder {
             vertex = served.vertex();
             geometry = served.geometry();
             fragment = served.fragment();
+        }
+
+        /** Shifts a world program's last stage before rasterisation by DLSS's jitter, when this load takes it. */
+        private void injectJitter() {
+            if (!jittered) return;
+            if (tessellationRuns()) {
+                tessEvaluation = WorldJitter.afterEntry(tessEvaluation);
+            } else if (geometryStageRuns()) {
+                geometry = WorldJitter.atEmits(geometry);
+            } else if (vertex != null) {
+                vertex = WorldJitter.afterEntry(vertex);
+            }
         }
 
         /**

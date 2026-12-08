@@ -90,6 +90,8 @@ final class PackFrameState {
     private final float[] shaderColor = new float[4];
     private final float[] lightDirection0 = new float[3];
     private final float[] lightDirection1 = new float[3];
+    /** DLSS's sub-pixel jitter in clip units; zero on frames DLSS doesn't upscale. */
+    private final float[] clipJitter = new float[2];
 
     private final int[] eyeBrightness = new int[2];
     // the block atlas per frame, per draw for entities
@@ -106,6 +108,8 @@ final class PackFrameState {
 
     private ClientLevel lastLevel;
     private boolean viewInitialized;
+    /** How often last frame's view was seeded from the current one: at a resize, a level change, a reload. */
+    private int historyEpoch;
     private int frameCounter;
     private float frameTime;
     private float frameTimeCounter;
@@ -241,6 +245,7 @@ final class PackFrameState {
         floats(table, shaderColor, "ColorModulator");
         floats(table, lightDirection0, "Light0_Direction");
         floats(table, lightDirection1, "Light1_Direction");
+        floats(table, clipJitter, UniformRegistry.CLIP_JITTER);
 
         matrix(table, modelView, "gbufferModelView", "ModelViewMat");
         matrix(table, modelViewInverse, "gbufferModelViewInverse");
@@ -600,6 +605,7 @@ final class PackFrameState {
             mapDepthToVulkanRange(projection, rasterProjection);
             previousModelView.set(capturedModelView);
             previousProjection.set(projection);
+            historyEpoch++;
         } else {
             previousModelView.set(modelView);
             previousProjection.set(projection);
@@ -943,6 +949,26 @@ final class PackFrameState {
 
     void advanceCameraForTest(double x, double y, double z, boolean reseedHistory) {
         advanceCamera(x, y, z, reseedHistory);
+    }
+
+    int historyEpoch() {
+        return historyEpoch;
+    }
+
+    /** How far the camera moved since last frame, in blocks. */
+    double cameraStep() {
+        return Math.sqrt(square(cameraOrigin.rawX - cameraOrigin.previousRawX)
+                + square(cameraOrigin.rawY - cameraOrigin.previousRawY)
+                + square(cameraOrigin.rawZ - cameraOrigin.previousRawZ));
+    }
+
+    private static double square(double value) {
+        return value * value;
+    }
+
+    void setClipJitter(float x, float y) {
+        clipJitter[0] = x;
+        clipJitter[1] = y;
     }
 
     private void clearCameraState() {

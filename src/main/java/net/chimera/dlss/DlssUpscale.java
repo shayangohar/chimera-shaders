@@ -9,10 +9,7 @@ import org.lwjgl.vulkan.VkMemoryBarrier;
 
 import static org.lwjgl.vulkan.VK10.*;
 
-/**
- * One DLSS frame from the pack's image to the window, with its history reset and no jitter or motion. NGX's
- * passes are opaque, so the barriers around them cover every stage.
- */
+/** One DLSS frame from the pack's image to the window. NGX's passes are opaque, so the barriers cover every stage. */
 public final class DlssUpscale {
     /** Display-ready colour (LDR), motion vectors at the render size, standard depth with far at 1. */
     public static final int FEATURE_FLAGS = DlssFeature.FLAG_LOW_RES_MOTION_VECTORS;
@@ -21,21 +18,21 @@ public final class DlssUpscale {
 
     /**
      * Records DLSS into {@code command}, outside any render pass. The inputs must be sampled images in
-     * SHADER_READ_ONLY_OPTIMAL. {@code output}, a storage image in {@code outputLayout}, ends in
+     * SHADER_READ_ONLY_OPTIMAL. The output, a storage image in {@code outputLayout}, ends in
      * SHADER_READ_ONLY_OPTIMAL even when DLSS fails; the failure throws once the commands are recorded.
      */
-    public static void record(VkCommandBuffer command, DlssFeature feature, DlssFeature.Image colour,
-            DlssFeature.Image depth, DlssFeature.Image motion, DlssFeature.Image output, int outputLayout) {
+    public static void record(VkCommandBuffer command, DlssFeature feature, DlssFeature.Frame frame,
+            int outputLayout) {
         int result;
         try (MemoryStack stack = MemoryStack.stackPush()) {
             // earlier writes visible to NGX, and the output's earlier reads done before NGX writes it
-            barrier(stack, command, output, outputLayout, VK_IMAGE_LAYOUT_GENERAL);
+            barrier(stack, command, frame.output(), outputLayout, VK_IMAGE_LAYOUT_GENERAL);
             try {
-                result = feature.evaluate(command, new DlssFeature.Frame(colour, depth, motion, output, 0, 0, 1, 1,
-                        true));
+                result = feature.evaluate(command, frame);
             } finally {
                 // the output sampled for the resolve, and the inputs' next writes after NGX's reads
-                barrier(stack, command, output, VK_IMAGE_LAYOUT_GENERAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+                barrier(stack, command, frame.output(), VK_IMAGE_LAYOUT_GENERAL,
+                        VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
             }
         }
         Ngx.check("DLSS evaluate", result);

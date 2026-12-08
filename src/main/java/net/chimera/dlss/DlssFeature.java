@@ -26,7 +26,10 @@ public final class DlssFeature implements AutoCloseable {
     /** A Vulkan image view DLSS reads or, for the output, writes. */
     public record Image(long view, long image, int format, int width, int height, int aspect) {}
 
-    /** One frame's inputs: jitter in render pixels, motion vector scale to render pixels. */
+    /**
+     * One frame's inputs. The jitter is how far the content moved, in render pixels and the images' stored rows;
+     * motion vectors point from a pixel to where it was last frame, scaled to render pixels.
+     */
     public record Frame(Image color, Image depth, Image motion, Image output, float jitterX, float jitterY,
             float motionScaleX, float motionScaleY, boolean reset) {}
 

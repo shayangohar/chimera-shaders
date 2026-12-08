@@ -20,6 +20,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.TreeSet;
 import java.util.stream.Stream;
 
 /**
@@ -71,22 +72,38 @@ final class PackOptionStaging {
         return new Stored(values, readable);
     }
 
-    /** Stored values with JVM overrides for declared options on top. */
-    private static StagedOptions withOverrides(ShaderPackOptions pack, boolean fileReadable,
-                                               List<String> deviations) {
+    /** Stored values with JVM overrides for declared options on top, then DLSS's but where a JVM override set one. */
+    private static StagedOptions withOverrides(ShaderPackOptions pack, boolean fileReadable, List<String> deviations) {
         OptionValues applied = pack.values().copy();
         Map<String, String> undeclared = new TreeMap<>();
+        Set<String> overridden = new TreeSet<>();
         PackOptionSources.systemOverrides().forEach((name, text) -> {
             String declared = declaredText(pack.options(), name, text);
             if (declared == null) {
                 undeclared.put(name, text);
             } else {
                 applied.apply(Map.of(name, declared));
+                overridden.add(name);
             }
         });
         applied.changes().keySet().forEach(name -> deviations.add("PACK_OPTION_OVERRIDE:" + name));
-        return new StagedOptions(pack, applied, undeclared, Set.copyOf(pack.profileDisabledPrograms(applied)),
-                fileReadable);
+        // the profile the player chose disables its programs, whatever DLSS's values match
+        Set<String> disabled = new TreeSet<>(pack.profileDisabledPrograms(applied));
+        DlssPackOverrides.Overrides dlss = DlssPackOverrides.Overrides.NONE;
+        if (DlssPackOverrides.enabled()) {
+            dlss = DlssPackOverrides.apply(DlssPackOverrides.forPack(pack), applied, overridden);
+            dlss.previous().keySet().forEach(name -> deviations.add("DLSS_OPTION_OVERRIDE:" + name));
+            dlss.skippedPrograms().forEach(name -> deviations.add("DLSS_PROGRAM_SKIPPED:" + name));
+            // the player turns an unknown pack's TAA off
+            if (dlss.state() == DlssPackOverrides.TaaState.UNKNOWN) {
+                LOGGER.warn("[chimera] DLSS: {}; turn off {} in its settings", dlss.status(), dlss.describe());
+            } else {
+                LOGGER.info("[chimera] DLSS: {}", dlss.status());
+                if (!dlss.isEmpty()) LOGGER.debug("[chimera] DLSS sets {}", dlss.describe());
+            }
+        }
+        disabled.addAll(dlss.skippedPrograms());
+        return new StagedOptions(pack, applied, undeclared, disabled, fileReadable, dlss);
     }
 
     /** Writes edited lines into the extracted tree, or into a copy of a folder pack. */

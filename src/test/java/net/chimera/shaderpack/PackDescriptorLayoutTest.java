@@ -34,7 +34,8 @@ final class PackDescriptorLayoutTest {
         assertEquals(List.of(new PackDescriptorLayout.Field("mat4", "MVP"),
                 new PackDescriptorLayout.Field("mat4", "LightMVP"),
                 new PackDescriptorLayout.Field("vec4", "ChimeraCameraFraction"),
-                new PackDescriptorLayout.Field("vec4", "ChimeraTexCoordShrink")), blocks.get(0).fields());
+                new PackDescriptorLayout.Field("vec4", "ChimeraTexCoordShrink"),
+                new PackDescriptorLayout.Field("vec4", "ChimeraClipJitter")), blocks.get(0).fields());
         assertEquals(List.of(new PackDescriptorLayout.Field("vec4", "FogColor"),
                 new PackDescriptorLayout.Field("float", "FogStart"), new PackDescriptorLayout.Field("float", "FogEnd"),
                 new PackDescriptorLayout.Field("float", "AlphaCutout")), blocks.get(1).fields());
@@ -44,6 +45,29 @@ final class PackDescriptorLayoutTest {
                 "samplers take the bindings after the last block");
         assertEquals(new PackDescriptorLayout.UniformBlock(0, VERTEX, 0,
                 List.of(new PackDescriptorLayout.Field("vec3", "ChunkOffset"))), layout.pushConstants());
+    }
+
+    /**
+     * Chimera's terrain vertex shader declares the view block its config lays out, and shifts by DLSS's jitter as
+     * the pack's world programs do; a pack terrain stage declares the block's leading fields alone.
+     */
+    @Test
+    void theTerrainViewBlockMatchesItsShaders() {
+        var layout = PackDescriptorLayout.fromJson(ChimeraShaderLoader.loadJson("chimera_terrain.json"));
+        List<String> fields = layout.uniformBlocks().get(0).fields().stream()
+                .map(PackDescriptorLayout.Field::name).toList();
+        String vertex = ChimeraShaderLoader.loadSource("chimera_terrain/chimera_terrain.vsh").replace("\r\n", "\n");
+        assertEquals(fields, viewBlockMembers(vertex));
+        assertTrue(vertex.contains("gl_Position.xy += ChimeraClipJitter.xy * gl_Position.w;"), vertex);
+        List<String> packFields = viewBlockMembers(GlslVertexPreambles.TERRAIN_VIEW_BLOCK);
+        assertEquals(packFields, fields.subList(0, packFields.size()));
+    }
+
+    private static List<String> viewBlockMembers(String source) {
+        String block = source.substring(source.indexOf("uniform ViewUBO {") + "uniform ViewUBO {".length(),
+                source.indexOf("};", source.indexOf("uniform ViewUBO {")));
+        return block.lines().map(String::trim).filter(line -> !line.isEmpty())
+                .map(line -> line.substring(line.indexOf(' ') + 1, line.indexOf(';'))).toList();
     }
 
     @Test

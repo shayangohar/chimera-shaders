@@ -36,9 +36,10 @@ public final class OptionsView implements OptionContext.Actions {
                        Consumer<Path> importer) {
         this.loaded = loaded;
         PendingOptions.bind(loaded.path());
-        OptionEditor editor = new OptionEditor(loaded.options().pack(), loaded.options().applied());
+        // the player's own values, not those DLSS set for this load
+        OptionEditor editor = new OptionEditor(loaded.options().pack(), loaded.options().chosen());
         this.context = new OptionContext(editor, new OptionText(loaded.options().pack().language()), font,
-                new OptionOverlay(), new SliderControl(), this);
+                new OptionOverlay(), new SliderControl(), this, loaded.options().dlss().options());
         this.pages = OptionPages.forPack(loaded.path());
         this.apply = apply;
         this.notifier = notifier;

@@ -3,7 +3,6 @@
 package net.chimera.shaderpack;
 
 import com.google.gson.GsonBuilder;
-import net.chimera.shaderpack.options.OptionMenu;
 import net.chimera.shaderpack.options.PendingOptions;
 import net.chimera.shaderpack.options.ShaderOption;
 import net.chimera.shaderpack.options.ShaderPackOptions;
@@ -189,7 +188,7 @@ final class OptionSweepTest {
      * each profile. Defines the settings screen never shows are skipped, unless the pack lays out no screen.
      */
     static List<Variant> variants(ShaderPackOptions options, Set<String> structural) {
-        Set<String> shown = shownOptions(options.menu());
+        Set<String> shown = options.menu().shownOptions();
         List<Variant> variants = new ArrayList<>();
         options.options().toggles().forEach((name, declared) -> {
             if (!shown.isEmpty() && !shown.contains(name)) return;
@@ -210,19 +209,6 @@ final class OptionSweepTest {
         options.profiles().declared().forEach(profile ->
                 variants.add(new Variant("profile " + profile.name(), profile.values())));
         return variants;
-    }
-
-    /** The options on any page of the settings screen; empty for a pack that lays out none. */
-    static Set<String> shownOptions(OptionMenu menu) {
-        Set<String> shown = new TreeSet<>();
-        List<OptionMenu.Screen> screens = new ArrayList<>(menu.subScreens().values());
-        screens.add(menu.main());
-        for (OptionMenu.Screen screen : screens) {
-            for (OptionMenu.Element element : screen.elements()) {
-                if (element instanceof OptionMenu.OptionEntry entry) shown.add(entry.option().name());
-            }
-        }
-        return shown;
     }
 
     /** Names a preprocessor condition or shaders.properties reads: their values can change which code runs. */

@@ -140,6 +140,14 @@ record PackSettingsPlan(
         }
         // Iris drops the matching profile's !program.NAME programs whatever their own switch says
         environment.disabledPrograms().forEach(program -> programEnabled.put(program, false));
+        // a pack's own TAA jitter, held in a custom uniform, reads zero while DLSS jitters
+        for (int i = 0; i < customValues.size(); i++) {
+            PackRuntimeSettings.Declaration value = customValues.get(i);
+            if (!environment.zeroedUniforms().contains(value.name())) continue;
+            customValues.set(i, new PackRuntimeSettings.Declaration(value.exposed(), value.type(), value.name(),
+                    zero(value.type())));
+            deviations.add("DLSS_UNIFORM_OVERRIDE:" + value.name());
+        }
         Set<String> unsupportedRequired = unsupportedFeatures(required, deviations);
         PackRuntimeSettings runtimeSettings = PackRuntimeSettings.build(
                 customValues, deviations, BiomeIds.constants());
@@ -147,6 +155,18 @@ record PackSettingsPlan(
                 required, optional, unsupportedRequired, runtimeSettings.deviations(), "default",
                 runtimeSettings, resourceDeclarations, Map.of(), false, macros,
                 ParticleDirectives.fromOrderedProperties(properties));
+    }
+
+    /** Zero as an expression of a custom uniform's {@code type}. */
+    private static String zero(String type) {
+        return switch (type) {
+            case "bool" -> "false";
+            case "int" -> "0";
+            case "vec2" -> "vec2(0.0, 0.0)";
+            case "vec3" -> "vec3(0.0, 0.0, 0.0)";
+            case "vec4" -> "vec4(0.0, 0.0, 0.0, 0.0)";
+            default -> "0.0";
+        };
     }
 
     /** The programs' fragment and vertex sources by relative path; the first program by name wins a path. */

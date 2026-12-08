@@ -4,12 +4,14 @@ package net.chimera.render;
 
 import net.chimera.config.ChimeraConfig;
 import net.chimera.config.ShaderpackDirectory;
+import net.chimera.dlss.Dlss;
 import net.chimera.render.shader.ChimeraEntityBridge;
 import net.chimera.render.shader.ChimeraSkyBridge;
 import net.chimera.render.shader.ChimeraTerrainPipelines;
 import net.chimera.render.shader.PackUniformProvider;
 import net.chimera.render.shader.RenderedItemIds;
 import net.chimera.shaderpack.ConformanceReport;
+import net.chimera.shaderpack.DlssPackOverrides;
 import net.chimera.shaderpack.HandLightDirectives;
 import net.chimera.shaderpack.PackAdvancedResourcePlan;
 import net.chimera.shaderpack.PackConfig;
@@ -32,6 +34,7 @@ import net.chimera.shaderpack.ShadowPassUse;
 import net.chimera.shaderpack.StagedOptions;
 import net.chimera.shaderpack.TerrainMaterialPlan;
 import net.chimera.shaderpack.TerrainShadingDirectives;
+import net.chimera.shaderpack.WorldJitter;
 import net.chimera.shaderpack.options.PendingOptions;
 import net.minecraft.client.Minecraft;
 import net.vulkanmod.vulkan.Renderer;
@@ -582,6 +585,8 @@ final class PackSessionLifecycle {
         // Iris reads MC_MIPMAP_LEVEL once per pack load; reading it on a dimension switch would mix two levels
         if (fresh) {
             PackEngineDefines.setMipmapLevel(Minecraft.getInstance().options.mipmapLevels().get());
+            WorldJitter.setEnabled(Dlss.on());
+            DlssPackOverrides.setEnabled(Dlss.on());
         }
         PackSource.LoadResult result = fresh
                 ? PackSource.loadResult(dir, this.currentDimension, PendingOptions.drain(dir)) : pass.packSource;
@@ -614,9 +619,12 @@ final class PackSessionLifecycle {
         return result;
     }
 
-    /** Logs a loaded pack at INFO as Iris does, with the changed values so two instances' logs compare. */
+    /**
+     * Logs a loaded pack at INFO as Iris does, with the player's changed values so two instances' logs compare;
+     * staging logs DLSS's own.
+     */
     private static void logPackOptions(Path dir, StagedOptions options) {
-        Map<String, String> changed = options.applied().changes();
+        Map<String, String> changed = options.chosen().changes();
         LOGGER.info("[chimera] {}{}{}", options.profileInfo(), changed.isEmpty() ? "" : " " + changed,
                 options.undeclared().isEmpty() ? "" : ", undeclared " + options.undeclared());
         LOGGER.info("[chimera] Using shaderpack: {}", packLabel(dir));

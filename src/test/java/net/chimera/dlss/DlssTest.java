@@ -2,20 +2,26 @@
 
 package net.chimera.dlss;
 
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.lwjgl.system.Platform;
 
 import java.io.IOException;
+import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Locale;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/** {@code -Dchimera.dlss} and the DLSS library players put in chimera/dlss. */
+/** {@code -Dchimera.dlss}, the DLSS key and the DLSS library players put in chimera/dlss. */
 final class DlssTest {
     @Test
     void modesReadInAnyCase() {
@@ -45,5 +51,23 @@ final class DlssTest {
     @Test
     void aMissingFolderHasNoLibrary(@TempDir Path folder) {
         assertFalse(Dlss.hasLibrary(folder.resolve("absent")));
+    }
+
+    @Test
+    void withoutNgxTheKeySaysWhyAndDlssStaysOff() {
+        assertEquals(Dlss.Toggle.UNAVAILABLE, Dlss.toggle());
+        assertNull(Dlss.quality());
+        assertEquals("Vulkan is not up yet", Dlss.unavailable());
+    }
+
+    @Test
+    void eachModeHasAName() throws IOException {
+        try (InputStream stream = DlssTest.class.getResourceAsStream("/assets/chimera/lang/en_us.json")) {
+            JsonObject names = JsonParser.parseReader(new InputStreamReader(stream, StandardCharsets.UTF_8))
+                    .getAsJsonObject();
+            for (Ngx.Quality mode : Ngx.Quality.values()) {
+                assertTrue(names.has("chimera.dlss.mode." + mode.name().toLowerCase(Locale.ROOT)), mode.name());
+            }
+        }
     }
 }

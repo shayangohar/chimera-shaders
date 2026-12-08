@@ -8,6 +8,7 @@ import net.chimera.shaderpack.PackResourcePlan;
 import net.chimera.shaderpack.PostTargetPlan;
 import net.chimera.shaderpack.ProgramImageBindingManifest;
 import net.chimera.shaderpack.TargetImages;
+import net.chimera.shaderpack.WorldJitter;
 import net.vulkanmod.gl.GlSampler;
 import net.vulkanmod.gl.GlTexture;
 import net.vulkanmod.vulkan.Renderer;
@@ -111,8 +112,9 @@ final class PackImageBindings {
     private ProgramImageBindingTransaction<ChimeraTextureBindingState.Snapshot> bind(
             ChimeraMainPass.ProgramImages bound, VulkanImage[] colors, VulkanImage fallback,
             DrawMaterialContext drawContext) {
+        boolean world = WorldMipBias.bias() != 0.0F && WorldJitter.worldProgram(bound.name());
         return ProgramImageBindingTransaction.bind(bound.name(), bound.manifest(), IMAGE_STORE,
-                entry -> asGl(entry.slot(), resolve(bound, entry, colors, fallback, drawContext)));
+                entry -> asGl(entry.slot(), resolve(bound, entry, colors, fallback, drawContext), world));
     }
 
     private ChimeraTextureBindingState.Snapshot resolve(ChimeraMainPass.ProgramImages bound,
@@ -136,12 +138,17 @@ final class PackImageBindings {
                 image == null ? null : pass.shadowPass.shadowSamplerFor(bound, entry, image));
     }
 
-    /** {@code bound} with its slot's sampler changed to sample as OpenGL does (SamplerProfile.asGl). */
-    private static ChimeraTextureBindingState.Snapshot asGl(int slot, ChimeraTextureBindingState.Snapshot bound) {
+    /**
+     * {@code bound} with its slot's sampler changed to sample as OpenGL does (SamplerProfile.asGl), and for a
+     * {@code world} program at DLSS's mip bias.
+     */
+    private static ChimeraTextureBindingState.Snapshot asGl(int slot, ChimeraTextureBindingState.Snapshot bound,
+            boolean world) {
         if (bound == null || bound.image() == null) return bound;
         long sampler = bound.samplerOverride() != null ? bound.samplerOverride()
                 : GlSampler.resolveSampler(slot, bound.image());
         long gl = SamplerProfile.ofId(sampler).asGl(bound.image()).id();
+        if (world) gl = WorldMipBias.apply(gl);
         return gl == sampler ? bound : new ChimeraTextureBindingState.Snapshot(bound.image(), gl);
     }
 

@@ -727,6 +727,7 @@ public final class ChimeraMainPass implements MainPass {
         if (this.materials.materialMapOwner != null) this.materials.materialMapOwner.close();
         this.materials.materialMapOwner = null;
         targets.cleanUpFramebuffersAndPasses();
+        this.upscale.close();
         cleanUpPipelines();
         ChimeraTerrainPipelines.cleanUp();
         if (this.packSource != null) this.packSource.close();

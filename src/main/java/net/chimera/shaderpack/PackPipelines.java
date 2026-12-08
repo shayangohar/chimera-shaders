@@ -26,7 +26,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.TreeSet;
-import java.util.function.Function;
+import java.util.function.BiFunction;
 import java.util.function.UnaryOperator;
 import java.util.regex.Pattern;
 
@@ -477,8 +477,6 @@ public final class PackPipelines {
             boolean motion = takesObjectMotion(plan, stage, format, pipelineName);
             GeometryOutputPlan outputPlan = stage.shadowPass() ? null
                     : motion ? plan.geometryOutputPlan().withObjectMotion() : plan.geometryOutputPlan();
-            PackDescriptorLayout bound = motion ? descriptors.withFieldsAfter(
-                    UniformRegistry.DYNAMIC_TRANSFORMS_BINDING, ObjectMotionOutput.FIELDS) : descriptors;
             int[] attachmentFormats = stage.shadowPass() ? shadowAttachmentFormats(plan)
                     : outputPlan != null && outputPlan.requiresDynamicAttachments()
                     ? outputPlan.outputFormatsArray() : null;
@@ -486,13 +484,14 @@ public final class PackPipelines {
                     ? plan.blendPlan().shadowAttachments(attachmentFormats.length)
                     : routedBlends(plan.blendPlan(), outputPlan, attachmentFormats);
             PackBlendPlan.Mode programBlend = blendFuncOverride(plan, stage);
-            Function<ObjectMotionOutput.Stages, GraphicsPipeline> create = stages -> createRouted(pipelineName,
-                    format, bound, stages.vertex(), between, stages.fragment(), imageBindings, attachmentFormats,
-                    attachmentBlends, programBlend);
+            BiFunction<ObjectMotionOutput.Stages, PackDescriptorLayout, GraphicsPipeline> create = (stages, bound) ->
+                    createRouted(pipelineName, format, bound, stages.vertex(), between, stages.fragment(),
+                            imageBindings, attachmentFormats, attachmentBlends, programBlend);
             ObjectMotionOutput.Stages plain = new ObjectMotionOutput.Stages(vertexSource, fragmentSource);
-            Created created = motion
-                    ? createWithObjectMotion(plain, format, outputPlan.objectMotionLocation(), pipelineName, create)
-                    : new Created(create.apply(plain), plain);
+            Created created = motion ? createWithObjectMotion(plain, descriptors, format,
+                    outputPlan.objectMotionLocation(), pipelineName, create)
+                    : new Created(create.apply(plain, descriptors), plain);
+            if (motion) MrtPipelineContext.recordObjectMotion(created.pipeline(), outputPlan.objectMotionLocation());
             return new BuiltGeometry(created.pipeline(), slots, created.stages().vertex(), created.stages().fragment(),
                     outputPlan, imageBindings, readsTangent(plan, format));
         } catch (Exception e) {
@@ -510,22 +509,24 @@ public final class PackPipelines {
     private record Created(GraphicsPipeline pipeline, ObjectMotionOutput.Stages stages) {}
 
     /**
-     * The pipeline {@code create} builds from {@code plain} with DLSS's object motion written at {@code location},
-     * or from {@code plain} alone, the failure logged, when that doesn't build. The attachment stays either way,
-     * so every variant of a lane draws in the same window.
+     * The pipeline {@code create} builds from {@code plain} with DLSS's object motion written at {@code location}
+     * and its fields in the host block, or from {@code plain} and {@code layout} alone, the failure logged, when
+     * that doesn't build. The attachment stays either way, so every variant of a lane draws in the same window.
      */
-    private static Created createWithObjectMotion(ObjectMotionOutput.Stages plain, VertexFormat drawn, int location,
-            String pipelineName, Function<ObjectMotionOutput.Stages, GraphicsPipeline> create) {
+    private static Created createWithObjectMotion(ObjectMotionOutput.Stages plain, PackDescriptorLayout layout,
+            VertexFormat drawn, int location, String pipelineName,
+            BiFunction<ObjectMotionOutput.Stages, PackDescriptorLayout, GraphicsPipeline> create) {
         try {
             ObjectMotionOutput.Stages written = ObjectMotionOutput.add(plain.vertex(), plain.fragment(), drawn,
                     location);
-            Created created = new Created(create.apply(written), written);
+            Created created = new Created(create.apply(written, layout.withFieldsAfter(
+                    UniformRegistry.DYNAMIC_TRANSFORMS_BINDING, ObjectMotionOutput.FIELDS)), written);
             LOGGER.debug("[chimera] object motion: {} writes its own", pipelineName);
             return created;
         } catch (RuntimeException failure) {
             LOGGER.warn("[chimera] object motion: {} keeps the camera's: {}", pipelineName, failure.toString());
             LOGGER.debug("[chimera] object motion: {} failure", pipelineName, failure);
-            return new Created(create.apply(plain), plain);
+            return new Created(create.apply(plain, layout), plain);
         }
     }
 

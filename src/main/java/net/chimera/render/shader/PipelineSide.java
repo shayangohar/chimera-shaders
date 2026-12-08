@@ -21,6 +21,8 @@ public final class PipelineSide {
     MrtPipelineContext.Contract contract;
     /** A bit per output location the fragment stage writes. */
     int writtenOutputs = SpirvOutputWrites.ALL;
+    /** The attachment DLSS's object motion goes to, or -1 (ObjectMotionOutput). */
+    int objectMotionAttachment = -1;
     /** Per attachment of a VulkanMod render pass, or null to keep the host's. */
     PackBlendPlan.Mode[] hostPassBlends;
     /** The blend the pipeline's draws report in place of the host's, or null. */

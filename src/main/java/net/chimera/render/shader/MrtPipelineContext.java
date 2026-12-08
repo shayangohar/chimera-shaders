@@ -66,6 +66,20 @@ public final class MrtPipelineContext {
         if (pipeline != null) PipelineSide.of(pipeline).writtenOutputs = locations;
     }
 
+    /** Keeps which of {@code pipeline}'s attachments takes DLSS's object motion, for its later variants. */
+    public static void recordObjectMotion(GraphicsPipeline pipeline, int attachment) {
+        PipelineSide.of(pipeline).objectMotionAttachment = attachment;
+    }
+
+    /**
+     * The bit of the object motion attachment in the variant being created, or 0. A variant that writes no depth
+     * leaves it alone: the depth tag would then name a surface it isn't (CameraMotion).
+     */
+    public static int objectMotionOutput() {
+        PipelineSide side = SCOPE.get().pipeline();
+        return side == null || side.objectMotionAttachment < 0 ? 0 : 1 << side.objectMotionAttachment;
+    }
+
     /** Blends for the pipeline's variants in VulkanMod's own render passes; all-null modes register nothing. */
     public static void registerHostPassBlends(GraphicsPipeline pipeline, PackBlendPlan.Mode[] blends) {
         if (pipeline == null || blends == null || Arrays.stream(blends).allMatch(Objects::isNull)) return;

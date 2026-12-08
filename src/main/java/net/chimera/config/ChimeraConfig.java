@@ -3,6 +3,8 @@
 package net.chimera.config;
 
 import net.chimera.ChimeraMod;
+import net.chimera.dlss.DlssSettings;
+import net.chimera.dlss.Ngx;
 import net.neoforged.fml.loading.FMLPaths;
 
 import java.io.IOException;
@@ -14,7 +16,7 @@ import java.nio.file.StandardCopyOption;
 import java.util.Optional;
 import java.util.Properties;
 
-/** Shader settings in {@code config/chimera.properties}, under Iris's keys. */
+/** Shader settings in {@code config/chimera.properties}, under Iris's keys, and Chimera's DLSS settings. */
 public final class ChimeraConfig {
     /** Iris's default shadow distance and the slider's top, in chunks (IrisVideoSettings.shadowDistance). */
     public static final int MAX_SHADOW_RENDER_DISTANCE = 32;
@@ -22,6 +24,9 @@ public final class ChimeraConfig {
     private static final String ENABLE_SHADERS = "enableShaders";
     private static final String SHADOW_DISTANCE = "maxShadowRenderDistance";
     private static final String COLOR_SPACE = "colorSpace";
+    private static final String DLSS = "dlss";
+    private static final String DLSS_MODE = "dlssMode";
+    private static final String DLSS_MODEL = "dlssModel";
     private static ChimeraConfig instance;
 
     private final Path file;
@@ -29,6 +34,7 @@ public final class ChimeraConfig {
     private boolean enableShaders;
     private volatile int maxShadowRenderDistance = MAX_SHADOW_RENDER_DISTANCE;
     private volatile ColorSpace colorSpace = ColorSpace.SRGB;
+    private volatile DlssSettings dlss = DlssSettings.DEFAULT;
 
     private ChimeraConfig(Path file) {
         this.file = file;
@@ -55,6 +61,9 @@ public final class ChimeraConfig {
             config.enableShaders = Boolean.parseBoolean(properties.getProperty(ENABLE_SHADERS, "false"));
             config.maxShadowRenderDistance = shadowDistance(properties.getProperty(SHADOW_DISTANCE), file);
             config.colorSpace = colorSpace(properties.getProperty(COLOR_SPACE), file);
+            config.dlss = new DlssSettings(Boolean.parseBoolean(properties.getProperty(DLSS, "false")),
+                    named(Ngx.Quality.class, properties.getProperty(DLSS_MODE), DlssSettings.DEFAULT.mode(), file),
+                    named(Ngx.Preset.class, properties.getProperty(DLSS_MODEL), DlssSettings.DEFAULT.model(), file));
         }
         return config;
     }
@@ -82,6 +91,18 @@ public final class ChimeraConfig {
         }
     }
 
+    /** A saved enum value by name; {@code fallback} when unset or unknown. */
+    private static <E extends Enum<E>> E named(Class<E> type, String value, E fallback, Path file) {
+        if (value == null) return fallback;
+        try {
+            return Enum.valueOf(type, value.trim());
+        } catch (IllegalArgumentException invalid) {
+            ChimeraMod.LOGGER.warn("[chimera] {}: {} is not a {}; using {}", file, value, type.getSimpleName(),
+                    fallback);
+            return fallback;
+        }
+    }
+
     public Optional<String> shaderPack() {
         return Optional.ofNullable(shaderPack);
     }
@@ -100,6 +121,11 @@ public final class ChimeraConfig {
         return colorSpace;
     }
 
+    /** Whether DLSS runs, at which mode and with which model. */
+    public DlssSettings dlss() {
+        return dlss;
+    }
+
     public synchronized void setSelection(String pack, boolean enabled) {
         this.shaderPack = pack == null || pack.isBlank() ? null : pack;
         this.enableShaders = enabled;
@@ -116,6 +142,11 @@ public final class ChimeraConfig {
         save();
     }
 
+    public synchronized void setDlss(DlssSettings settings) {
+        this.dlss = settings == null ? DlssSettings.DEFAULT : settings;
+        save();
+    }
+
     /** Writes the file through a temporary sibling; a failed write is logged, never thrown. */
     private void save() {
         Properties properties = new Properties();
@@ -123,6 +154,9 @@ public final class ChimeraConfig {
         properties.setProperty(ENABLE_SHADERS, Boolean.toString(enableShaders));
         properties.setProperty(SHADOW_DISTANCE, Integer.toString(maxShadowRenderDistance));
         properties.setProperty(COLOR_SPACE, colorSpace.name());
+        properties.setProperty(DLSS, Boolean.toString(dlss.enabled()));
+        properties.setProperty(DLSS_MODE, dlss.mode().name());
+        properties.setProperty(DLSS_MODEL, dlss.model().name());
         try {
             Files.createDirectories(file.getParent());
             Path temporary = file.resolveSibling(file.getFileName() + ".tmp");

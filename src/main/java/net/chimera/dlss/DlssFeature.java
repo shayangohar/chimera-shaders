@@ -47,9 +47,12 @@ public final class DlssFeature implements AutoCloseable {
         this.renderHeight = renderHeight;
     }
 
-    /** Records DLSS's creation into {@code command}, which must be submitted before the first evaluate. */
+    /**
+     * Records DLSS's creation into {@code command}, which must be submitted before the first evaluate. NGX reads
+     * the model {@code preset} only here.
+     */
     public static DlssFeature create(Ngx ngx, VkCommandBuffer command, int renderWidth, int renderHeight,
-            int displayWidth, int displayHeight, Ngx.Quality quality, int flags) {
+            int displayWidth, int displayHeight, Ngx.Quality quality, Ngx.Preset preset, int flags) {
         try (MemoryStack stack = MemoryStack.stackPush()) {
             PointerBuffer out = stack.callocPointer(1);
             Ngx.check("parameter allocation", ngx.core.allocateParameters(memAddress(out)));
@@ -61,6 +64,7 @@ public final class DlssFeature implements AutoCloseable {
             parameters.setUnsigned("OutWidth", displayWidth);
             parameters.setUnsigned("OutHeight", displayHeight);
             parameters.setInt("PerfQualityValue", quality.value);
+            if (preset != Ngx.Preset.AUTO) parameters.setUnsigned(presetHint(quality), preset.value);
             parameters.setInt("DLSS.Feature.Create.Flags", flags);
             parameters.setInt("DLSS.Enable.Output.Subrects", 0);
             PointerBuffer feature = stack.callocPointer(1);
@@ -72,6 +76,17 @@ public final class DlssFeature implements AutoCloseable {
             }
             return new DlssFeature(ngx, parameters, feature.get(0), renderWidth, renderHeight);
         }
+    }
+
+    /** NGX's model hint for {@code quality}'s mode (NVSDK_NGX_Parameter_DLSS_Hint_Render_Preset_*). */
+    static String presetHint(Ngx.Quality quality) {
+        return "DLSS.Hint.Render.Preset." + switch (quality) {
+            case DLAA -> "DLAA";
+            case QUALITY -> "Quality";
+            case BALANCED -> "Balanced";
+            case PERFORMANCE -> "Performance";
+            case ULTRA_PERFORMANCE -> "UltraPerformance";
+        };
     }
 
     /**

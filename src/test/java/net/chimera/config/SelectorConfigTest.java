@@ -2,6 +2,8 @@
 
 package net.chimera.config;
 
+import net.chimera.dlss.DlssSettings;
+import net.chimera.dlss.Ngx;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -18,6 +20,26 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** The shader selector's persisted state and Iris's rules for what a pack is. */
 final class SelectorConfigTest {
+    @Test
+    void dlssSettingsRoundTrip(@TempDir Path root) throws IOException {
+        Path file = root.resolve("config").resolve("chimera.properties");
+        ChimeraConfig fresh = ChimeraConfig.load(file);
+        assertEquals(DlssSettings.DEFAULT, fresh.dlss(), "off, at Quality with NVIDIA's model");
+        fresh.setSelection("BSL_v10.1.8.zip", true);
+        DlssSettings chosen = new DlssSettings(true, Ngx.Quality.PERFORMANCE, Ngx.Preset.K);
+        fresh.setDlss(chosen);
+        ChimeraConfig reread = ChimeraConfig.load(file);
+        assertEquals(chosen, reread.dlss(), "DLSS survives a reload");
+        assertEquals("BSL_v10.1.8.zip", reread.shaderPack().orElse(""), "saving DLSS keeps the selection");
+        String saved = Files.readString(file, StandardCharsets.ISO_8859_1);
+        assertTrue(saved.contains("dlss=true") && saved.contains("dlssMode=PERFORMANCE")
+                && saved.contains("dlssModel=K"), saved);
+
+        Files.writeString(file, "dlss=true\ndlssMode=ULTRA\ndlssModel=Z\n", StandardCharsets.ISO_8859_1);
+        assertEquals(DlssSettings.DEFAULT.withEnabled(true), ChimeraConfig.load(file).dlss(),
+                "unknown names read the defaults");
+    }
+
     @Test
     void configRoundTrip(@TempDir Path root) {
         Path file = root.resolve("config").resolve("chimera.properties");

@@ -180,7 +180,7 @@ final class DlssConventionTest {
             try (MemoryStack stack = MemoryStack.stackPush()) {
                 VkCommandBuffer command = gpu.begin();
                 try (DlssFeature feature = DlssFeature.create(device.ngx, command, width, height, DISPLAY_WIDTH,
-                        DISPLAY_HEIGHT, Ngx.Quality.PERFORMANCE, DlssUpscale.FEATURE_FLAGS)) {
+                        DISPLAY_HEIGHT, Ngx.Quality.PERFORMANCE, Ngx.Preset.AUTO, DlssUpscale.FEATURE_FLAGS)) {
                     gpu.submitAndWait(stack);
                     int outputLayout = VK_IMAGE_LAYOUT_UNDEFINED;
                     assertTrue(DlssJitter.phases(DISPLAY_WIDTH, width) == FRAMES, "one cycle at Performance");

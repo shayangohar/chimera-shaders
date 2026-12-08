@@ -112,7 +112,7 @@ class NgxProbeTest {
                         VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
             }
             try (DlssFeature dlss = DlssFeature.create(ngx, command, width, height, DISPLAY_WIDTH, DISPLAY_HEIGHT,
-                    Ngx.Quality.PERFORMANCE, DlssUpscale.FEATURE_FLAGS)) {
+                    Ngx.Quality.PERFORMANCE, Ngx.Preset.K, DlssUpscale.FEATURE_FLAGS)) {
                 gpu.submitAndWait(stack);
                 command = gpu.begin();
                 DlssUpscale.record(command, dlss, new DlssFeature.Frame(ngx(colour), ngx(depth), ngx(motion),

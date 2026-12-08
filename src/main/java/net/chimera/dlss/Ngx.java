@@ -57,6 +57,17 @@ public final class Ngx implements AutoCloseable {
         }
     }
 
+    /** NVSDK_NGX_DLSS_Hint_Render_Preset: DLSS's model; AUTO leaves NVIDIA's pick for each mode. */
+    public enum Preset {
+        AUTO(0), K(11), M(13), L(12);
+
+        final int value;
+
+        Preset(int value) {
+            this.value = value;
+        }
+    }
+
     final NgxCore core;
     final NgxParameters.Layout layout;
     final VkDevice device;

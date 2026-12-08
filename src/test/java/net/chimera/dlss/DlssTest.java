@@ -21,21 +21,26 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/** {@code -Dchimera.dlss}, the DLSS key and the DLSS library players put in chimera/dlss. */
+/** The player's DLSS settings, the model hint and the DLSS library players put in chimera/dlss. */
 final class DlssTest {
+    /** NVSDK_NGX_DLSS_Hint_Render_Preset in nvsdk_ngx_defs.h. */
     @Test
-    void modesReadInAnyCase() {
-        assertEquals(Ngx.Quality.QUALITY, Dlss.mode("quality"));
-        assertEquals(Ngx.Quality.ULTRA_PERFORMANCE, Dlss.mode(" Ultra_Performance "));
-        assertEquals(Ngx.Quality.DLAA, Dlss.mode("DLAA"));
+    void eachModelIsNvidiasPreset() {
+        assertEquals(0, Ngx.Preset.AUTO.value);
+        assertEquals(11, Ngx.Preset.K.value);
+        assertEquals(12, Ngx.Preset.L.value);
+        assertEquals(13, Ngx.Preset.M.value);
     }
 
+    /** NVSDK_NGX_Parameter_DLSS_Hint_Render_Preset_* in nvsdk_ngx_defs.h. */
     @Test
-    void noModeLeavesDlssOff() {
-        assertNull(Dlss.mode(null));
-        assertNull(Dlss.mode(""));
-        assertNull(Dlss.mode("off"));
-        assertNull(Dlss.mode("ultra"));
+    void eachModeHasItsModelHint() {
+        assertEquals("DLSS.Hint.Render.Preset.DLAA", DlssFeature.presetHint(Ngx.Quality.DLAA));
+        assertEquals("DLSS.Hint.Render.Preset.Quality", DlssFeature.presetHint(Ngx.Quality.QUALITY));
+        assertEquals("DLSS.Hint.Render.Preset.Balanced", DlssFeature.presetHint(Ngx.Quality.BALANCED));
+        assertEquals("DLSS.Hint.Render.Preset.Performance", DlssFeature.presetHint(Ngx.Quality.PERFORMANCE));
+        assertEquals("DLSS.Hint.Render.Preset.UltraPerformance",
+                DlssFeature.presetHint(Ngx.Quality.ULTRA_PERFORMANCE));
     }
 
     @Test
@@ -54,8 +59,9 @@ final class DlssTest {
     }
 
     @Test
-    void withoutNgxTheKeySaysWhyAndDlssStaysOff() {
-        assertEquals(Dlss.Toggle.UNAVAILABLE, Dlss.toggle());
+    void withoutNgxDlssTurnedOnStaysOffAndSaysWhy() {
+        Dlss.configure(DlssSettings.DEFAULT.withEnabled(true));
+        assertFalse(Dlss.on());
         assertNull(Dlss.quality());
         assertEquals("Vulkan is not up yet", Dlss.unavailable());
     }

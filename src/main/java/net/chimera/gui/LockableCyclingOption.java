@@ -21,8 +21,7 @@ final class LockableCyclingOption<E> extends CyclingOption<E> {
         return new CyclingOptionWidget(this, this.name) {
             @Override
             public boolean isMouseOver(double mouseX, double mouseY) {
-                return this.visible && mouseX >= this.x && mouseY >= this.y
-                        && mouseX < this.x + this.width && mouseY < this.y + this.height;
+                return LockableRangeOption.over(this, mouseX, mouseY);
             }
 
             @Override

@@ -8,7 +8,6 @@ import net.chimera.dlss.Dlss;
 import net.chimera.dlss.DlssGpu;
 import net.chimera.dlss.DlssMode;
 import net.chimera.dlss.Ngx;
-import net.chimera.mixin.ChimeraVOptionScreenAccess;
 import net.chimera.render.ChimeraRenderer;
 import net.chimera.shaderpack.DlssPackOverrides;
 import net.minecraft.ChatFormatting;
@@ -28,9 +27,6 @@ import java.util.Locale;
 
 /** Chimera's Performance page: the upscaling method and, while picked, its settings. */
 final class PerformancePage {
-    static final DlssMode[] MODES = DlssMode.values();
-    static final Ngx.Preset[] MODELS = {Ngx.Preset.AUTO, Ngx.Preset.K, Ngx.Preset.M, Ngx.Preset.L};
-
     /** The method picked on {@code pickedOn} before Apply. */
     private static Upscaling picked;
     private static Screen pickedOn;
@@ -58,24 +54,20 @@ final class PerformancePage {
     }
 
     private static OptionBlock dlssBlock(ChimeraConfig config, CyclingOption<Upscaling> method) {
-        CyclingOption<DlssMode> mode = new LockableCyclingOption<>(
-                Component.translatable("options.chimera.dlss.mode"), MODES, config::setDlssMode,
+        CyclingOption<DlssMode> mode = new CyclingOption<>(
+                Component.translatable("options.chimera.dlss.mode"), DlssMode.values(), config::setDlssMode,
                 () -> config.dlss().mode());
         mode.setTranslator(PerformancePage::modeName);
         mode.setTooltip(PerformancePage::modeTooltip);
-        CyclingOption<Ngx.Preset> model = new LockableCyclingOption<>(
-                Component.translatable("options.chimera.dlss.model"), MODELS, config::setDlssModel,
+        CyclingOption<Ngx.Preset> model = new CyclingOption<>(
+                Component.translatable("options.chimera.dlss.model"), Ngx.Preset.values(), config::setDlssModel,
                 () -> config.dlss().model());
         model.setTranslator(next -> Component.translatable("options.chimera.dlss.model." + key(next)));
         model.setTooltip(PerformancePage::modelTooltip);
-        RangeOption sharpness = new LockableRangeOption(
+        RangeOption sharpness = new RangeOption(
                 Component.translatable("options.chimera.dlss.sharpness"), 0, 100, 5,
                 PerformancePage::sharpnessText, config::setDlssSharpness, () -> config.dlss().sharpness());
         sharpness.setTooltip(Component.translatable("options.chimera.dlss.sharpness.tooltip"));
-        // Undo puts the method back without a rebuild
-        mode.setActivationFn(() -> method.getNewValue() == Upscaling.DLSS);
-        model.setActivationFn(() -> method.getNewValue() == Upscaling.DLSS);
-        sharpness.setActivationFn(() -> method.getNewValue() == Upscaling.DLSS);
         String title = Component.translatable("options.chimera.upscaling.dlss").getString();
         return new OptionBlock(title, new Option<?>[]{mode, model, sharpness});
     }
@@ -87,17 +79,18 @@ final class PerformancePage {
         Dlss.configure(ChimeraConfig.get().dlss());
     }
 
-    /** Rebuilds the open screen around {@code method}, once: the rebuild's restored draft calls back here. */
+    /**
+     * Rebuilds the open screen around {@code method} before the next frame, as a window resize does, once: the
+     * rebuild's restored draft calls back here. Queued, as Undo calls this while it walks the pages.
+     */
     private static void pick(Upscaling method) {
         Minecraft minecraft = Minecraft.getInstance();
         Screen screen = minecraft.screen;
         if (method == shown(ChimeraConfig.get().upscaling())) return;
         picked = method;
         pickedOn = screen;
-        minecraft.execute(() -> {
-            if (minecraft.screen != screen || !(screen instanceof ChimeraVOptionScreenAccess rebuilt)) return;
-            rebuilt.chimera$rebuildPages();
-            rebuilt.chimera$updateState();
+        minecraft.tell(() -> {
+            if (minecraft.screen == screen) screen.resize(minecraft, screen.width, screen.height);
         });
     }
 

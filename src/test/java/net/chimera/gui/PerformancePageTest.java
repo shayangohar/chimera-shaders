@@ -14,7 +14,6 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
-import java.util.EnumSet;
 import java.util.List;
 import java.util.Locale;
 
@@ -23,13 +22,12 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** The Performance page offers every method, mode and model, each with a name and a tooltip. */
 final class PerformancePageTest {
+    /** The page cycles through each enum in its order. */
     @Test
-    void everyModeAndModelIsOffered() {
-        assertEquals(List.of(DlssMode.values()), List.of(PerformancePage.MODES));
-        assertEquals(DlssMode.AUTO, PerformancePage.MODES[0], "Auto first");
-        assertEquals(EnumSet.allOf(Ngx.Preset.class), EnumSet.copyOf(List.of(PerformancePage.MODELS)));
-        assertEquals(Ngx.Preset.values().length, PerformancePage.MODELS.length);
-        assertEquals(Ngx.Preset.AUTO, PerformancePage.MODELS[0], "Auto first");
+    void autoComesFirst() {
+        assertEquals(DlssMode.AUTO, DlssMode.values()[0]);
+        assertEquals(List.of(Ngx.Preset.AUTO, Ngx.Preset.K, Ngx.Preset.M, Ngx.Preset.L),
+                List.of(Ngx.Preset.values()));
     }
 
     @Test

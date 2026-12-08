@@ -57,7 +57,8 @@ public abstract class ChimeraBufferBuilderMixin {
             family.fillCompletePolygon(base, ChimeraEntityBridge.renderingLevel(),
                     ChimeraEntityBridge.tangentsRead());
             family.startVertex(base, vertex, ChimeraEntityBridge.currentEntityId(),
-                    ChimeraEntityBridge.currentBlockEntityId(), RenderedItemIds.current());
+                    ChimeraEntityBridge.currentBlockEntityId(), RenderedItemIds.current(),
+                    ChimeraEntityBridge.currentOwner());
         }
         return vertex;
     }

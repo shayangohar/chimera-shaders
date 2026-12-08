@@ -19,7 +19,8 @@ public abstract class ChimeraBlockEntityRenderDispatcherMixin {
     @Inject(method = "render", at = @At("HEAD"), require = 1)
     private <E extends BlockEntity> void chimera$beginBlockEntity(E blockEntity, float partialTick, PoseStack poses,
                                                                   MultiBufferSource buffers, CallbackInfo ci) {
-        ChimeraEntityBridge.beginBlockEntity(ChimeraTerrainPipelines.blockStateId(blockEntity.getBlockState()));
+        ChimeraEntityBridge.beginBlockEntity(ChimeraTerrainPipelines.blockStateId(blockEntity.getBlockState()),
+                blockEntity);
     }
 
     @Inject(method = "render", at = @At("RETURN"), require = 1)

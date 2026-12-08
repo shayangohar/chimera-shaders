@@ -25,6 +25,8 @@ final class FamilyBuilderHarness implements AutoCloseable {
     int entityId;
     int blockEntityId;
     int itemId;
+    /** The entity or block entity drawing. */
+    Object owner;
     boolean renderingLevel;
     /** Whether a program reads the tangent. */
     boolean tangents = true;
@@ -40,11 +42,21 @@ final class FamilyBuilderHarness implements AutoCloseable {
 
     /** {@code capacity} is the arena's initial size; without {@code hooks} the builder is plain vanilla. */
     FamilyBuilderHarness(VertexFormat format, VertexFormat.Mode mode, int capacity, boolean hooks) {
+        this(format, mode, capacity, hooks ? ObjectMotionHistory.shared() : null);
+    }
+
+    /** Hooked, following moves in {@code history}. */
+    FamilyBuilderHarness(VertexFormat format, VertexFormat.Mode mode, ObjectMotionHistory history) {
+        this(format, mode, 1024, history);
+    }
+
+    private FamilyBuilderHarness(VertexFormat format, VertexFormat.Mode mode, int capacity,
+                                 ObjectMotionHistory history) {
         this.stride = format.getVertexSize();
         this.arena = new ByteBufferBuilder(capacity);
         MemoryUtil.memSet(base(), STALE, capacity);
         this.builder = new BufferBuilder(arena, mode, format);
-        this.writer = hooks ? FamilyVertexWriter.forBuilder(format, mode) : null;
+        this.writer = history == null ? null : FamilyVertexWriter.forBuilder(format, mode, history);
     }
 
     void ids(int entity, int blockEntity, int item) {
@@ -60,7 +72,7 @@ final class FamilyBuilderHarness implements AutoCloseable {
         if (writer != null) {
             long base = base();
             writer.fillCompletePolygon(base, renderingLevel, tangents);
-            writer.startVertex(base, read(VERTEX_POINTER, builder), entityId, blockEntityId, itemId);
+            writer.startVertex(base, read(VERTEX_POINTER, builder), entityId, blockEntityId, itemId, owner);
         }
         return builder;
     }

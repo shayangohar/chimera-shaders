@@ -18,8 +18,8 @@ public final class FamilyVertexWriter {
     private static final List<String> REQUIRED_ELEMENTS =
             List.of("Position", "UV0", "EntityIds", "MidTexCoord", "Tangent");
     private static final int DEFAULT_APPENDED_NORMAL = ChimeraEntityVertexData.pack(0.0f, 1.0f, 0.0f, 0.0f);
-    private static final List<Layout> LAYOUTS = Stream.concat(Stream.of(ChimeraVertexFormats.EXTENDED_BLOCK),
-                    ChimeraVertexFormats.handFormats().values().stream())
+    private static final List<Layout> LAYOUTS = ChimeraVertexFormats.families().stream()
+            .flatMap(family -> Stream.of(family, ChimeraVertexFormats.family(family, true)))
             .filter(format -> format.getElementAttributeNames().containsAll(REQUIRED_ELEMENTS))
             .map(Layout::new).toList();
 
@@ -33,6 +33,8 @@ public final class FamilyVertexWriter {
         final int entityIds;
         final int midTexCoord;
         final int tangent;
+        /** -1 unless the pack loaded for DLSS. */
+        final int motionDelta;
         final boolean appendsNormal;
         final boolean levelFaceNormal;
         final int ownElements;
@@ -45,10 +47,12 @@ public final class FamilyVertexWriter {
             this.entityIds = offset(format, "EntityIds");
             this.midTexCoord = offset(format, "MidTexCoord");
             this.tangent = offset(format, "Tangent");
+            this.motionDelta = offset(format, "MotionDelta");
             this.appendsNormal = ChimeraVertexFormats.appendsNormal(format);
             this.levelFaceNormal = ChimeraVertexFormats.takesFaceNormal(format, true);
             this.ownElements = mask(format, "EntityIds") | mask(format, "MidTexCoord") | mask(format, "Tangent")
-                    | (appendsNormal ? mask(format, "Normal") : 0);
+                    | (appendsNormal ? mask(format, "Normal") : 0)
+                    | (motionDelta >= 0 ? mask(format, "MotionDelta") : 0);
         }
     }
 
@@ -58,11 +62,13 @@ public final class FamilyVertexWriter {
     private final int entityIds;
     private final int midTexCoord;
     private final int tangent;
+    private final int motionDelta;
     private final boolean appendsNormal;
     private final boolean levelFaceNormal;
     private final int ownElements;
     /** 0 in modes with no polygons to fill. */
     private final int polygonSize;
+    private final ObjectMotionHistory history;
 
     private final long[] corners = new long[4];
     private int cornerCount;
@@ -72,14 +78,19 @@ public final class FamilyVertexWriter {
     private final float[] u = new float[4];
     private final float[] v = new float[4];
     private final float[] faceNormal = new float[3];
+    // each corner's owner and place in its vertex order, taken when it starts, as the next owner may fill it
+    private final ObjectMotionHistory.Track[] tracks = new ObjectMotionHistory.Track[4];
+    private final int[] ordinals = new int[4];
+    private final float[] moved = new float[3];
 
-    private FamilyVertexWriter(Layout layout, VertexFormat.Mode mode) {
+    private FamilyVertexWriter(Layout layout, VertexFormat.Mode mode, ObjectMotionHistory history) {
         this.position = layout.position;
         this.uv = layout.uv;
         this.normal = layout.normal;
         this.entityIds = layout.entityIds;
         this.midTexCoord = layout.midTexCoord;
         this.tangent = layout.tangent;
+        this.motionDelta = layout.motionDelta;
         this.appendsNormal = layout.appendsNormal;
         this.levelFaceNormal = layout.levelFaceNormal;
         this.ownElements = layout.ownElements;
@@ -88,12 +99,17 @@ public final class FamilyVertexWriter {
             case TRIANGLES -> 3;
             default -> 0;
         };
+        this.history = history;
     }
 
     /** Null unless {@code format} is a family format (by identity). */
     public static FamilyVertexWriter forBuilder(VertexFormat format, VertexFormat.Mode mode) {
+        return forBuilder(format, mode, ObjectMotionHistory.shared());
+    }
+
+    static FamilyVertexWriter forBuilder(VertexFormat format, VertexFormat.Mode mode, ObjectMotionHistory history) {
         for (Layout layout : LAYOUTS) {
-            if (layout.format == format) return new FamilyVertexWriter(layout, mode);
+            if (layout.format == format) return new FamilyVertexWriter(layout, mode, history);
         }
         return null;
     }
@@ -108,9 +124,9 @@ public final class FamilyVertexWriter {
 
     /**
      * The reserved bytes are stale, so this writes defaults. Call {@link #fillCompletePolygon} first, so a vertex
-     * never joins a complete polygon.
+     * never joins a complete polygon. {@code owner} is the entity or block entity drawing, or null.
      */
-    public void startVertex(long base, long vertex, int entityId, int blockEntityId, int itemId) {
+    public void startVertex(long base, long vertex, int entityId, int blockEntityId, int itemId, Object owner) {
         long ids = vertex + entityIds;
         MemoryUtil.memPutShort(ids, (short) entityId);
         MemoryUtil.memPutShort(ids + 2, (short) blockEntityId);
@@ -119,7 +135,14 @@ public final class FamilyVertexWriter {
         MemoryUtil.memPutLong(vertex + midTexCoord, 0L);
         MemoryUtil.memPutInt(vertex + tangent, ChimeraEntityVertexData.FLAT_TANGENT);
         if (appendsNormal) MemoryUtil.memPutInt(vertex + normal, DEFAULT_APPENDED_NORMAL);
-        if (polygonSize > 0) corners[cornerCount++] = vertex - base;
+        if (motionDelta >= 0) MemoryUtil.memPutLong(vertex + motionDelta, 0L);
+        if (polygonSize == 0) return;
+        if (motionDelta >= 0) {
+            ObjectMotionHistory.Track track = history.track(owner);
+            tracks[cornerCount] = track;
+            ordinals[cornerCount] = track == null ? -1 : track.nextOrdinal();
+        }
+        corners[cornerCount++] = vertex - base;
     }
 
     /**
@@ -140,6 +163,7 @@ public final class FamilyVertexWriter {
             v[corner] = MemoryUtil.memGetFloat(at + uv + 4);
             midU += u[corner];
             midV += v[corner];
+            if (motionDelta >= 0) putMove(at, corner);
         }
         midU /= polygonSize;
         midV /= polygonSize;
@@ -183,6 +207,14 @@ public final class FamilyVertexWriter {
     private int cornerTangent(float nx, float ny, float nz, boolean flatten) {
         return ChimeraEntityVertexData.tangent(nx, ny, nz, flatten,
                 x[0], y[0], z[0], u[0], v[0], x[1], y[1], z[1], u[1], v[1], x[2], y[2], z[2], u[2], v[2]);
+    }
+
+    private void putMove(long at, int corner) {
+        history.move(tracks[corner], ordinals[corner], x[corner], y[corner], z[corner], u[corner], v[corner], moved);
+        tracks[corner] = null;
+        MemoryUtil.memPutShort(at + motionDelta, Float.floatToFloat16(moved[0]));
+        MemoryUtil.memPutShort(at + motionDelta + 2, Float.floatToFloat16(moved[1]));
+        MemoryUtil.memPutShort(at + motionDelta + 4, Float.floatToFloat16(moved[2]));
     }
 
     private void finishCorner(long at, float midU, float midV, int frame) {

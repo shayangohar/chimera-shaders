@@ -22,6 +22,7 @@ import net.chimera.shaderpack.PostTargetPlan;
 import net.chimera.shaderpack.ProgramImageBindingManifest;
 import net.chimera.shaderpack.TargetSpec;
 import net.chimera.shaderpack.TerrainMaterialPlan;
+import net.chimera.shaderpack.UniformRegistry;
 import net.vulkanmod.vulkan.shader.GraphicsPipeline;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -459,7 +460,8 @@ final class PackPipelineInstaller {
         }
         LOGGER.debug("[chimera] pack gbuffers_entities: ok (entity pipeline installed, "
                 + "stride={}, samplers={})",
-                ChimeraVertexFormats.EXTENDED_ENTITY.getVertexSize(),
+                PackPipelines.drawnFormat(ChimeraVertexFormats.EXTENDED_ENTITY,
+                        UniformRegistry.Stage.ENTITY).getVertexSize(),
                 Arrays.toString(entity.samplerSlots()));
         if (TRACE_TRANSITIONS) {
             LOGGER.info("[chimera] pack gbuffers_entities converted vertex:\n{}",
@@ -534,7 +536,8 @@ final class PackPipelineInstaller {
         }
         LOGGER.debug("[chimera] pack gbuffers_block: ok (block adapter installed, "
                 + "stride={}, samplers={})",
-                ChimeraVertexFormats.EXTENDED_ENTITY.getVertexSize(),
+                PackPipelines.drawnFormat(ChimeraVertexFormats.EXTENDED_ENTITY,
+                        UniformRegistry.Stage.ENTITY).getVertexSize(),
                 Arrays.toString(block.samplerSlots()));
         pipelines.movingBlock = buildLayoutVariant(name, programPlan, DefaultVertexFormat.BLOCK, "moving_block");
     }
@@ -708,7 +711,8 @@ final class PackPipelineInstaller {
             return null;
         }
         LOGGER.debug("[chimera] pack {}: {} layout variant installed (stride={})", name, layout,
-                ChimeraVertexFormats.extendedLayout(host).getVertexSize());
+                PackPipelines.drawnFormat(ChimeraVertexFormats.extendedLayout(host),
+                        programPlan.familyAdapter().stage()).getVertexSize());
         return variant;
     }
 

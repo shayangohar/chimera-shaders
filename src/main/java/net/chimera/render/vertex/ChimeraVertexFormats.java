@@ -8,11 +8,14 @@ import com.mojang.blaze3d.vertex.VertexFormatElement;
 import net.chimera.shaderpack.TerrainMaterialPlan;
 import net.vulkanmod.render.vertex.CustomVertexFormat;
 
+import java.util.ArrayList;
 import java.util.Collections;
+import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
+import static org.lwjgl.vulkan.VK10.VK_FORMAT_R16G16B16A16_SFLOAT;
 import static org.lwjgl.vulkan.VK10.VK_FORMAT_R16G16B16A16_UINT;
 import static org.lwjgl.vulkan.VK10.VK_FORMAT_R16G16_SINT;
 import static org.lwjgl.vulkan.VK10.VK_FORMAT_R32G32B32_SFLOAT;
@@ -41,6 +44,13 @@ public final class ChimeraVertexFormats {
                     VertexFormatElement.Usage.GENERIC, 1);
     public static final VertexFormatElement TANGENT =
             VertexFormatElement.register(18, 0, VertexFormatElement.Type.INT,
+                    VertexFormatElement.Usage.GENERIC, 1);
+    /**
+     * A family vertex's move since last frame in world space, for DLSS's motion: three half floats and a pad, declared
+     * as one short like ENTITY_IDS (ObjectMotionHistory).
+     */
+    public static final VertexFormatElement MOTION_DELTA =
+            VertexFormatElement.register(19, 0, VertexFormatElement.Type.SHORT,
                     VertexFormatElement.Usage.GENERIC, 1);
 
     /** Two unsigned words in 1/32768 steps. */
@@ -126,6 +136,9 @@ public final class ChimeraVertexFormats {
     private static final VertexFormat EXTENDED_HAND_MAP_BACKGROUND = appendMaterialInputs(
             DefaultVertexFormat.POSITION_TEX_COLOR);
     private static final Map<VertexFormat, VertexFormat> HAND_FORMATS = handFormatsInOrder();
+    /** Each family layout with its move appended, for a pack loaded for DLSS; by identity, as formats compare. */
+    private static final Map<VertexFormat, VertexFormat> WITH_MOTION = withMotion();
+    private static final Map<VertexFormat, VertexFormat> WITHOUT_MOTION = invert(WITH_MOTION);
 
     /** The order is fixed because each hand variant is named by its position, as pack_gbuffers_hand_N. */
     public static Map<VertexFormat, VertexFormat> handFormats() {
@@ -147,9 +160,63 @@ public final class ChimeraVertexFormats {
         return host == DefaultVertexFormat.BLOCK ? EXTENDED_BLOCK : HAND_FORMATS.get(host);
     }
 
+    /** As {@link #extendedLayout(VertexFormat)}, with the move appended for a pack loaded for DLSS. */
+    public static VertexFormat extendedLayout(VertexFormat host, boolean motion) {
+        VertexFormat family = extendedLayout(host);
+        return family == null ? null : family(family, motion);
+    }
+
+    /** {@code family}, or its variant carrying the move when {@code motion}. */
+    public static VertexFormat family(VertexFormat family, boolean motion) {
+        return motion ? WITH_MOTION.getOrDefault(family, family) : family;
+    }
+
+    /** The family layout a motion variant extends, or {@code format} itself. */
+    public static VertexFormat withoutMotion(VertexFormat format) {
+        return WITHOUT_MOTION.getOrDefault(format, format);
+    }
+
     /** No host program reads these layouts. */
     public static boolean isFamilyFormat(VertexFormat format) {
-        return format == EXTENDED_BLOCK || HAND_FORMATS.containsValue(format);
+        VertexFormat family = withoutMotion(format);
+        return family == EXTENDED_BLOCK || HAND_FORMATS.containsValue(family);
+    }
+
+    /** Every family layout, without the move. */
+    static List<VertexFormat> families() {
+        List<VertexFormat> families = new ArrayList<>();
+        families.add(EXTENDED_BLOCK);
+        families.addAll(HAND_FORMATS.values());
+        return families;
+    }
+
+    private static Map<VertexFormat, VertexFormat> withMotion() {
+        Map<VertexFormat, VertexFormat> formats = new IdentityHashMap<>();
+        for (VertexFormat family : families()) formats.put(family, appendMotion(family));
+        return Collections.unmodifiableMap(formats);
+    }
+
+    private static Map<VertexFormat, VertexFormat> invert(Map<VertexFormat, VertexFormat> formats) {
+        Map<VertexFormat, VertexFormat> inverted = new IdentityHashMap<>();
+        formats.forEach((family, variant) -> inverted.put(variant, family));
+        return Collections.unmodifiableMap(inverted);
+    }
+
+    private static VertexFormat appendMotion(VertexFormat family) {
+        VertexFormat.Builder builder = VertexFormat.builder();
+        List<VertexFormatElement> elements = family.getElements();
+        List<String> names = family.getElementAttributeNames();
+        int offset = 0;
+        for (int index = 0; index < elements.size(); index++) {
+            VertexFormatElement element = elements.get(index);
+            if (family.getOffset(element) > offset) builder.padding(family.getOffset(element) - offset);
+            builder.add(names.get(index), element);
+            offset = family.getOffset(element) + element.byteSize();
+        }
+        if (family.getVertexSize() > offset) builder.padding(family.getVertexSize() - offset);
+        builder.add("MotionDelta", MOTION_DELTA);
+        builder.padding(6);
+        return builder.build();
     }
 
     /** By location; Reforged's translator rejects the family scalars, so ChimeraEntityVertexInputMixin reads this. */
@@ -165,6 +232,7 @@ public final class ChimeraVertexFormats {
             case "UV0", "MidTexCoord" -> VK_FORMAT_R32G32_SFLOAT;
             case "UV1", "UV2" -> VK_FORMAT_R16G16_SINT;
             case "EntityIds" -> VK_FORMAT_R16G16B16A16_UINT;
+            case "MotionDelta" -> VK_FORMAT_R16G16B16A16_SFLOAT;
             // the normal is three bytes plus a pad byte; the tangent frame packs four
             case "Normal", "Tangent" -> VK_FORMAT_R8G8B8A8_SNORM;
             default -> throw new IllegalArgumentException("unsupported family attribute " + attribute);
@@ -173,17 +241,19 @@ public final class ChimeraVertexFormats {
 
     /** GLYPH's normal is appended, as Iris injects it, because the host writes none. */
     public static boolean appendsNormal(VertexFormat format) {
-        return format == EXTENDED_GLYPH;
+        return withoutMotion(format) == EXTENDED_GLYPH;
     }
 
     /** The layouts Iris extends while the level renders (MixinBufferBuilder); a triangle keeps its normals. */
     public static boolean takesFaceNormal(VertexFormat format, boolean renderingLevel) {
-        return renderingLevel && (format == EXTENDED_BLOCK || format == EXTENDED_ENTITY || format == EXTENDED_GLYPH);
+        VertexFormat family = withoutMotion(format);
+        return renderingLevel && (family == EXTENDED_BLOCK || family == EXTENDED_ENTITY || family == EXTENDED_GLYPH);
     }
 
     public static VertexFormat handHostFormat(VertexFormat format) {
+        VertexFormat family = withoutMotion(format);
         for (var entry : handFormats().entrySet()) {
-            if (format == entry.getKey() || format == entry.getValue()) return entry.getKey();
+            if (family == entry.getKey() || family == entry.getValue()) return entry.getKey();
         }
         return null;
     }

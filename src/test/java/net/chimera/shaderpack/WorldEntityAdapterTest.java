@@ -145,7 +145,7 @@ final class WorldEntityAdapterTest {
     void crumblingBatchesAsDamagedBlockInAnyContext() {
         var block = DefaultVertexFormat.BLOCK;
         assertEquals(Family.DAMAGED_BLOCK, ChimeraEntityBridge.worldTypeFamily("rendertype_crumbling", block));
-        ChimeraEntityBridge.beginBlockEntity(0);
+        ChimeraEntityBridge.beginBlockEntity(0, null);
         try {
             assertEquals(Family.DAMAGED_BLOCK, ChimeraEntityBridge.worldTypeFamily("rendertype_crumbling", block),
                     "a block entity's overlay");
@@ -163,7 +163,7 @@ final class WorldEntityAdapterTest {
     void beaconBeamsBatchOnTheWidenedBlockLayout() {
         var block = DefaultVertexFormat.BLOCK;
         assertEquals(Family.BEACON_BEAM, ChimeraEntityBridge.worldTypeFamily("rendertype_beacon_beam", block));
-        ChimeraEntityBridge.beginBlockEntity(0);
+        ChimeraEntityBridge.beginBlockEntity(0, null);
         try {
             assertEquals(Family.BEACON_BEAM, ChimeraEntityBridge.worldTypeFamily("rendertype_beacon_beam", block),
                     "a beacon's beam");
@@ -179,7 +179,7 @@ final class WorldEntityAdapterTest {
     /** Iris reports BLOCK_ENTITIES for whatever a block entity draws, in either pass, and ENTITIES for an entity's. */
     @Test
     void familyBatchesReportTheirContextPhase() {
-        ChimeraEntityBridge.beginBlockEntity(0);
+        ChimeraEntityBridge.beginBlockEntity(0, null);
         try {
             assertEquals(PackRenderingPhase.BLOCK_ENTITIES, ChimeraEntityBridge.writePhase(Family.MOVING_BLOCK),
                     "a moving piston");
@@ -187,7 +187,7 @@ final class WorldEntityAdapterTest {
                     "a block entity's eyes in the shadow pass");
             assertEquals(PackRenderingPhase.NONE, ChimeraEntityBridge.writePhase(Family.DAMAGED_BLOCK),
                     "the crumbling batch draws after every block entity's wrapper closed; Iris never sets DESTROY");
-            ChimeraEntityBridge.beginEntity("minecraft:zombie");
+            ChimeraEntityBridge.beginEntity("minecraft:zombie", null);
             try {
                 assertEquals(PackRenderingPhase.BLOCK_ENTITIES, ChimeraEntityBridge.writePhase(Family.ENTITY),
                         "a spawner's mob draws as the block entity's, as Iris's wrapper order gives");
@@ -197,7 +197,7 @@ final class WorldEntityAdapterTest {
         } finally {
             ChimeraEntityBridge.endContext();
         }
-        ChimeraEntityBridge.beginEntity("minecraft:falling_block");
+        ChimeraEntityBridge.beginEntity("minecraft:falling_block", null);
         try {
             assertEquals(PackRenderingPhase.ENTITIES, ChimeraEntityBridge.writePhase(Family.MOVING_BLOCK),
                     "a falling block");

@@ -439,12 +439,13 @@ public final class PackPipelines {
      * BlendModeOverride.OFF.
      */
     static BuiltGeometry buildGeometry(
-            PackProgramPlan plan, UniformRegistry.Stage stage, String pipelineName, VertexFormat format,
+            PackProgramPlan plan, UniformRegistry.Stage stage, String pipelineName, VertexFormat family,
             String convertedVertex, PackAdvancedResourcePlan advancedResources, PackStorageBufferOwner storageOwner
     ) {
         if (!buildsGeometry(plan, stage, convertedVertex)) {
             return null;
         }
+        VertexFormat format = drawnFormat(family, stage);
         try {
             UniformRegistry.ProgramInterface interfacePlan = plan.interfacePlan().effective(stage);
             int[] declaredSlots = interfacePlan.samplers().stream()
@@ -487,6 +488,16 @@ public final class PackPipelines {
             handleBuildFailure(plan.name(), pipelineName, e);
             return null;
         }
+    }
+
+    /** Whether this load's world family programs draw each vertex's move, for DLSS: a load that takes the jitter. */
+    public static boolean drawsMotion() {
+        return WorldJitter.enabled();
+    }
+
+    /** The format a {@code stage} program draws {@code family} on: with the move outside the shadow pass. */
+    public static VertexFormat drawnFormat(VertexFormat family, UniformRegistry.Stage stage) {
+        return ChimeraVertexFormats.family(family, drawsMotion() && !stage.shadowPass());
     }
 
     /** Whether an executable plan has both converted stages, an interface, and a stage to build for. */

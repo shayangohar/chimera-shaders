@@ -16,6 +16,7 @@ import net.chimera.render.shader.ChimeraEntityBridge;
 import net.chimera.render.shader.ChimeraSkyBridge;
 import net.chimera.render.shader.FamilyBufferSource;
 import net.chimera.render.shader.PackUniformProvider;
+import net.chimera.render.vertex.ObjectMotionHistory;
 import net.chimera.shaderpack.PackRenderingPhase;
 import net.chimera.shaderpack.ParticleDirectives;
 import net.chimera.shaderpack.WeatherDirectives;
@@ -75,9 +76,12 @@ public abstract class ChimeraLevelRendererMixin {
         boolean cullNothing = false;
         if (ChimeraRenderer.beginLevelSegments()) {
             ChimeraEntityBridge.beginWorldWindow();
+            ObjectMotionHistory.shared().beginFrame(camera.getPosition());
             PackUniformProvider.beginFrame(camera, deltaTracker.getGameTimeDeltaPartialTick(false),
                     modelView, projection);
             cullNothing = ChimeraRenderer.packDisablesFrustumCulling();
+        } else {
+            ObjectMotionHistory.shared().clear();
         }
         chimera$frustumCulling(cullNothing);
     }

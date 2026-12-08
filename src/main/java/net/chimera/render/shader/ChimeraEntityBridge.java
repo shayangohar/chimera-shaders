@@ -11,6 +11,7 @@ import net.chimera.mixin.ChimeraShaderStateShardAccessor;
 import net.chimera.render.ChimeraHandRenderer;
 import net.chimera.render.ChimeraTextureBindingState;
 import net.chimera.render.vertex.ChimeraVertexFormats;
+import net.chimera.render.vertex.ObjectMotionHistory;
 import net.chimera.shaderpack.PackRenderingPhase;
 import net.minecraft.client.particle.ParticleRenderType;
 import net.minecraft.client.renderer.GameRenderer;
@@ -101,10 +102,13 @@ public final class ChimeraEntityBridge {
     private static final Family[] contexts = new Family[8];
     private static final int[] previousEntityIds = new int[8];
     private static final int[] previousBlockEntityIds = new int[8];
+    private static final Object[] previousOwners = new Object[8];
     private static int contextDepth;
     private static int currentEntityId;
     /** Iris's CapturedRenderingState current block entity: entityIds.y, read as blockEntityId. */
     private static int currentBlockEntityId;
+    /** The entity or block entity drawing, whose vertices ObjectMotionHistory follows. */
+    private static Object currentOwner;
 
     private static boolean drawActive;
     static Family activeFamily;
@@ -119,6 +123,7 @@ public final class ChimeraEntityBridge {
     public static void install(InstalledLanes next) {
         disable();
         lanes = next == null ? InstalledLanes.NONE : next;
+        ObjectMotionHistory.shared().clear();
         lightningBoltEntityId = lanes.entityIds().uniformId("minecraft:lightning_bolt");
         ChimeraMod.LOGGER.debug("[chimera] family bridge: entity={}, entityTranslucent={}, spiderEyes={}, "
                         + "block={}, damagedBlock={}, hand={}, handWater={}, particle={}, particleTranslucent={}",
@@ -134,8 +139,8 @@ public final class ChimeraEntityBridge {
         }
         ChimeraMod.LOGGER.debug("[chimera] family bridge: shadow casters={}, moving blocks={}, block entities={}",
                 status(lanes.shadowEntities()), status(lanes.shadowMovingBlock()), status(lanes.shadowBlock()));
-        ChimeraMod.LOGGER.debug("[chimera] family bridge: at_tangent read in the level={}, in the shadow pass={}",
-                lanes.levelTangents(), lanes.shadowTangents());
+        ChimeraMod.LOGGER.debug("[chimera] family bridge: at_tangent read in the level={}, in the shadow pass={}; "
+                + "vertex moves={}", lanes.levelTangents(), lanes.shadowTangents(), lanes.motion());
     }
 
     /** Whether a program drawing this pass's family vertices reads at_tangent; if none does, tangents stay flat. */
@@ -179,6 +184,7 @@ public final class ChimeraEntityBridge {
         contextDepth = 0;
         currentEntityId = 0;
         currentBlockEntityId = 0;
+        currentOwner = null;
     }
 
     /** Opens the world window at LevelRenderer.renderLevel's head; world buffers route families inside it. */
@@ -188,6 +194,7 @@ public final class ChimeraEntityBridge {
         RenderedItemIds.unwind();
         worldWindow = enabled;
         contextDepth = 0;
+        currentOwner = null;
         lightningBoltDraw = false;
     }
 
@@ -201,6 +208,7 @@ public final class ChimeraEntityBridge {
         contextDepth = 0;
         currentEntityId = 0;
         currentBlockEntityId = 0;
+        currentOwner = null;
     }
 
     /** Iris's ImmediateState.isRenderingLevel; both hand halves fall inside it, as in Iris. */
@@ -287,13 +295,13 @@ public final class ChimeraEntityBridge {
     }
 
     /** Opens an entity's context for what EntityRenderDispatcher.render draws, with its entity.properties id. */
-    public static void beginEntity(String name) {
-        push(Family.ENTITY, lanes.entityIds().resolveName(name), 0);
+    public static void beginEntity(String name, Object entity) {
+        push(Family.ENTITY, lanes.entityIds().resolveName(name), 0, entity);
     }
 
     /** Opens a block entity's context; its block.properties id is blockEntityId for all it draws, as in Iris. */
-    public static void beginBlockEntity(int blockEntityId) {
-        push(Family.BLOCK, 0, blockEntityId);
+    public static void beginBlockEntity(int blockEntityId, Object blockEntity) {
+        push(Family.BLOCK, 0, blockEntityId, blockEntity);
     }
 
     /** Closes the context {@link #beginEntity} or {@link #beginBlockEntity} opened. */
@@ -303,17 +311,21 @@ public final class ChimeraEntityBridge {
         boolean saved = contextDepth < contexts.length;
         currentEntityId = saved ? previousEntityIds[contextDepth] : 0;
         currentBlockEntityId = saved ? previousBlockEntityIds[contextDepth] : 0;
+        currentOwner = saved ? previousOwners[contextDepth] : null;
+        if (saved) previousOwners[contextDepth] = null;
     }
 
-    private static void push(Family context, int entityId, int blockEntityId) {
+    private static void push(Family context, int entityId, int blockEntityId, Object owner) {
         if (contextDepth < contexts.length) {
             contexts[contextDepth] = context;
             previousEntityIds[contextDepth] = currentEntityId;
             previousBlockEntityIds[contextDepth] = currentBlockEntityId;
+            previousOwners[contextDepth] = currentOwner;
         }
         contextDepth++;
         currentEntityId = entityId;
         currentBlockEntityId = blockEntityId;
+        currentOwner = owner;
     }
 
     /** The context drawing now: BLOCK anywhere inside a block entity, as Iris's wrapper wins, else the innermost. */
@@ -327,6 +339,11 @@ public final class ChimeraEntityBridge {
 
     public static int currentEntityId() {
         return enabled ? currentEntityId : 0;
+    }
+
+    /** The entity or block entity drawing now, or null. */
+    public static Object currentOwner() {
+        return enabled ? currentOwner : null;
     }
 
     public static int currentBlockEntityId() {
@@ -423,14 +440,21 @@ public final class ChimeraEntityBridge {
         return context == null ? null : IrisShaderKeys.worldFamily(shader, format, context);
     }
 
-    /** The vertex format a family lane writes for a host format: Iris's attributes appended. */
+    /**
+     * The vertex format a family lane writes for a host format: Iris's attributes appended, and outside the shadow
+     * pass each vertex's move when the lanes were built for DLSS.
+     */
     static VertexFormat widenedFormat(Family family, VertexFormat format) {
         return switch (family) {
             case HAND, HAND_WATER, ENTITY, ENTITY_TRANSLUCENT, SPIDER_EYES, BLOCK, BLOCK_TRANSLUCENT, MOVING_BLOCK,
-                 DAMAGED_BLOCK, BEACON_BEAM, SHADOW_ENTITIES, SHADOW_BLOCK -> Objects.requireNonNullElse(
-                         ChimeraVertexFormats.extendedLayout(format), format);
+                 DAMAGED_BLOCK, BEACON_BEAM -> widened(format, lanes.motion());
+            case SHADOW_ENTITIES, SHADOW_BLOCK -> widened(format, false);
             default -> format;
         };
+    }
+
+    private static VertexFormat widened(VertexFormat format, boolean motion) {
+        return Objects.requireNonNullElse(ChimeraVertexFormats.extendedLayout(format, motion), format);
     }
 
     /**
@@ -556,7 +580,8 @@ public final class ChimeraEntityBridge {
         return pipelineFor(family, format);
     }
 
-    private static GraphicsPipeline pipelineFor(Family family, VertexFormat format) {
+    private static GraphicsPipeline pipelineFor(Family family, VertexFormat drawn) {
+        VertexFormat format = ChimeraVertexFormats.withoutMotion(drawn);
         return switch (family) {
             case ENTITY -> lanes.entity();
             case ENTITY_TRANSLUCENT -> format == ChimeraVertexFormats.EXTENDED_GLYPH

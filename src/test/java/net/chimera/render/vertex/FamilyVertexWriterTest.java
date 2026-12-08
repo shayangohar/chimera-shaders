@@ -7,6 +7,7 @@ import com.mojang.blaze3d.vertex.DefaultVertexFormat;
 import com.mojang.blaze3d.vertex.VertexFormat;
 import com.mojang.blaze3d.vertex.VertexFormat.Mode;
 import com.mojang.blaze3d.vertex.VertexFormatElement;
+import net.minecraft.world.phys.Vec3;
 import org.junit.jupiter.api.Test;
 
 import java.util.Arrays;
@@ -17,8 +18,10 @@ import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.lwjgl.vulkan.VK10.VK_FORMAT_R16G16B16A16_SFLOAT;
 
 /**
  * The extra elements a family builder's vertices carry, through the hooks {@link FamilyBuilderHarness} applies.
@@ -321,6 +324,109 @@ final class FamilyVertexWriterTest {
             assertNull(FamilyVertexWriter.forBuilder(host, Mode.QUADS), host.toString());
         }
         assertArrayEquals(hostQuad(false), hostQuad(true), "a host builder's bytes are vanilla's");
+    }
+
+    /** Each family layout's DLSS variant: the same layout with the move appended as four half floats. */
+    @Test
+    void motionVariantsAppendTheMove() {
+        for (Layout layout : List.of(ENTITY, BLOCK, GLYPH, PARTICLE, MAP_BACKGROUND)) {
+            VertexFormat family = layout.format();
+            VertexFormat moving = ChimeraVertexFormats.family(family, true);
+            assertTrue(moving != family && ChimeraVertexFormats.withoutMotion(moving) == family, layout.name());
+            assertSame(family, ChimeraVertexFormats.family(family, false), layout.name());
+            assertEquals(layout.stride() + 8, moving.getVertexSize(), layout.name());
+            for (VertexFormatElement element : family.getElements()) {
+                assertEquals(family.getOffset(element), moving.getOffset(element), layout.name() + " " + element);
+            }
+            assertEquals(layout.stride(), moving.getOffset(ChimeraVertexFormats.MOTION_DELTA), layout.name());
+            int[] inputs = ChimeraVertexFormats.vulkanInputFormats(moving);
+            assertArrayEquals(ChimeraVertexFormats.vulkanInputFormats(family),
+                    Arrays.copyOf(inputs, inputs.length - 1), layout.name());
+            assertEquals(VK_FORMAT_R16G16B16A16_SFLOAT, inputs[inputs.length - 1], layout.name());
+            assertTrue(ChimeraVertexFormats.isFamilyFormat(moving), layout.name());
+            assertEquals(ChimeraVertexFormats.appendsNormal(family), ChimeraVertexFormats.appendsNormal(moving));
+            assertEquals(ChimeraVertexFormats.takesFaceNormal(family, true),
+                    ChimeraVertexFormats.takesFaceNormal(moving, true), layout.name());
+            assertSame(ChimeraVertexFormats.handHostFormat(family), ChimeraVertexFormats.handHostFormat(moving));
+        }
+        assertSame(ChimeraVertexFormats.family(ChimeraVertexFormats.EXTENDED_BLOCK, true),
+                ChimeraVertexFormats.extendedLayout(DefaultVertexFormat.BLOCK, true));
+        assertSame(ChimeraVertexFormats.EXTENDED_ENTITY,
+                ChimeraVertexFormats.extendedLayout(DefaultVertexFormat.NEW_ENTITY, false));
+        assertNull(ChimeraVertexFormats.extendedLayout(DefaultVertexFormat.POSITION, true));
+        assertSame(DefaultVertexFormat.PARTICLE, ChimeraVertexFormats.family(DefaultVertexFormat.PARTICLE, true),
+                "a host layout has no variant");
+    }
+
+    /**
+     * A corner's move belongs to the owner it started under, though the next owner's first vertex fills it; a
+     * vertex outside every owner stays still.
+     */
+    @Test
+    void eachCornerWritesItsOwnersMove() {
+        ObjectMotionHistory history = new ObjectMotionHistory();
+        Object zombie = new Object();
+        Object chest = new Object();
+        history.beginFrame(new Vec3(10, 64, 10));
+        float[][] first = owners(history, zombie, SQUARE, chest, ROTATED, Mode.QUADS);
+        for (int vertex = 0; vertex < 12; vertex++) {
+            assertArrayEquals(new float[4], first[vertex], "no last frame, vertex " + vertex);
+        }
+        // the camera steps 0.5 in x; in the world the zombie steps (0.25, 0.125, 0) and the chest (0, 0, 0.5)
+        history.beginFrame(new Vec3(10.5, 64, 10));
+        float[][] second = owners(history, zombie, shifted(SQUARE, -0.25F, 0.125F, 0), chest,
+                shifted(ROTATED, -0.5F, 0, 0.5F), Mode.QUADS);
+        for (int vertex = 0; vertex < 4; vertex++) {
+            assertArrayEquals(new float[] {-0.25F, -0.125F, 0, 0}, second[vertex], "zombie vertex " + vertex);
+            assertArrayEquals(new float[] {0, 0, -0.5F, 0}, second[4 + vertex], "chest vertex " + vertex);
+            assertArrayEquals(new float[4], second[8 + vertex], "hand vertex " + vertex);
+        }
+    }
+
+    @Test
+    void modesWithoutPolygonsWriteNoMove() {
+        ObjectMotionHistory history = new ObjectMotionHistory();
+        Object owner = new Object();
+        for (int frame = 0; frame < 2; frame++) {
+            history.beginFrame(new Vec3(frame, 0, 0));
+            float[][] moves = owners(history, owner, ROTATED, owner, ROTATED, Mode.LINES);
+            for (float[] move : moves) assertArrayEquals(new float[4], move, "frame " + frame);
+        }
+    }
+
+    /** Draws two owners' polygons then the same corners outside both; each vertex's four halves. */
+    private static float[][] owners(ObjectMotionHistory history, Object first, float[][] firstCorners, Object second,
+                                    float[][] secondCorners, Mode mode) {
+        VertexFormat format = ChimeraVertexFormats.family(ENTITY.format(), true);
+        try (FamilyBuilderHarness harness = new FamilyBuilderHarness(format, mode, history)) {
+            harness.owner = first;
+            polygon(harness, firstCorners, SOUTH);
+            harness.owner = second;
+            polygon(harness, secondCorners, SOUTH);
+            harness.owner = null;
+            polygon(harness, secondCorners, SOUTH);
+            int vertices = harness.build().drawState().vertexCount();
+            float[][] moves = new float[vertices][4];
+            for (int vertex = 0; vertex < vertices; vertex++) {
+                byte[] bytes = harness.bytes(vertex, ENTITY.stride(), 8);
+                for (int half = 0; half < 4; half++) {
+                    moves[vertex][half] = Float.float16ToFloat(
+                            (short) ((bytes[half * 2] & 0xFF) | (bytes[half * 2 + 1] << 8)));
+                }
+            }
+            return moves;
+        }
+    }
+
+    private static float[][] shifted(float[][] corners, float x, float y, float z) {
+        float[][] shifted = new float[corners.length][];
+        for (int corner = 0; corner < corners.length; corner++) {
+            shifted[corner] = corners[corner].clone();
+            shifted[corner][0] += x;
+            shifted[corner][1] += y;
+            shifted[corner][2] += z;
+        }
+        return shifted;
     }
 
     private static byte[] hostQuad(boolean hooks) {

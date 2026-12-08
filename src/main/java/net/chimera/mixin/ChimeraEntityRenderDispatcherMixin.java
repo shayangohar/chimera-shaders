@@ -30,7 +30,7 @@ public abstract class ChimeraEntityRenderDispatcherMixin {
     private <E extends Entity> void chimera$beginEntity(E entity, double x, double y, double z, float yaw,
                                                         float partialTick, PoseStack poses,
                                                         MultiBufferSource buffers, int light, CallbackInfo ci) {
-        ChimeraEntityBridge.beginEntity(BuiltInRegistries.ENTITY_TYPE.getKey(entity.getType()).toString());
+        ChimeraEntityBridge.beginEntity(BuiltInRegistries.ENTITY_TYPE.getKey(entity.getType()).toString(), entity);
     }
 
     @Inject(method = "render", at = @At("RETURN"), require = 1)

@@ -1,0 +1,127 @@
+// SPDX-License-Identifier: LGPL-3.0-only
+
+package net.chimera.render.vertex;
+
+import net.minecraft.world.phys.Vec3;
+
+import java.util.IdentityHashMap;
+import java.util.Iterator;
+import java.util.Map;
+
+/**
+ * Last frame's family vertices of each entity and block entity, for DLSS's motion. A vertex is known by its owner
+ * and its place in the owner's vertex order, and must keep its UV; anything else reads as still in the world.
+ * Positions are camera-relative, as the host writes them.
+ */
+public final class ObjectMotionHistory {
+    private static final ObjectMotionHistory SHARED = new ObjectMotionHistory();
+    private static final int FLOATS = 5;
+    /** Half float's largest finite value. */
+    private static final float HALF_MAX = 65504.0F;
+
+    private final Map<Object, Track> tracks = new IdentityHashMap<>();
+    private Object lastOwner;
+    private Track lastTrack;
+    private Vec3 camera;
+    private float cameraMoveX;
+    private float cameraMoveY;
+    private float cameraMoveZ;
+
+    /** One owner's vertices: x, y, z, u, v each, this frame and last. */
+    static final class Track {
+        private float[] current = new float[FLOATS * 64];
+        private float[] previous = new float[0];
+        private int previousCount;
+        private int next;
+
+        /** This frame's next vertex; unknown until {@link #record} fills it. */
+        int nextOrdinal() {
+            int ordinal = next++;
+            if ((ordinal + 1) * FLOATS > current.length) {
+                float[] grown = new float[Math.max(current.length * 2, (ordinal + 1) * FLOATS)];
+                System.arraycopy(current, 0, grown, 0, current.length);
+                current = grown;
+            }
+            current[ordinal * FLOATS + 3] = Float.NaN;
+            return ordinal;
+        }
+    }
+
+    public static ObjectMotionHistory shared() {
+        return SHARED;
+    }
+
+    /** Starts a world frame at {@code camera}: this frame's vertices become last frame's, and unseen owners go. */
+    public void beginFrame(Vec3 camera) {
+        Vec3 previous = this.camera == null ? camera : this.camera;
+        this.camera = camera;
+        cameraMoveX = (float) (previous.x - camera.x);
+        cameraMoveY = (float) (previous.y - camera.y);
+        cameraMoveZ = (float) (previous.z - camera.z);
+        lastOwner = null;
+        lastTrack = null;
+        for (Iterator<Track> each = tracks.values().iterator(); each.hasNext(); ) {
+            Track track = each.next();
+            if (track.next == 0) {
+                each.remove();
+                continue;
+            }
+            float[] swapped = track.previous;
+            track.previous = track.current;
+            track.previousCount = track.next;
+            track.current = swapped.length == 0 ? new float[track.previous.length] : swapped;
+            track.next = 0;
+        }
+    }
+
+    /** Forgets every owner, as after a pack load or a frame the pack didn't draw. */
+    public void clear() {
+        tracks.clear();
+        lastOwner = null;
+        lastTrack = null;
+    }
+
+    /** {@code owner}'s track, or null outside an entity or block entity. */
+    Track track(Object owner) {
+        if (owner == null) return null;
+        if (owner != lastOwner) {
+            lastOwner = owner;
+            lastTrack = tracks.computeIfAbsent(owner, unused -> new Track());
+        }
+        return lastTrack;
+    }
+
+    /**
+     * Records a vertex of {@code track} at {@code ordinal} and writes its move since last frame in the world into
+     * {@code moved}: zero without a match.
+     */
+    void move(Track track, int ordinal, float x, float y, float z, float u, float v, float[] moved) {
+        moved[0] = 0.0F;
+        moved[1] = 0.0F;
+        moved[2] = 0.0F;
+        if (track == null || ordinal < 0) return;
+        int at = ordinal * FLOATS;
+        float[] current = track.current;
+        current[at] = x;
+        current[at + 1] = y;
+        current[at + 2] = z;
+        current[at + 3] = u;
+        current[at + 4] = v;
+        if (ordinal >= track.previousCount) return;
+        float[] previous = track.previous;
+        if (previous[at + 3] != u || previous[at + 4] != v) return;
+        moved[0] = half(previous[at] - x + cameraMoveX);
+        moved[1] = half(previous[at + 1] - y + cameraMoveY);
+        moved[2] = half(previous[at + 2] - z + cameraMoveZ);
+    }
+
+    /** Clamped to stay finite as a half float. */
+    private static float half(float value) {
+        return Math.max(-HALF_MAX, Math.min(HALF_MAX, value));
+    }
+
+    /** Owners held, for tests. */
+    int owners() {
+        return tracks.size();
+    }
+}

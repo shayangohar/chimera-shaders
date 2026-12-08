@@ -88,6 +88,9 @@ final class MrtPipelineContextTest {
             assertEquals(0, MrtPipelineContext.objectMotionOutput(), "none recorded");
             side.objectMotionAttachment = 3;
             assertEquals(0b1000, MrtPipelineContext.objectMotionOutput());
+            side.writtenOutputs = 0b1011;
+            assertEquals(0b1011, MrtPipelineContext.writtenOutputs(true));
+            assertEquals(0b0011, MrtPipelineContext.writtenOutputs(false), "no depth, no motion");
         } finally {
             MrtPipelineContext.end();
         }

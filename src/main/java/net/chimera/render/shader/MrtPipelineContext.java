@@ -71,11 +71,8 @@ public final class MrtPipelineContext {
         PipelineSide.of(pipeline).objectMotionAttachment = attachment;
     }
 
-    /**
-     * The bit of the object motion attachment in the variant being created, or 0. A variant that writes no depth
-     * leaves it alone: the depth tag would then name a surface it isn't (CameraMotion).
-     */
-    public static int objectMotionOutput() {
+    /** The bit of the object motion attachment in the variant being created, or 0. */
+    static int objectMotionOutput() {
         PipelineSide side = SCOPE.get().pipeline();
         return side == null || side.objectMotionAttachment < 0 ? 0 : 1 << side.objectMotionAttachment;
     }
@@ -126,6 +123,14 @@ public final class MrtPipelineContext {
     public static int writtenOutputs() {
         PipelineSide side = SCOPE.get().pipeline();
         return side == null ? SpirvOutputWrites.ALL : side.writtenOutputs;
+    }
+
+    /**
+     * {@link #writtenOutputs()} for a variant that writes depth or not. One that doesn't leaves the object motion
+     * attachment alone: its depth tag would name a surface it isn't (CameraMotion).
+     */
+    public static int writtenOutputs(boolean depthWrites) {
+        return depthWrites ? writtenOutputs() : writtenOutputs() & ~objectMotionOutput();
     }
 
     static Contract contract(int[] formats, PackBlendPlan.Mode[] blends) {

@@ -146,13 +146,16 @@ public final class DlssPackOverrides {
             family("Noble", declares("RENDER_SCALE_OPTION").and(choice("TAA", "0", "1")), "TAA=0",
                     "RENDER_SCALE_OPTION=100"),
             // Kappa, Nostalgia and FastPBR always resolve through their TAAU, with no jitter in taaOffset; the patch
-            // skips its history, leaving the tonemap and exposure the pass also writes; where it finds no line to
-            // patch, the settings keep the least history they can
+            // reads the frame's own pixel and returns before the history, leaving the tonemap and exposure the pass
+            // also writes; its two-tap resample, unjittered, lands some rows and columns on their neighbour; where
+            // it finds no line to patch, the settings keep the least history they can
             family("Kappa", declares("taaEnabled", "ResolutionScale", "TAAU_FXAA_PostPass"), "ResolutionScale=1.0",
                     "TAAU_FXAA_PostPass=false", "taaBlendWeight=1.00", "taaAntiFlicker=0.0", "uniform taaOffset")
                     .remaining("its temporal upscaler always runs and still blends some history into fine detail")
                     .patched(new SourcePatch("/program/post/temporal.fsh",
-                            "if (saturate(HistoryUV) == HistoryUV) {", "if (false) {")),
+                            "vec4 SceneColor = TextureLanczosTonemapped(colortex0, AdjustedUV, Exposure);",
+                            "vec4 SceneColor = vec4(InverseReinhard(saturate(texelFetch(colortex0,"
+                                    + " ivec2(uv * viewSize), 0).rgb)) / Exposure, 1.0); return SceneColor.rgb;")),
             family("Vanilla Plus", toggle("taaEnabled"), "taaEnabled=false"),
             family("Photon", declares("TAAU", "TAAU_RENDER_SCALE").and(toggle("TAA")), "TAA=false", "TAAU=false"),
             family("Bliss", declares("TAA_UPSCALING").and(toggle("TAA")), "TAA=false", "TAA_UPSCALING=false"),

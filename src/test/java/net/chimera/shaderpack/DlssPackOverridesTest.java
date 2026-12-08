@@ -261,7 +261,7 @@ final class DlssPackOverridesTest {
                 ShaderPackOptions.load(pack.resolve("shaders"), Map.of())));
     }
 
-    /** Kappa's TAAU has no setting that drops its history, so a patch of the line that reads it does. */
+    /** Kappa's TAAU has no setting that drops its history, so a patch of its resample returns the frame's pixel. */
     @Test
     void kappasHistoryIsPatchedOutOfTheStagedCopy(@TempDir Path dir) throws IOException {
         Path pack = pack(dir.resolve("a"), "#define taaEnabled\n#define TAAU_FXAA_PostPass\n"
@@ -269,11 +269,12 @@ final class DlssPackOverridesTest {
         Path temporal = Files.createDirectories(pack.resolve("shaders/program/post")).resolve("temporal.fsh");
         String history = """
                 #define taaBlendWeight 0.05 //[0.05 0.50 1.00]
-                vec3 resolved(vec3 current, vec2 previous) {
+                vec3 resolved(vec2 AdjustedUV, float Exposure) {
+                    vec4 SceneColor = TextureLanczosTonemapped(colortex0, AdjustedUV, Exposure);
                     if (saturate(HistoryUV) == HistoryUV) {
-                        return mix(texture(colortex6, previous).rgb, current, 0.1);
+                        return mix(texture(colortex6, HistoryUV).rgb, SceneColor.rgb, 0.1);
                     }
-                    return current;
+                    return SceneColor.rgb;
                 }
                 """;
         Files.writeString(temporal, history);
@@ -286,12 +287,13 @@ final class DlssPackOverridesTest {
             assertEquals("pack TAA off (Kappa)", dlss.status());
             assertTrue(dlss.describe().endsWith("patch /program/post/temporal.fsh"), dlss.describe());
             String staged = Files.readString(loaded.shadersDir().resolve("program/post/temporal.fsh"));
-            assertTrue(staged.contains("    if (false) {\n"), staged);
-            assertFalse(staged.contains("HistoryUV) == HistoryUV"));
+            assertTrue(staged.contains("    vec4 SceneColor = vec4(InverseReinhard(saturate(texelFetch(colortex0, "
+                    + "ivec2(uv * viewSize), 0).rgb)) / Exposure, 1.0); return SceneColor.rgb;\n"), staged);
+            assertFalse(staged.contains("TextureLanczosTonemapped"));
             assertTrue(staged.contains("#define taaBlendWeight 1.00"), "over the option the same file declares");
         }
         assertEquals(history, Files.readString(temporal), "the player's pack is left alone");
-        Files.writeString(temporal, history.replace("saturate(HistoryUV)", "clamp(HistoryUV, 0.0, 1.0)"));
+        Files.writeString(temporal, history.replace("colortex0, AdjustedUV", "colortex0, uv"));
         assertEquals("pack TAA partial (Kappa)", dlss(pack).status(), "a version the patch misses");
     }
 

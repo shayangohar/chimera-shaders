@@ -63,4 +63,26 @@ final class DlssPackOverridesCorpusTest {
         assertTrue(differences.isEmpty(), "DLSS's overrides differ from " + baseline
                 + " (run with -Pchimera.snapshot.update=true):\n  " + String.join("\n  ", differences));
     }
+
+    /** A pack DLSS patches still compiles, as only a load for DLSS stages the patched lines. */
+    @Test
+    void everyPatchedPackCompiles() {
+        List<String> patched = new ArrayList<>();
+        boolean was = DlssPackOverrides.enabled();
+        DlssPackOverrides.setEnabled(true);
+        try {
+            for (Path pack : TestPacks.corpus()) {
+                try (PackSource.LoadResult loaded = PackSource.loadResult(pack)) {
+                    if (loaded.options().dlss().patches().isEmpty()) continue;
+                    patched.add(pack.getFileName().toString());
+                    List<String> failures = PackCompileTest.compilePrograms(pack, PackProbe.analyze(pack, loaded),
+                            name -> true);
+                    assertTrue(failures.isEmpty(), pack.getFileName() + ": " + failures);
+                }
+            }
+        } finally {
+            DlssPackOverrides.setEnabled(was);
+        }
+        assertTrue(patched.size() >= 3, "Kappa, Nostalgia and FastPBR take a patch: " + patched);
+    }
 }

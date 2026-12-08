@@ -61,7 +61,7 @@ final class DlssTest {
 
     @Test
     void withoutNgxDlssPickedStaysOffAndSaysWhy() {
-        Dlss.configure(new DlssSettings(true, DlssMode.AUTO, Ngx.Preset.AUTO));
+        Dlss.configure(new DlssSettings(true, DlssMode.AUTO, Ngx.Preset.AUTO, 0));
         assertFalse(Dlss.on());
         assertFalse(Dlss.running());
         assertEquals("Vulkan is not up yet", Dlss.unavailable());
@@ -86,6 +86,18 @@ final class DlssTest {
     void modesComeInNvidiasOrder() {
         assertEquals(List.of(DlssMode.AUTO, DlssMode.QUALITY, DlssMode.BALANCED, DlssMode.PERFORMANCE,
                 DlssMode.ULTRA_PERFORMANCE, DlssMode.DLAA), List.of(DlssMode.values()));
+    }
+
+    /** Sharpening is read each frame; only what DLSS's instance or render size depends on rebuilds them. */
+    @Test
+    void onlyWhatDlssRunsOnRebuildsIt() {
+        DlssSettings quality = new DlssSettings(true, DlssMode.QUALITY, Ngx.Preset.AUTO, 0);
+        assertTrue(quality.rebuildsFrom(null), "the first settings");
+        assertFalse(new DlssSettings(true, DlssMode.QUALITY, Ngx.Preset.AUTO, 40).rebuildsFrom(quality), "sharper");
+        assertTrue(new DlssSettings(false, DlssMode.QUALITY, Ngx.Preset.AUTO, 0).rebuildsFrom(quality), "off");
+        assertTrue(new DlssSettings(true, DlssMode.DLAA, Ngx.Preset.AUTO, 0).rebuildsFrom(quality), "mode");
+        assertTrue(new DlssSettings(true, DlssMode.QUALITY, Ngx.Preset.K, 0).rebuildsFrom(quality), "model");
+        assertEquals(100, new DlssSettings(true, DlssMode.QUALITY, Ngx.Preset.AUTO, 300).sharpness(), "held");
     }
 
     /** NVIDIA's chip IDs: Turing and Ampere below 0x2600, Ada and Blackwell from it. */

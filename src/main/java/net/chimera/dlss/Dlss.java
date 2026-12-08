@@ -176,9 +176,14 @@ public final class Dlss {
     public static void configure(DlssSettings next) {
         DlssSettings previous = settings;
         settings = next;
-        if (!started || next.equals(previous)) return;
+        if (!started || !next.rebuildsFrom(previous)) return;
         follow();
         Renderer.scheduleSwapChainUpdate();
+    }
+
+    /** The sharpening after DLSS, from 0 to 1; none while DLSS doesn't run. */
+    public static float sharpness() {
+        return running ? settings.sharpness() / 100.0F : 0.0F;
     }
 
     /** Whether DLSS upscales the world. */

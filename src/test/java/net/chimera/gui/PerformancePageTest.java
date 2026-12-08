@@ -53,7 +53,9 @@ final class PerformancePageTest {
         }
         for (String key : List.of("options.chimera.page.performance", "options.chimera.upscaling",
                 "options.chimera.dlss.mode.auto.now", "options.chimera.dlss.model.auto.fp8",
-                "options.chimera.dlss.model.auto.older", "options.chimera.dlss.failed")) {
+                "options.chimera.dlss.model.auto.older", "options.chimera.dlss.failed",
+                "options.chimera.dlss.sharpness", "options.chimera.dlss.sharpness.tooltip",
+                "options.chimera.renderScale.dlss", "options.chimera.renderScale.shaderPack")) {
             assertTrue(names.has(key), key);
         }
     }

@@ -20,6 +20,7 @@ import net.vulkanmod.config.gui.OptionBlock;
 import net.vulkanmod.config.option.CyclingOption;
 import net.vulkanmod.config.option.Option;
 import net.vulkanmod.config.option.OptionPage;
+import net.vulkanmod.config.option.RangeOption;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -71,11 +72,16 @@ final class PerformancePage {
                 () -> config.dlss().model());
         model.setTranslator(next -> Component.translatable("options.chimera.dlss.model." + key(next)));
         model.setTooltip(PerformancePage::modelTooltip);
+        RangeOption sharpness = new LockableRangeOption(
+                Component.translatable("options.chimera.dlss.sharpness"), 0, 100, 5,
+                PerformancePage::sharpnessText, config::setDlssSharpness, () -> config.dlss().sharpness());
+        sharpness.setTooltip(Component.translatable("options.chimera.dlss.sharpness.tooltip"));
         // Undo puts the method back without a rebuild
         mode.setActivationFn(() -> method.getNewValue() == Upscaling.DLSS);
         model.setActivationFn(() -> method.getNewValue() == Upscaling.DLSS);
+        sharpness.setActivationFn(() -> method.getNewValue() == Upscaling.DLSS);
         String title = Component.translatable("options.chimera.upscaling.dlss").getString();
-        return new OptionBlock(title, new Option<?>[]{mode, model});
+        return new OptionBlock(title, new Option<?>[]{mode, model, sharpness});
     }
 
     /** Runs the upscaling the page left, once the screen has applied its options. */
@@ -155,6 +161,10 @@ final class PerformancePage {
         if (model != Ngx.Preset.AUTO || gpu == null) return text;
         String picks = gpu.fp8() ? "options.chimera.dlss.model.auto.fp8" : "options.chimera.dlss.model.auto.older";
         return text.append("\n\n").append(Component.translatable(picks, gpu.name()).withStyle(ChatFormatting.GOLD));
+    }
+
+    private static Component sharpnessText(int percent) {
+        return percent == 0 ? Component.translatable("options.off") : Component.literal(percent + "%");
     }
 
     static String key(Enum<?> value) {

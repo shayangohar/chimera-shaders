@@ -30,6 +30,7 @@ public final class ChimeraConfig {
     private static final String LEGACY_DLSS = "dlss";
     private static final String DLSS_MODE = "dlssMode";
     private static final String DLSS_MODEL = "dlssModel";
+    private static final String DLSS_SHARPNESS = "dlssSharpness";
     private static ChimeraConfig instance;
 
     private final Path file;
@@ -40,6 +41,7 @@ public final class ChimeraConfig {
     private volatile Upscaling upscaling = Upscaling.OFF;
     private volatile DlssMode dlssMode = DlssSettings.DEFAULT.mode();
     private volatile Ngx.Preset dlssModel = DlssSettings.DEFAULT.model();
+    private volatile int dlssSharpness = DlssSettings.DEFAULT.sharpness();
 
     private ChimeraConfig(Path file) {
         this.file = file;
@@ -71,6 +73,7 @@ public final class ChimeraConfig {
                     legacyDlss ? Upscaling.DLSS : Upscaling.OFF, file);
             config.dlssMode = named(DlssMode.class, properties.getProperty(DLSS_MODE), config.dlssMode, file);
             config.dlssModel = named(Ngx.Preset.class, properties.getProperty(DLSS_MODEL), config.dlssModel, file);
+            config.dlssSharpness = percent(properties.getProperty(DLSS_SHARPNESS), file);
         }
         return config;
     }
@@ -95,6 +98,17 @@ public final class ChimeraConfig {
         } catch (IllegalArgumentException invalid) {
             ChimeraMod.LOGGER.warn("[chimera] {}: {}={} is not a colour space; using SRGB", file, COLOR_SPACE, value);
             return ColorSpace.SRGB;
+        }
+    }
+
+    /** A saved percentage held to 0 to 100; 0 when unset or unreadable. */
+    private static int percent(String value, Path file) {
+        if (value == null) return 0;
+        try {
+            return Math.clamp(Integer.parseInt(value.trim()), 0, 100);
+        } catch (NumberFormatException invalid) {
+            ChimeraMod.LOGGER.warn("[chimera] {}: {}={} is not a number; using 0", file, DLSS_SHARPNESS, value);
+            return 0;
         }
     }
 
@@ -135,7 +149,7 @@ public final class ChimeraConfig {
 
     /** Whether DLSS is the upscaling method, at which mode and with which model. */
     public DlssSettings dlss() {
-        return new DlssSettings(upscaling == Upscaling.DLSS, dlssMode, dlssModel);
+        return new DlssSettings(upscaling == Upscaling.DLSS, dlssMode, dlssModel, dlssSharpness);
     }
 
     public synchronized void setSelection(String pack, boolean enabled) {
@@ -169,6 +183,11 @@ public final class ChimeraConfig {
         save();
     }
 
+    public synchronized void setDlssSharpness(int percent) {
+        this.dlssSharpness = Math.clamp(percent, 0, 100);
+        save();
+    }
+
     /** Writes the file through a temporary sibling; a failed write is logged, never thrown. */
     private void save() {
         Properties properties = new Properties();
@@ -179,6 +198,7 @@ public final class ChimeraConfig {
         properties.setProperty(UPSCALING, upscaling.name());
         properties.setProperty(DLSS_MODE, dlssMode.name());
         properties.setProperty(DLSS_MODEL, dlssModel.name());
+        properties.setProperty(DLSS_SHARPNESS, Integer.toString(dlssSharpness));
         try {
             Files.createDirectories(file.getParent());
             Path temporary = file.resolveSibling(file.getFileName() + ".tmp");

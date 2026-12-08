@@ -43,6 +43,7 @@ import java.nio.LongBuffer;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
+import java.util.function.Consumer;
 
 import static org.lwjgl.vulkan.VK10.VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT;
 import static org.lwjgl.vulkan.VK10.VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
@@ -178,6 +179,16 @@ final class ComputeKernel implements AutoCloseable {
                     .pBufferInfo(info);
             vkUpdateDescriptorSets(Vulkan.getVkDevice(), write, null);
         }
+    }
+
+    /** Binds the pipeline and the frame slot's set, and lets {@code values} write the frame's block from zero. */
+    void bind(VkCommandBuffer commandBuffer, MemoryStack stack, FrameSlot frame, Consumer<ByteBuffer> values) {
+        vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, pipeline);
+        vkCmdBindDescriptorSets(commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE,
+                pipelineLayout, 0, stack.longs(frame.descriptorSet), null);
+        if (frame.uniformData == null) return;
+        MemoryUtil.memSet(frame.uniformData, 0);
+        values.accept(frame.uniformData);
     }
 
     /** Binds the pipeline and the frame slot's set, and writes the frame's live values into its block. */

@@ -11,24 +11,21 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * DLSS's motion for things that move by themselves, written by a world program as one more output. Its vertex stage
- * passes this frame's and last frame's clip positions: an entity's, block entity's or particle's from the vertex's
- * move (ChimeraVertexFormats) and the camera's, terrain's and water's from a copy of the stage run at last frame's
- * time (PreviousFrameCopy). Its fragment stage writes their difference in render pixels with its depth, the tag
- * CameraMotion keeps it by.
+ * DLSS's motion for things that move by themselves, written by a world program as one more output: last frame's
+ * clip position minus this frame's, in render pixels, with the depth CameraMotion keeps it by. Last frame's comes
+ * from the vertex's move (ChimeraVertexFormats) or, for terrain and water, a copy of the stage run at last frame's
+ * time (PreviousFrameCopy).
  */
 public final class ObjectMotionOutput {
     /** The fragment output, an R32G32_UINT attachment after the program's own. */
     static final String OUTPUT = "chimeraObjectMotion";
-    // host fields VulkanMod fills by name: this frame's player space to clip, and to last frame's clip, each scaled
-    // so its divide gives render pixels
+    // host fields VulkanMod fills by name (ObjectMotionUniforms), scaled so a clip's divide gives render pixels
     public static final String CLIP = "ChimeraMotionClip";
     public static final String PREVIOUS_CLIP = "ChimeraPreviousMotionClip";
     /** What the program's DynamicTransforms block gains. */
     public static final List<PackDescriptorLayout.Field> FIELDS = List.of(
             new PackDescriptorLayout.Field("mat4", CLIP), new PackDescriptorLayout.Field("mat4", PREVIOUS_CLIP));
-    // terrain's: the scale of a clip position to render pixels, this frame's raster clip to last frame's scaled
-    // clip, and last frame's time
+    // terrain's; the clip motion takes this frame's raster clip to last frame's scaled clip
     public static final String CLIP_SCALE = "ChimeraMotionScale";
     public static final String PREVIOUS_CLIP_MOTION = "ChimeraPreviousClipMotion";
     public static final String PREVIOUS_TIME = "ChimeraPreviousFrameTimeCounter";
@@ -76,10 +73,7 @@ public final class ObjectMotionOutput {
         return stage == UniformRegistry.Stage.GEOMETRY || stage == UniformRegistry.Stage.TRANSLUCENT;
     }
 
-    /**
-     * Why {@code plan}'s program can't write the output, or null when it can: it runs vertex and fragment stages
-     * only, has an attachment free under {@code attachmentLimit}, and leaves the depth to the rasterizer.
-     */
+    /** Why {@code plan}'s program can't write the output, or null when it can. */
     public static String refusal(PackProgramPlan plan, int attachmentLimit) {
         if (!plan.betweenStages().present().isEmpty()) return "it runs stages between vertex and fragment";
         GeometryOutputPlan outputs = plan.geometryOutputPlan();
@@ -92,9 +86,8 @@ public final class ObjectMotionOutput {
     }
 
     /**
-     * {@link #refusal} for a terrain or water program whose bound vertex stage is {@code vertex}, which must also
-     * move what it draws with time, and run twice as it did once (PreviousFrameCopy). Anything still keeps the
-     * camera's motion, which is exact for it.
+     * {@link #refusal} for a terrain or water program with bound vertex stage {@code vertex}, which must also
+     * animate and survive a second run (PreviousFrameCopy); a still one keeps the camera's motion, exact for it.
      */
     public static String terrainRefusal(PackProgramPlan plan, String vertex, int attachmentLimit) {
         String refusal = refusal(plan, attachmentLimit);

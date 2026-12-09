@@ -42,7 +42,7 @@ final class PreviousFrameCopy {
 
     private PreviousFrameCopy() {}
 
-    /** The copy of {@code function}. */
+    /** The name of {@code function}'s copy. */
     static String entry(String function) {
         return function + SUFFIX;
     }

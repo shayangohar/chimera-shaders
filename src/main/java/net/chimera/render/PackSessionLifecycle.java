@@ -13,6 +13,7 @@ import net.chimera.render.shader.RenderedItemIds;
 import net.chimera.shaderpack.ConformanceReport;
 import net.chimera.shaderpack.DlssPackOverrides;
 import net.chimera.shaderpack.HandLightDirectives;
+import net.chimera.shaderpack.ObjectMotionScope;
 import net.chimera.shaderpack.PackAdvancedResourcePlan;
 import net.chimera.shaderpack.PackConfig;
 import net.chimera.shaderpack.PackDirectives;
@@ -586,7 +587,8 @@ final class PackSessionLifecycle {
         if (fresh) {
             PackEngineDefines.setMipmapLevel(Minecraft.getInstance().options.mipmapLevels().get());
             WorldJitter.setEnabled(Dlss.on());
-            DlssPackOverrides.setEnabled(Dlss.on());
+            DlssPackOverrides.setEnabled(Dlss.changesPackTaa());
+            ObjectMotionScope.set(Dlss.objectMotion().entities(), Dlss.objectMotion().terrain());
         }
         PackSource.LoadResult result = fresh
                 ? PackSource.loadResult(dir, this.currentDimension, PendingOptions.drain(dir)) : pass.packSource;

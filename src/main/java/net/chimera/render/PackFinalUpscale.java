@@ -10,7 +10,6 @@ import net.chimera.dlss.DlssUpscale;
 import net.chimera.dlss.Ngx;
 import net.chimera.render.shader.ChimeraEntityBridge;
 import net.chimera.render.shader.PackUniformProvider;
-import net.chimera.shaderpack.DlssPackOverrides;
 import net.chimera.shaderpack.GeometryOutputPlan;
 import net.chimera.shaderpack.WorldJitter;
 import net.minecraft.client.Minecraft;
@@ -63,11 +62,13 @@ final class PackFinalUpscale {
     /** Picks this frame's jitter before the world draws: the next in the cycle, or none when DLSS won't run. */
     void beginFrame() {
         this.worldFrame++;
-        // a pack loads for DLSS jittered with its own TAA off; once DLSS goes on or off it loads again to match
-        boolean on = Dlss.on();
-        if (this.reload.check(on, WorldJitter.enabled() || DlssPackOverrides.enabled(),
+        // a pack loads for DLSS jittered with its own TAA off; once DLSS or its settings change it loads again
+        DlssReload.Load wanted = DlssReload.Load.wanted();
+        DlssReload.Load loaded = DlssReload.Load.loaded();
+        if (this.reload.check(wanted, loaded,
                 () -> ChimeraRenderer.reloadPack() != ChimeraRenderer.PackRequestResult.NOT_READY)) {
-            ChimeraMod.LOGGER.info("[chimera] dlss: reloading the pack {}", on ? "for DLSS" : "with its own TAA");
+            ChimeraMod.LOGGER.info("[chimera] dlss: reloading the pack {}", wanted.jitter() == loaded.jitter()
+                    ? "for DLSS's settings" : wanted.jitter() ? "for DLSS" : "with its own TAA");
         }
         Dlss.Upscale upscale = pass.targets.upscale();
         Framebuffer window = pass.targets.compositeFramebuffer;
@@ -82,15 +83,15 @@ final class PackFinalUpscale {
         this.jitterY = offset[1];
         float[] clip = jitters ? DlssJitter.clipUnits(offset, upscale.width(), upscale.height()) : new float[2];
         PackUniformProvider.setClipJitter(clip[0], clip[1]);
-        WorldMipBias.set(mipBias(jitters, upscale, window == null ? 0 : window.getWidth()));
+        WorldMipBias.set(mipBias(jitters, upscale, window == null ? 0 : window.getWidth(), Dlss.mipBiasOffset()));
     }
 
     /**
-     * The world's texture LOD bias this frame: NVIDIA's for a jittered frame DLSS upscales, else none, since finer
-     * levels alias in a single frame and only the jittered history resolves them.
+     * The world's texture LOD bias this frame: NVIDIA's with the player's {@code offset} for a jittered frame DLSS
+     * upscales, else none, since finer levels alias in a single frame and only the jittered history resolves them.
      */
-    static float mipBias(boolean jitters, Dlss.Upscale upscale, int windowWidth) {
-        return jitters ? WorldMipBias.of(upscale.width(), windowWidth) : 0.0F;
+    static float mipBias(boolean jitters, Dlss.Upscale upscale, int windowWidth, float offset) {
+        return jitters ? WorldMipBias.of(upscale.width(), windowWidth) + offset : 0.0F;
     }
 
     /** Whether DLSS upscales {@code source} this frame. */

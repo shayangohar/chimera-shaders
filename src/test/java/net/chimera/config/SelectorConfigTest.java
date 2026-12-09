@@ -16,6 +16,7 @@ import java.nio.file.Path;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -49,6 +50,31 @@ final class SelectorConfigTest {
         assertEquals(DlssSettings.DEFAULT, ChimeraConfig.load(file).dlss(), "unknown names read the defaults");
         Files.writeString(file, "dlssSharpness=250\n", StandardCharsets.ISO_8859_1);
         assertEquals(100, ChimeraConfig.load(file).dlss().sharpness(), "held to the slider");
+    }
+
+    @Test
+    void advancedDlssRoundTrip(@TempDir Path root) throws IOException {
+        Path file = root.resolve("config").resolve("chimera.properties");
+        ChimeraConfig fresh = ChimeraConfig.load(file);
+        fresh.setDlssObjectMotion(ObjectMotion.ENTITIES);
+        fresh.setDlssMipBias(-3);
+        fresh.setDlssPackTaa(false);
+        DlssSettings reread = ChimeraConfig.load(file).dlss();
+        assertEquals(ObjectMotion.ENTITIES, reread.objectMotion());
+        assertEquals(-3, reread.mipBias(), "a negative offset");
+        assertFalse(reread.packTaa());
+        String saved = Files.readString(file, StandardCharsets.ISO_8859_1);
+        assertTrue(saved.contains("dlssObjectMotion=ENTITIES") && saved.contains("dlssMipBias=-3")
+                && saved.contains("dlssPackTaa=false"), saved);
+        fresh.setDlssMipBias(9);
+        assertEquals(DlssSettings.MIP_BIAS_RANGE, ChimeraConfig.load(file).dlss().mipBias(), "held to the slider");
+
+        Files.writeString(file, "dlssObjectMotion=SOME\ndlssMipBias=-9\ndlssPackTaa=no\n",
+                StandardCharsets.ISO_8859_1);
+        DlssSettings odd = ChimeraConfig.load(file).dlss();
+        assertEquals(ObjectMotion.ALL, odd.objectMotion(), "an unknown name reads the default");
+        assertEquals(-DlssSettings.MIP_BIAS_RANGE, odd.mipBias(), "held to the slider");
+        assertTrue(odd.packTaa(), "neither true nor false reads the default");
     }
 
     @Test

@@ -4,6 +4,7 @@ package net.chimera.dlss;
 
 import net.chimera.ChimeraMod;
 import net.chimera.config.ChimeraConfig;
+import net.chimera.config.ObjectMotion;
 import net.chimera.render.ChimeraDevice;
 import net.neoforged.fml.loading.FMLPaths;
 import net.vulkanmod.vulkan.Renderer;
@@ -186,6 +187,21 @@ public final class Dlss {
     /** The sharpening after DLSS, from 0 to 1; none while DLSS doesn't run. */
     public static float sharpness() {
         return running ? settings.sharpness() / 100.0F : 0.0F;
+    }
+
+    /** What a pack loaded now writes its own motion for; nothing while DLSS doesn't run. */
+    public static ObjectMotion objectMotion() {
+        return on() ? settings.objectMotion() : ObjectMotion.OFF;
+    }
+
+    /** Whether a pack loaded now takes DLSS's changes to its TAA settings. */
+    public static boolean changesPackTaa() {
+        return on() && settings.packTaa();
+    }
+
+    /** The player's offset to NVIDIA's mip bias, in levels. */
+    public static float mipBiasOffset() {
+        return settings == null ? 0.0F : settings.mipBias() / 4.0F;
     }
 
     /** Whether DLSS upscales the world. */

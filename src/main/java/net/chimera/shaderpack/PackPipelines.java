@@ -501,9 +501,17 @@ public final class PackPipelines {
         }
     }
 
-    /** Whether this load's world family programs draw each vertex's move, for DLSS: a load that takes the jitter. */
+    /**
+     * Whether this load's world family programs draw each vertex's move, for DLSS: a load that takes the jitter, with
+     * mobs' motion on.
+     */
     public static boolean drawsMotion() {
-        return WorldJitter.enabled();
+        return WorldJitter.enabled() && ObjectMotionScope.entities();
+    }
+
+    /** Whether this load's terrain and water programs may write the motion of what they sway. */
+    public static boolean drawsTerrainMotion() {
+        return WorldJitter.enabled() && ObjectMotionScope.terrain();
     }
 
     /** A built pipeline and the stages it was built from. */
@@ -540,7 +548,7 @@ public final class PackPipelines {
     /** Whether a terrain or water program on {@code vertex} writes DLSS's object motion; a refusal is logged. */
     private static boolean takesTerrainMotion(PackProgramPlan plan, UniformRegistry.Stage stage, String vertex,
                                               String pipelineName) {
-        return drawsMotion() && ObjectMotionOutput.appliesToTerrain(stage)
+        return drawsTerrainMotion() && ObjectMotionOutput.appliesToTerrain(stage)
                 && unrefused(ObjectMotionOutput.terrainRefusal(plan, vertex, attachmentLimit()), pipelineName);
     }
 

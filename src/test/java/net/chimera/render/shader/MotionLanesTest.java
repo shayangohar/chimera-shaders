@@ -7,6 +7,7 @@ import com.mojang.blaze3d.vertex.VertexFormat;
 import net.chimera.render.shader.ChimeraEntityBridge.Family;
 import net.chimera.render.vertex.ChimeraVertexFormats;
 import net.chimera.shaderpack.FamilyAdapterRegistry;
+import net.chimera.shaderpack.ObjectMotionScope;
 import net.chimera.shaderpack.PackPipelines;
 import net.chimera.shaderpack.WorldJitter;
 import org.junit.jupiter.api.AfterEach;
@@ -73,11 +74,21 @@ final class MotionLanesTest {
             assertSame(DefaultVertexFormat.PARTICLE, drawn(DefaultVertexFormat.PARTICLE, "gbuffers_weather"),
                     "weather's layout");
             assertSame(ChimeraVertexFormats.MOVING_PARTICLE, PackPipelines.particleFormat());
+            assertTrue(PackPipelines.drawsTerrainMotion());
+            ObjectMotionScope.set(true, false);
+            assertSame(moving(EXTENDED_ENTITY), drawn(EXTENDED_ENTITY, "gbuffers_entities"), "mobs and items only");
+            assertFalse(PackPipelines.drawsTerrainMotion());
+            ObjectMotionScope.set(false, false);
+            assertSame(EXTENDED_ENTITY, drawn(EXTENDED_ENTITY, "gbuffers_entities"), "the player turned it off");
+            assertSame(DefaultVertexFormat.PARTICLE, PackPipelines.particleFormat());
+            ObjectMotionScope.set(true, true);
             WorldJitter.setEnabled(false);
             assertSame(EXTENDED_ENTITY, drawn(EXTENDED_ENTITY, "gbuffers_entities"));
             assertSame(DefaultVertexFormat.PARTICLE, PackPipelines.particleFormat());
+            assertFalse(PackPipelines.drawsTerrainMotion());
         } finally {
             WorldJitter.setEnabled(jitter);
+            ObjectMotionScope.set(true, true);
         }
     }
 

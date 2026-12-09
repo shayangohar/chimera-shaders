@@ -37,6 +37,11 @@ final class PackFinalUpscale {
     private CameraMotion cameraMotion;
     /** Whether the camera motion pass was built, or failed to, this session. */
     private boolean cameraMotionBuilt;
+    /** DLSS's output sharpened, while the player asks for sharpening. */
+    private VulkanImage sharpened;
+    private DlssSharpen sharpen;
+    /** Whether the sharpening pass was built, or failed to build or record, this session. */
+    private boolean sharpenTried;
     private final DlssHistory history = new DlssHistory();
     private final DlssJitterGate jitterGate = new DlssJitterGate();
     /** World frames begun this session. */
@@ -124,10 +129,43 @@ final class PackFinalUpscale {
             DlssUpscale.record(command, dlss, new DlssFeature.Frame(colour, depthView, colour(this.motion),
                     colour(this.output), this.jitterX, this.jitterY, 1, 1, restart), outputLayout);
             this.jitterGate.upscaled();
-            return this.output;
+            return sharpened(stack, command, this.output);
         } catch (RuntimeException failure) {
             Dlss.fail("the upscale", failure);
             return source;
+        }
+    }
+
+    /**
+     * {@code upscaled} sharpened at the player's strength, or as it is when they ask for none or the pass fails; a
+     * failure ends sharpening for the session, never DLSS.
+     */
+    private VulkanImage sharpened(MemoryStack stack, VkCommandBuffer command, VulkanImage upscaled) {
+        float strength = DlssSharpen.strength(Dlss.sharpness());
+        if (strength <= 0.0F) return upscaled;
+        if (!this.sharpenTried) {
+            this.sharpenTried = true;
+            this.sharpen = DlssSharpen.create();
+        }
+        if (this.sharpen == null) return upscaled;
+        try {
+            if (this.sharpened == null || this.sharpened.width != upscaled.width
+                    || this.sharpened.height != upscaled.height) {
+                VulkanImage made = VulkanImage.builder(upscaled.width, upscaled.height)
+                        .setFormat(VK_FORMAT_R8G8B8A8_UNORM)
+                        .setUsage(VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT)
+                        .setLinearFiltering(true).setClamp(true).createVulkanImage();
+                if (this.sharpened != null) this.sharpened.free();
+                this.sharpened = made;
+            }
+            this.sharpen.record(stack, command, upscaled, this.sharpened, strength);
+            return this.sharpened;
+        } catch (RuntimeException failure) {
+            ChimeraMod.LOGGER.warn("[chimera] dlss: sharpening failed, so it is off until restart: {}",
+                    failure.toString());
+            HandleRetirement.retire(this.sharpen::close);
+            this.sharpen = null;
+            return upscaled;
         }
     }
 
@@ -190,8 +228,10 @@ final class PackFinalUpscale {
         releaseFeature();
         if (this.output != null) this.output.free();
         if (this.motion != null) this.motion.free();
+        if (this.sharpened != null) this.sharpened.free();
         this.output = null;
         this.motion = null;
+        this.sharpened = null;
     }
 
     /** Also retires the motion pass, which outlives resizes and pack reloads; for the final teardown. */
@@ -200,5 +240,8 @@ final class PackFinalUpscale {
         if (this.cameraMotion != null) this.cameraMotion.close();
         this.cameraMotion = null;
         this.cameraMotionBuilt = false;
+        if (this.sharpen != null) this.sharpen.close();
+        this.sharpen = null;
+        this.sharpenTried = false;
     }
 }

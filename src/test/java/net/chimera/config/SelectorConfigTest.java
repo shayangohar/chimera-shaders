@@ -2,6 +2,9 @@
 
 package net.chimera.config;
 
+import net.chimera.dlss.DlssMode;
+import net.chimera.dlss.DlssSettings;
+import net.chimera.dlss.Ngx;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -18,6 +21,40 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** The shader selector's persisted state and Iris's rules for what a pack is. */
 final class SelectorConfigTest {
+    @Test
+    void upscalingRoundTrip(@TempDir Path root) throws IOException {
+        Path file = root.resolve("config").resolve("chimera.properties");
+        ChimeraConfig fresh = ChimeraConfig.load(file);
+        assertEquals(Upscaling.OFF, fresh.upscaling(), "no upscaling until the player picks one");
+        assertEquals(DlssSettings.DEFAULT, fresh.dlss(), "DLSS off, Auto mode and model");
+        fresh.setSelection("BSL_v10.1.8.zip", true);
+        fresh.setUpscaling(Upscaling.DLSS);
+        fresh.setDlssMode(DlssMode.PERFORMANCE);
+        fresh.setDlssModel(Ngx.Preset.K);
+        fresh.setDlssSharpness(35);
+        ChimeraConfig reread = ChimeraConfig.load(file);
+        assertEquals(Upscaling.DLSS, reread.upscaling(), "the method survives a reload");
+        assertEquals(new DlssSettings(true, DlssMode.PERFORMANCE, Ngx.Preset.K, 35), reread.dlss(),
+                "DLSS's settings");
+        assertEquals("BSL_v10.1.8.zip", reread.shaderPack().orElse(""), "saving upscaling keeps the selection");
+        String saved = Files.readString(file, StandardCharsets.ISO_8859_1);
+        assertTrue(saved.contains("upscaling=DLSS") && saved.contains("dlssMode=PERFORMANCE")
+                && saved.contains("dlssModel=K") && saved.contains("dlssSharpness=35")
+                && !saved.contains("dlss=true"), saved);
+        reread.setUpscaling(Upscaling.OFF);
+        assertEquals(new DlssSettings(false, DlssMode.PERFORMANCE, Ngx.Preset.K, 35),
+                ChimeraConfig.load(file).dlss(), "off keeps DLSS's settings for next time");
+
+        Files.writeString(file, "dlss=true\ndlssMode=QUALITY\n", StandardCharsets.ISO_8859_1);
+        assertEquals(new DlssSettings(true, DlssMode.QUALITY, Ngx.Preset.AUTO, 0), ChimeraConfig.load(file).dlss(),
+                "the old on switch picks DLSS");
+        Files.writeString(file, "upscaling=FSR\ndlssMode=ULTRA\ndlssModel=Z\ndlssSharpness=sharp\n",
+                StandardCharsets.ISO_8859_1);
+        assertEquals(DlssSettings.DEFAULT, ChimeraConfig.load(file).dlss(), "unknown names read the defaults");
+        Files.writeString(file, "dlssSharpness=250\n", StandardCharsets.ISO_8859_1);
+        assertEquals(100, ChimeraConfig.load(file).dlss().sharpness(), "held to the slider");
+    }
+
     @Test
     void configRoundTrip(@TempDir Path root) {
         Path file = root.resolve("config").resolve("chimera.properties");

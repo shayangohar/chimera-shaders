@@ -22,7 +22,7 @@ import net.vulkanmod.config.option.RangeOption;
 import java.util.List;
 import java.util.OptionalInt;
 
-/** Chimera's entry in VulkanMod's options screen, with Iris's Max Shadow Distance and Color Space. */
+/** Chimera's entry in VulkanMod's options screen: Iris's Max Shadow Distance and Color Space, and upscaling. */
 public final class ChimeraSettingsPage {
     private static final ResourceLocation ICON =
             ResourceLocation.fromNamespaceAndPath(ChimeraMod.MOD_ID, "textures/gui/settings_icon.png");
@@ -32,7 +32,7 @@ public final class ChimeraSettingsPage {
     public static void register() {
         Component name = Component.literal("Chimera").withStyle(ChatFormatting.RED, ChatFormatting.BOLD);
         ModSettingsRegistry.INSTANCE.addModEntry(new ModSettingsEntry(name, () -> ICON,
-                ChimeraSettingsPage::pages, () -> {}));
+                ChimeraSettingsPage::pages, PerformancePage::apply));
     }
 
     /** Built each time the screen opens, so the texts follow the language and the lock follows the pack. */
@@ -41,7 +41,7 @@ public final class ChimeraSettingsPage {
                 new OptionBlock("", new Option<?>[]{shadowDistance()}),
                 new OptionBlock("", new Option<?>[]{colorSpace()})};
         String page = Component.translatable("options.chimera.page.shaders").getString();
-        return List.of(new OptionPage(page, blocks));
+        return List.of(new OptionPage(page, blocks), PerformancePage.page());
     }
 
     /** Iris's Max Shadow Distance, 0 to 32 chunks; a pack that sets shadowDistanceRenderMul locks it, as in Iris. */

@@ -207,13 +207,13 @@ public final class ChimeraRenderer {
 
     /** DLSS's mode and render size, and what the load left of the pack's TAA; none where DLSS can't run. */
     private static String dlssDebugLine(LoadedPack loaded) {
-        Ngx.Quality quality = Dlss.quality();
-        if (quality == null) return Dlss.unavailable() == null ? "[Chimera] DLSS: off" : null;
+        if (!Dlss.running()) return Dlss.unavailable() == null ? "[Chimera] DLSS: off" : null;
         Dlss.Upscale upscale = chimeraPass == null ? null : chimeraPass.targets.upscale();
         // a pack loaded before DLSS went on has no TAA status until it loads again
-        return "[Chimera] DLSS: " + Component.translatable("chimera.dlss.mode." + quality.name()
-                .toLowerCase(Locale.ROOT)).getString()
-                + (upscale == null ? "" : " " + upscale.width() + "x" + upscale.height())
+        return "[Chimera] DLSS: " + (upscale == null ? "on" : Component.translatable("chimera.dlss.mode."
+                + upscale.quality().name().toLowerCase(Locale.ROOT)).getString() + " " + upscale.width() + "x"
+                + upscale.height())
+                + (upscale == null || upscale.model() == Ngx.Preset.AUTO ? "" : ", preset " + upscale.model())
                 + (loaded != null && DlssPackOverrides.enabled() ? ", " + loaded.options().dlss().status() : "");
     }
 

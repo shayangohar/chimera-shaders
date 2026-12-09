@@ -57,6 +57,17 @@ public final class Ngx implements AutoCloseable {
         }
     }
 
+    /** NVSDK_NGX_DLSS_Hint_Render_Preset: DLSS's model; AUTO leaves NVIDIA's pick for each mode. */
+    public enum Preset {
+        AUTO(0), K(11), M(13), L(12);
+
+        final int value;
+
+        Preset(int value) {
+            this.value = value;
+        }
+    }
+
     final NgxCore core;
     final NgxParameters.Layout layout;
     final VkDevice device;
@@ -82,6 +93,32 @@ public final class Ngx implements AutoCloseable {
             if (result == NgxCore.RESULT_NOT_IMPLEMENTED) return required(core, true);
             check("instance extension requirements", result);
             return properties(properties.get(0), count.get(0));
+        }
+    }
+
+    /** NGX's answer on DLSS for a GPU: the call's result, NVSDK_NGX_Feature_Support_Result bits, the minimum arch. */
+    record Requirement(int result, int unsupported, int minArchitecture) {}
+
+    /**
+     * NVSDK_NGX_Feature_Support_Result bits saying why DLSS can't run on {@code physical}: 0 when it can, or when
+     * the core can't say.
+     */
+    public static int unsupported(NgxCore core, VkPhysicalDevice physical, Setup setup) {
+        try {
+            Requirement requirement = requirement(core, physical, setup);
+            return NgxCore.succeeded(requirement.result()) ? requirement.unsupported() : 0;
+        } catch (RuntimeException unknown) {
+            return 0;
+        }
+    }
+
+    static Requirement requirement(NgxCore core, VkPhysicalDevice physical, Setup setup) {
+        try (Application application = new Application(setup); MemoryStack stack = MemoryStack.stackPush()) {
+            // NVSDK_NGX_FeatureRequirement: support bits, minimum architecture, minimum OS version
+            ByteBuffer requirement = stack.calloc(264);
+            int result = core.featureRequirements(physical.getInstance().address(), physical.address(),
+                    application.discovery, memAddress(requirement));
+            return new Requirement(result, requirement.getInt(0), requirement.getInt(4));
         }
     }
 

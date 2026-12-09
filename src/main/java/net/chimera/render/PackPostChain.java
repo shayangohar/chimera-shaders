@@ -811,8 +811,10 @@ final class PackPostChain {
             List<PackProgramPlan> tail = programs.stream().filter(program -> plan.tail().contains(program.name()))
                     .toList();
             try {
-                if (!pass.postTail.configure(plan, graph(tail, window.getWidth(), window.getHeight()), colour,
-                        window.getWidth(), window.getHeight())) {
+                PackTargetGraphPlan tailGraph = graph(tail, window.getWidth(), window.getHeight());
+                if (tailGraph.targets().stream().anyMatch(target -> storageTargets().containsKey(target.index()))) {
+                    why = "a pass after it stores to a target";
+                } else if (!pass.postTail.configure(plan, tailGraph, colour, window.getWidth(), window.getHeight())) {
                     why = "its targets weren't made";
                 }
             } catch (RuntimeException failure) {

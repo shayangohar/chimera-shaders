@@ -185,7 +185,7 @@ final class PackImageBindings {
      * A depth snapshot, the last capture until this frame's. depthtex0 falls back to the live world depth once
      * that is readable; before then, sampling the attachment would be a feedback loop.
      */
-    VulkanImage depthTargetImage(String name) {
+    private VulkanImage depthTargetImage(String name) {
         VulkanImage served = this.servedDepth == null ? null : this.servedDepth.get(name);
         if (served != null) return served;
         if (!name.equals("depthtex0")) return pass.packDepthTargets.sampledImage(name);

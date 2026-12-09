@@ -338,11 +338,7 @@ public final class PackRuntimeSettings {
                                     + " is " + result + " at frame " + session.frames + ": "
                                     + value.program().source() + ", inputs " + context(value, inputs));
                 }
-                session.scratch[slot] = result;
-                // an int past float's 24 bits stays exact, as packs pack screen sizes into one
-                // both arms are double; an int arm beside a float arm makes the conditional a float (JLS 15.25)
-                boolean integral = value.type().equals("int") || value.type().equals("bool");
-                session.output[slot] = integral ? (double) (int) result : (double) (float) result;
+                store(value, slot, result, session);
             }
         }
     }
@@ -358,13 +354,16 @@ public final class PackRuntimeSettings {
             Value value = values.get(index);
             int base = indices.get(value.name());
             value.program().evaluate(inputs, session.states[index], 0.0F, session.lanes, 0);
-            for (int lane = 0; lane < value.width(); lane++) {
-                double result = session.lanes[lane];
-                session.scratch[base + lane] = result;
-                boolean integral = value.type().equals("int") || value.type().equals("bool");
-                session.output[base + lane] = integral ? (double) (int) result : (double) (float) result;
-            }
+            for (int lane = 0; lane < value.width(); lane++) store(value, base + lane, session.lanes[lane], session);
         }
+    }
+
+    private static void store(Value value, int slot, double result, Session session) {
+        session.scratch[slot] = result;
+        // an int past float's 24 bits stays exact, as packs pack screen sizes into one
+        // both arms are double; an int arm beside a float arm makes the conditional a float (JLS 15.25)
+        boolean integral = value.type().equals("int") || value.type().equals("bool");
+        session.output[slot] = integral ? (double) (int) result : (double) (float) result;
     }
 
     /** The view-size values in evaluation order; a smoothed one keeps its frame's value. */

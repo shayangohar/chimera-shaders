@@ -6,14 +6,16 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.google.gson.GsonBuilder;
 import com.google.gson.JsonParser;
-import net.chimera.testing.TestPacks;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeMap;
+import java.util.TreeSet;
+import net.chimera.testing.TestPacks;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
@@ -37,8 +39,12 @@ final class DlssSplitPlanCorpusTest {
                     PackPlan plan = analysis.plan();
                     PackTargetGraphPlan graph = PackTargetGraphPlan.build(plan.activePrograms(), analysis.config(),
                             plan.resources(), 1280, 720, 8, 16384);
+                    Set<String> computes = new TreeSet<>();
+                    analysis.passComputes().computes().stream().map(PassComputePlan.PassCompute::pass)
+                            .filter(pass -> !PassComputePlan.isSetup(pass) && !PassComputePlan.isShadowcomp(pass))
+                            .forEach(computes::add);
                     found.put(pack.getFileName().toString(), describe(DlssSplitPlan.of(family, plan.activePrograms(),
-                            graph, plan.resources())));
+                            graph, plan.resources(), computes)));
                 }
             }
         } finally {
@@ -67,7 +73,8 @@ final class DlssSplitPlanCorpusTest {
 
     private static String describe(DlssSplitPlan split) {
         if (!split.splits()) return "after final: " + split.refusal();
-        return "after " + split.stage() + ", tail " + String.join(" ", split.tail()) + ", seeds " + split.seeds()
+        return "after " + split.stage() + " (colortex" + split.colour() + "), tail " + String.join(" ", split.tail())
+                + ", seeds " + split.seeds()
                 + (split.depthSeeds().isEmpty() ? "" : " " + split.depthSeeds())
                 + (split.carried().isEmpty() ? "" : ", carries " + split.carried());
     }

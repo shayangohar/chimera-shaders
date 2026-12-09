@@ -2,9 +2,9 @@
 
 package net.chimera.dlss;
 
-import net.chimera.config.ObjectMotion;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import net.chimera.config.ObjectMotion;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.lwjgl.system.Platform;

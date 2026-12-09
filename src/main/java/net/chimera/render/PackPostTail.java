@@ -35,6 +35,8 @@ final class PackPostTail {
     private DlssSplitPlan plan;
     /** The split stage's first output, the colour DLSS upscales. */
     private int colour;
+    /** Whether the tail reads or writes colortex0, which a final that can't run then shows. */
+    private boolean showsColortex0;
     private int width;
     private int height;
     /** colortex0's stand-in, as the world's image is for the passes before the split. */
@@ -49,10 +51,10 @@ final class PackPostTail {
     }
 
     /** Installs the tail at {@code width} x {@code height}; false, holding nothing, when its targets can't be made. */
-    boolean configure(DlssSplitPlan plan, PackTargetGraphPlan graph, int colour, int width, int height) {
+    boolean configure(DlssSplitPlan plan, PackTargetGraphPlan graph, int width, int height) {
         cleanUp();
         try {
-            if (!this.targets.configure(graph, Map.of()) || graph.target(0) == null) {
+            if (!this.targets.configure(graph, Map.of())) {
                 cleanUp();
                 return false;
             }
@@ -71,7 +73,9 @@ final class PackPostTail {
             throw failure;
         }
         this.plan = plan;
-        this.colour = colour;
+        this.colour = plan.colour();
+        this.showsColortex0 = plan.seeds().contains(0)
+                || graph.steps().stream().anyMatch(step -> step.outputTargets().contains(0));
         this.width = width;
         this.height = height;
         return true;
@@ -97,16 +101,39 @@ final class PackPostTail {
 
     /** At the split: DLSS and the scaled copies, then the tail's passes up to final at window size. */
     void run(VkCommandBuffer command, PackPostChain chain, float[] colortex0Clear) {
+        VulkanImage source = pass.packPostTargets.activeTarget(this.colour);
+        // a skipped TAA pass leaves nothing to upscale; final then resolves as without the tail
+        if (source == null) return;
         Renderer.getInstance().endRenderPass(command);
         this.targets.beginFrame(command, this.hdr, colortex0Clear);
-        this.targets.openPostWindow(command, PackFrameSchedulePlan.PostWindow.LATE);
-        if (!this.plan.seeds().contains(0) && colortex0Clear != null && this.targets.graph().target(0).clear()) {
-            try (MemoryStack stack = MemoryStack.stackPush()) {
+        try {
+            this.targets.openPostWindow(command, PackFrameSchedulePlan.PostWindow.LATE);
+            seedAll(command, source, colortex0Clear);
+            serve(true);
+            try {
+                for (PackPostChain.PackPostExecution stage : pass.session.packPostExecution) {
+                    if (holds(stage.name()) && !stage.finalStage()) {
+                        chain.runTailStage(command, this.targets, this.hdr, stage);
+                    }
+                }
+                this.targets.enterFinal(command);
+            } finally {
+                serve(false);
+            }
+        } catch (RuntimeException failure) {
+            this.targets.abort(command);
+            throw failure;
+        }
+        this.ran = true;
+    }
+
+    /** DLSS into the colour target, the other seeds and depth scaled up, and colortex0 cleared where it isn't one. */
+    private void seedAll(VkCommandBuffer command, VulkanImage source, float[] colortex0Clear) {
+        VulkanImage upscaled = pass.upscale.upscaleTarget(command, source);
+        try (MemoryStack stack = MemoryStack.stackPush()) {
+            if (!this.plan.seeds().contains(0) && colortex0Clear != null && this.targets.graph().target(0).clear()) {
                 PackTargetImages.clearImage(stack, command, this.hdr, colortex0Clear);
             }
-        }
-        VulkanImage upscaled = pass.upscale.upscaleTarget(command, pass.packPostTargets.activeTarget(this.colour));
-        try (MemoryStack stack = MemoryStack.stackPush()) {
             seed(stack, command, upscaled, this.targets.activeTarget(this.colour));
             for (int target : this.plan.seeds()) {
                 if (target != this.colour) {
@@ -115,18 +142,6 @@ final class PackPostTail {
             }
             for (String name : this.plan.depthSeeds()) seedDepth(stack, command, name);
         }
-        serve(true);
-        try {
-            for (PackPostChain.PackPostExecution stage : pass.session.packPostExecution) {
-                if (holds(stage.name()) && !stage.finalStage()) {
-                    chain.runTailStage(command, this.targets, this.hdr, stage);
-                }
-            }
-            this.targets.enterFinal(command);
-        } finally {
-            serve(false);
-        }
-        this.ran = true;
     }
 
     /**
@@ -137,29 +152,39 @@ final class PackPostTail {
         if (!this.ran) return null;
         this.ran = false;
         VulkanImage image;
-        serve(true);
         try {
-            image = chain.runTailFinal(command, this.targets, this.finalFramebuffer, this.finalRenderPass);
-        } finally {
-            serve(false);
-        }
-        try (MemoryStack stack = MemoryStack.stackPush()) {
-            for (int target : this.plan.carried()) {
-                seed(stack, command, this.targets.activeTarget(target), pass.packPostTargets.activeTarget(target));
+            serve(true);
+            try {
+                image = chain.runTailFinal(command, this.targets, this.finalFramebuffer, this.finalRenderPass);
+            } finally {
+                serve(false);
             }
+            try (MemoryStack stack = MemoryStack.stackPush()) {
+                for (int target : this.plan.carried()) {
+                    seed(stack, command, this.targets.activeTarget(target),
+                            pass.packPostTargets.activeTarget(target));
+                }
+            }
+        } catch (RuntimeException failure) {
+            this.targets.abort(command);
+            throw failure;
         }
         this.targets.commitFrame();
-        return image != null ? image : this.targets.activeTarget(0);
+        return image != null ? image : shown();
     }
 
-    /** The tail's colortex0 as it stands, for an identity resolve after final fails. */
-    VulkanImage colortex0() {
-        return this.targets.activeTarget(0);
+    /** What the output shows when final can't run: colortex0 where the tail keeps it, else DLSS's colour. */
+    VulkanImage shown() {
+        return this.targets.activeTarget(this.showsColortex0 ? 0 : this.colour);
     }
 
     /** Window size and the scaled depth for the tail's draws, or the frame's own again. */
     private void serve(boolean tail) {
-        PackUniformProvider.serveViewSize(tail ? this.width : 0, tail ? this.height : 0);
+        if (tail) {
+            PackUniformProvider.serveViewSize(this.width, this.height);
+        } else {
+            PackUniformProvider.restoreViewSize();
+        }
         pass.images.serveDepth(tail ? this.depth : null);
     }
 

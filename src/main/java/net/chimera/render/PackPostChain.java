@@ -2,8 +2,6 @@
 
 package net.chimera.render;
 
-import net.chimera.shaderpack.DlssSplitPlan;
-import net.chimera.shaderpack.DlssPackOverrides;
 import net.chimera.dlss.Dlss;
 import net.chimera.render.shader.ChimeraEntityBridge;
 import net.chimera.render.shader.ChimeraSkyBridge;
@@ -11,6 +9,8 @@ import net.chimera.render.shader.ChimeraTerrainPipelines;
 import net.chimera.render.shader.MrtPipelineContext;
 import net.chimera.render.shader.PackGeometryContext;
 import net.chimera.shaderpack.ConformanceReport;
+import net.chimera.shaderpack.DlssPackOverrides;
+import net.chimera.shaderpack.DlssSplitPlan;
 import net.chimera.shaderpack.PackFlipPlan;
 import net.chimera.shaderpack.PackFrameSchedulePlan;
 import net.chimera.shaderpack.PackPipelines;
@@ -21,9 +21,9 @@ import net.chimera.shaderpack.PackTargetGraphPlan;
 import net.chimera.shaderpack.PassComputePlan;
 import net.chimera.shaderpack.PostTargetPlan;
 import net.chimera.shaderpack.TargetStep;
-import net.vulkanmod.vulkan.framebuffer.RenderPass;
-import net.vulkanmod.vulkan.framebuffer.Framebuffer;
 import net.vulkanmod.vulkan.Renderer;
+import net.vulkanmod.vulkan.framebuffer.Framebuffer;
+import net.vulkanmod.vulkan.framebuffer.RenderPass;
 import net.vulkanmod.vulkan.shader.GraphicsPipeline;
 import net.vulkanmod.vulkan.texture.VulkanImage;
 import org.lwjgl.system.MemoryStack;
@@ -424,7 +424,7 @@ final class PackPostChain {
             if (pass.pipelines.finalPost != null) markPostStageFailure(pass.pipelines.finalPost, failure);
             try {
                 Renderer.getInstance().endRenderPass(commandBuffer);
-                renderIdentityResolve(commandBuffer, pass.postTail.colortex0());
+                renderIdentityResolve(commandBuffer, pass.postTail.shown());
             } catch (RuntimeException fallbackFailure) {
                 pass.logPackRuntimeFailure("final-identity-resolve", fallbackFailure);
             }
@@ -539,7 +539,7 @@ final class PackPostChain {
     void markPostGraphIdentityBoundary(PackPostExecution stage, TargetStep step) {
         if (pass.session.packPostBoundaryLogged.contains(stage.name())) {
             if (!stage.finalStage()) {
-                pass.packPostTargets.invalidateOutputs(step == null
+                targetsOf(stage.name()).invalidateOutputs(step == null
                         ? stage.outputTargets() : step.outputTargets());
             }
             return;
@@ -627,7 +627,7 @@ final class PackPostChain {
             String detail
     ) {
         if (!finalStage) {
-            pass.packPostTargets.invalidateOutputs(outputTargets);
+            targetsOf(name).invalidateOutputs(outputTargets);
         }
         if (!pass.session.packPostBoundaryLogged.add(name)) {
             return;
@@ -714,10 +714,15 @@ final class PackPostChain {
         return true;
     }
 
+    /** The targets {@code stage} runs on: the tail's after the split, else the chain's. */
+    private PackPostTargets targetsOf(String stage) {
+        return pass.postTail.holds(stage) ? pass.postTail.targets : pass.packPostTargets;
+    }
+
     String unavailablePostInputs(PackPipelines.PackPost post) {
         ArrayList<String> missing = new ArrayList<>();
         for (int target : post.requiredColorInputs()) {
-            if (!pass.packPostTargets.currentTargetAvailable(target)) missing.add("colortex" + target);
+            if (!targetsOf(post.name()).currentTargetAvailable(target)) missing.add("colortex" + target);
         }
         for (String sampler : post.frameInputs()) {
             if (!packDepthInputsAvailable(List.of(sampler))) missing.add(sampler);
@@ -764,6 +769,7 @@ final class PackPostChain {
             if (pass.session.packPostChainActive) logSchedule();
         } catch (RuntimeException e) {
             pass.packPostTargets.cleanUp();
+            pass.postTail.cleanUp();
             pass.packDepthTargets.cleanUp();
             pass.session.packPostChainActive = false;
             pass.session.packTargetResourcesReady = false;
@@ -788,10 +794,15 @@ final class PackPostChain {
     }
 
     private PackTargetGraphPlan graph(List<PackProgramPlan> programs, int width, int height) {
+        return graph(programs, width, height,
+                pass.packPassComputes == null ? PackTargetGraphPlan.ComputeUse.NONE : pass.packPassComputes.use());
+    }
+
+    private PackTargetGraphPlan graph(List<PackProgramPlan> programs, int width, int height,
+                                      PackTargetGraphPlan.ComputeUse computes) {
         return PackTargetGraphPlan.build(programs, pass.packConfig, pass.packPlan.resources(),
                 new PackTargetGraphPlan.Limits(width, height, ChimeraMainPass.deviceMaxColorAttachments(),
-                        ChimeraMainPass.deviceMaxImageDimension()),
-                pass.packPassComputes == null ? PackTargetGraphPlan.ComputeUse.NONE : pass.packPassComputes.use());
+                        ChimeraMainPass.deviceMaxImageDimension()), computes);
     }
 
     /**
@@ -803,18 +814,17 @@ final class PackPostChain {
         if (!splitsWanted()) return programs;
         Framebuffer window = pass.targets.compositeFramebuffer;
         DlssSplitPlan plan = DlssSplitPlan.of(pass.packSource.options().dlss().family(), programs, full,
-                pass.packPlan.resources());
-        TargetStep stage = plan.splits() ? full.step(plan.stage()) : null;
-        int colour = stage == null || stage.outputTargets().isEmpty() ? -1 : stage.outputTargets().getFirst();
-        String why = plan.splits() ? refusal(plan, programs, full, colour) : plan.refusal();
+                pass.packPlan.resources(), computePasses());
+        String why = plan.refusal();
         if (why == null) {
             List<PackProgramPlan> tail = programs.stream().filter(program -> plan.tail().contains(program.name()))
                     .toList();
             try {
-                PackTargetGraphPlan tailGraph = graph(tail, window.getWidth(), window.getHeight());
+                PackTargetGraphPlan tailGraph = graph(tail, window.getWidth(), window.getHeight(),
+                        PackTargetGraphPlan.ComputeUse.NONE);
                 if (tailGraph.targets().stream().anyMatch(target -> storageTargets().containsKey(target.index()))) {
                     why = "a pass after it stores to a target";
-                } else if (!pass.postTail.configure(plan, tailGraph, colour, window.getWidth(), window.getHeight())) {
+                } else if (!pass.postTail.configure(plan, tailGraph, window.getWidth(), window.getHeight())) {
                     why = "its targets weren't made";
                 }
             } catch (RuntimeException failure) {
@@ -837,21 +847,6 @@ final class PackPostChain {
     private boolean splitsWanted() {
         return pass.targets.upscale() != null && pass.targets.compositeFramebuffer != null && pass.packSource != null
                 && DlssPackOverrides.enabled() && Dlss.postAtWindowSize();
-    }
-
-    /** Why the runtime can't run {@code plan}'s tail, or null. */
-    private String refusal(DlssSplitPlan plan, List<PackProgramPlan> programs, PackTargetGraphPlan full, int colour) {
-        PackFrameSchedulePlan.PostStage scheduled = PackFrameSchedulePlan.build(programs, full, computeDepthReads())
-                .postStage(plan.stage());
-        if (scheduled == null || scheduled.window() != PackFrameSchedulePlan.PostWindow.LATE) {
-            return plan.stage() + " runs before the translucents";
-        }
-        if (!plan.seeds().contains(colour)) return "the tail doesn't read " + plan.stage() + "'s colour";
-        if (plan.carried().contains(0)) return "the passes before it read colortex0 from the tail";
-        if (plan.tail().stream().anyMatch(name -> computePasses().contains(name))) {
-            return "a pass after it runs computes";
-        }
-        return null;
     }
 
     /** Whether the post chain runs: the graph has a step, or computes run in it, as Iris runs compute-only passes. */

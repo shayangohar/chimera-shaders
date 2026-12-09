@@ -217,8 +217,8 @@ public final class ChimeraRenderer {
                 + upscale.quality().name().toLowerCase(Locale.ROOT)).getString() + " " + upscale.width() + "x"
                 + upscale.height())
                 + (Dlss.model() == Ngx.Preset.AUTO ? "" : ", preset " + Dlss.model())
-                + (chimeraPass != null && chimeraPass.postTail.active() ? ", after " + chimeraPass.postTail.stage()
-                        : "")
+                + (chimeraPass != null && chimeraPass.session.packPostChainActive && chimeraPass.postTail.active()
+                        ? ", after " + chimeraPass.postTail.stage() : "")
                 + packTaaNote(loaded);
     }
 

@@ -126,7 +126,7 @@ public final class FamilyVertexWriter {
 
     /**
      * The reserved bytes are stale, so this writes defaults. Call {@link #fillCompletePolygon} first, so a vertex
-     * never joins a complete polygon. {@code owner} is the entity or block entity drawing, or null.
+     * never joins a complete polygon. {@code owner} is the entity, block entity or particle drawing, or null.
      */
     public void startVertex(long base, long vertex, int entityId, int blockEntityId, int itemId, Object owner) {
         if (entityIds >= 0) {

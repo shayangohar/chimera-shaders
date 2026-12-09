@@ -949,12 +949,7 @@ final class PackFrameState {
                 - Math.floor(cameraOrigin.previousRawZ));
     }
 
-    /**
-     * What object motion's programs read: this frame's player space to clip now and to last frame's clip, which
-     * first steps back to last frame's player space by the camera's move; half the render size, and the second from
-     * this frame's raster clip, for terrain; and last frame's frameTimeCounter. The clips are in render pixels
-     * (CameraMotion).
-     */
+    /** Fills ObjectMotionUniforms; last frame's clip steps back by the camera's move first. */
     private void writeObjectMotion(int renderWidth, int renderHeight) {
         float halfWidth = renderWidth * 0.5F;
         float halfHeight = renderHeight * 0.5F;

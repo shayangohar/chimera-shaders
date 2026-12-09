@@ -25,7 +25,6 @@ public record GeometryOutputPlan(
         List<Integer> snapshotTargets,
         boolean objectMotion
 ) {
-    /** The object motion target's format. */
     public static final int OBJECT_MOTION_FORMAT = VK_FORMAT_R32G32_UINT;
     private static final Pattern TARGET_COMMENT = Pattern.compile(
             "(?is)/\\*\\s*(DRAWBUFFERS|RENDERTARGETS)\\s*:\\s*([^*]*?)\\*/");

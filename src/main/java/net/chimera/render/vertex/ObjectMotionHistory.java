@@ -18,7 +18,6 @@ import java.util.Map;
 public final class ObjectMotionHistory {
     private static final ObjectMotionHistory SHARED = new ObjectMotionHistory();
     private static final int FLOATS = 5;
-    /** Half float's largest finite value. */
     private static final float HALF_MAX = 65504.0F;
     /** The map is made afresh once it holds less than a quarter of its peak. */
     private static final int SHRINK_BELOW = 4;
@@ -42,7 +41,7 @@ public final class ObjectMotionHistory {
         /** Whether last frame drew as many vertices as the frame before. */
         private boolean steady;
 
-        /** This frame's next vertex; unknown until {@link #record} fills it. */
+        /** This frame's next vertex; unknown until {@link ObjectMotionHistory#move} fills it. */
         int nextOrdinal() {
             int ordinal = next++;
             if ((ordinal + 1) * FLOATS > current.length) {
@@ -98,12 +97,12 @@ public final class ObjectMotionHistory {
         lastTrack = null;
     }
 
-    /** The most owners the map has held since it was last made, for tests. */
+    /** For tests. */
     int peak() {
         return peak;
     }
 
-    /** {@code owner}'s track, or null outside an entity or block entity. */
+    /** {@code owner}'s track, or null without an owner. */
     Track track(Object owner) {
         if (owner == null) return null;
         if (owner != lastOwner) {

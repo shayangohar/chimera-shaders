@@ -41,7 +41,6 @@ final class PackFinalUpscale {
     private CameraMotion cameraMotion;
     /** Whether the camera motion pass was built, or failed to, this session. */
     private boolean cameraMotionBuilt;
-    /** DLSS's output, sharpened. */
     private VulkanImage sharpened;
     private DlssSharpen sharpen;
     /** Whether the sharpening pass was built, or failed to build or record, this session. */
@@ -223,10 +222,7 @@ final class PackFinalUpscale {
         }
     }
 
-    /**
-     * Readies things' own motion before the world draws, outside any render pass: sized to the world and zeroed, so
-     * a tag from an earlier frame never stands. Only while DLSS reads it or programs write it (ObjectMotionOutput).
-     */
+    /** Sizes and zeroes things' own motion before the world draws, outside any render pass, so no old tag stands. */
     void beginLevel(VkCommandBuffer command, int width, int height) {
         if (!Dlss.on() && !ChimeraEntityBridge.drawsMotion()) return;
         try (MemoryStack stack = MemoryStack.stackPush()) {

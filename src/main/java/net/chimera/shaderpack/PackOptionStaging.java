@@ -58,10 +58,10 @@ final class PackOptionStaging {
         for (DlssPackOverrides.SourcePatch patch : dlss.patches()) {
             String text = patched.containsKey(patch.file()) ? patched.get(patch.file()) : pack.sourceText(patch.file());
             String result = patch.applyTo(text);
-            // an option edit never rewrites the line the patch found
+            // the family checked the player's values and its own; only a -Dchimera.option edit takes the line
             if (result == null) {
-                LOGGER.warn("[chimera] DLSS: {} no longer holds the line it patches, so its TAA keeps history",
-                        patch.file());
+                LOGGER.warn("[chimera] DLSS: {} no longer holds the line it patches, so the pack's TAA may keep "
+                        + "history", patch.file());
             } else {
                 patched.put(patch.file(), result);
             }
@@ -118,6 +118,7 @@ final class PackOptionStaging {
                 LOGGER.warn("[chimera] DLSS: {}; turn off {} in its settings", dlss.status(), dlss.describe());
             } else {
                 LOGGER.info("[chimera] DLSS: {}", dlss.status());
+                if (!dlss.lost().isEmpty()) LOGGER.warn("[chimera] DLSS: {}", dlss.lost());
                 if (!dlss.isEmpty()) LOGGER.debug("[chimera] DLSS sets {}", dlss.describe());
             }
         }

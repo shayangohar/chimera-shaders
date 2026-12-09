@@ -6,6 +6,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * Everything a pack offers the player to configure, with the values applied. Loading never fails a pack;
@@ -90,6 +91,11 @@ public final class ShaderPackOptions {
     /** Programs the matched profile switches off, as extensionless paths like {@code world0/composite1}. */
     public List<String> profileDisabledPrograms(OptionValues current) {
         return profiles.match(current).current().map(PackProfiles.Profile::disabledPrograms).orElse(List.of());
+    }
+
+    /** The pack-relative paths of the source files the option scan read. */
+    public Set<String> sourceFiles() {
+        return discovery.sourceFiles();
     }
 
     /** The text of the source file at the pack-relative {@code path}, as the option scan read it; null if none. */

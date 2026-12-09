@@ -297,6 +297,114 @@ final class DlssPackOverridesTest {
         assertEquals("pack TAA partial (Kappa)", dlss(pack).status(), "a version the patch misses");
     }
 
+    /**
+     * Complementary's TAA define also moves its noise each frame, so DLSS keeps it on with the jitter off and the one
+     * history blend cut; a version the patch misses, or one without the jitter setting, keeps the off switch.
+     */
+    @Test
+    void complementaryKeepsItsNoiseMovingWithItsBlendCut(@TempDir Path dir) throws IOException {
+        Path pack = pack(dir.resolve("a"), "#define TAA_DEFINE -1 //[-1 0 1]\n#define TAA_JITTER 1 //[0 1 2 3]\n", "");
+        Path composite = Files.createDirectories(pack.resolve("shaders/program")).resolve("composite6.glsl");
+        String blend = """
+                #ifdef TAA
+                    z1 = texelFetch(depthtex1, texelCoord, 0).r;
+                    DoTAA(color, temp, z1);
+                #endif
+                """;
+        Files.writeString(composite, blend);
+        Files.createDirectories(pack.resolve("shaders/world0"));
+        Files.writeString(pack.resolve("shaders/world0/composite6.fsh"),
+                "#version 120\n#include \"/settings.glsl\"\n#include \"/program/composite6.glsl\"\nvoid main() {}\n");
+        DlssPackOverrides.setEnabled(true);
+        try (PackSource.LoadResult loaded = PackSource.loadResult(pack)) {
+            DlssPackOverrides.Overrides dlss = loaded.options().dlss();
+            assertEquals("pack TAA off (Complementary)", dlss.status());
+            assertEquals(Map.of("TAA_DEFINE", "1", "TAA_JITTER", "0"), dlss.options());
+            assertEquals(Map.of("TAA_DEFINE", "0", "TAA_JITTER", "0"), dlss.shown(), "the screen reads its TAA as off");
+            assertEquals("", dlss.lost());
+            String staged = Files.readString(loaded.shadersDir().resolve("program/composite6.glsl"));
+            assertEquals(blend.replace("DoTAA(color, temp, z1);", ";"), staged);
+            assertTrue(Files.readString(loaded.shadersDir().resolve("settings.glsl"))
+                    .contains("#define TAA_DEFINE 1 //"));
+        }
+        assertEquals(blend, Files.readString(composite), "the player's pack is left alone");
+
+        Files.writeString(composite, blend.replace("color, temp, z1", "color, temp, depth"));
+        DlssPackOverrides.Overrides missed = dlss(pack);
+        assertEquals(Map.of("TAA_DEFINE", "0"), missed.options(), "a version the patch misses");
+        assertEquals("pack TAA off (Complementary)", missed.status());
+        assertEquals("/program/composite6.glsl lacks the line DLSS patches, so its noise holds still and its shadows "
+                + "take the Low filter", missed.lost());
+        assertTrue(missed.patches().isEmpty());
+
+        Path noJitter = pack(dir.resolve("b"), "#define TAA_DEFINE -1 //[-1 0 1]\n#define TAA_JITTER 1 //[1 2 3]\n",
+                "");
+        Files.createDirectories(noJitter.resolve("shaders/program"));
+        Files.writeString(noJitter.resolve("shaders/program/composite6.glsl"), blend);
+        Files.createDirectories(noJitter.resolve("shaders/world0"));
+        Files.writeString(noJitter.resolve("shaders/world0/composite6.fsh"),
+                "#version 120\n#include \"/program/composite6.glsl\"\nvoid main() {}\n");
+        DlssPackOverrides.Overrides unjittered = dlss(noJitter);
+        assertEquals(Map.of("TAA_DEFINE", "0"), unjittered.options(), "a jitter it can't turn off");
+        assertTrue(unjittered.lost().startsWith("the pack doesn't offer TAA_JITTER=0, so "), unjittered.lost());
+    }
+
+    /** Vanilla Plus keeps its TAA define for its noise, with taaOffset, its only jitter, read as zero. */
+    @Test
+    void aPreferredSwitchCanZeroTheJitterUniform(@TempDir Path dir) throws IOException {
+        Path pack = pack(dir, "#define taaEnabled\n", "uniform.vec2.taaOffset = vec2(frameTimeCounter, 1.0)\n");
+        Files.createDirectories(pack.resolve("shaders/program/post"));
+        Files.writeString(pack.resolve("shaders/program/post/temporal.fsh"),
+                "void main() {\n    sceneColor  = applyTAA(depth, sceneColor);\n}\n");
+        Files.createDirectories(pack.resolve("shaders/world0"));
+        Files.writeString(pack.resolve("shaders/world0/composite9.fsh"),
+                "#version 430\n#include \"/program/post/temporal.fsh\"\n");
+        DlssPackOverrides.setEnabled(true);
+        DlssPackOverrides.Overrides dlss = dlss(pack);
+        assertEquals("pack TAA off (Vanilla Plus)", dlss.status());
+        assertEquals(Map.of("taaEnabled", "true"), dlss.options());
+        assertEquals(Map.of("taaEnabled", "false"), dlss.shown());
+        assertEquals(Set.of("taaOffset"), dlss.zeroedUniforms());
+    }
+
+    /**
+     * A preferred patch reads the source as staging writes it, with the player's values and the family's on top, and
+     * each reads the last one's result; an every-file patch takes each file holding its line, and an optional one
+     * goes only where it finds its line.
+     */
+    @Test
+    void aPreferredPatchReadsTheStagedSource(@TempDir Path dir) throws IOException {
+        ShaderPackOptions pack = options(dir, "#define MODE 0 //[0 1]\n");
+        assertEquals("/settings.glsl lacks the line DLSS patches", fit(pack, Map.of("MODE", "1"),
+                List.of(patch("/settings.glsl", "#define MODE 0", "#define MODE 2"))).misfit(),
+                "the value it sets rewrites the line");
+        assertEquals("/settings.glsl lacks the line DLSS patches", fit(pack, Map.of(), List.of(
+                patch("/settings.glsl", "MODE 0", "MODE 0 MODE 0"), patch("/settings.glsl", "MODE 0", "MODE 1")))
+                .misfit(), "each patch reads the last one's result");
+        DlssPackOverrides.Preferred.Fit every = fit(pack, Map.of(), List.of(patch("*", "void main()", "void run()")));
+        assertEquals(List.of("/composite.fsh", "/composite.vsh"), every.patches().stream()
+                .map(DlssPackOverrides.SourcePatch::file).toList());
+        assertEquals("no file holds the line DLSS patches once", fit(pack, Map.of(), List.of(patch("*", "1", "2")))
+                .misfit(), "a line one file holds twice, in #version 120 and vec4(1.0)");
+        assertEquals("no file holds the line DLSS patches once", fit(pack, Map.of(), List.of(patch("*", "none", "")))
+                .misfit());
+        DlssPackOverrides.Preferred.Fit optional = fit(pack, Map.of(), List.of(),
+                patch("/settings.glsl", "MODE 2", "MODE 1"), patch("/composite.fsh", "gl_FragColor", "colour"));
+        assertEquals(null, optional.misfit());
+        assertEquals(List.of(patch("/composite.fsh", "gl_FragColor", "colour")), optional.patches());
+    }
+
+    private static DlssPackOverrides.Preferred.Fit fit(ShaderPackOptions pack, Map<String, String> options,
+                                                       List<DlssPackOverrides.SourcePatch> patches,
+                                                       DlssPackOverrides.SourcePatch... optional) {
+        return new DlssPackOverrides.Preferred(options, Set.of(), Set.of(), patches, List.of(optional), "x")
+                .fit(pack, Map.of());
+    }
+
+    private static DlssPackOverrides.SourcePatch patch(String file, String anchor, String replacement) {
+        return new DlssPackOverrides.SourcePatch(file, anchor, replacement);
+    }
+
     /** A line that isn't there once is a version the patch wasn't written for, so it edits nothing. */
     @Test
     void aPatchEditsOnlyALineFoundOnce() {

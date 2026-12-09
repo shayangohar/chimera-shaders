@@ -10,6 +10,7 @@ import net.chimera.shaderpack.options.ShaderPackOptions;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -24,7 +25,9 @@ import java.util.regex.Pattern;
  * The option values that turn a pack's own TAA, jitter and render scale off while DLSS does that work, by pack
  * family. Names collide between packs (BSL's TAA_MODE picks a mode, Rethinking Voxels' turns TAA off), so a family
  * is told apart by what it declares. Decided once per pack load and never written to the player's option file. A pack
- * no family covers has its settings that read as TAA named, for the player to turn off.
+ * no family covers has its settings that read as TAA named, for the player to turn off. Where a family's switch also
+ * moves the pack's noise, it keeps the switch on and patches the TAA out of a staged copy, falling back to the switch
+ * off where the pack lacks a value or a line it needs.
  */
 public final class DlssPackOverrides {
     private static volatile boolean enabled;
@@ -56,46 +59,123 @@ public final class DlssPackOverrides {
 
     /**
      * An edit to a pack file no setting reaches: {@code anchor}, which must occur once, becomes {@code replacement}.
-     * {@code file} is pack-relative, as the option scan reads it.
+     * {@code file} is pack-relative, as the option scan reads it, or {@link #EVERY_FILE} for each file holding the
+     * anchor, of which there must be one.
      */
     public record SourcePatch(String file, String anchor, String replacement) {
+        public static final String EVERY_FILE = "*";
+
         /** {@code text} patched, or null where the anchor isn't there exactly once. */
         String applyTo(String text) {
             int at = text == null ? -1 : text.indexOf(anchor);
             if (at < 0 || text.indexOf(anchor, at + 1) >= 0) return null;
             return text.substring(0, at) + replacement + text.substring(at + anchor.length());
         }
+
+        /**
+         * This patch in each file it edits, each applied over {@code texts} (sources by path, staged so far), or
+         * none where a file it names lacks the line once.
+         */
+        List<SourcePatch> resolve(Map<String, String> texts, Set<String> files) {
+            List<String> targets = !file.equals(EVERY_FILE) ? List.of(file) : files.stream().sorted()
+                    .filter(path -> texts.get(path).contains(anchor)).toList();
+            Map<String, String> results = new LinkedHashMap<>();
+            for (String path : targets) {
+                String result = applyTo(texts.get(path));
+                if (result == null) return List.of();
+                results.put(path, result);
+            }
+            texts.putAll(results);
+            return results.keySet().stream().map(path -> new SourcePatch(path, anchor, replacement)).toList();
+        }
     }
 
     /**
-     * A family: what tells it apart, the option values it takes, the uniforms it zeroes, the programs it skips, the
-     * patch that turns its TAA off where no setting does and, failing that, what remains.
+     * What a family prefers over its own values where the pack takes it: for a switch that does more than TAA, the
+     * switch stays on and the patches cut the TAA it runs. Taken where the pack offers each value and every patch
+     * finds its line in the staged source; the optional patches, which keep a look as the family's own values left
+     * it, go where they find theirs. Otherwise the family's own values stand, losing {@code without}, or what remains
+     * of its TAA where that is null.
      */
-    record Family(String name, Predicate<OptionSet> matches, Map<String, String> options, Set<String> zeroedUniforms,
-                  Set<String> skippedPrograms, String remains, SourcePatch patch) {
-        Family remaining(String what) {
-            return new Family(name, matches, options, zeroedUniforms, skippedPrograms, what, patch);
+    record Preferred(Map<String, String> options, Set<String> zeroedUniforms, Set<String> skippedPrograms,
+                     List<SourcePatch> patches, List<SourcePatch> optional, String without) {
+        Preferred {
+            options = Map.copyOf(options);
+            zeroedUniforms = Set.copyOf(zeroedUniforms);
+            skippedPrograms = Set.copyOf(skippedPrograms);
+            patches = List.copyOf(patches);
+            optional = List.copyOf(optional);
         }
 
-        Family patched(SourcePatch with) {
+        Preferred optionally(SourcePatch... with) {
+            return new Preferred(options, zeroedUniforms, skippedPrograms, patches, List.of(with), without);
+        }
+
+        /** The patches each file takes, or why it can't take these: a pack lacking a value or a line. */
+        record Fit(List<SourcePatch> patches, String misfit) {}
+
+        /** How {@code pack}, under the family's {@code base} values, takes these. */
+        Fit fit(ShaderPackOptions pack, Map<String, String> base) {
+            for (Map.Entry<String, String> option : new TreeMap<>(options).entrySet()) {
+                if (!offers(pack.options(), option.getKey(), option.getValue())) {
+                    return new Fit(List.of(), "the pack doesn't offer " + option.getKey() + "=" + option.getValue());
+                }
+            }
+            // the text staging patches: the player's values with these on top
+            OptionValues staged = pack.values().copy();
+            staged.apply(base);
+            staged.apply(options);
+            Map<String, String> edited = pack.editedFiles(staged);
+            Map<String, String> texts = new HashMap<>();
+            for (String path : pack.sourceFiles()) {
+                texts.put(path, edited.containsKey(path) ? edited.get(path) : pack.sourceText(path));
+            }
+            List<SourcePatch> taken = new ArrayList<>();
+            for (SourcePatch patch : patches) {
+                List<SourcePatch> resolved = patch.resolve(texts, pack.sourceFiles());
+                if (resolved.isEmpty()) {
+                    return new Fit(List.of(), patch.file().equals(SourcePatch.EVERY_FILE)
+                            ? "no file holds the line DLSS patches once"
+                            : patch.file() + " lacks the line DLSS patches");
+                }
+                taken.addAll(resolved);
+            }
+            optional.forEach(patch -> taken.addAll(patch.resolve(texts, pack.sourceFiles())));
+            return new Fit(taken, null);
+        }
+    }
+
+    /**
+     * A family: what tells it apart, the option values it takes, the uniforms it zeroes, the programs it skips, what
+     * remains of a TAA its values can't turn off, and what it prefers where the pack takes it.
+     */
+    record Family(String name, Predicate<OptionSet> matches, Map<String, String> options, Set<String> zeroedUniforms,
+                  Set<String> skippedPrograms, String remains, Preferred preferred) {
+        Family remaining(String what) {
+            return new Family(name, matches, options, zeroedUniforms, skippedPrograms, what, preferred);
+        }
+
+        Family preferring(Preferred with) {
             return new Family(name, matches, options, zeroedUniforms, skippedPrograms, remains, with);
         }
     }
 
     /**
      * A pack's overrides: its family, or the settings that turned an unknown pack's TAA off, and what they leave of
-     * its TAA; the option values DLSS holds, what those it changed held before, the custom uniforms read as zero, the
-     * programs skipped by name or folder/name, what remains of a partial TAA, an unknown pack's settings that read as
-     * TAA with their values, and the patches its files take.
+     * its TAA; the option values DLSS holds, those values as the settings screen shows them (a switch kept on reads
+     * as off), what those it changed held before, the custom uniforms read as zero, the programs skipped by name or
+     * folder/name, what remains of a partial TAA, why the family's preferred values didn't fit and what that costs,
+     * an unknown pack's settings that read as TAA with their values, and the patches its files take.
      */
-    public record Overrides(String family, TaaState state, Map<String, String> options, Map<String, String> previous,
-                            Set<String> zeroedUniforms, Set<String> skippedPrograms, String remains,
-                            Map<String, String> unknown, List<SourcePatch> patches) {
-        public static final Overrides NONE = new Overrides("", TaaState.NONE, Map.of(), Map.of(), Set.of(), Set.of(),
-                "", Map.of(), List.of());
+    public record Overrides(String family, TaaState state, Map<String, String> options, Map<String, String> shown,
+                            Map<String, String> previous, Set<String> zeroedUniforms, Set<String> skippedPrograms,
+                            String remains, String lost, Map<String, String> unknown, List<SourcePatch> patches) {
+        public static final Overrides NONE = new Overrides("", TaaState.NONE, Map.of(), Map.of(), Map.of(), Set.of(),
+                Set.of(), "", "", Map.of(), List.of());
 
         public Overrides {
             options = Map.copyOf(options);
+            shown = Map.copyOf(shown);
             previous = Map.copyOf(previous);
             zeroedUniforms = Set.copyOf(zeroedUniforms);
             skippedPrograms = Set.copyOf(skippedPrograms);
@@ -116,7 +196,7 @@ public final class DlssPackOverrides {
             new TreeMap<>(options).forEach((name, value) -> parts.add(name + "=" + value));
             zeroedUniforms.stream().sorted().forEach(name -> parts.add("uniform " + name + "=0"));
             skippedPrograms.stream().sorted().forEach(name -> parts.add("!" + name));
-            patches.forEach(patch -> parts.add("patch " + patch.file()));
+            patches.stream().map(SourcePatch::file).distinct().sorted().forEach(file -> parts.add("patch " + file));
             new TreeMap<>(unknown).forEach((name, value) -> parts.add(name + "=" + value));
             return String.join(", ", parts);
         }
@@ -132,15 +212,44 @@ public final class DlssPackOverrides {
         }
     }
 
-    // first match wins, so a family that shares names with a later one comes first; read from each pack's source
+    private static final String STILL_NOISE = "its noise holds still";
+    private static final String ZEROED_EIGHT = "vec2(0.0), vec2(0.0), vec2(0.0), vec2(0.0), vec2(0.0), vec2(0.0), "
+            + "vec2(0.0), vec2(0.0)";
+    private static final String BLISS_FIRST_OFFSET = "\n    vec2( 1.0, -3.0)/8.0,";
+    /** Chocapic13's jitter table, which Sildurs copies into each file and Bliss into a few. */
+    private static final SourcePatch CHOCAPIC_JITTER_TABLES = patch(SourcePatch.EVERY_FILE,
+            "const vec2[8] offsets = vec2[8](vec2(1./8.,-3./8.),", "const vec2[8] offsets = vec2[8](" + ZEROED_EIGHT
+                    + "); const vec2[8] packJitterOffsets = vec2[8](vec2(1./8.,-3./8.),");
+
+    // first match wins, so a family that shares names with a later one comes first; read from each pack's source.
+    // Where a switch also moves the pack's noise each frame for its TAA to average, DLSS, which averages it as well,
+    // prefers the switch on with its jitter and history blend cut; a cut call leaves an empty statement
     static final List<Family> FAMILIES = List.of(
-            family("Complementary", choice("TAA_DEFINE", "-1", "0", "1"), "TAA_DEFINE=0"),
-            // Rethinking Voxels, Spooklementary and Fantasy Reimagined, where TAA_MODE 0 is off
+            // its define also picks its finer shadow filter, and doubles its sharpening, held at its off strength
+            family("Complementary", choice("TAA_DEFINE", "-1", "0", "1"), "TAA_DEFINE=0")
+                    .preferring(preferred(STILL_NOISE + " and its shadows take the Low filter",
+                            List.of("TAA_DEFINE=1", "TAA_JITTER=0"),
+                            patch("/program/composite6.glsl", "DoTAA(color, temp, z1);", ";"))
+                            .optionally(patch("/program/final.glsl", "float sharpenMult = IMAGE_SHARPENING;",
+                                    "float sharpenMult = IMAGE_SHARPENING * 0.5;"))),
+            // Rethinking Voxels, Spooklementary and Fantasy Reimagined, where TAA_MODE 0 is off; at 2 its FXAA runs as
+            // with it off
             family("Complementary r4", declares("TAA_MOVEMENT_IMPROVEMENT_FILTER").and(choice("TAA_MODE", "0", "1",
-                    "2")), "TAA_MODE=0"),
-            // BSL's TAA_MODE picks a mode
+                    "2")), "TAA_MODE=0")
+                    .preferring(preferred(STILL_NOISE, List.of("TAA_MODE=2"),
+                            patch("/lib/antialiasing/jitter.glsl", "return coord + offset;", "return coord;"),
+                            patch("/program/composite6.glsl", "DoTAA(color, temp, z1);", ";"))
+                            .optionally(patch("/program/final.glsl", "float sharpenMult = IMAGE_SHARPENING;",
+                                    "float sharpenMult = IMAGE_SHARPENING * 0.5;"))),
+            // BSL's TAA_MODE picks a mode; its auto sharpening, which needs TAA, stays off
             family("BSL", declares("TAA_SELECTIVE").and(choice("TAA_MODE", "0", "1")).and(toggle("TAA")),
-                    "TAA=false"),
+                    "TAA=false")
+                    .preferring(preferred(STILL_NOISE, List.of("TAA=true", "TAA_MODE=0"),
+                            patch("/lib/util/jitter.glsl", "return coord + offset;", "return coord;"),
+                            patch("/program/composite7.glsl", "prev = TemporalAA(color, prev.r);", ";"))
+                            .optionally(patch("/lib/settings.glsl",
+                                    "#if SHARPEN > 0 || (SHARPEN == -1 && defined FXAA && defined TAA)",
+                                    "#if SHARPEN > 0"))),
             family("Alpha Piscium", declares("SETTING_TAA", "SETTING_TAA_JITTER"), "SETTING_TAA=false",
                     "SETTING_TAA_JITTER=false"),
             family("Noble", declares("RENDER_SCALE_OPTION").and(choice("TAA", "0", "1")), "TAA=0",
@@ -152,30 +261,83 @@ public final class DlssPackOverrides {
             family("Kappa", declares("taaEnabled", "ResolutionScale", "TAAU_FXAA_PostPass"), "ResolutionScale=1.0",
                     "TAAU_FXAA_PostPass=false", "taaBlendWeight=1.00", "taaAntiFlicker=0.0", "uniform taaOffset")
                     .remaining("its temporal upscaler always runs and still blends some history into fine detail")
-                    .patched(new SourcePatch("/program/post/temporal.fsh",
+                    .preferring(preferred(null, List.of(), patch("/program/post/temporal.fsh",
                             "vec4 SceneColor = TextureLanczosTonemapped(colortex0, AdjustedUV, Exposure);",
                             "vec4 SceneColor = vec4(InverseReinhard(saturate(texelFetch(colortex0,"
-                                    + " ivec2(uv * viewSize), 0).rgb)) / Exposure, 1.0); return SceneColor.rgb;")),
-            family("Vanilla Plus", toggle("taaEnabled"), "taaEnabled=false"),
+                                    + " ivec2(uv * viewSize), 0).rgb)) / Exposure, 1.0); return SceneColor.rgb;"))),
+            family("Vanilla Plus", toggle("taaEnabled"), "taaEnabled=false")
+                    .preferring(preferred(STILL_NOISE, List.of("taaEnabled=true", "uniform taaOffset"),
+                            patch("/program/post/temporal.fsh", "sceneColor  = applyTAA(depth, sceneColor);", ";"))),
             family("Photon", declares("TAAU", "TAAU_RENDER_SCALE").and(toggle("TAA")), "TAA=false", "TAAU=false"),
-            family("Bliss", declares("TAA_UPSCALING").and(toggle("TAA")), "TAA=false", "TAA_UPSCALING=false"),
-            // MakeUp and E-LITE: 1 still blends history
-            family("MakeUp", choice("AA_TYPE", "0", "1", "2", "3").and(declares("SELECTIVE_TAA")
-                    .or(declares("SELECTIVE_TAA_V2"))), "AA_TYPE=0"),
-            family("AstraLex", choice("AA", "0", "1", "2", "3", "4", "5").and(declares("TAA_VERSION_1")), "AA=0"),
-            family("Lux", choice("AA", "0", "1", "2"), "AA=0"),
-            family("Super Duper Vanilla", choice("ANTI_ALIASING", "0", "1", "2", "3"), "ANTI_ALIASING=0"),
+            // its local tables jitter the End's weather and a resource pack's sky, and undo the jitter in its solids
+            family("Bliss", declares("TAA_UPSCALING").and(toggle("TAA")), "TAA=false", "TAA_UPSCALING=false")
+                    .preferring(preferred(STILL_NOISE, List.of("TAA=true"),
+                            // a commented-out table shares its first line
+                            patch("/lib/TAA_jitter.glsl", "const vec2[8] offsets = vec2[8](" + BLISS_FIRST_OFFSET,
+                                    "const vec2[8] offsets = vec2[8](" + ZEROED_EIGHT
+                                            + "); const vec2[8] packJitterOffsets = vec2[8](" + BLISS_FIRST_OFFSET),
+                            patch("/dimensions/composite5.fsh", "vec3 finalResult = invTonemap(mix(tonemap("
+                                    + "clampedframeHistory), tonemap(currentFrame), blendingFactor));",
+                                    "vec3 finalResult = currentFrame;"))
+                            .optionally(CHOCAPIC_JITTER_TABLES)),
+            // 1 still blends history; it jitters only the sky, through taaOffset, and its selective TAA runs FXAA
+            // on entities
+            family("MakeUp", choice("AA_TYPE", "0", "1", "2", "3").and(declares("SELECTIVE_TAA_V2")), "AA_TYPE=0")
+                    .preferring(preferred(STILL_NOISE, List.of("AA_TYPE=1", "SELECTIVE_TAA_V2=false",
+                                    "uniform taaOffset"),
+                            patch("/common/composite2_fragment.glsl",
+                                    "blockColor = fastTaaDepth(blockColor, texcoordPast);", ";"),
+                            patch("/common/composite2_fragment.glsl",
+                                    "blockColor.rgb = fastTaa(blockColor.rgb, texcoordPast);", ";"))),
+            family("E-LITE", choice("AA_TYPE", "0", "1", "2", "3").and(declares("SELECTIVE_TAA")), "AA_TYPE=0")
+                    .preferring(preferred(STILL_NOISE, List.of("AA_TYPE=1", "SELECTIVE_TAA=false"),
+                            patch("/common/composite2_fragment.glsl",
+                                    "block_color = fast_taa_depth(block_color, texcoord_past);", ";"),
+                            patch("/common/composite2_fragment.glsl",
+                                    "block_color.rgb = fast_taa(block_color.rgb, texcoord_past);", ";"))),
+            // 2 is its TAA without FXAA
+            family("AstraLex", choice("AA", "0", "1", "2", "3", "4", "5").and(declares("TAA_VERSION_1")), "AA=0")
+                    .preferring(preferred(STILL_NOISE, List.of("AA=2"),
+                            patch("/lib/util/jitter.glsl", "return coord + offset;", "return coord;"),
+                            patch("/program/composite13.glsl", "TAA(color, temp);", ";"))),
+            family("Lux", choice("AA", "0", "1", "2"), "AA=0")
+                    .preferring(preferred(STILL_NOISE, List.of("AA=2"),
+                            patch("/lib/vertex/jitter.glsl", "return coord + offset;", "return coord;"),
+                            patch("/lib/antialiasing/taa.glsl",
+                                    "color = YCgCoToRGB * mix(retColor, tempColor, blendFactor);", ";"))),
+            // 3 is its unjittered TAA, with an FXAA pass 2 leaves off
+            family("Super Duper Vanilla", choice("ANTI_ALIASING", "0", "1", "2", "3"), "ANTI_ALIASING=0")
+                    .preferring(preferred(STILL_NOISE, List.of("ANTI_ALIASING=3", "SHARPEN_FILTER=false",
+                                    "!world-4/composite5", "!world-3/composite5", "!world-2/composite5",
+                                    "!world-1/composite5", "!world0/composite5", "!world1/composite5",
+                                    "!world999/composite5"),
+                            patch("/main/composite4.glsl", "sceneColOut = textureTAA(ivec2(gl_FragCoord.xy));",
+                                    "sceneColOut = texelFetch(colortex0, ivec2(gl_FragCoord.xy), 0).rgb;"))),
             // TAA_ENABLED alone leaves an unjittered temporal filter
             family("I Like Vanilla", choice("TEMPORAL_FILTER_ENABLED", "0", "1", "2").and(choice("TAA_ENABLED", "0",
-                    "1")), "TEMPORAL_FILTER_ENABLED=0", "TAA_ENABLED=0"),
+                    "1")), "TEMPORAL_FILTER_ENABLED=0", "TAA_ENABLED=0")
+                    .preferring(preferred(STILL_NOISE, List.of("TEMPORAL_FILTER_ENABLED=1"),
+                            patch("/program/composite5.glsl", "if (doTF) doTemporalFilter(color, depth, prevCoord);",
+                                    ";"))),
+            // 1 is its unjittered TAA
             family("Mellow", choice("TAA_MODE", "0", "1", "2", "3", "4").and(declares("TAA_OFFCENTER_REJECTION")),
-                    "TAA_MODE=0"),
+                    "TAA_MODE=0")
+                    .preferring(preferred(STILL_NOISE, List.of("TAA_MODE=1"),
+                            patch("/program/composite8.fsh",
+                                    "TaaData.rgb = TAA(Color.rgb, vec3(texcoord, Depth), PrevCoord, IsDH);",
+                                    "TaaData.rgb = Color.rgb;"))),
             family("Pixel Perfect", choice("TAA_MODE", "0", "1", "2").and(declares("TAA_HYBRID_TONEMAP")),
                     "TAA_MODE=0"),
             // AA_MODE 0 still runs the temporal pass
             family("Reverie", choice("AA_MODE", "0", "1", "2").and(toggle("DEBUG_DISABLE_TEMPORAL")), "AA_MODE=0",
                     "DEBUG_DISABLE_TEMPORAL=true"),
-            family("Shrimple", toggle("EFFECT_TAA_ENABLED"), "EFFECT_TAA_ENABLED=false"),
+            family("Shrimple", toggle("EFFECT_TAA_ENABLED"), "EFFECT_TAA_ENABLED=false")
+                    .preferring(preferred(STILL_NOISE, List.of("EFFECT_TAA_ENABLED=true"),
+                            patch("/lib/effects/taa_jitter.glsl",
+                                    "return (taa_offsets[frameOffset % EFFECT_TAA_MAX_FRAMES] - 0.5) * pixelSize;",
+                                    "return vec2(0.0);"),
+                            patch("/program/composite_taa.fsh", "vec4 colorFinal = ApplyTAA(texcoord);",
+                                    "vec4 colorFinal = vec4(textureLod(BUFFER_FINAL, texcoord, 0).rgb, 1.0);"))),
             family("Escheridia", choice("TEMPORAL_REPROJECTION", "0", "1"), "TEMPORAL_REPROJECTION=0"),
             // Spring's TAA always blends; a whole blend factor, past its list, keeps the current frame alone
             family("Spring", declares("TAA_JITTER_AMOUNT", "TAA_CUSTOM_BLEND_FACTOR", "TAA_BLEND_FACTOR"),
@@ -184,7 +346,32 @@ public final class DlssPackOverrides {
             family("Glimmer", declares("TEMPORAL_FILTER", "TAA_GLSL"), "!composite79", "!world0/composite79",
                     "!world1/composite79", "!world-1/composite79"),
             family("Visual Vibrance", declares("TEMPORAL_FILTER", "SSR_JITTER"), "TEMPORAL_FILTER=false"),
-            // Bloop, DrDestens, Insanity, Sildurs, Solas, Auroras and packs like them
+            family("Solas", choice("SOLAS_BY_SEPTONIOUS", "1").and(toggle("TAA")), "TAA=false")
+                    .preferring(preferred(STILL_NOISE, List.of("TAA=true"),
+                            patch("/lib/antialiasing/jitter.glsl", "return coord + offset;", "return coord;"),
+                            patch("/programs/composite15.glsl",
+                                    "previousColor = TemporalAA(color, previousColor.r, z1);", ";"))),
+            // its sharpening, which needs TAA, stays off
+            family("Insanity", declares("SPIDER_STRENGTH", "ENDERMEN_STRENGTH").and(toggle("TAA")), "TAA=false")
+                    .preferring(preferred(STILL_NOISE, List.of("TAA=true"),
+                            patch("/lib/util/jitter.glsl", "return coord + offset;", "return coord;"),
+                            patch("/lib/antialiasing/taa.glsl", "color = mix(color, tempColor, blendFactor);", ";"))
+                            .optionally(patch("/program/final.glsl", "SharpenFilter(color, newTexCoord);", ";"))),
+            // its jitter is all taaOffset; at none, its Lanczos resample of the frame is the pixel itself; its
+            // sharpening, which needs TAA, stays off
+            family("DrDestens", declares("TAA_BLEND", "TAA_SHARPENING_AMOUNT").and(toggle("TAA")), "TAA=false")
+                    .preferring(preferred(STILL_NOISE, List.of("TAA=true", "uniform taaOffset"),
+                            patch("/composite4.fsh",
+                                    "vec3 color    = max(mix(sourceColor, historyColor, historyWeight), 0.0);",
+                                    "vec3 color    = max(sourceColor, 0.0);"))
+                            .optionally(patch("/final.fsh",
+                                    "vec3  color = sharpen(getSharpenData(coord), getAlbedo(coord), sharpen_amount);",
+                                    "vec3  color = getAlbedo(coord);"))),
+            // each program carries its own jitter table; the TAA pass also sharpens
+            family("Sildurs", declares("TAA_sharpness").and(toggle("TAA")), "TAA=false")
+                    .preferring(preferred(STILL_NOISE, List.of("TAA=true"), CHOCAPIC_JITTER_TABLES,
+                            patch(SourcePatch.EVERY_FILE, "buffer7.rgb = funTAA(sky);", ";"))),
+            // Bloop, Auroras and packs like them
             family("TAA switch", toggle("TAA"), "TAA=false"));
 
     private DlssPackOverrides() {}
@@ -203,24 +390,41 @@ public final class DlssPackOverrides {
      * settings on its screens that read as TAA.
      */
     static Overrides forPack(ShaderPackOptions pack) {
-        OptionSet options = pack.options();
         for (Family family : FAMILIES) {
-            if (!family.matches().test(options)) continue;
-            Map<String, String> declared = new LinkedHashMap<>();
-            family.options().forEach((name, value) -> {
-                if (options.isToggle(name) || options.isChoice(name)) declared.put(name, value);
-            });
-            SourcePatch patch = family.patch();
-            boolean patched = patch != null && patch.applyTo(pack.sourceText(patch.file())) != null;
-            boolean off = family.remains() == null || patched;
-            return new Overrides(family.name(), off ? TaaState.OFF : TaaState.PARTIAL, declared, Map.of(),
-                    family.zeroedUniforms(), family.skippedPrograms(), off ? "" : family.remains(), Map.of(),
-                    patched ? List.of(patch) : List.of());
+            if (family.matches().test(pack.options())) return forFamily(family, pack);
         }
         Map<String, String> unknown = new TreeMap<>();
         temporalOptions(pack).forEach(name -> unknown.put(name, pack.values().effectiveText(name)));
-        return unknown.isEmpty() ? Overrides.NONE : new Overrides("", TaaState.UNKNOWN, Map.of(), Map.of(), Set.of(),
-                Set.of(), "", unknown, List.of());
+        return unknown.isEmpty() ? Overrides.NONE : new Overrides("", TaaState.UNKNOWN, Map.of(), Map.of(), Map.of(),
+                Set.of(), Set.of(), "", "", unknown, List.of());
+    }
+
+    /** {@code family}'s overrides for the names {@code pack} declares, with what it prefers where they fit. */
+    private static Overrides forFamily(Family family, ShaderPackOptions pack) {
+        Map<String, String> declared = new LinkedHashMap<>();
+        family.options().forEach((name, value) -> {
+            if (pack.options().isToggle(name) || pack.options().isChoice(name)) declared.put(name, value);
+        });
+        Preferred preferred = family.preferred();
+        Preferred.Fit fit = preferred == null ? null : preferred.fit(pack, declared);
+        boolean taken = fit != null && fit.misfit() == null;
+        Map<String, String> held = new LinkedHashMap<>(declared);
+        Set<String> zeroed = new TreeSet<>(family.zeroedUniforms());
+        Set<String> skipped = new TreeSet<>(family.skippedPrograms());
+        // the screen shows the family's own value of a switch the preferred values keep on
+        Map<String, String> shown = new LinkedHashMap<>();
+        if (taken) {
+            held.putAll(preferred.options());
+            shown.putAll(preferred.options());
+            zeroed.addAll(preferred.zeroedUniforms());
+            skipped.addAll(preferred.skippedPrograms());
+        }
+        shown.putAll(declared);
+        boolean off = family.remains() == null || taken;
+        String lost = fit == null || taken ? "" : fit.misfit() + ", so "
+                + (preferred.without() == null ? family.remains() : preferred.without());
+        return new Overrides(family.name(), off ? TaaState.OFF : TaaState.PARTIAL, held, shown, Map.of(), zeroed,
+                skipped, off ? "" : family.remains(), lost, Map.of(), taken ? fit.patches() : List.of());
     }
 
     /**
@@ -263,8 +467,10 @@ public final class DlssPackOverrides {
             state = TaaState.OFF;
             family = String.join(", ", turnedOff);
         }
-        return new Overrides(family, state, set, previous, overrides.zeroedUniforms(), overrides.skippedPrograms(),
-                remains, unknown, overrides.patches());
+        Map<String, String> shown = new TreeMap<>(overrides.shown());
+        shown.keySet().retainAll(set.keySet());
+        return new Overrides(family, state, set, shown, previous, overrides.zeroedUniforms(),
+                overrides.skippedPrograms(), remains, overrides.lost(), unknown, overrides.patches());
     }
 
     /** A toggle the player turned off, whose name doesn't say off means on: ENABLE_TAA, not NO_TAA. */
@@ -335,19 +541,43 @@ public final class DlssPackOverrides {
      * zero and {@code !PROGRAM} skips a program.
      */
     private static Family family(String name, Predicate<OptionSet> matches, String... settings) {
-        Map<String, String> options = new LinkedHashMap<>();
-        Set<String> zeroed = new TreeSet<>();
-        Set<String> skipped = new TreeSet<>();
-        for (String setting : settings) {
-            if (setting.startsWith("uniform ")) {
-                zeroed.add(setting.substring("uniform ".length()));
-            } else if (setting.startsWith("!")) {
-                skipped.add(setting.substring(1));
-            } else {
-                options.put(setting.substring(0, setting.indexOf('=')), setting.substring(setting.indexOf('=') + 1));
+        Settings parsed = Settings.of(List.of(settings));
+        return new Family(name, matches, parsed.options(), parsed.zeroed(), parsed.skipped(), null, null);
+    }
+
+    /** What a family prefers, from settings as {@link #family} reads them, with the patches that go with them. */
+    private static Preferred preferred(String without, List<String> settings, SourcePatch... patches) {
+        Settings parsed = Settings.of(settings);
+        return new Preferred(parsed.options(), parsed.zeroed(), parsed.skipped(), List.of(patches), List.of(),
+                without);
+    }
+
+    private record Settings(Map<String, String> options, Set<String> zeroed, Set<String> skipped) {
+        static Settings of(List<String> settings) {
+            Settings parsed = new Settings(new LinkedHashMap<>(), new TreeSet<>(), new TreeSet<>());
+            for (String setting : settings) {
+                if (setting.startsWith("uniform ")) {
+                    parsed.zeroed().add(setting.substring("uniform ".length()));
+                } else if (setting.startsWith("!")) {
+                    parsed.skipped().add(setting.substring(1));
+                } else {
+                    parsed.options().put(setting.substring(0, setting.indexOf('=')),
+                            setting.substring(setting.indexOf('=') + 1));
+                }
             }
+            return parsed;
         }
-        return new Family(name, matches, options, zeroed, skipped, null, null);
+    }
+
+    private static SourcePatch patch(String file, String anchor, String replacement) {
+        return new SourcePatch(file, anchor, replacement);
+    }
+
+    /** Whether the pack declares {@code name} and, for a choice, lists {@code value}. */
+    private static boolean offers(OptionSet options, String name, String value) {
+        if (options.isToggle(name)) return value.equals("true") || value.equals("false");
+        OptionSet.Declared<ShaderOption.Choice> declared = options.choices().get(name);
+        return declared != null && declared.option().values().contains(value);
     }
 
     private static Predicate<OptionSet> declares(String... names) {

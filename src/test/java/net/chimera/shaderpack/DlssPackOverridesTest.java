@@ -286,6 +286,8 @@ final class DlssPackOverridesTest {
             DlssPackOverrides.Overrides dlss = loaded.options().dlss();
             assertEquals("pack TAA off (Kappa)", dlss.status());
             assertTrue(dlss.describe().endsWith("patch /program/post/temporal.fsh"), dlss.describe());
+            assertTrue(loaded.deviations().contains("DLSS_SOURCE_PATCHED:/program/post/temporal.fsh"),
+                    "the conformance report names the file: " + loaded.deviations());
             String staged = Files.readString(loaded.shadersDir().resolve("program/post/temporal.fsh"));
             assertTrue(staged.contains("    vec4 SceneColor = vec4(InverseReinhard(saturate(texelFetch(colortex0, "
                     + "ivec2(uv * viewSize), 0).rgb)) / Exposure, 1.0); return SceneColor.rgb;\n"), staged);

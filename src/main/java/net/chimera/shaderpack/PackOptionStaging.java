@@ -113,6 +113,8 @@ final class PackOptionStaging {
             dlss = DlssPackOverrides.apply(DlssPackOverrides.forPack(pack), applied, overridden);
             dlss.previous().keySet().forEach(name -> deviations.add("DLSS_OPTION_OVERRIDE:" + name));
             dlss.skippedPrograms().forEach(name -> deviations.add("DLSS_PROGRAM_SKIPPED:" + name));
+            dlss.patches().stream().map(DlssPackOverrides.SourcePatch::file).distinct()
+                    .forEach(file -> deviations.add("DLSS_SOURCE_PATCHED:" + file));
             // the player turns an unknown pack's TAA off
             if (dlss.state() == DlssPackOverrides.TaaState.UNKNOWN) {
                 LOGGER.warn("[chimera] DLSS: {}; turn off {} in its settings", dlss.status(), dlss.describe());

@@ -21,6 +21,8 @@ import org.lwjgl.vulkan.VkClearColorValue;
 import org.lwjgl.vulkan.VkCommandBuffer;
 import org.lwjgl.vulkan.VkImageSubresourceRange;
 
+import java.util.HashMap;
+import java.util.Map;
 import static org.lwjgl.vulkan.VK10.*;
 
 /**
@@ -43,9 +45,7 @@ final class PackFinalUpscale {
     /** Whether the camera motion pass was built, or failed to, this session. */
     private boolean cameraMotionBuilt;
     private VulkanImage sharpened;
-    private DlssSharpen sharpen;
-    /** Whether the sharpening pass was built, or failed to build or record, this session. */
-    private boolean sharpenTried;
+    private final Map<String, DlssSharpen> sharpens = new HashMap<>();
     private final DlssHistory history = new DlssHistory();
     private final DlssJitterGate jitterGate = new DlssJitterGate();
     /** World frames begun this session. */
@@ -128,8 +128,8 @@ final class PackFinalUpscale {
 
     static boolean floatFormat(int format) {
         return switch (format) {
-            case VK_FORMAT_R16G16B16A16_SFLOAT, VK_FORMAT_R32G32B32A32_SFLOAT, VK_FORMAT_B10G11R11_UFLOAT_PACK32,
-                 VK_FORMAT_R16G16B16_SFLOAT, VK_FORMAT_R32G32B32_SFLOAT, VK_FORMAT_E5B9G9R9_UFLOAT_PACK32 -> true;
+            case VK_FORMAT_R16G16B16A16_SFLOAT, VK_FORMAT_R32G32B32A32_SFLOAT, VK_FORMAT_B10G11R11_UFLOAT_PACK32 ->
+                    true;
             default -> false;
         };
     }
@@ -173,11 +173,12 @@ final class PackFinalUpscale {
     private VulkanImage sharpened(MemoryStack stack, VkCommandBuffer command, VulkanImage upscaled) {
         float strength = DlssSharpen.strength(Dlss.sharpness());
         if (strength <= 0.0F) return upscaled;
-        if (!this.sharpenTried) {
-            this.sharpenTried = true;
-            this.sharpen = DlssSharpen.create();
-        }
-        if (this.sharpen == null) return upscaled;
+        String qualifier = DlssSharpen.qualifier(upscaled.format);
+        if (qualifier == null) return upscaled;
+        // one kernel per format it stores in; a null one didn't build
+        if (!this.sharpens.containsKey(qualifier)) this.sharpens.put(qualifier, DlssSharpen.create(qualifier));
+        DlssSharpen sharpen = this.sharpens.get(qualifier);
+        if (sharpen == null) return upscaled;
         try {
             if (this.sharpened == null || this.sharpened.width != upscaled.width
                     || this.sharpened.height != upscaled.height || this.sharpened.format != upscaled.format) {
@@ -189,12 +190,12 @@ final class PackFinalUpscale {
                 if (this.sharpened != null) this.sharpened.free();
                 this.sharpened = made;
             }
-            this.sharpen.record(stack, command, upscaled, this.sharpened, strength);
+            sharpen.record(stack, command, upscaled, this.sharpened, strength);
             return this.sharpened;
         } catch (RuntimeException failure) {
             ChimeraMod.LOGGER.warn("[chimera] DLSS sharpening off until restart: {}", failure.toString());
-            HandleRetirement.retire(this.sharpen::close);
-            this.sharpen = null;
+            HandleRetirement.retire(sharpen::close);
+            this.sharpens.put(qualifier, null);
             return upscaled;
         }
     }
@@ -314,8 +315,9 @@ final class PackFinalUpscale {
         if (this.cameraMotion != null) this.cameraMotion.close();
         this.cameraMotion = null;
         this.cameraMotionBuilt = false;
-        if (this.sharpen != null) this.sharpen.close();
-        this.sharpen = null;
-        this.sharpenTried = false;
+        this.sharpens.values().forEach(sharpen -> {
+            if (sharpen != null) sharpen.close();
+        });
+        this.sharpens.clear();
     }
 }

@@ -1,0 +1,57 @@
+// SPDX-License-Identifier: LGPL-3.0-only
+
+package net.chimera.gui;
+
+import net.chimera.config.ChimeraConfig;
+import net.chimera.config.ObjectMotion;
+import net.chimera.config.Upscaling;
+import net.chimera.dlss.DlssSettings;
+import net.minecraft.network.chat.Component;
+import net.vulkanmod.config.gui.OptionBlock;
+import net.vulkanmod.config.option.CyclingOption;
+import net.vulkanmod.config.option.Option;
+import net.vulkanmod.config.option.OptionPage;
+import net.vulkanmod.config.option.PerformanceImpact;
+import net.vulkanmod.config.option.RangeOption;
+import net.vulkanmod.config.option.SwitchOption;
+
+import java.util.Locale;
+import java.util.function.Supplier;
+
+/** Chimera's Advanced page: DLSS settings few players need, open while DLSS is the upscaling method. */
+final class AdvancedPage {
+    private AdvancedPage() {}
+
+    /** Built on each open and rebuild. */
+    static OptionPage page() {
+        ChimeraConfig config = ChimeraConfig.get();
+        Supplier<Boolean> dlss = () -> PerformancePage.blocked() == null
+                && PerformancePage.shown(config.upscaling()) == Upscaling.DLSS;
+        CyclingOption<ObjectMotion> motion = new CyclingOption<>(
+                Component.translatable("options.chimera.dlss.objectMotion"), ObjectMotion.values(),
+                config::setDlssObjectMotion, () -> config.dlss().objectMotion());
+        motion.setTranslator(next -> Component.translatable("options.chimera.dlss.objectMotion."
+                + PerformancePage.key(next)));
+        motion.setTooltip(next -> Component.translatable("options.chimera.dlss.objectMotion."
+                + PerformancePage.key(next) + ".tooltip"));
+        motion.setImpact(PerformanceImpact.LOW);
+        RangeOption mipBias = new RangeOption(Component.translatable("options.chimera.dlss.mipBias"),
+                -DlssSettings.MIP_BIAS_RANGE, DlssSettings.MIP_BIAS_RANGE, 1, AdvancedPage::mipBiasText,
+                config::setDlssMipBias, () -> config.dlss().mipBias());
+        mipBias.setTooltip(Component.translatable("options.chimera.dlss.mipBias.tooltip"));
+        SwitchOption packTaa = new SwitchOption(Component.translatable("options.chimera.dlss.packTaa"),
+                config::setDlssPackTaa, () -> config.dlss().packTaa());
+        packTaa.setTooltip(Component.translatable("options.chimera.dlss.packTaa.tooltip"));
+        Option<?>[] options = {motion, mipBias, packTaa};
+        for (Option<?> option : options) option.setActivationFn(dlss);
+        String title = Component.translatable("options.chimera.upscaling.dlss").getString();
+        String name = Component.translatable("options.chimera.page.advanced").getString();
+        return new OptionPage(name, new OptionBlock[]{new OptionBlock(title, options)});
+    }
+
+    /** The offset in levels from quarter levels; none reads Default. */
+    static Component mipBiasText(int quarters) {
+        if (quarters == 0) return Component.translatable("options.chimera.dlss.mipBias.default");
+        return Component.literal(String.format(Locale.ROOT, "%+.2f", quarters / 4.0F));
+    }
+}

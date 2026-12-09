@@ -95,12 +95,12 @@ final class PerformancePage {
     }
 
     /** The method picked on this screen before Apply, else the saved one. */
-    private static Upscaling shown(Upscaling saved) {
+    static Upscaling shown(Upscaling saved) {
         return picked != null && pickedOn == Minecraft.getInstance().screen ? picked : saved;
     }
 
     /** Why no upscaling method can run, or null when DLSS can. */
-    private static Component blocked() {
+    static Component blocked() {
         if (Dlss.failed()) return Component.translatable("options.chimera.dlss.failed");
         String reason = Dlss.unavailable();
         return reason == null ? null : Component.literal(reason);

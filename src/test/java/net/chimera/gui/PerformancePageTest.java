@@ -4,6 +4,7 @@ package net.chimera.gui;
 
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import net.chimera.config.ObjectMotion;
 import net.chimera.config.Upscaling;
 import net.chimera.dlss.DlssMode;
 import net.chimera.dlss.Ngx;
@@ -30,6 +31,13 @@ final class PerformancePageTest {
                 List.of(Ngx.Preset.values()));
     }
 
+    /** The Advanced page shows the mip bias offset in levels. */
+    @Test
+    void theMipBiasOffsetReadsInLevels() {
+        assertEquals("-1.00", AdvancedPage.mipBiasText(-4).getString());
+        assertEquals("+0.25", AdvancedPage.mipBiasText(1).getString());
+    }
+
     @Test
     void everyChoiceExplainsItself() throws IOException {
         JsonObject names = english();
@@ -44,6 +52,16 @@ final class PerformancePageTest {
         for (Ngx.Preset model : Ngx.Preset.values()) {
             String key = "options.chimera.dlss.model." + lower(model);
             assertTrue(names.has(key) && names.has(key + ".tooltip"), key);
+        }
+        for (ObjectMotion motion : ObjectMotion.values()) {
+            String key = "options.chimera.dlss.objectMotion." + lower(motion);
+            assertTrue(names.has(key) && names.has(key + ".tooltip"), key);
+        }
+        for (String key : List.of("options.chimera.page.advanced", "options.chimera.dlss.objectMotion",
+                "options.chimera.dlss.mipBias", "options.chimera.dlss.mipBias.default",
+                "options.chimera.dlss.mipBias.tooltip", "options.chimera.dlss.packTaa",
+                "options.chimera.dlss.packTaa.tooltip")) {
+            assertTrue(names.has(key), key);
         }
         for (DlssPackOverrides.TaaState state : DlssPackOverrides.TaaState.values()) {
             String key = "options.chimera.dlss.pack." + lower(state);

@@ -5,6 +5,7 @@ package net.chimera.gui;
 import net.chimera.config.ChimeraConfig;
 import net.chimera.config.Upscaling;
 import net.chimera.dlss.Dlss;
+import net.chimera.dlss.DlssDownload;
 import net.chimera.dlss.DlssGpu;
 import net.chimera.dlss.DlssMode;
 import net.chimera.dlss.Ngx;
@@ -25,7 +26,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 
-/** Chimera's Performance page: the upscaling method and, while picked, its settings. */
+/** Chimera's Performance page: the upscaling method, NVIDIA's library while it's missing, and DLSS's settings. */
 final class PerformancePage {
     /** The method picked on {@code pickedOn} before Apply. */
     private static Upscaling picked;
@@ -46,7 +47,9 @@ final class PerformancePage {
         method.setOnChange(() -> pick(method.getNewValue()));
 
         List<OptionBlock> blocks = new ArrayList<>();
-        blocks.add(new OptionBlock("", new Option<?>[]{method}));
+        Option<?>[] first = DlssDownload.offered() ? new Option<?>[]{method, new DlssLibraryOption()}
+                : new Option<?>[]{method};
+        blocks.add(new OptionBlock("", first));
         Upscaling shown = blocked == null ? shown(config.upscaling()) : Upscaling.OFF;
         if (shown == Upscaling.DLSS) blocks.add(dlssBlock(config, method));
         String name = Component.translatable("options.chimera.page.performance").getString();

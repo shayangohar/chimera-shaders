@@ -1,0 +1,157 @@
+// SPDX-License-Identifier: LGPL-3.0-only
+
+package net.chimera.dlss;
+
+import org.lwjgl.system.Platform;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.time.Duration;
+import java.util.HexFormat;
+import java.util.concurrent.Executor;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.LongConsumer;
+
+/**
+ * NVIDIA's DLSS library, downloaded on the player's click from NVIDIA's own GitHub release and kept only at the
+ * pinned size and SHA-256. Windows only: DLSS on Linux is untested.
+ */
+public final class DlssDownload {
+    private static final Logger LOGGER = LoggerFactory.getLogger("chimera");
+    static final String VERSION = "310.9.16";
+    static final URI LIBRARY = URI.create("https://raw.githubusercontent.com/NVIDIA/DLSS/v" + VERSION
+            + "/lib/Windows_x86_64/rel/nvngx_dlss.dll");
+    public static final URI LICENCE = URI.create("https://github.com/NVIDIA/DLSS/blob/v" + VERSION + "/LICENSE.txt");
+    static final long SIZE = 58_956_912L;
+    static final String SHA_256 = "d00b5b0ab29c3ca101b70c3a5ecb3a01b7ef33766a3383a28a18623083e6123e";
+    static final String FILE = "nvngx_dlss.dll";
+    /** The download in progress; named so it never counts as the library. */
+    static final String PART = "nvngx_dlss.download";
+
+    public enum State { READY, RUNNING, DONE, FAILED }
+
+    private static final AtomicLong RECEIVED = new AtomicLong();
+    private static volatile State state = State.READY;
+    private static volatile String failure;
+
+    private DlssDownload() {}
+
+    /** Whether the player can download the library now. */
+    public static boolean offered() {
+        return Platform.get() == Platform.WINDOWS && Dlss.needsLibrary();
+    }
+
+    public static State state() {
+        return state;
+    }
+
+    /** How much has arrived, from 0 to 100. */
+    public static int percent() {
+        return (int) (RECEIVED.get() * 100 / SIZE);
+    }
+
+    /** Why the last download failed, or null. */
+    public static String failure() {
+        return failure;
+    }
+
+    /**
+     * Downloads the library into chimera/dlss unless a download runs or finished; once it's in place, DLSS takes
+     * it and {@code done} runs, both on {@code main}.
+     */
+    public static synchronized void start(Executor main, Runnable done) {
+        if (state == State.RUNNING || state == State.DONE) return;
+        state = State.RUNNING;
+        failure = null;
+        RECEIVED.set(0);
+        Thread download = new Thread(() -> run(main, done), "Chimera DLSS download");
+        download.setDaemon(true);
+        download.start();
+    }
+
+    private static void run(Executor main, Runnable done) {
+        try {
+            fetch(LIBRARY, Dlss.folder().resolve(FILE), SIZE, SHA_256, RECEIVED::set);
+            LOGGER.info("[chimera] DLSS library {} downloaded", VERSION);
+            main.execute(() -> {
+                state = State.DONE;
+                Dlss.libraryInstalled();
+                done.run();
+            });
+        } catch (IOException | RuntimeException failed) {
+            fail(failed);
+        } catch (InterruptedException interrupted) {
+            fail(interrupted);
+            Thread.currentThread().interrupt();
+        }
+    }
+
+    private static void fail(Exception failed) {
+        failure = failed.getMessage() == null ? failed.getClass().getSimpleName() : failed.getMessage();
+        state = State.FAILED;
+        LOGGER.warn("[chimera] DLSS library download failed: {}", failed.toString());
+    }
+
+    /** Fetches {@code from} into {@code target}, following redirects; see {@link #save}. */
+    static void fetch(URI from, Path target, long size, String sha256, LongConsumer progress)
+            throws IOException, InterruptedException {
+        try (HttpClient client = HttpClient.newBuilder().followRedirects(HttpClient.Redirect.NORMAL)
+                .connectTimeout(Duration.ofSeconds(20)).build()) {
+            HttpRequest request = HttpRequest.newBuilder(from).timeout(Duration.ofSeconds(30)).build();
+            HttpResponse<InputStream> response = client.send(request, HttpResponse.BodyHandlers.ofInputStream());
+            try (InputStream body = response.body()) {
+                if (response.statusCode() != 200) throw new IOException("HTTP " + response.statusCode());
+                save(body, target, size, sha256, progress);
+            }
+        }
+    }
+
+    /**
+     * Writes {@code body} to {@code target} through {@link #PART} beside it, and moves it in place only at exactly
+     * {@code size} bytes with SHA-256 {@code sha256}; the partial file never stays.
+     */
+    static void save(InputStream body, Path target, long size, String sha256, LongConsumer progress)
+            throws IOException {
+        Path part = target.resolveSibling(PART);
+        MessageDigest digest = sha256();
+        long total = 0;
+        try {
+            try (OutputStream out = Files.newOutputStream(part)) {
+                byte[] buffer = new byte[1 << 16];
+                for (int read = body.read(buffer); read >= 0; read = body.read(buffer)) {
+                    total += read;
+                    if (total > size) throw new IOException("more than " + size + " bytes");
+                    digest.update(buffer, 0, read);
+                    out.write(buffer, 0, read);
+                    progress.accept(total);
+                }
+            }
+            if (total != size) throw new IOException("only " + total + " of " + size + " bytes");
+            String got = HexFormat.of().formatHex(digest.digest());
+            if (!got.equals(sha256)) throw new IOException("SHA-256 " + got + " isn't NVIDIA's");
+            Files.move(part, target, StandardCopyOption.ATOMIC_MOVE);
+        } finally {
+            Files.deleteIfExists(part);
+        }
+    }
+
+    private static MessageDigest sha256() {
+        try {
+            return MessageDigest.getInstance("SHA-256");
+        } catch (NoSuchAlgorithmException missing) {
+            throw new IllegalStateException(missing);
+        }
+    }
+}

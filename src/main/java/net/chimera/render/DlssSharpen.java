@@ -14,6 +14,11 @@ import static org.lwjgl.vulkan.VK10.VK_ACCESS_SHADER_READ_BIT;
 import static org.lwjgl.vulkan.VK10.VK_ACCESS_SHADER_WRITE_BIT;
 import static org.lwjgl.vulkan.VK10.VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
 import static org.lwjgl.vulkan.VK10.VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
+import static org.lwjgl.vulkan.VK10.VK_FORMAT_B10G11R11_UFLOAT_PACK32;
+import static org.lwjgl.vulkan.VK10.VK_FORMAT_R16G16B16A16_SFLOAT;
+import static org.lwjgl.vulkan.VK10.VK_FORMAT_R16G16B16A16_UNORM;
+import static org.lwjgl.vulkan.VK10.VK_FORMAT_R32G32B32A32_SFLOAT;
+import static org.lwjgl.vulkan.VK10.VK_FORMAT_R8G8B8A8_UNORM;
 import static org.lwjgl.vulkan.VK10.VK_IMAGE_LAYOUT_GENERAL;
 import static org.lwjgl.vulkan.VK10.VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
 import static org.lwjgl.vulkan.VK10.VK_PIPELINE_STAGE_ALL_COMMANDS_BIT;
@@ -27,12 +32,16 @@ final class DlssSharpen implements AutoCloseable {
     static final float FULL_STRENGTH = 1.5F;
     /** One float, padded to std140's sixteen bytes. */
     static final int BLOCK_SIZE = 16;
-    static final String SOURCE = String.format(Locale.ROOT, """
+    static final String SOURCE = source("rgba8");
+
+    /** The kernel storing in {@code qualifier}, the format of the image it writes. */
+    static String source(String qualifier) {
+        return String.format(Locale.ROOT, """
             #version 450
             layout(local_size_x = %d, local_size_y = %d) in;
 
             layout(binding = 0) uniform sampler2D upscaled;
-            layout(binding = 1, rgba8) uniform writeonly image2D sharpened;
+            layout(binding = 1, %s) uniform writeonly image2D sharpened;
             layout(std140, binding = 2) uniform ChimeraSharpenValues {
                 float strength;
             };
@@ -56,7 +65,8 @@ final class DlssSharpen implements AutoCloseable {
                 vec3 detail = centre.rgb - (up + down + right + left) * 0.25;
                 imageStore(sharpened, texel, vec4(clamp(centre.rgb + strength * detail, low, high), centre.a));
             }
-            """, ComputeKernel.IMAGE_GROUP, ComputeKernel.IMAGE_GROUP);
+            """, ComputeKernel.IMAGE_GROUP, ComputeKernel.IMAGE_GROUP, qualifier);
+    }
 
     private final ComputeKernel kernel;
     private final long sampler = ChimeraSamplers.flat(false, true);
@@ -65,10 +75,25 @@ final class DlssSharpen implements AutoCloseable {
         this.kernel = kernel;
     }
 
-    /** The pass, or null, with the reason logged, when its kernel doesn't build; DLSS then runs unsharpened. */
-    static DlssSharpen create() {
+    /** The storage qualifier for an image in {@code format}, or null where the kernel doesn't write one. */
+    static String qualifier(int format) {
+        return switch (format) {
+            case VK_FORMAT_R8G8B8A8_UNORM -> "rgba8";
+            case VK_FORMAT_R16G16B16A16_SFLOAT -> "rgba16f";
+            case VK_FORMAT_R32G32B32A32_SFLOAT -> "rgba32f";
+            case VK_FORMAT_B10G11R11_UFLOAT_PACK32 -> "r11f_g11f_b10f";
+            case VK_FORMAT_R16G16B16A16_UNORM -> "rgba16";
+            default -> null;
+        };
+    }
+
+    /**
+     * The pass storing in {@code qualifier}, or null, with the reason logged, when its kernel doesn't build; DLSS
+     * then runs unsharpened.
+     */
+    static DlssSharpen create(String qualifier) {
         try {
-            ComputeKernel kernel = ComputeKernel.create("chimera_dlss_sharpen.csh", SOURCE,
+            ComputeKernel kernel = ComputeKernel.create("chimera_dlss_sharpen.csh", source(qualifier),
                     new int[] {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE},
                     BLOCK_SIZE);
             return kernel == null ? null : new DlssSharpen(kernel);

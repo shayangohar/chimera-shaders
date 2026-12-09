@@ -154,12 +154,13 @@ public final class Dlss {
     }
 
     /** A DLSS instance for {@code upscale}, created on VulkanMod's immediate command buffer, which this waits on. */
-    public static DlssFeature createFeature(Upscale upscale, Ngx.Preset model, int displayWidth, int displayHeight) {
+    public static DlssFeature createFeature(Upscale upscale, Ngx.Preset model, int displayWidth, int displayHeight,
+                                            int flags) {
         if (ngx == null) throw new IllegalStateException("NGX is not up");
         VkCommandBuffer command = Vulkan.beginImmediateCmd();
         try {
             return DlssFeature.create(ngx, command, upscale.width(), upscale.height(), displayWidth, displayHeight,
-                    upscale.quality(), model, DlssUpscale.FEATURE_FLAGS);
+                    upscale.quality(), model, flags);
         } finally {
             Vulkan.endImmediateCmd();
         }
@@ -192,6 +193,11 @@ public final class Dlss {
     /** What a pack loaded now writes its own motion for; nothing while DLSS doesn't run. */
     public static ObjectMotion objectMotion() {
         return on() ? settings.objectMotion() : ObjectMotion.OFF;
+    }
+
+    /** Whether the pack's passes after its TAA run at window size, after DLSS. */
+    public static boolean postAtWindowSize() {
+        return on() && settings.fullResPost();
     }
 
     /** Whether a pack loaded now takes DLSS's changes to its TAA settings. */

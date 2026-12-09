@@ -22,6 +22,7 @@ public final class DlssFeature implements AutoCloseable {
     public static final int FLAG_JITTERED_MOTION_VECTORS = 1 << 2;
     public static final int FLAG_DEPTH_INVERTED = 1 << 3;
     public static final int FLAG_AUTO_EXPOSURE = 1 << 6;
+    public static final int FLAG_ALPHA_UPSCALING = 1 << 7;
 
     /** A Vulkan image view DLSS reads or, for the output, writes. */
     public record Image(long view, long image, int format, int width, int height, int aspect) {}

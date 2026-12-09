@@ -74,6 +74,8 @@
   "options.chimera.dlss.mipBias.tooltip": "Offsets NVIDIA's texture detail level. Lower is sharper but may shimmer.",
   "options.chimera.dlss.packTaa": "Adjust Pack TAA",
   "options.chimera.dlss.packTaa.tooltip": "Turns off the pack's anti-aliasing so it doesn't blur DLSS. Turn off only if a pack breaks with DLSS.",
+  "options.chimera.dlss.fullResPost": "Full-Res Post Effects",
+  "options.chimera.dlss.fullResPost.tooltip": "Runs the pack's effects after its anti-aliasing, such as bloom, at full resolution. Sharper but slower.",
   "options.chimera.renderScale.dlss": "Set by DLSS",
   "options.chimera.renderScale.shaderPack": "Shader pack",
   "options.chimera.back": "Back",

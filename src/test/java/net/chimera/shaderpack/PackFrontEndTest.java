@@ -533,6 +533,37 @@ final class PackFrontEndTest {
         rejected("skyColor > 1.0", widths, "CUSTOM_EXPRESSION_TYPE");
     }
 
+    /** Values read from the view size follow it for passes at another size, and come back; smoothed ones hold. */
+    @Test
+    void viewValuesFollowAServedSize() {
+        PackRuntimeSettings settings = PackRuntimeSettings.build(List.of(
+                PackRuntimeSettings.declaration(false, "float", "half", "viewWidth * 0.5"),
+                PackRuntimeSettings.declaration(true, "vec2", "texel", "vec2(1.0 / half, 2.0 / half)"),
+                PackRuntimeSettings.declaration(true, "float", "eased", "smooth(viewWidth, 1.0, 1.0)"),
+                PackRuntimeSettings.declaration(true, "float", "time", "frameTimeCounter")), List.of());
+        PackRuntimeSettings.Session session = settings.newSession();
+        double[] size = {100.0, 50.0};
+        PackExpression.Inputs inputs = (name, component) -> switch (name) {
+            case "viewWidth" -> size[0];
+            case "viewHeight" -> size[1];
+            case "frameTimeCounter" -> 3.0;
+            default -> 0.0;
+        };
+        settings.evaluate(inputs, session, 0.05f);
+        double eased = session.values()[settings.indexOf("eased")];
+        size[0] = 400.0;
+        size[1] = 200.0;
+        settings.evaluateView(inputs, session);
+        double[] values = session.values();
+        assertEquals(1.0 / 200.0, values[settings.indexOf("texel")], 1e-6, "through another value");
+        assertEquals(2.0 / 200.0, values[settings.indexOf("texel") + 1], 1e-6);
+        assertEquals(eased, values[settings.indexOf("eased")], "a smoothed value keeps its frame's state");
+        size[0] = 100.0;
+        size[1] = 50.0;
+        settings.evaluateView(inputs, session);
+        assertEquals(1.0 / 50.0, session.values()[settings.indexOf("texel")], 1e-6, "restored");
+    }
+
     /** uniform.vecN values and reads of their components. */
     @Test
     void vectorCustomValues() {

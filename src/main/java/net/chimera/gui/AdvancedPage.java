@@ -42,7 +42,11 @@ final class AdvancedPage {
         SwitchOption packTaa = new SwitchOption(Component.translatable("options.chimera.dlss.packTaa"),
                 config::setDlssPackTaa, () -> config.dlss().packTaa());
         packTaa.setTooltip(Component.translatable("options.chimera.dlss.packTaa.tooltip"));
-        Option<?>[] options = {motion, mipBias, packTaa};
+        SwitchOption post = new SwitchOption(Component.translatable("options.chimera.dlss.fullResPost"),
+                config::setDlssFullResPost, () -> config.dlss().fullResPost());
+        post.setTooltip(Component.translatable("options.chimera.dlss.fullResPost.tooltip"));
+        post.setImpact(PerformanceImpact.MEDIUM);
+        Option<?>[] options = {motion, mipBias, packTaa, post};
         for (Option<?> option : options) option.setActivationFn(dlss);
         String title = Component.translatable("options.chimera.upscaling.dlss").getString();
         String name = Component.translatable("options.chimera.page.advanced").getString();

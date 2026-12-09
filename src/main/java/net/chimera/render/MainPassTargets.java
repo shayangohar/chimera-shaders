@@ -64,6 +64,8 @@ final class MainPassTargets {
 
     /** How DLSS upscales the pack; null when it doesn't. */
     private Dlss.Upscale upscale;
+    /** Whether the targets were built with the effects after the pack's TAA at window size. */
+    private boolean postAtWindowSize;
 
     MainPassTargets(ChimeraMainPass pass) {
         this.pass = pass;
@@ -82,6 +84,7 @@ final class MainPassTargets {
     void createResources() {
         pass.session.packPostChainActive = false;
         pass.packPostTargets.cleanUp();
+        pass.postTail.cleanUp();
         pass.packDepthTargets.cleanUp();
         cleanUpFramebuffersAndPasses();
         pass.cleanUpPipelines();
@@ -91,6 +94,7 @@ final class MainPassTargets {
         int height = Math.max(swapChain.getHeight(), 1);
         this.presentFormat = swapChain.getFormat();
         this.upscale = Dlss.upscale(width, height);
+        this.postAtWindowSize = Dlss.postAtWindowSize();
         this.renderSize = this.upscale == null ? new PackRenderSize(width, height)
                 : new PackRenderSize(this.upscale.width(), this.upscale.height());
         if (this.upscale != null) {
@@ -134,8 +138,10 @@ final class MainPassTargets {
             return false;
         }
         SwapChain swapChain = Vulkan.getSwapChain();
+        // the effects after the pack's TAA move to window size and back with new targets
         return serves(output.getWidth(), output.getHeight(), this.presentFormat, this.upscale,
-                swapChain.getWidth(), swapChain.getHeight(), swapChain.getFormat(), Dlss::upscale);
+                swapChain.getWidth(), swapChain.getHeight(), swapChain.getFormat(), Dlss::upscale)
+                && this.postAtWindowSize == Dlss.postAtWindowSize();
     }
 
     /** Whether targets built at one size, format and upscale serve the swapchain; a 0x0 one draws nothing. */
@@ -281,7 +287,7 @@ final class MainPassTargets {
      * A framebuffer as Reforged's builder makes one, with transfer usage on its colour image, which the post
      * chain and screenshots copy.
      */
-    private static Framebuffer framebuffer(int width, int height, int colorFormat) {
+    static Framebuffer framebuffer(int width, int height, int colorFormat) {
         VulkanImage color = VulkanImage.builder(width, height)
                 .setFormat(colorFormat)
                 .setUsage(VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT

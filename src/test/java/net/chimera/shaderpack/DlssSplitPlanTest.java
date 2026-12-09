@@ -1,0 +1,38 @@
+// SPDX-License-Identifier: LGPL-3.0-only
+
+package net.chimera.shaderpack;
+
+import org.junit.jupiter.api.Test;
+
+import java.util.List;
+import java.util.Set;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+
+/** What the passes after the split read from before it, and what they hand back for the next frame. */
+final class DlssSplitPlanTest {
+    private static TargetStep step(String name, List<Integer> reads, List<Integer> writes) {
+        return new TargetStep(name, reads, writes, List.of(), 1, 1, name.equals("final"), true, List.of(), List.of());
+    }
+
+    @Test
+    void theTailReadsWhatTheHeadOrTheWorldWrote() {
+        List<TargetStep> head = List.of(step("composite", List.of(0), List.of(3)), step("composite1", List.of(3),
+                List.of(0, 6)));
+        List<TargetStep> tail = List.of(step("composite2", List.of(0, 4, 5, 7), List.of(5)),
+                step("composite3", List.of(5, 6), List.of(8)), step("final", List.of(8, 9), List.of()));
+        assertEquals(Set.of(0, 4, 6, 7, 9), DlssSplitPlan.seeds(head, tail, Set.of(4)),
+                "0 and 6 from the head, 4 from the world, 7 and 9 never written; 5 and 8 the tail's own");
+    }
+
+    @Test
+    void whatTheTailWritesAndThePassesBeforeReadComesBack() {
+        List<TargetStep> head = List.of(step("prepare", List.of(2), List.of(2)),
+                step("composite", List.of(6), List.of(7)), step("composite1", List.of(4, 7), List.of(0)));
+        List<TargetStep> tail = List.of(step("composite2", List.of(0), List.of(2, 4, 6, 7, 9)));
+        assertEquals(Set.of(2, 6), DlssSplitPlan.carried(Set.of(9), target -> target != 9, head, tail, Set.of(4)),
+                "2 and 6 read before written; 7 written first; 4 drawn by the world; 9 cleared each frame");
+        assertEquals(Set.of(2, 6, 9), DlssSplitPlan.carried(Set.of(9), target -> true, head, tail, Set.of(4)),
+                "a world read of a kept target comes back too");
+    }
+}

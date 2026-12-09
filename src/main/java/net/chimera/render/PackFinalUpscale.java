@@ -21,6 +21,8 @@ import org.lwjgl.vulkan.VkClearColorValue;
 import org.lwjgl.vulkan.VkCommandBuffer;
 import org.lwjgl.vulkan.VkImageSubresourceRange;
 
+import java.util.HashMap;
+import java.util.Map;
 import static org.lwjgl.vulkan.VK10.*;
 
 /**
@@ -29,7 +31,8 @@ import static org.lwjgl.vulkan.VK10.*;
  */
 final class PackFinalUpscale {
     /** What a DLSS feature is made for; a change remakes it. */
-    private record Use(Dlss.Upscale upscale, Ngx.Preset model, int windowWidth, int windowHeight, int format) {}
+    private record Use(Dlss.Upscale upscale, Ngx.Preset model, int windowWidth, int windowHeight, int format,
+                       int flags) {}
 
     private final ChimeraMainPass pass;
     private DlssFeature feature;
@@ -42,9 +45,7 @@ final class PackFinalUpscale {
     /** Whether the camera motion pass was built, or failed to, this session. */
     private boolean cameraMotionBuilt;
     private VulkanImage sharpened;
-    private DlssSharpen sharpen;
-    /** Whether the sharpening pass was built, or failed to build or record, this session. */
-    private boolean sharpenTried;
+    private final Map<String, DlssSharpen> sharpens = new HashMap<>();
     private final DlssHistory history = new DlssHistory();
     private final DlssJitterGate jitterGate = new DlssJitterGate();
     /** World frames begun this session. */
@@ -109,15 +110,41 @@ final class PackFinalUpscale {
      * run or fails. A run ends the open render pass.
      */
     VulkanImage upscale(VkCommandBuffer command, VulkanImage source) {
+        return upscale(command, source, DlssUpscale.FEATURE_FLAGS, VK_FORMAT_R8G8B8A8_UNORM);
+    }
+
+    /**
+     * {@code source}, a pack target in the middle of its post chain, upscaled in its own format where DLSS can
+     * write that: HDR with DLSS's own exposure for a float target, its alpha kept.
+     */
+    VulkanImage upscaleTarget(VkCommandBuffer command, VulkanImage source) {
+        boolean hdr = floatFormat(source.format);
+        int flags = DlssUpscale.FEATURE_FLAGS | DlssFeature.FLAG_ALPHA_UPSCALING
+                | (hdr ? DlssFeature.FLAG_HDR | DlssFeature.FLAG_AUTO_EXPOSURE : 0);
+        int format = PackPassComputes.storageSupported(source.format) ? source.format
+                : hdr ? VK_FORMAT_R16G16B16A16_SFLOAT : VK_FORMAT_R8G8B8A8_UNORM;
+        return upscale(command, source, flags, format);
+    }
+
+    static boolean floatFormat(int format) {
+        return switch (format) {
+            case VK_FORMAT_R16G16B16A16_SFLOAT, VK_FORMAT_R32G32B32A32_SFLOAT, VK_FORMAT_B10G11R11_UFLOAT_PACK32 ->
+                    true;
+            default -> false;
+        };
+    }
+
+    private VulkanImage upscale(VkCommandBuffer command, VulkanImage source, int flags, int outputFormat) {
         if (!runs(source)) return source;
         Framebuffer window = pass.targets.compositeFramebuffer;
         Renderer.getInstance().endRenderPass(command);
         try (MemoryStack stack = MemoryStack.stackPush()) {
             Use use = new Use(pass.targets.upscale(), Dlss.model(), window.getWidth(), window.getHeight(),
-                    source.format);
+                    source.format, flags);
             boolean newInstance = !use.equals(this.featureUse);
             DlssFeature dlss = feature(use);
-            prepareImages(stack, command, source.width, source.height, window.getWidth(), window.getHeight());
+            prepareImages(stack, command, source.width, source.height, window.getWidth(), window.getHeight(),
+                    outputFormat);
             source.transitionImageLayout(stack, command, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
             VulkanImage depth = pass.depth.sampledHdrDepth(stack, command);
             CameraMotion camera = cameraMotion();
@@ -146,27 +173,29 @@ final class PackFinalUpscale {
     private VulkanImage sharpened(MemoryStack stack, VkCommandBuffer command, VulkanImage upscaled) {
         float strength = DlssSharpen.strength(Dlss.sharpness());
         if (strength <= 0.0F) return upscaled;
-        if (!this.sharpenTried) {
-            this.sharpenTried = true;
-            this.sharpen = DlssSharpen.create();
-        }
-        if (this.sharpen == null) return upscaled;
+        String qualifier = DlssSharpen.qualifier(upscaled.format);
+        if (qualifier == null) return upscaled;
+        // one kernel per format it stores in; a null one didn't build
+        if (!this.sharpens.containsKey(qualifier)) this.sharpens.put(qualifier, DlssSharpen.create(qualifier));
+        DlssSharpen sharpen = this.sharpens.get(qualifier);
+        if (sharpen == null) return upscaled;
         try {
             if (this.sharpened == null || this.sharpened.width != upscaled.width
-                    || this.sharpened.height != upscaled.height) {
+                    || this.sharpened.height != upscaled.height || this.sharpened.format != upscaled.format) {
                 VulkanImage made = VulkanImage.builder(upscaled.width, upscaled.height)
-                        .setFormat(VK_FORMAT_R8G8B8A8_UNORM)
-                        .setUsage(VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT)
+                        .setFormat(upscaled.format)
+                        .setUsage(VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT
+                                | VK_IMAGE_USAGE_TRANSFER_SRC_BIT)
                         .setLinearFiltering(true).setClamp(true).createVulkanImage();
                 if (this.sharpened != null) this.sharpened.free();
                 this.sharpened = made;
             }
-            this.sharpen.record(stack, command, upscaled, this.sharpened, strength);
+            sharpen.record(stack, command, upscaled, this.sharpened, strength);
             return this.sharpened;
         } catch (RuntimeException failure) {
             ChimeraMod.LOGGER.warn("[chimera] DLSS sharpening off until restart: {}", failure.toString());
-            HandleRetirement.retire(this.sharpen::close);
-            this.sharpen = null;
+            HandleRetirement.retire(sharpen::close);
+            this.sharpens.put(qualifier, null);
             return upscaled;
         }
     }
@@ -174,7 +203,8 @@ final class PackFinalUpscale {
     private DlssFeature feature(Use use) {
         if (use.equals(this.featureUse)) return this.feature;
         releaseFeature();
-        this.feature = Dlss.createFeature(use.upscale(), use.model(), use.windowWidth(), use.windowHeight());
+        this.feature = Dlss.createFeature(use.upscale(), use.model(), use.windowWidth(), use.windowHeight(),
+                use.flags());
         this.featureUse = use;
         return this.feature;
     }
@@ -196,11 +226,13 @@ final class PackFinalUpscale {
     }
 
     private void prepareImages(MemoryStack stack, VkCommandBuffer command, int renderWidth, int renderHeight,
-            int windowWidth, int windowHeight) {
+            int windowWidth, int windowHeight, int outputFormat) {
         // made before the old one is freed, so a failed allocation leaves no freed image in a field
-        if (this.output == null || this.output.width != windowWidth || this.output.height != windowHeight) {
-            VulkanImage made = VulkanImage.builder(windowWidth, windowHeight).setFormat(VK_FORMAT_R8G8B8A8_UNORM)
-                    .setUsage(VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT)
+        if (this.output == null || this.output.width != windowWidth || this.output.height != windowHeight
+                || this.output.format != outputFormat) {
+            VulkanImage made = VulkanImage.builder(windowWidth, windowHeight).setFormat(outputFormat)
+                    .setUsage(VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT
+                            | VK_IMAGE_USAGE_TRANSFER_SRC_BIT)
                     .setLinearFiltering(true).setClamp(true).createVulkanImage();
             if (this.output != null) this.output.free();
             this.output = made;
@@ -283,8 +315,9 @@ final class PackFinalUpscale {
         if (this.cameraMotion != null) this.cameraMotion.close();
         this.cameraMotion = null;
         this.cameraMotionBuilt = false;
-        if (this.sharpen != null) this.sharpen.close();
-        this.sharpen = null;
-        this.sharpenTried = false;
+        this.sharpens.values().forEach(sharpen -> {
+            if (sharpen != null) sharpen.close();
+        });
+        this.sharpens.clear();
     }
 }

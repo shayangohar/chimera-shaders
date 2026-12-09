@@ -202,22 +202,27 @@ public final class ChimeraRenderer {
         LoadedPack loaded = loadedPack();
         if (loaded != null && !loaded.path().equals(pack)) loaded = null;
         if (loaded != null) lines.add("[Chimera] " + loaded.options().profileInfo());
-        String dlss = dlssDebugLine(loaded);
-        if (dlss != null) lines.add(dlss);
+        lines.addAll(dlssDebugLines(loaded));
         lines.add("[Chimera] Color space: " + ChimeraConfig.get().colorSpace().name());
         return lines;
     }
 
-    /** DLSS's mode and render size, and what the load left of the pack's TAA; none where DLSS can't run. */
-    private static String dlssDebugLine(LoadedPack loaded) {
-        if (!Dlss.running()) return Dlss.unavailable() == null ? "[Chimera] DLSS: off" : null;
+    /**
+     * DLSS's mode and render size, then what the load left of the pack's TAA and the pass DLSS follows, kept short
+     * beside F3's left column; none where DLSS can't run.
+     */
+    private static List<String> dlssDebugLines(LoadedPack loaded) {
+        if (!Dlss.running()) return Dlss.unavailable() == null ? List.of("[Chimera] DLSS: off") : List.of();
         Dlss.Upscale upscale = chimeraPass == null ? null : chimeraPass.targets.upscale();
-        // a pack loaded before DLSS went on has no TAA status until it loads again
-        return "[Chimera] DLSS: " + (upscale == null ? "on" : Component.translatable("chimera.dlss.mode."
+        String mode = "[Chimera] DLSS: " + (upscale == null ? "on" : Component.translatable("chimera.dlss.mode."
                 + upscale.quality().name().toLowerCase(Locale.ROOT)).getString() + " " + upscale.width() + "x"
                 + upscale.height())
-                + (Dlss.model() == Ngx.Preset.AUTO ? "" : ", preset " + Dlss.model())
-                + packTaaNote(loaded);
+                + (Dlss.model() == Ngx.Preset.AUTO ? "" : ", preset " + Dlss.model());
+        // a pack loaded before DLSS went on has no TAA status until it loads again
+        String pack = packTaaNote(loaded)
+                + (chimeraPass != null && chimeraPass.session.packPostChainActive && chimeraPass.postTail.active()
+                        ? ", after " + chimeraPass.postTail.stage() : "");
+        return pack.isEmpty() ? List.of(mode) : List.of(mode, "[Chimera] DLSS: " + pack.substring(2));
     }
 
     /** What the load left of the pack's TAA, or that the player keeps DLSS's hands off it. */

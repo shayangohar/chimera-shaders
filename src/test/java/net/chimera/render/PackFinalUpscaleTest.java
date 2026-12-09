@@ -29,7 +29,8 @@ final class PackFinalUpscaleTest {
     /** Final, a pack without final, and a frame with the post chain off all resolve what the upscale returns. */
     @Test
     void theResolveDrawsWhatTheUpscaleReturns() throws IOException {
-        assertEquals(2, upscalesResolved(POST_CHAIN, "finishPackFinalBeforeHand"));
+        // final, no final, and a split whose tail didn't run
+        assertEquals(3, upscalesResolved(POST_CHAIN, "finishPackFinalBeforeHand"));
         assertEquals(1, upscalesResolved(PASS, "finishLevelSegment"));
     }
 

@@ -189,6 +189,28 @@ final class PackTargetImages {
         destination.transitionImageLayout(stack, commandBuffer, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
     }
 
+    /** Scales {@code from}'s base level into {@code to}'s, linear unless integer, and leaves both sampled. */
+    static void blit(MemoryStack stack, VkCommandBuffer commandBuffer, VulkanImage from, VulkanImage to) {
+        blit(stack, commandBuffer, from, to, false);
+    }
+
+    /** As {@link #blit(MemoryStack, VkCommandBuffer, VulkanImage, VulkanImage)}, nearest where asked, as for depth. */
+    static void blit(MemoryStack stack, VkCommandBuffer commandBuffer, VulkanImage from, VulkanImage to,
+                     boolean nearest) {
+        from.transitionImageLayout(stack, commandBuffer, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
+        to.transitionImageLayout(stack, commandBuffer, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
+        VkImageBlit.Buffer blit = VkImageBlit.calloc(1, stack);
+        blit.srcSubresource().aspectMask(VK_IMAGE_ASPECT_COLOR_BIT).layerCount(1);
+        blit.srcOffsets(1).set(from.width, from.height, 1);
+        blit.dstSubresource().aspectMask(VK_IMAGE_ASPECT_COLOR_BIT).layerCount(1);
+        blit.dstOffsets(1).set(to.width, to.height, 1);
+        nearest |= IrisColorFormats.integer(from.format) || IrisColorFormats.integer(to.format);
+        vkCmdBlitImage(commandBuffer, from.getId(), VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, to.getId(),
+                VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, blit, nearest ? VK_FILTER_NEAREST : VK_FILTER_LINEAR);
+        from.transitionImageLayout(stack, commandBuffer, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+        to.transitionImageLayout(stack, commandBuffer, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+    }
+
     /** Generates the image's mip chain and samples it through every level, as Iris does after a pass. */
     static void buildMipChain(MemoryStack stack, VkCommandBuffer commandBuffer, VulkanImage image) {
         // one tracked layout covers the chain; TRANSFER_DST keeps level 0's contents

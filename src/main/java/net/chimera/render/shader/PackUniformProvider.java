@@ -131,6 +131,18 @@ public final class PackUniformProvider {
         INSTANCE.rewrite(FOG_DENSITY_KEYS);
     }
 
+    /** Serves a view size to the draws that follow, for the post passes after DLSS. */
+    public static void serveViewSize(int width, int height) {
+        INSTANCE.frameState.serveViewSize(width, height);
+        INSTANCE.refreshBindings();
+    }
+
+    /** Serves the frame's own view size again. */
+    public static void restoreViewSize() {
+        INSTANCE.frameState.restoreViewSize();
+        INSTANCE.refreshBindings();
+    }
+
     public static void captureFogShape() {
         INSTANCE.frameState.captureFogShape();
     }

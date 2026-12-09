@@ -199,6 +199,7 @@ final class PackSessionLifecycle {
         pass.shadowPass.shadowMap.cleanUp();
         pass.shadowPass.packShadowDepth.cleanUp();
         pass.packPostTargets.cleanUp();
+        pass.postTail.cleanUp();
         pass.packDepthTargets.cleanUp();
         pass.pipelines.destroy();
         if (pass.packPassComputes != null) pass.packPassComputes.close();

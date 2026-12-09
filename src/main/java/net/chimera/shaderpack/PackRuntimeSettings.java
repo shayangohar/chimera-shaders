@@ -18,6 +18,8 @@ import java.util.TreeSet;
  * an engine input's, which the host answers.
  */
 public final class PackRuntimeSettings {
+    /** The engine inputs that change when passes run at another size. */
+    public static final Set<String> VIEW_SIZE = Set.of("viewWidth", "viewHeight", "aspectRatio", "screenSize");
     private final List<Value> values;
     /** Each value's first storage slot; a vector holds one slot per component. */
     private final Map<String, Integer> indices;
@@ -26,6 +28,8 @@ public final class PackRuntimeSettings {
     private final Map<String, UniformRegistry.UniformDescriptor> customDescriptors;
     private final Set<String> rejected;
     private final List<String> deviations;
+    /** The values that read the view size, directly or through another value, with no smoothing state. */
+    private final List<Integer> viewValues;
 
     private PackRuntimeSettings(
             List<Value> values,
@@ -54,6 +58,7 @@ public final class PackRuntimeSettings {
         this.indices = Collections.unmodifiableMap(indexMap);
         this.widths = Collections.unmodifiableMap(widthMap);
         this.slotCount = slot;
+        this.viewValues = viewValues(this.values);
         this.customDescriptors = Collections.unmodifiableMap(descriptors);
         this.rejected = rejected == null ? Set.of() : Set.copyOf(rejected);
         this.deviations = deviations == null
@@ -333,13 +338,45 @@ public final class PackRuntimeSettings {
                                     + " is " + result + " at frame " + session.frames + ": "
                                     + value.program().source() + ", inputs " + context(value, inputs));
                 }
-                session.scratch[slot] = result;
-                // an int past float's 24 bits stays exact, as packs pack screen sizes into one
-                // both arms are double; an int arm beside a float arm makes the conditional a float (JLS 15.25)
-                boolean integral = value.type().equals("int") || value.type().equals("bool");
-                session.output[slot] = integral ? (double) (int) result : (double) (float) result;
+                store(value, slot, result, session);
             }
         }
+    }
+
+    /**
+     * Evaluates again the values that read the view size, for passes that run at another size; they hold no state,
+     * so evaluating them again at the first size restores them.
+     */
+    public void evaluateView(PackExpression.Inputs engine, Session session) {
+        if (session == null) return;
+        PackExpression.Inputs inputs = this.lookup(engine, session.scratch);
+        for (int index : viewValues) {
+            Value value = values.get(index);
+            int base = indices.get(value.name());
+            value.program().evaluate(inputs, session.states[index], 0.0F, session.lanes, 0);
+            for (int lane = 0; lane < value.width(); lane++) store(value, base + lane, session.lanes[lane], session);
+        }
+    }
+
+    private static void store(Value value, int slot, double result, Session session) {
+        session.scratch[slot] = result;
+        // an int past float's 24 bits stays exact, as packs pack screen sizes into one
+        // both arms are double; an int arm beside a float arm makes the conditional a float (JLS 15.25)
+        boolean integral = value.type().equals("int") || value.type().equals("bool");
+        session.output[slot] = integral ? (double) (int) result : (double) (float) result;
+    }
+
+    /** The view-size values in evaluation order; a smoothed one keeps its frame's value. */
+    private static List<Integer> viewValues(List<Value> values) {
+        Set<String> reading = new HashSet<>(VIEW_SIZE);
+        List<Integer> view = new ArrayList<>();
+        for (int index = 0; index < values.size(); index++) {
+            Value value = values.get(index);
+            if (value.program().dependencies().stream().noneMatch(reading::contains)) continue;
+            reading.add(value.name());
+            if (value.program().smoothSites() == 0) view.add(index);
+        }
+        return List.copyOf(view);
     }
 
     /** The inputs one expression read, as the failing evaluation saw them. */

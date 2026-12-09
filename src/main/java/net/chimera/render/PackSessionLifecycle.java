@@ -589,6 +589,9 @@ final class PackSessionLifecycle {
             WorldJitter.setEnabled(Dlss.on());
             DlssPackOverrides.setEnabled(Dlss.changesPackTaa());
             ObjectMotionScope.set(Dlss.objectMotion().entities(), Dlss.objectMotion().terrain());
+            if (Dlss.on() && !Dlss.changesPackTaa()) {
+                LOGGER.info("[chimera] DLSS: pack TAA left as its settings set it");
+            }
         }
         PackSource.LoadResult result = fresh
                 ? PackSource.loadResult(dir, this.currentDimension, PendingOptions.drain(dir)) : pass.packSource;

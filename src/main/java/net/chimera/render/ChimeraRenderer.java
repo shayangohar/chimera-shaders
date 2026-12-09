@@ -217,7 +217,14 @@ public final class ChimeraRenderer {
                 + upscale.quality().name().toLowerCase(Locale.ROOT)).getString() + " " + upscale.width() + "x"
                 + upscale.height())
                 + (Dlss.model() == Ngx.Preset.AUTO ? "" : ", preset " + Dlss.model())
-                + (loaded != null && DlssPackOverrides.enabled() ? ", " + loaded.options().dlss().status() : "");
+                + packTaaNote(loaded);
+    }
+
+    /** What the load left of the pack's TAA, or that the player keeps DLSS's hands off it. */
+    private static String packTaaNote(LoadedPack loaded) {
+        if (loaded == null) return "";
+        if (!Dlss.changesPackTaa()) return ", pack TAA left alone";
+        return DlssPackOverrides.enabled() ? ", " + loaded.options().dlss().status() : "";
     }
 
     /** F3's shadow line, Iris's shadow lines in one (C: sections kept of those that cast); empty without a pack. */

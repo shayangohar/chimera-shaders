@@ -50,7 +50,7 @@ final class PackOptionStaging {
         return writeEdits(shadersDir, temporaryRoot, edits, options, deviations);
     }
 
-    /** {@code edits} with DLSS's patches on top, each over its file's edited text or, unedited, its own. */
+    /** {@code edits} with DLSS's patches on top. */
     private static Map<String, String> patched(DlssPackOverrides.Overrides dlss, ShaderPackOptions pack,
                                                Map<String, String> edits) {
         if (dlss.patches().isEmpty()) return edits;

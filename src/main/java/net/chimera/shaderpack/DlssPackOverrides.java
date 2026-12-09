@@ -91,11 +91,9 @@ public final class DlssPackOverrides {
     }
 
     /**
-     * What a family prefers over its own values where the pack takes it: for a switch that does more than TAA, the
-     * switch stays on and the patches cut the TAA it runs. Taken where the pack offers each value and every patch
-     * finds its line in the staged source, and the pack declares each uniform it zeroes; the optional patches,
-     * which keep a look as the family's own values left it, go where they find theirs. Otherwise the family's own
-     * values stand, losing {@code without}, or what remains of its TAA where that is null.
+     * What a family prefers over its own values where the pack takes it: a switch that does more than TAA kept on,
+     * with patches cutting its TAA. The optional patches, which keep a look as the family's own values left it, go
+     * where they find their line. Otherwise the family's own values stand, losing {@code without}, or its remains.
      */
     record Preferred(Map<String, String> options, Set<String> zeroedUniforms, Set<String> skippedPrograms,
                      List<SourcePatch> patches, List<SourcePatch> optional, String without) {
@@ -111,7 +109,7 @@ public final class DlssPackOverrides {
             return new Preferred(options, zeroedUniforms, skippedPrograms, patches, List.of(with), without);
         }
 
-        /** The patches each file takes, or why it can't take these: a pack lacking a value or a line. */
+        /** The patches each file takes, or why the pack can't take these. */
         record Fit(List<SourcePatch> patches, String misfit) {}
 
         /** How {@code pack}, under the family's {@code base} values, takes these. */
@@ -151,10 +149,7 @@ public final class DlssPackOverrides {
         }
     }
 
-    /**
-     * A family: what tells it apart, the option values it takes, the uniforms it zeroes, the programs it skips, what
-     * remains of a TAA its values can't turn off, and what it prefers where the pack takes it.
-     */
+    /** A pack family; {@code remains} is what its values leave of its TAA, null when they turn it off. */
     record Family(String name, Predicate<OptionSet> matches, Map<String, String> options, Set<String> zeroedUniforms,
                   Set<String> skippedPrograms, String remains, Preferred preferred) {
         Family {
@@ -235,8 +230,7 @@ public final class DlssPackOverrides {
                     + "); const vec2[8] packJitterOffsets = vec2[8](vec2(1./8.,-3./8.),");
 
     // first match wins, so a family that shares names with a later one comes first; read from each pack's source.
-    // Where a switch also moves the pack's noise each frame for its TAA to average, DLSS, which averages it as well,
-    // prefers the switch on with its jitter and history blend cut; a cut call leaves an empty statement
+    // DLSS averages the noise a kept switch moves, as its TAA would; a cut call leaves an empty statement
     static final List<Family> FAMILIES = List.of(
             // its define also picks its finer shadow filter, and doubles its sharpening, held at its off strength
             family("Complementary", choice("TAA_DEFINE", "-1", "0", "1"), "TAA_DEFINE=0")
@@ -267,10 +261,9 @@ public final class DlssPackOverrides {
                     "SETTING_TAA_JITTER=false"),
             family("Noble", declares("RENDER_SCALE_OPTION").and(choice("TAA", "0", "1")), "TAA=0",
                     "RENDER_SCALE_OPTION=100"),
-            // Kappa, Nostalgia and FastPBR always resolve through their TAAU, with no jitter in taaOffset; the patch
-            // reads the frame's own pixel and returns before the history, leaving the tonemap and exposure the pass
-            // also writes; its two-tap resample, unjittered, lands some rows and columns on their neighbour; where
-            // it finds no line to patch, the settings keep the least history they can
+            // Kappa, Nostalgia and FastPBR always resolve through their TAAU: least history, no jitter in taaOffset;
+            // the patch reads the frame's own pixel, as the unjittered two-tap resample lands some rows and columns
+            // on their neighbour, and returns before the history, leaving the tonemap and exposure the pass also writes
             family("Kappa", declares("taaEnabled", "ResolutionScale", "TAAU_FXAA_PostPass"), "ResolutionScale=1.0",
                     "TAAU_FXAA_PostPass=false", "taaBlendWeight=1.00", "taaAntiFlicker=0.0", "uniform taaOffset")
                     .remaining("its temporal upscaler always runs and still blends some history into fine detail")

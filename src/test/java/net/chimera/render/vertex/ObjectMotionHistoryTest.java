@@ -160,6 +160,24 @@ final class ObjectMotionHistoryTest {
         assertArrayEquals(STILL, vertex(1, 0, 0));
     }
 
+    /** A burst of particles leaves a map made afresh, still holding the owners that stay. */
+    @Test
+    void theMapShrinksAfterABurst() {
+        history.beginFrame(Vec3.ZERO);
+        vertex(0, 0, 0);
+        for (int particle = 0; particle < 100; particle++) {
+            ObjectMotionHistory.Track track = history.track(new Object());
+            move(track, track.nextOrdinal(), 0, 0, 0, 0, 0);
+        }
+        history.beginFrame(Vec3.ZERO);
+        assertEquals(101, history.peak());
+        vertex(1, 0, 0);
+        history.beginFrame(Vec3.ZERO);
+        assertEquals(1, history.owners());
+        assertEquals(1, history.peak(), "made afresh");
+        assertArrayEquals(new float[] {-1, 0, 0}, vertex(2, 0, 0), "the owner that stayed keeps its history");
+    }
+
     @Test
     void movesStayFiniteAsHalfFloats() {
         history.beginFrame(Vec3.ZERO);

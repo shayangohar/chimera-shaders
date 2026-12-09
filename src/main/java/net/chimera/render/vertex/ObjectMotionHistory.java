@@ -20,8 +20,12 @@ public final class ObjectMotionHistory {
     private static final int FLOATS = 5;
     /** Half float's largest finite value. */
     private static final float HALF_MAX = 65504.0F;
+    /** The map is made afresh once it holds less than a quarter of its peak. */
+    private static final int SHRINK_BELOW = 4;
 
-    private final Map<Object, Track> tracks = new IdentityHashMap<>();
+    private Map<Object, Track> tracks = new IdentityHashMap<>();
+    /** The most owners the map has held since it was made; its table never shrinks. */
+    private int peak;
     private Object lastOwner;
     private Track lastTrack;
     private Vec3 camera;
@@ -64,6 +68,7 @@ public final class ObjectMotionHistory {
         cameraMoveZ = (float) (previous.z - camera.z);
         lastOwner = null;
         lastTrack = null;
+        peak = Math.max(peak, tracks.size());
         for (Iterator<Track> each = tracks.values().iterator(); each.hasNext(); ) {
             Track track = each.next();
             if (track.next == 0) {
@@ -78,13 +83,24 @@ public final class ObjectMotionHistory {
             track.current = swapped;
             track.next = 0;
         }
+        // after a burst of particles, a smaller map, so later frames don't walk the burst's table
+        if (tracks.size() * SHRINK_BELOW < peak) {
+            tracks = new IdentityHashMap<>(tracks);
+            peak = tracks.size();
+        }
     }
 
     /** Forgets every owner, as after a pack load or a frame the pack didn't draw. */
     public void clear() {
-        tracks.clear();
+        tracks = new IdentityHashMap<>();
+        peak = 0;
         lastOwner = null;
         lastTrack = null;
+    }
+
+    /** The most owners the map has held since it was last made, for tests. */
+    int peak() {
+        return peak;
     }
 
     /** {@code owner}'s track, or null outside an entity or block entity. */

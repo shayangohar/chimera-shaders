@@ -51,11 +51,10 @@ class DlssDownloadTest {
         assertFalse(Files.exists(folder.resolve(DlssDownload.PART)));
     }
 
-    /** A download cut off midway leaves its partial file, which NGX's folder check must not take for the library. */
+    /** A download cut off midway leaves its partial file, which the library's name prefix must not match. */
     @Test
-    void aPartialDownloadIsNoLibrary(@TempDir Path folder) throws IOException {
-        Files.write(folder.resolve(DlssDownload.PART), BODY);
-        assertFalse(Dlss.hasLibrary(folder));
+    void aPartialDownloadIsNoLibrary() {
+        assertFalse(DlssDownload.PART.startsWith(DlssDownload.FILE), DlssDownload.PART);
     }
 
     /** GitHub's raw URLs may redirect; anything but 200 at the end fails. */

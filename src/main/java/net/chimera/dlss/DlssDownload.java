@@ -100,7 +100,9 @@ public final class DlssDownload {
             failure = failed.getMessage() == null ? failed.getClass().getSimpleName() : failed.getMessage();
         }
         state = State.FAILED;
-        LOGGER.warn("[chimera] DLSS library download failed: {}", failed.toString());
+        // HttpClient's ConnectException keeps its reason in the cause
+        Throwable cause = failed.getCause();
+        LOGGER.warn("[chimera] DLSS library download failed: {}{}", failed, cause == null ? "" : " (" + cause + ")");
     }
 
     /** Fetches {@code from} into {@code target}, following redirects; see {@link #save}. */
@@ -139,7 +141,11 @@ public final class DlssDownload {
             if (!got.equals(sha256)) throw new IOException("not NVIDIA's file");
             Files.move(part, target, StandardCopyOption.ATOMIC_MOVE);
         } finally {
-            Files.deleteIfExists(part);
+            try {
+                Files.deleteIfExists(part);
+            } catch (IOException held) {
+                // a part file held open is overwritten next time; the download's own failure matters more
+            }
         }
     }
 

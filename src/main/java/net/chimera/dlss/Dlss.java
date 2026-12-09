@@ -311,7 +311,7 @@ public final class Dlss {
     }
 
     static boolean hasLibrary(Path folder) {
-        String prefix = Platform.get() == Platform.LINUX ? "libnvidia-ngx-dlss.so" : "nvngx_dlss.dll";
+        String prefix = Platform.get() == Platform.LINUX ? "libnvidia-ngx-dlss.so" : DlssDownload.FILE;
         try (Stream<Path> files = Files.list(folder)) {
             return files.anyMatch(file -> file.getFileName().toString().toLowerCase(Locale.ROOT).startsWith(prefix));
         } catch (IOException unreadable) {

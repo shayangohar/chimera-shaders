@@ -30,10 +30,10 @@ final class DlssLibraryOption extends Option<Boolean> {
 
     private static Component label() {
         return switch (DlssDownload.state()) {
-            case READY -> Component.translatable("options.chimera.dlss.library.download");
+            // once done, the page rebuilds without this row
+            case READY, DONE -> Component.translatable("options.chimera.dlss.library.download");
             case RUNNING -> Component.translatable("options.chimera.dlss.library.downloading", DlssDownload.percent());
             case FAILED -> Component.translatable("options.chimera.dlss.library.retry");
-            case DONE -> Component.translatable("options.chimera.dlss.library.done");
         };
     }
 
@@ -69,6 +69,12 @@ final class DlssLibraryOption extends Option<Boolean> {
         public void renderWidget(double mouseX, double mouseY) {
             this.active = DlssDownload.state() != DlssDownload.State.RUNNING;
             super.renderWidget(mouseX, mouseY);
+        }
+
+        /** Keeps the tooltip while a download runs. */
+        @Override
+        public boolean isMouseOver(double mouseX, double mouseY) {
+            return LockableRangeOption.over(this, mouseX, mouseY);
         }
 
         @Override

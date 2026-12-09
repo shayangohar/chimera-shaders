@@ -13,7 +13,7 @@ import net.minecraft.network.chat.Component;
 /** NVIDIA's terms for the DLSS library, which the player accepts before Chimera downloads it. */
 final class DlssLicenceScreen extends ConfirmScreen {
     DlssLicenceScreen(BooleanConsumer accepted) {
-        super(accepted, Component.translatable("options.chimera.dlss.library.title"),
+        super(accepted, Component.translatable("options.chimera.dlss.library"),
                 Component.translatable("options.chimera.dlss.library.terms"),
                 Component.translatable("options.chimera.dlss.library.accept"), CommonComponents.GUI_CANCEL);
     }
@@ -24,7 +24,7 @@ final class DlssLicenceScreen extends ConfirmScreen {
         int left = this.width / 2 - 155;
         addExitButton(Button.builder(this.yesButton, button -> this.callback.accept(true))
                 .bounds(left, y, 100, 20).build());
-        addExitButton(Button.builder(Component.translatable("options.chimera.dlss.library.read"),
+        addRenderableWidget(Button.builder(Component.translatable("options.chimera.dlss.library.read"),
                 ConfirmLinkScreen.confirmLink(this, DlssDownload.LICENCE)).bounds(left + 105, y, 100, 20).build());
         addExitButton(Button.builder(this.noButton, button -> this.callback.accept(false))
                 .bounds(left + 210, y, 100, 20).build());

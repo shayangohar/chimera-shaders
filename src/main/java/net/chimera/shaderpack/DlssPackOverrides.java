@@ -275,7 +275,8 @@ public final class DlssPackOverrides {
                     .preferring(preferred(STILL_NOISE, List.of("taaEnabled=true", "uniform taaOffset"),
                             patch("/program/post/temporal.fsh", "sceneColor  = applyTAA(depth, sceneColor);", ";"))),
             family("Photon", declares("TAAU", "TAAU_RENDER_SCALE").and(toggle("TAA")), "TAA=false", "TAAU=false"),
-            // its local tables jitter the End's weather and a resource pack's sky, and undo the jitter in its solids
+            // its local tables jitter the End's weather and a resource pack's sky, and undo the jitter in its solids,
+            // so a version they don't match keeps the switch off
             family("Bliss", declares("TAA_UPSCALING").and(toggle("TAA")), "TAA=false", "TAA_UPSCALING=false")
                     .preferring(preferred(STILL_NOISE, List.of("TAA=true"),
                             // a commented-out table shares its first line
@@ -284,8 +285,8 @@ public final class DlssPackOverrides {
                                             + "); const vec2[8] packJitterOffsets = vec2[8](" + BLISS_FIRST_OFFSET),
                             patch("/dimensions/composite5.fsh", "vec3 finalResult = invTonemap(mix(tonemap("
                                     + "clampedframeHistory), tonemap(currentFrame), blendingFactor));",
-                                    "vec3 finalResult = currentFrame;"))
-                            .optionally(CHOCAPIC_JITTER_TABLES)),
+                                    "vec3 finalResult = currentFrame;"),
+                            CHOCAPIC_JITTER_TABLES)),
             // 1 still blends history; it jitters only the sky, through taaOffset, and its selective TAA runs FXAA
             // on entities
             family("MakeUp", choice("AA_TYPE", "0", "1", "2", "3").and(declares("SELECTIVE_TAA_V2")), "AA_TYPE=0")

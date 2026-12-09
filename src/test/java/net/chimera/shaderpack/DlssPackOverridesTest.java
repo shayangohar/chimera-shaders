@@ -372,6 +372,33 @@ final class DlssPackOverridesTest {
         assertEquals("the pack doesn't declare the uniform taaOffset, so its noise holds still", undeclared.lost());
     }
 
+    /** Bliss's local jitter tables move its sky and undo its jitter in solids, so it needs them as much as its own. */
+    @Test
+    void blissKeepsItsSwitchOffWhereItsLocalTablesDontMatch(@TempDir Path dir) throws IOException {
+        Path shaders = pack(dir, "#define TAA\n#define TAA_UPSCALING\n", "").resolve("shaders");
+        Files.createDirectories(shaders.resolve("lib"));
+        Files.createDirectories(shaders.resolve("dimensions"));
+        Files.createDirectories(shaders.resolve("world0"));
+        Files.writeString(shaders.resolve("lib/TAA_jitter.glsl"),
+                "const vec2[8] offsets = vec2[8](\n    vec2( 1.0, -3.0)/8.0,\n    vec2(-1.0,  3.0)/8.0);\n");
+        Files.writeString(shaders.resolve("dimensions/composite5.fsh"), "void main() {\n    vec3 finalResult = "
+                + "invTonemap(mix(tonemap(clampedframeHistory), tonemap(currentFrame), blendingFactor));\n}\n");
+        Files.writeString(shaders.resolve("world0/composite5.fsh"),
+                "#version 120\n#include \"/dimensions/composite5.fsh\"\n");
+        Path sky = shaders.resolve("world0/gbuffers_skytextured.vsh");
+        String skyText = "#version 120\n#include \"/lib/TAA_jitter.glsl\"\n"
+                + "const vec2[8] offsets = vec2[8](%s,vec2(-1.,3.)/8.);\nvoid main() {}\n";
+        Files.writeString(sky, skyText.formatted("vec2(1./8.,-3./8.)"));
+        DlssPackOverrides.setEnabled(true);
+        DlssPackOverrides.Overrides matched = dlss(shaders.getParent());
+        assertEquals("true", matched.options().get("TAA"));
+        assertEquals(3, matched.patches().size());
+        Files.writeString(sky, skyText.formatted("vec2(0.125,-0.375)"));
+        DlssPackOverrides.Overrides unmatched = dlss(shaders.getParent());
+        assertEquals("false", unmatched.options().get("TAA"));
+        assertEquals("no file holds the line DLSS patches once, so its noise holds still", unmatched.lost());
+    }
+
     /**
      * A preferred patch reads the source as staging writes it, with the player's values and the family's on top, and
      * each reads the last one's result; an every-file patch takes each file holding its line, and an optional one

@@ -191,6 +191,12 @@ final class PackTargetImages {
 
     /** Scales {@code from}'s base level into {@code to}'s, linear unless integer, and leaves both sampled. */
     static void blit(MemoryStack stack, VkCommandBuffer commandBuffer, VulkanImage from, VulkanImage to) {
+        blit(stack, commandBuffer, from, to, false);
+    }
+
+    /** As {@link #blit(MemoryStack, VkCommandBuffer, VulkanImage, VulkanImage)}, nearest where asked, as for depth. */
+    static void blit(MemoryStack stack, VkCommandBuffer commandBuffer, VulkanImage from, VulkanImage to,
+                     boolean nearest) {
         from.transitionImageLayout(stack, commandBuffer, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
         to.transitionImageLayout(stack, commandBuffer, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
         VkImageBlit.Buffer blit = VkImageBlit.calloc(1, stack);
@@ -198,7 +204,7 @@ final class PackTargetImages {
         blit.srcOffsets(1).set(from.width, from.height, 1);
         blit.dstSubresource().aspectMask(VK_IMAGE_ASPECT_COLOR_BIT).layerCount(1);
         blit.dstOffsets(1).set(to.width, to.height, 1);
-        boolean nearest = IrisColorFormats.integer(from.format) || IrisColorFormats.integer(to.format);
+        nearest |= IrisColorFormats.integer(from.format) || IrisColorFormats.integer(to.format);
         vkCmdBlitImage(commandBuffer, from.getId(), VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, to.getId(),
                 VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, blit, nearest ? VK_FILTER_NEAREST : VK_FILTER_LINEAR);
         from.transitionImageLayout(stack, commandBuffer, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);

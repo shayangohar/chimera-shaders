@@ -100,6 +100,11 @@ final class PackPostTail {
         Renderer.getInstance().endRenderPass(command);
         this.targets.beginFrame(command, this.hdr, colortex0Clear);
         this.targets.openPostWindow(command, PackFrameSchedulePlan.PostWindow.LATE);
+        if (!this.plan.seeds().contains(0) && colortex0Clear != null && this.targets.graph().target(0).clear()) {
+            try (MemoryStack stack = MemoryStack.stackPush()) {
+                PackTargetImages.clearImage(stack, command, this.hdr, colortex0Clear);
+            }
+        }
         VulkanImage upscaled = pass.upscale.upscaleTarget(command, pass.packPostTargets.activeTarget(this.colour));
         try (MemoryStack stack = MemoryStack.stackPush()) {
             seed(stack, command, upscaled, this.targets.activeTarget(this.colour));
@@ -175,7 +180,7 @@ final class PackPostTail {
                     .setLinearFiltering(false).setClamp(true).createVulkanImage();
             this.depth.put(name, to);
         }
-        PackTargetImages.blit(stack, command, from, to);
+        PackTargetImages.blit(stack, command, from, to, true);
     }
 
     void cleanUp() {

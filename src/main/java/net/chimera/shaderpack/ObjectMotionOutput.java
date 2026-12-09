@@ -147,8 +147,10 @@ public final class ObjectMotionOutput {
         Copied copied = copied(vertex);
         String position = PreviousFrameCopy.POSITION;
         // a stage in GL's clip range converts its depth after the jitter, so after this point too
-        boolean glDepth = copied.jittered()
-                && vertex.indexOf(ClipDepth.TO_VULKAN) > vertex.indexOf(WorldJitter.SHIFT);
+        boolean glDepth = copied.jittered() && WorldClipRange.converts(vertex);
+        if (glDepth && vertex.indexOf(ClipDepth.TO_VULKAN) < vertex.indexOf(WorldJitter.SHIFT)) {
+            throw new IllegalArgumentException("its depth doesn't convert after the jitter");
+        }
         String motion = String.join("\n    ",
                 CURRENT_VARYING + " = gl_Position * " + CLIP_SCALE + ";",
                 // a vertex the pack didn't move keeps the camera's motion: its own position, last frame's camera

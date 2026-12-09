@@ -245,6 +245,11 @@ final class ObjectMotionOutputTest {
                         "this frame's clip before the jitter");
                 assertEquals(jittered && gl, written.vertex().contains(
                         "chimeraLast.z = 0.5 * (chimeraLast.z + chimeraLast.w);"), "last frame's in Vulkan's range");
+                if (jittered && gl) {
+                    String unconverted = prepared.vertex().replace(ClipDepth.TO_VULKAN, "");
+                    assertThrows(IllegalArgumentException.class, () -> ObjectMotionOutput.addToTerrain(unconverted,
+                            prepared.fragment(), view, 1), "a GL-range stage that doesn't convert after the jitter");
+                }
                 assertTrue(written.fragment().contains("layout(location = 1) out uvec2 chimeraObjectMotion;"));
                 assertTrue(written.fragment().contains("if (chimeraMotionClip.z <= 0.0) chimeraObjectMotion"),
                         "what the pack didn't move keeps the camera's");

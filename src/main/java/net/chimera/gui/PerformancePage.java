@@ -37,6 +37,8 @@ final class PerformancePage {
     /** Built on each open and rebuild. */
     static OptionPage page() {
         ChimeraConfig config = ChimeraConfig.get();
+        // a library copied in by hand counts once the screen reopens
+        Dlss.findLibrary();
         Component blocked = blocked();
         CyclingOption<Upscaling> method = new LockableCyclingOption<>(
                 Component.translatable("options.chimera.upscaling"), Upscaling.values(), config::setUpscaling,

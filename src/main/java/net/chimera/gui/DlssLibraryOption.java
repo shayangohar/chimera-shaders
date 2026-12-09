@@ -2,6 +2,7 @@
 
 package net.chimera.gui;
 
+import net.chimera.dlss.Dlss;
 import net.chimera.dlss.DlssDownload;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
@@ -36,11 +37,12 @@ final class DlssLibraryOption extends Option<Boolean> {
         };
     }
 
+    /** After a failure, also why and where the library goes by hand. */
     private static Component tooltip() {
         MutableComponent text = Component.translatable("options.chimera.dlss.library.tooltip");
         if (DlssDownload.state() != DlssDownload.State.FAILED) return text;
         return text.append("\n\n").append(Component.translatable("options.chimera.dlss.library.failed",
-                DlssDownload.failure()).withStyle(ChatFormatting.GOLD));
+                DlssDownload.failure(), Dlss.folder().toString()).withStyle(ChatFormatting.GOLD));
     }
 
     /** Shows NVIDIA's licence; accepting starts the download and returns to the options. */
@@ -71,13 +73,16 @@ final class DlssLibraryOption extends Option<Boolean> {
 
         @Override
         protected void renderControls(double mouseX, double mouseY) {
+            int top = this.y + 4;
+            int box = this.height - 8;
             float fill = this.active && this.controlHovered ? 0.35F : 0.2F;
-            GuiRenderer.fillBox(this.controlX, this.y + 4, this.controlWidth, this.height - 8,
-                    ColorUtil.ARGB.pack(1.0F, 1.0F, 1.0F, fill));
+            int white = ColorUtil.ARGB.pack(1.0F, 1.0F, 1.0F, fill);
+            GuiRenderer.fillBox(this.controlX, top, this.controlWidth, box, white);
             // VulkanMod's text white and greyed-out grey
             int colour = this.active ? -1 : -6250336;
+            // a line is 7 pixels tall plus its shadow
             GuiRenderer.drawCenteredString(Minecraft.getInstance().font, label(),
-                    this.controlX + this.controlWidth / 2, this.y + (this.height - 9) / 2, colour);
+                    this.controlX + this.controlWidth / 2, top + (box - 8) / 2, colour);
         }
 
         @Override

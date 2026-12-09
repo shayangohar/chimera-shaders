@@ -9,6 +9,7 @@ import org.slf4j.LoggerFactory;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.net.ConnectException;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -87,7 +88,7 @@ public final class DlssDownload {
             LOGGER.info("[chimera] DLSS library {} downloaded", VERSION);
             main.execute(() -> {
                 state = State.DONE;
-                Dlss.libraryInstalled();
+                Dlss.findLibrary();
                 done.run();
             });
         } catch (IOException | RuntimeException failed) {
@@ -99,7 +100,11 @@ public final class DlssDownload {
     }
 
     private static void fail(Exception failed) {
-        failure = failed.getMessage() == null ? failed.getClass().getSimpleName() : failed.getMessage();
+        if (failed instanceof ConnectException) {
+            failure = "can't reach GitHub";
+        } else {
+            failure = failed.getMessage() == null ? failed.getClass().getSimpleName() : failed.getMessage();
+        }
         state = State.FAILED;
         LOGGER.warn("[chimera] DLSS library download failed: {}", failed.toString());
     }
@@ -140,7 +145,7 @@ public final class DlssDownload {
             }
             if (total != size) throw new IOException("only " + total + " of " + size + " bytes");
             String got = HexFormat.of().formatHex(digest.digest());
-            if (!got.equals(sha256)) throw new IOException("SHA-256 " + got + " isn't NVIDIA's");
+            if (!got.equals(sha256)) throw new IOException("not NVIDIA's file");
             Files.move(part, target, StandardCopyOption.ATOMIC_MOVE);
         } finally {
             Files.deleteIfExists(part);

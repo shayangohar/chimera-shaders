@@ -101,7 +101,7 @@ public final class Dlss {
             vkGetPhysicalDeviceProperties(physical, properties);
             gpu = DlssGpu.of(properties.deviceNameString(), properties.vendorID(), properties.deviceID());
             if (properties.vendorID() != DlssGpu.NVIDIA) return off(NEEDS_RTX, "the game runs on " + gpu.name());
-            // without the library NGX can't say whether the GPU runs DLSS; libraryInstalled asks
+            // without the library NGX can't say whether the GPU runs DLSS; findLibrary asks
             boolean library = hasLibrary(setup.dataFolder());
             String unsupported = library ? unsupportedReason(Ngx.unsupported(core, physical, setup)) : null;
             if (unsupported != null) return off(unsupported, "NGX's feature requirements on " + gpu.name());
@@ -139,8 +139,11 @@ public final class Dlss {
         return needsLibrary;
     }
 
-    /** Takes the library just put in chimera/dlss; NGX's requirements now say whether this GPU runs DLSS. */
-    static void libraryInstalled() {
+    /**
+     * Takes the library once it's in chimera/dlss, downloaded or copied there; NGX's requirements then say whether
+     * this GPU runs DLSS.
+     */
+    public static void findLibrary() {
         if (!needsLibrary || !hasLibrary(setup.dataFolder())) return;
         needsLibrary = false;
         unavailable = unsupportedReason(Ngx.unsupported(core, DeviceManager.physicalDevice, setup));
@@ -152,7 +155,7 @@ public final class Dlss {
     }
 
     /** Where NGX writes and finds NVIDIA's library. */
-    static Path folder() {
+    public static Path folder() {
         return FMLPaths.GAMEDIR.get().resolve("chimera").resolve("dlss");
     }
 

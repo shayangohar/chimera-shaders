@@ -22,7 +22,7 @@ import static org.lwjgl.system.libffi.LibFFI.ffi_type_uint64;
 import static org.lwjgl.system.libffi.LibFFI.ffi_type_void;
 
 /** A C function signature, called through libffi: a Long for a pointer or 64-bit word, an Integer, a Float. */
-final class NativeCall {
+public final class NativeCall {
     private final FFICIF cif;
     private final FFIType result;
     private final FFIType[] arguments;
@@ -33,8 +33,12 @@ final class NativeCall {
         this.arguments = arguments.clone();
     }
 
-    static NativeCall returningInt(FFIType... arguments) {
+    public static NativeCall returningInt(FFIType... arguments) {
         return new NativeCall(ffi_type_sint32, arguments);
+    }
+
+    public static NativeCall returningPointer(FFIType... arguments) {
+        return new NativeCall(ffi_type_pointer, arguments);
     }
 
     static NativeCall returningVoid(FFIType... arguments) {
@@ -42,7 +46,12 @@ final class NativeCall {
     }
 
     /** Calls {@code function}; returns its int result, or 0 for void. */
-    int call(long function, Object... values) {
+    public int call(long function, Object... values) {
+        return (int) callWord(function, values);
+    }
+
+    /** Calls {@code function}; returns its result as a 64-bit word, a pointer whole. */
+    public long callWord(long function, Object... values) {
         if (function == NULL) throw new IllegalStateException("no such native function");
         if (values.length != arguments.length) {
             throw new IllegalArgumentException(arguments.length + " arguments expected, " + values.length + " given");
@@ -54,7 +63,8 @@ final class NativeCall {
             }
             ByteBuffer returned = stack.calloc(8, 8);
             ffi_call(cif, function, returned, pointers);
-            return result == ffi_type_void ? 0 : returned.getInt(0);
+            if (result == ffi_type_void) return 0;
+            return result == ffi_type_pointer ? returned.getLong(0) : returned.getInt(0);
         }
     }
 

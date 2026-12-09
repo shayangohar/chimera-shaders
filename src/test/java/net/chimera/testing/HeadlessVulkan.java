@@ -63,8 +63,27 @@ public final class HeadlessVulkan {
         return instance.join();
     }
 
+    /** How a Device makes its instance and device: plainly, or through an interposer's versions. */
+    public interface Creation {
+        Creation PLAIN = new Creation() {};
+
+        default int createInstance(VkInstanceCreateInfo create, PointerBuffer out) {
+            return vkCreateInstance(create, null, out);
+        }
+
+        default int enumeratePhysicalDevices(VkInstance instance, IntBuffer count, PointerBuffer devices) {
+            return vkEnumeratePhysicalDevices(instance, count, devices);
+        }
+
+        default int createDevice(VkPhysicalDevice physical, VkDeviceCreateInfo create, PointerBuffer out) {
+            return vkCreateDevice(physical, create, null, out);
+        }
+    }
+
     /** A headless device on the first GPU, apart from Minecraft and VulkanMod's device. */
     public static final class Device implements AutoCloseable {
+        private final Creation creation;
+        private int family;
         private VkInstance instance;
         private VkPhysicalDevice physical;
         private VkDevice device;
@@ -81,21 +100,27 @@ public final class HeadlessVulkan {
         /** A device with extensions: the instance's up front, the device's chosen for its GPU. */
         public Device(String name, int queueFlags, List<String> instanceExtensions,
                 Function<VkPhysicalDevice, List<String>> deviceExtensions) {
+            this(name, queueFlags, instanceExtensions, deviceExtensions, Creation.PLAIN);
+        }
+
+        public Device(String name, int queueFlags, List<String> instanceExtensions,
+                Function<VkPhysicalDevice, List<String>> deviceExtensions, Creation creation) {
+            this.creation = creation;
             try (MemoryStack stack = MemoryStack.stackPush()) {
                 PointerBuffer pointer = stack.mallocPointer(1);
                 VkInstanceCreateInfo create = VkInstanceCreateInfo.calloc(stack).sType$Default()
                         .pApplicationInfo(VkApplicationInfo.calloc(stack).sType$Default()
                                 .pApplicationName(stack.UTF8(name)).apiVersion(VK_MAKE_VERSION(1, 2, 0)))
                         .ppEnabledExtensionNames(names(stack, instanceExtensions));
-                ok(vkCreateInstance(create, null, pointer));
-                instance = instance(pointer.get(0), create);
-                int family = choosePhysical(stack, queueFlags);
+                ok(creation.createInstance(create, pointer));
+                instance = HeadlessVulkan.instance(pointer.get(0), create);
+                family = choosePhysical(stack, queueFlags);
                 VkDeviceQueueCreateInfo.Buffer queueCreate = VkDeviceQueueCreateInfo.calloc(1, stack)
                         .sType$Default().queueFamilyIndex(family).pQueuePriorities(stack.floats(1));
                 VkDeviceCreateInfo deviceCreate = VkDeviceCreateInfo.calloc(stack).sType$Default()
                         .pQueueCreateInfos(queueCreate)
                         .ppEnabledExtensionNames(names(stack, deviceExtensions.apply(physical)));
-                ok(vkCreateDevice(physical, deviceCreate, null, pointer));
+                ok(creation.createDevice(physical, deviceCreate, pointer));
                 device = new VkDevice(pointer.get(0), physical, deviceCreate);
                 vkGetDeviceQueue(device, family, 0, pointer);
                 queue = new VkQueue(pointer.get(0), device);
@@ -125,10 +150,10 @@ public final class HeadlessVulkan {
         /** Takes the first GPU, and returns its first queue family that does what {@code queueFlags} asks. */
         private int choosePhysical(MemoryStack stack, int queueFlags) {
             IntBuffer count = stack.mallocInt(1);
-            ok(vkEnumeratePhysicalDevices(instance, count, null));
+            ok(creation.enumeratePhysicalDevices(instance, count, null));
             assertTrue(count.get(0) > 0, "no Vulkan device");
             PointerBuffer devices = stack.mallocPointer(count.get(0));
-            ok(vkEnumeratePhysicalDevices(instance, count, devices));
+            ok(creation.enumeratePhysicalDevices(instance, count, devices));
             physical = new VkPhysicalDevice(devices.get(0), instance);
             vkGetPhysicalDeviceQueueFamilyProperties(physical, count, null);
             VkQueueFamilyProperties.Buffer queues = VkQueueFamilyProperties.calloc(count.get(0), stack);
@@ -149,6 +174,23 @@ public final class HeadlessVulkan {
 
         public VkCommandBuffer command() {
             return command;
+        }
+
+        public VkInstance instance() {
+            return instance;
+        }
+
+        public VkQueue queue() {
+            return queue;
+        }
+
+        /** The queue's family. */
+        public int family() {
+            return family;
+        }
+
+        public long fence() {
+            return fence;
         }
 
         /** Begins the command buffer for one submit. */

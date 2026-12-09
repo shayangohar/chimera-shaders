@@ -55,6 +55,9 @@ dependencies {
     testImplementation "org.lwjgl:lwjgl-shaderc:3.3.3"
     testRuntimeOnly "org.lwjgl:lwjgl:3.3.3:$lwjglNatives"
     testRuntimeOnly "org.lwjgl:lwjgl-shaderc:3.3.3:$lwjglNatives"
+    // the Frame Generation test opens a window
+    testImplementation "org.lwjgl:lwjgl-glfw:3.3.3"
+    testRuntimeOnly "org.lwjgl:lwjgl-glfw:3.3.3:$lwjglNatives"
 
     testImplementation platform('org.junit:junit-bom:5.13.4')
     testImplementation 'org.junit.jupiter:junit-jupiter'
@@ -96,6 +99,7 @@ tasks.register('packReport', JavaExec) {
 //   -Pchimera.pack.complementary=<zip> -Pchimera.pack.bsl=<zip>  locked packs (packTest)
 //   -Pchimera.pack.extra=<pack>;<pack>                           extra packs for the corpus checks
 //   -Pchimera.gpu=true                                           headless Vulkan checks
+//   -Pchimera.streamline.dir=<folder>                            Frame Generation in a window, with gpu
 //   -Pchimera.printBaselines=true                                print what a baseline test would record
 //   -Pchimera.snapshot.update=true                               rewrite the converted-output baselines
 //   -Pchimera.snapshot.spirvOnly=true                            compare converted output by SPIR-V only

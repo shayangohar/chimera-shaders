@@ -93,9 +93,9 @@ public final class DlssPackOverrides {
     /**
      * What a family prefers over its own values where the pack takes it: for a switch that does more than TAA, the
      * switch stays on and the patches cut the TAA it runs. Taken where the pack offers each value and every patch
-     * finds its line in the staged source; the optional patches, which keep a look as the family's own values left
-     * it, go where they find theirs. Otherwise the family's own values stand, losing {@code without}, or what remains
-     * of its TAA where that is null.
+     * finds its line in the staged source, and the pack declares each uniform it zeroes; the optional patches,
+     * which keep a look as the family's own values left it, go where they find theirs. Otherwise the family's own
+     * values stand, losing {@code without}, or what remains of its TAA where that is null.
      */
     record Preferred(Map<String, String> options, Set<String> zeroedUniforms, Set<String> skippedPrograms,
                      List<SourcePatch> patches, List<SourcePatch> optional, String without) {
@@ -119,6 +119,12 @@ public final class DlssPackOverrides {
             for (Map.Entry<String, String> option : new TreeMap<>(options).entrySet()) {
                 if (!offers(pack.options(), option.getKey(), option.getValue())) {
                     return new Fit(List.of(), "the pack doesn't offer " + option.getKey() + "=" + option.getValue());
+                }
+            }
+            // a zeroed uniform is the family's jitter cut, so a pack without it keeps its jitter
+            for (String uniform : new TreeSet<>(zeroedUniforms)) {
+                if (!pack.customUniforms().contains(uniform)) {
+                    return new Fit(List.of(), "the pack doesn't declare the uniform " + uniform);
                 }
             }
             // the text staging patches: the player's values with these on top

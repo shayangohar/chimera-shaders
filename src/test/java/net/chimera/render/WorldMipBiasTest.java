@@ -93,12 +93,12 @@ final class WorldMipBiasTest {
 
     @Test
     void theBiasFollowsTheJitter() {
-        assertEquals(-2.0F, PackFinalUpscale.mipBias(true,
-                new Dlss.Upscale(Ngx.Quality.PERFORMANCE, 1280, 720, Ngx.Preset.AUTO), 2560));
-        assertEquals(0.0F, PackFinalUpscale.mipBias(false,
-                new Dlss.Upscale(Ngx.Quality.PERFORMANCE, 1280, 720, Ngx.Preset.AUTO), 2560),
+        Dlss.Upscale performance = new Dlss.Upscale(Ngx.Quality.PERFORMANCE, 1280, 720);
+        assertEquals(-2.0F, PackFinalUpscale.mipBias(true, performance, 2560, 0.0F));
+        assertEquals(-1.5F, PackFinalUpscale.mipBias(true, performance, 2560, 0.5F), "the player's offset");
+        assertEquals(0.0F, PackFinalUpscale.mipBias(false, performance, 2560, 0.5F),
                 "a frame DLSS doesn't upscale jittered");
-        assertEquals(0.0F, PackFinalUpscale.mipBias(false, null, 0), "DLSS off");
+        assertEquals(0.0F, PackFinalUpscale.mipBias(false, null, 0, 0.0F), "DLSS off");
     }
 
     /** Shadow draws derive material map samplers from slot 0's record, so only the atlas's binding is biased. */

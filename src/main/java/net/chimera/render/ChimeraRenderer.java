@@ -10,8 +10,10 @@ import net.chimera.dlss.Ngx;
 import net.chimera.render.shader.ChimeraEntityBridge;
 import net.chimera.render.shader.ChimeraSkyBridge;
 import net.chimera.render.shader.ChimeraTerrainPipelines;
+import net.chimera.render.shader.ObjectMotionUniforms;
 import net.chimera.render.shader.PackUniformProvider;
 import net.chimera.render.shader.TerrainVertexUniforms;
+import net.chimera.render.vertex.ObjectMotionHistory;
 import net.chimera.shaderpack.CullingDirectives;
 import net.chimera.shaderpack.DlssPackOverrides;
 import net.chimera.shaderpack.ParticleDirectives;
@@ -90,6 +92,7 @@ public final class ChimeraRenderer {
         hostPass = current;
         // before the main pass and the terrain pipelines build the terrain and shadow configs
         TerrainVertexUniforms.register();
+        ObjectMotionUniforms.register();
         chimeraPass = new ChimeraMainPass();
         renderer.addOnResizeCallback(ChimeraRenderer::refreshIdleHostPass);
         ready = true;
@@ -213,8 +216,15 @@ public final class ChimeraRenderer {
         return "[Chimera] DLSS: " + (upscale == null ? "on" : Component.translatable("chimera.dlss.mode."
                 + upscale.quality().name().toLowerCase(Locale.ROOT)).getString() + " " + upscale.width() + "x"
                 + upscale.height())
-                + (upscale == null || upscale.model() == Ngx.Preset.AUTO ? "" : ", preset " + upscale.model())
-                + (loaded != null && DlssPackOverrides.enabled() ? ", " + loaded.options().dlss().status() : "");
+                + (Dlss.model() == Ngx.Preset.AUTO ? "" : ", preset " + Dlss.model())
+                + packTaaNote(loaded);
+    }
+
+    /** What the load left of the pack's TAA, or that the player keeps DLSS's hands off it. */
+    private static String packTaaNote(LoadedPack loaded) {
+        if (loaded == null) return "";
+        if (!Dlss.changesPackTaa()) return ", pack TAA left alone";
+        return DlssPackOverrides.enabled() ? ", " + loaded.options().dlss().status() : "";
     }
 
     /** F3's shadow line, Iris's shadow lines in one (C: sections kept of those that cast); empty without a pack. */
@@ -458,6 +468,8 @@ public final class ChimeraRenderer {
     /** A level unloading under an open screen hands the frame to the host until a live level returns. */
     public static void onLevelUnloaded() {
         ShadowSectionQueue.release();
+        // its owners would keep the level alive
+        ObjectMotionHistory.shared().clear();
         if (!screenOpen || screenMode || !installed) {
             return;
         }

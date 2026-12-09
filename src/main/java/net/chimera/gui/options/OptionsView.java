@@ -39,7 +39,7 @@ public final class OptionsView implements OptionContext.Actions {
         // the player's own values, not those DLSS set for this load
         OptionEditor editor = new OptionEditor(loaded.options().pack(), loaded.options().chosen());
         this.context = new OptionContext(editor, new OptionText(loaded.options().pack().language()), font,
-                new OptionOverlay(), new SliderControl(), this, loaded.options().dlss().options());
+                new OptionOverlay(), new SliderControl(), this, loaded.options().dlss().shown());
         this.pages = OptionPages.forPack(loaded.path());
         this.apply = apply;
         this.notifier = notifier;

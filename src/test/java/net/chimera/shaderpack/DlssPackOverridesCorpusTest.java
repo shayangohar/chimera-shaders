@@ -14,8 +14,11 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeMap;
+import java.util.TreeSet;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -62,5 +65,34 @@ final class DlssPackOverridesCorpusTest {
         });
         assertTrue(differences.isEmpty(), "DLSS's overrides differ from " + baseline
                 + " (run with -Pchimera.snapshot.update=true):\n  " + String.join("\n  ", differences));
+    }
+
+    /**
+     * A pack DLSS patches still compiles, as only a load for DLSS stages the patched lines, and every family's patches
+     * find their lines in a corpus pack.
+     */
+    @Test
+    void everyPatchedPackCompiles() {
+        Set<String> patched = new TreeSet<>();
+        boolean was = DlssPackOverrides.enabled();
+        DlssPackOverrides.setEnabled(true);
+        try {
+            for (Path pack : TestPacks.corpus()) {
+                try (PackSource.LoadResult loaded = PackSource.loadResult(pack)) {
+                    if (loaded.options().dlss().patches().isEmpty()) continue;
+                    patched.add(loaded.options().dlss().family());
+                    List<String> failures = PackCompileTest.compilePrograms(pack, PackProbe.analyze(pack, loaded),
+                            name -> true);
+                    assertTrue(failures.isEmpty(), pack.getFileName() + ": " + failures);
+                }
+            }
+        } finally {
+            DlssPackOverrides.setEnabled(was);
+        }
+        Set<String> preferring = new TreeSet<>();
+        DlssPackOverrides.FAMILIES.forEach(family -> {
+            if (family.preferred() != null) preferring.add(family.name());
+        });
+        assertEquals(preferring, patched, "families whose patches no corpus pack takes");
     }
 }

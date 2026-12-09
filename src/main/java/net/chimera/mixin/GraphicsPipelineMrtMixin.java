@@ -47,6 +47,10 @@ public abstract class GraphicsPipelineMrtMixin {
     @Unique
     private int chimera$hostFormat;
 
+    /** Whether the variant being created writes depth. */
+    @Unique
+    private boolean chimera$depthWrites;
+
     /** Scopes the pipeline-creation contract, so a creation that throws cannot leave it for later variants. */
     @WrapMethod(method = "createGraphicsPipeline")
     private long chimera$variant(PipelineState state, Operation<Long> original) {
@@ -54,6 +58,10 @@ public abstract class GraphicsPipelineMrtMixin {
         this.chimera$window = renderPass instanceof ChimeraRenderingPass window ? window : null;
         this.chimera$hostFormat = renderPass == null || renderPass.getFramebuffer() == null
                 ? 0 : renderPass.getFramebuffer().getFormat();
+        int depth = ((ChimeraPipelineStateAccessor) state).chimera$depthState();
+        // without the test Vulkan writes no depth either
+        this.chimera$depthWrites = PipelineState.DepthState.depthTest(depth)
+                && PipelineState.DepthState.depthMask(depth);
         MrtPipelineContext.beginPipeline((GraphicsPipeline) (Object) this);
         try {
             return original.call(state);
@@ -88,7 +96,7 @@ public abstract class GraphicsPipelineMrtMixin {
             VkPipelineColorBlendAttachmentState.Buffer attachments) {
         if (this.chimera$window == null) return chimera$hostPassBlend(attachments);
         PackBlendPlan.Mode[] blends = MrtPipelineContext.attachmentBlends();
-        int written = MrtPipelineContext.writtenOutputs();
+        int written = MrtPipelineContext.writtenOutputs(this.chimera$depthWrites);
         // a contract for another attachment set does not describe this window
         if (blends != null && blends.length != attachments.capacity()) blends = null;
         // without independentBlend every attachment must blend and mask alike: one shared blend, or none

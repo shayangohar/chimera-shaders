@@ -7,8 +7,10 @@ import net.chimera.dlss.Dlss;
 import net.chimera.dlss.DlssFeature;
 import net.chimera.dlss.DlssJitter;
 import net.chimera.dlss.DlssUpscale;
+import net.chimera.dlss.Ngx;
+import net.chimera.render.shader.ChimeraEntityBridge;
 import net.chimera.render.shader.PackUniformProvider;
-import net.chimera.shaderpack.DlssPackOverrides;
+import net.chimera.shaderpack.GeometryOutputPlan;
 import net.chimera.shaderpack.WorldJitter;
 import net.minecraft.client.Minecraft;
 import net.vulkanmod.vulkan.Renderer;
@@ -27,17 +29,18 @@ import static org.lwjgl.vulkan.VK10.*;
  */
 final class PackFinalUpscale {
     /** What a DLSS feature is made for; a change remakes it. */
-    private record Use(Dlss.Upscale upscale, int windowWidth, int windowHeight, int format) {}
+    private record Use(Dlss.Upscale upscale, Ngx.Preset model, int windowWidth, int windowHeight, int format) {}
 
     private final ChimeraMainPass pass;
     private DlssFeature feature;
     private Use featureUse;
     private VulkanImage motion;
+    /** Things' own motion this frame, depth-tagged (CameraMotion). */
+    private VulkanImage objectMotion;
     private VulkanImage output;
     private CameraMotion cameraMotion;
     /** Whether the camera motion pass was built, or failed to, this session. */
     private boolean cameraMotionBuilt;
-    /** DLSS's output sharpened, while the player asks for sharpening. */
     private VulkanImage sharpened;
     private DlssSharpen sharpen;
     /** Whether the sharpening pass was built, or failed to build or record, this session. */
@@ -58,11 +61,13 @@ final class PackFinalUpscale {
     /** Picks this frame's jitter before the world draws: the next in the cycle, or none when DLSS won't run. */
     void beginFrame() {
         this.worldFrame++;
-        // a pack loads for DLSS jittered with its own TAA off; once DLSS goes on or off it loads again to match
-        boolean on = Dlss.on();
-        if (this.reload.check(on, WorldJitter.enabled() || DlssPackOverrides.enabled(),
+        // a pack loads for DLSS jittered with its own TAA off; once DLSS or its settings change it loads again
+        DlssReload.Load wanted = DlssReload.Load.wanted();
+        DlssReload.Load loaded = DlssReload.Load.loaded();
+        if (this.reload.check(wanted, loaded,
                 () -> ChimeraRenderer.reloadPack() != ChimeraRenderer.PackRequestResult.NOT_READY)) {
-            ChimeraMod.LOGGER.info("[chimera] dlss: reloading the pack {}", on ? "for DLSS" : "with its own TAA");
+            ChimeraMod.LOGGER.info("[chimera] DLSS: reloading the pack{}",
+                    wanted.jitter() == loaded.jitter() ? " for new settings" : "");
         }
         Dlss.Upscale upscale = pass.targets.upscale();
         Framebuffer window = pass.targets.compositeFramebuffer;
@@ -77,15 +82,15 @@ final class PackFinalUpscale {
         this.jitterY = offset[1];
         float[] clip = jitters ? DlssJitter.clipUnits(offset, upscale.width(), upscale.height()) : new float[2];
         PackUniformProvider.setClipJitter(clip[0], clip[1]);
-        WorldMipBias.set(mipBias(jitters, upscale, window == null ? 0 : window.getWidth()));
+        WorldMipBias.set(mipBias(jitters, upscale, window == null ? 0 : window.getWidth(), Dlss.mipBiasOffset()));
     }
 
     /**
-     * The world's texture LOD bias this frame: NVIDIA's for a jittered frame DLSS upscales, else none, since finer
-     * levels alias in a single frame and only the jittered history resolves them.
+     * The world's texture LOD bias this frame: NVIDIA's with the player's {@code offset} for a jittered frame DLSS
+     * upscales, else none, since finer levels alias in a single frame and only the jittered history resolves them.
      */
-    static float mipBias(boolean jitters, Dlss.Upscale upscale, int windowWidth) {
-        return jitters ? WorldMipBias.of(upscale.width(), windowWidth) : 0.0F;
+    static float mipBias(boolean jitters, Dlss.Upscale upscale, int windowWidth, float offset) {
+        return jitters ? WorldMipBias.of(upscale.width(), windowWidth) + offset : 0.0F;
     }
 
     /** Whether DLSS upscales {@code source} this frame. */
@@ -108,14 +113,15 @@ final class PackFinalUpscale {
         Framebuffer window = pass.targets.compositeFramebuffer;
         Renderer.getInstance().endRenderPass(command);
         try (MemoryStack stack = MemoryStack.stackPush()) {
-            Use use = new Use(pass.targets.upscale(), window.getWidth(), window.getHeight(), source.format);
+            Use use = new Use(pass.targets.upscale(), Dlss.model(), window.getWidth(), window.getHeight(),
+                    source.format);
             boolean newInstance = !use.equals(this.featureUse);
             DlssFeature dlss = feature(use);
             prepareImages(stack, command, source.width, source.height, window.getWidth(), window.getHeight());
             source.transitionImageLayout(stack, command, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
             VulkanImage depth = pass.depth.sampledHdrDepth(stack, command);
             CameraMotion camera = cameraMotion();
-            if (camera != null) camera.record(stack, command, depth, this.motion);
+            if (camera != null) camera.record(stack, command, depth, this.objectMotion, this.motion);
             DlssFeature.Image colour = colour(source);
             DlssFeature.Image depthView = new DlssFeature.Image(depth.getSampledImageView(), depth.getId(),
                     depth.format, depth.width, depth.height, VK_IMAGE_ASPECT_DEPTH_BIT);
@@ -136,10 +142,7 @@ final class PackFinalUpscale {
         }
     }
 
-    /**
-     * {@code upscaled} sharpened at the player's strength, or as it is when they ask for none or the pass fails; a
-     * failure ends sharpening for the session, never DLSS.
-     */
+    /** {@code upscaled} sharpened, or as it is; a failure stops sharpening, never DLSS. */
     private VulkanImage sharpened(MemoryStack stack, VkCommandBuffer command, VulkanImage upscaled) {
         float strength = DlssSharpen.strength(Dlss.sharpness());
         if (strength <= 0.0F) return upscaled;
@@ -161,8 +164,7 @@ final class PackFinalUpscale {
             this.sharpen.record(stack, command, upscaled, this.sharpened, strength);
             return this.sharpened;
         } catch (RuntimeException failure) {
-            ChimeraMod.LOGGER.warn("[chimera] dlss: sharpening failed, so it is off until restart: {}",
-                    failure.toString());
+            ChimeraMod.LOGGER.warn("[chimera] DLSS sharpening off until restart: {}", failure.toString());
             HandleRetirement.retire(this.sharpen::close);
             this.sharpen = null;
             return upscaled;
@@ -172,7 +174,7 @@ final class PackFinalUpscale {
     private DlssFeature feature(Use use) {
         if (use.equals(this.featureUse)) return this.feature;
         releaseFeature();
-        this.feature = Dlss.createFeature(use.upscale(), use.windowWidth(), use.windowHeight());
+        this.feature = Dlss.createFeature(use.upscale(), use.model(), use.windowWidth(), use.windowHeight());
         this.featureUse = use;
         return this.feature;
     }
@@ -210,12 +212,51 @@ final class PackFinalUpscale {
             if (this.motion != null) this.motion.free();
             this.motion = made;
             // no motion where the camera motion pass doesn't build
-            this.motion.transitionImageLayout(stack, command, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
-            vkCmdClearColorImage(command, this.motion.getId(), VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
-                    VkClearColorValue.calloc(stack), VkImageSubresourceRange.calloc(stack)
-                            .aspectMask(VK_IMAGE_ASPECT_COLOR_BIT).levelCount(1).layerCount(1));
-            this.motion.transitionImageLayout(stack, command, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+            clear(stack, command, this.motion);
         }
+        // beginLevel sizes it to the world; this covers a frame that skipped it
+        if (this.objectMotion == null) {
+            sizeObjectMotion(renderWidth, renderHeight);
+            clear(stack, command, this.objectMotion);
+        }
+    }
+
+    /** Sizes and zeroes things' own motion before the world draws, outside any render pass, so no old tag stands. */
+    void beginLevel(VkCommandBuffer command, int width, int height) {
+        if (!Dlss.on() && !ChimeraEntityBridge.drawsMotion()) return;
+        try (MemoryStack stack = MemoryStack.stackPush()) {
+            sizeObjectMotion(width, height);
+            clear(stack, command, this.objectMotion);
+        } catch (RuntimeException failure) {
+            // the pack loads again without DLSS, and so without the target
+            Dlss.fail("the object motion target", failure);
+        }
+    }
+
+    /** The target world programs write things' own motion to; null until a frame readies it. */
+    VulkanImage objectMotionTarget() {
+        return this.objectMotion;
+    }
+
+    /** Remakes the object motion image at this size unless it is; a new one holds garbage until cleared. */
+    private void sizeObjectMotion(int width, int height) {
+        if (this.objectMotion != null && this.objectMotion.width == width && this.objectMotion.height == height) {
+            return;
+        }
+        VulkanImage made = VulkanImage.builder(width, height).setFormat(GeometryOutputPlan.OBJECT_MOTION_FORMAT)
+                .setUsage(VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT
+                        | VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT).createVulkanImage();
+        if (this.objectMotion != null) this.objectMotion.free();
+        this.objectMotion = made;
+    }
+
+    /** Zeroes {@code image}, which ends sampled; a zero depth tag means nothing wrote there. */
+    private static void clear(MemoryStack stack, VkCommandBuffer command, VulkanImage image) {
+        image.transitionImageLayout(stack, command, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
+        vkCmdClearColorImage(command, image.getId(), VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                VkClearColorValue.calloc(stack), VkImageSubresourceRange.calloc(stack)
+                        .aspectMask(VK_IMAGE_ASPECT_COLOR_BIT).levelCount(1).layerCount(1));
+        image.transitionImageLayout(stack, command, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
     }
 
     private static DlssFeature.Image colour(VulkanImage image) {
@@ -229,8 +270,10 @@ final class PackFinalUpscale {
         if (this.output != null) this.output.free();
         if (this.motion != null) this.motion.free();
         if (this.sharpened != null) this.sharpened.free();
+        if (this.objectMotion != null) this.objectMotion.free();
         this.output = null;
         this.motion = null;
+        this.objectMotion = null;
         this.sharpened = null;
     }
 

@@ -26,11 +26,12 @@ public final class ChimeraConfig {
     private static final String SHADOW_DISTANCE = "maxShadowRenderDistance";
     private static final String COLOR_SPACE = "colorSpace";
     private static final String UPSCALING = "upscaling";
-    /** Before the upscaling method: true picked DLSS. */
-    private static final String LEGACY_DLSS = "dlss";
     private static final String DLSS_MODE = "dlssMode";
     private static final String DLSS_MODEL = "dlssModel";
     private static final String DLSS_SHARPNESS = "dlssSharpness";
+    private static final String DLSS_OBJECT_MOTION = "dlssObjectMotion";
+    private static final String DLSS_MIP_BIAS = "dlssMipBias";
+    private static final String DLSS_PACK_TAA = "dlssPackTaa";
     private static ChimeraConfig instance;
 
     private final Path file;
@@ -42,6 +43,9 @@ public final class ChimeraConfig {
     private volatile DlssMode dlssMode = DlssSettings.DEFAULT.mode();
     private volatile Ngx.Preset dlssModel = DlssSettings.DEFAULT.model();
     private volatile int dlssSharpness = DlssSettings.DEFAULT.sharpness();
+    private volatile ObjectMotion dlssObjectMotion = DlssSettings.DEFAULT.objectMotion();
+    private volatile int dlssMipBias = DlssSettings.DEFAULT.mipBias();
+    private volatile boolean dlssPackTaa = DlssSettings.DEFAULT.packTaa();
 
     private ChimeraConfig(Path file) {
         this.file = file;
@@ -66,62 +70,53 @@ public final class ChimeraConfig {
             String pack = properties.getProperty(SHADER_PACK, "").trim();
             config.shaderPack = pack.isEmpty() ? null : pack;
             config.enableShaders = Boolean.parseBoolean(properties.getProperty(ENABLE_SHADERS, "false"));
-            config.maxShadowRenderDistance = shadowDistance(properties.getProperty(SHADOW_DISTANCE), file);
-            config.colorSpace = colorSpace(properties.getProperty(COLOR_SPACE), file);
-            boolean legacyDlss = Boolean.parseBoolean(properties.getProperty(LEGACY_DLSS, "false"));
-            config.upscaling = named(Upscaling.class, properties.getProperty(UPSCALING),
-                    legacyDlss ? Upscaling.DLSS : Upscaling.OFF, file);
-            config.dlssMode = named(DlssMode.class, properties.getProperty(DLSS_MODE), config.dlssMode, file);
-            config.dlssModel = named(Ngx.Preset.class, properties.getProperty(DLSS_MODEL), config.dlssModel, file);
-            config.dlssSharpness = percent(properties.getProperty(DLSS_SHARPNESS), file);
+            config.maxShadowRenderDistance = clamped(properties, SHADOW_DISTANCE, 0, MAX_SHADOW_RENDER_DISTANCE,
+                    MAX_SHADOW_RENDER_DISTANCE, file);
+            config.colorSpace = named(properties, COLOR_SPACE, ColorSpace.SRGB, file);
+            config.upscaling = named(properties, UPSCALING, Upscaling.OFF, file);
+            config.dlssMode = named(properties, DLSS_MODE, config.dlssMode, file);
+            config.dlssModel = named(properties, DLSS_MODEL, config.dlssModel, file);
+            config.dlssSharpness = clamped(properties, DLSS_SHARPNESS, 0, 100, config.dlssSharpness, file);
+            config.dlssObjectMotion = named(properties, DLSS_OBJECT_MOTION, config.dlssObjectMotion, file);
+            config.dlssMipBias = clamped(properties, DLSS_MIP_BIAS, -DlssSettings.MIP_BIAS_RANGE,
+                    DlssSettings.MIP_BIAS_RANGE, config.dlssMipBias, file);
+            config.dlssPackTaa = flag(properties, DLSS_PACK_TAA, config.dlssPackTaa, file);
         }
         return config;
     }
 
-    /** Saved shadow distance clamped to the slider's 0 to 32 chunks; 32, as in Iris, when unset or unreadable. */
-    private static int shadowDistance(String value, Path file) {
-        if (value == null) return MAX_SHADOW_RENDER_DISTANCE;
+    /** A saved whole number held to {@code min} to {@code max}; {@code fallback} when unset or unreadable. */
+    private static int clamped(Properties properties, String key, int min, int max, int fallback, Path file) {
+        String value = properties.getProperty(key);
+        if (value == null) return fallback;
         try {
-            return Math.clamp(Integer.parseInt(value.trim()), 0, MAX_SHADOW_RENDER_DISTANCE);
+            return Math.clamp(Integer.parseInt(value.trim()), min, max);
         } catch (NumberFormatException invalid) {
-            ChimeraMod.LOGGER.warn("[chimera] {}: {}={} is not a number; using {}", file, SHADOW_DISTANCE, value,
-                    MAX_SHADOW_RENDER_DISTANCE);
-            return MAX_SHADOW_RENDER_DISTANCE;
-        }
-    }
-
-    /** Saved colour space by Iris's enum name; sRGB when unset or unknown. */
-    private static ColorSpace colorSpace(String value, Path file) {
-        if (value == null) return ColorSpace.SRGB;
-        try {
-            return ColorSpace.valueOf(value.trim());
-        } catch (IllegalArgumentException invalid) {
-            ChimeraMod.LOGGER.warn("[chimera] {}: {}={} is not a colour space; using SRGB", file, COLOR_SPACE, value);
-            return ColorSpace.SRGB;
-        }
-    }
-
-    /** A saved percentage held to 0 to 100; 0 when unset or unreadable. */
-    private static int percent(String value, Path file) {
-        if (value == null) return 0;
-        try {
-            return Math.clamp(Integer.parseInt(value.trim()), 0, 100);
-        } catch (NumberFormatException invalid) {
-            ChimeraMod.LOGGER.warn("[chimera] {}: {}={} is not a number; using 0", file, DLSS_SHARPNESS, value);
-            return 0;
+            ChimeraMod.LOGGER.warn("[chimera] {}: {}={} is not a number; using {}", file, key, value, fallback);
+            return fallback;
         }
     }
 
     /** A saved enum value by name; {@code fallback} when unset or unknown. */
-    private static <E extends Enum<E>> E named(Class<E> type, String value, E fallback, Path file) {
+    private static <E extends Enum<E>> E named(Properties properties, String key, E fallback, Path file) {
+        String value = properties.getProperty(key);
         if (value == null) return fallback;
         try {
-            return Enum.valueOf(type, value.trim());
+            return Enum.valueOf(fallback.getDeclaringClass(), value.trim());
         } catch (IllegalArgumentException invalid) {
-            ChimeraMod.LOGGER.warn("[chimera] {}: {} is not a {}; using {}", file, value, type.getSimpleName(),
-                    fallback);
+            ChimeraMod.LOGGER.warn("[chimera] {}: {}={} is not known; using {}", file, key, value, fallback);
             return fallback;
         }
+    }
+
+    /** A saved true or false; {@code fallback} when unset or neither. */
+    private static boolean flag(Properties properties, String key, boolean fallback, Path file) {
+        String value = properties.getProperty(key);
+        if (value == null) return fallback;
+        String trimmed = value.trim();
+        if (trimmed.equalsIgnoreCase("true") || trimmed.equalsIgnoreCase("false")) return Boolean.parseBoolean(trimmed);
+        ChimeraMod.LOGGER.warn("[chimera] {}: {}={} is not true or false; using {}", file, key, value, fallback);
+        return fallback;
     }
 
     public Optional<String> shaderPack() {
@@ -147,9 +142,10 @@ public final class ChimeraConfig {
         return upscaling;
     }
 
-    /** Whether DLSS is the upscaling method, at which mode and with which model. */
+    /** DLSS's settings, enabled when it is the method. */
     public DlssSettings dlss() {
-        return new DlssSettings(upscaling == Upscaling.DLSS, dlssMode, dlssModel, dlssSharpness);
+        return new DlssSettings(upscaling == Upscaling.DLSS, dlssMode, dlssModel, dlssSharpness, dlssObjectMotion,
+                dlssMipBias, dlssPackTaa);
     }
 
     public synchronized void setSelection(String pack, boolean enabled) {
@@ -188,6 +184,22 @@ public final class ChimeraConfig {
         save();
     }
 
+    public synchronized void setDlssObjectMotion(ObjectMotion motion) {
+        this.dlssObjectMotion = motion == null ? DlssSettings.DEFAULT.objectMotion() : motion;
+        save();
+    }
+
+    /** The offset to NVIDIA's mip bias in quarter levels, held to {@link DlssSettings#MIP_BIAS_RANGE} either way. */
+    public synchronized void setDlssMipBias(int quarters) {
+        this.dlssMipBias = Math.clamp(quarters, -DlssSettings.MIP_BIAS_RANGE, DlssSettings.MIP_BIAS_RANGE);
+        save();
+    }
+
+    public synchronized void setDlssPackTaa(boolean changes) {
+        this.dlssPackTaa = changes;
+        save();
+    }
+
     /** Writes the file through a temporary sibling; a failed write is logged, never thrown. */
     private void save() {
         Properties properties = new Properties();
@@ -199,6 +211,9 @@ public final class ChimeraConfig {
         properties.setProperty(DLSS_MODE, dlssMode.name());
         properties.setProperty(DLSS_MODEL, dlssModel.name());
         properties.setProperty(DLSS_SHARPNESS, Integer.toString(dlssSharpness));
+        properties.setProperty(DLSS_OBJECT_MOTION, dlssObjectMotion.name());
+        properties.setProperty(DLSS_MIP_BIAS, Integer.toString(dlssMipBias));
+        properties.setProperty(DLSS_PACK_TAA, Boolean.toString(dlssPackTaa));
         try {
             Files.createDirectories(file.getParent());
             Path temporary = file.resolveSibling(file.getFileName() + ".tmp");

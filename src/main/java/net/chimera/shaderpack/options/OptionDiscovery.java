@@ -62,6 +62,17 @@ public final class OptionDiscovery {
         return graph.failures();
     }
 
+    /** The pack-relative paths of the files the scan read. */
+    public Set<String> sourceFiles() {
+        return Collections.unmodifiableSet(graph.files().keySet());
+    }
+
+    /** A file's text by pack-relative path, joined as {@link #editedFiles} joins it; null if the scan has none. */
+    public String sourceText(String path) {
+        AnnotatedSource source = graph.files().get(path);
+        return source == null ? null : String.join("\n", source.lines()) + "\n";
+    }
+
     /** The files {@code values} changes, by pack-relative path, joined with {@code \n} as the pack loader does. */
     public Map<String, String> editedFiles(OptionValues values) {
         Map<String, String> edited = new TreeMap<>();

@@ -2,22 +2,35 @@
 
 package net.chimera.dlss;
 
+import net.chimera.config.ObjectMotion;
+
 /**
- * The player's DLSS settings: whether DLSS is the upscaling method, its mode, its model, and the sharpening after
- * it in percent.
+ * The player's DLSS settings: sharpness in percent, the mip bias offset in quarter levels, and whether DLSS changes
+ * the pack's TAA settings.
  */
-public record DlssSettings(boolean enabled, DlssMode mode, Ngx.Preset model, int sharpness) {
-    /** Off until the player picks DLSS, then Auto for both and no sharpening, as NVIDIA's guidelines default. */
-    public static final DlssSettings DEFAULT = new DlssSettings(false, DlssMode.AUTO, Ngx.Preset.AUTO, 0);
+public record DlssSettings(boolean enabled, DlssMode mode, Ngx.Preset model, int sharpness,
+                           ObjectMotion objectMotion, int mipBias, boolean packTaa) {
+    /** The mip bias offset's reach either way, in quarter levels. */
+    public static final int MIP_BIAS_RANGE = 4;
+    /** NVIDIA's defaults, off until picked. */
+    public static final DlssSettings DEFAULT = new DlssSettings(false, DlssMode.AUTO, Ngx.Preset.AUTO, 0,
+            ObjectMotion.ALL, 0, true);
 
     public DlssSettings {
         if (mode == null) mode = DlssMode.AUTO;
         if (model == null) model = Ngx.Preset.AUTO;
+        if (objectMotion == null) objectMotion = ObjectMotion.ALL;
         sharpness = Math.clamp(sharpness, 0, 100);
+        mipBias = Math.clamp(mipBias, -MIP_BIAS_RANGE, MIP_BIAS_RANGE);
     }
 
-    /** Whether DLSS runs differently, so the targets and its instance are rebuilt; sharpening needs neither. */
+    /** The main page's settings, with the advanced page's at their defaults. */
+    public DlssSettings(boolean enabled, DlssMode mode, Ngx.Preset model, int sharpness) {
+        this(enabled, mode, model, sharpness, ObjectMotion.ALL, 0, true);
+    }
+
+    /** Whether the change needs new targets; a new model only remakes the DLSS instance, and sharpness nothing. */
     boolean rebuildsFrom(DlssSettings previous) {
-        return previous == null || enabled != previous.enabled || mode != previous.mode || model != previous.model;
+        return previous == null || enabled != previous.enabled || mode != previous.mode;
     }
 }

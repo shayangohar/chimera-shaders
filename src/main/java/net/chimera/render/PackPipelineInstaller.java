@@ -9,6 +9,7 @@ import net.chimera.render.shader.ChimeraTerrainPipelines;
 import net.chimera.render.shader.HostLayoutLane;
 import net.chimera.render.vertex.ChimeraVertexFormats;
 import net.chimera.shaderpack.ConformanceReport;
+import net.chimera.shaderpack.FamilyAdapterPlan;
 import net.chimera.shaderpack.FamilyAdapterRegistry;
 import net.chimera.shaderpack.PackAdvancedResourcePlan;
 import net.chimera.shaderpack.PackPipelines;
@@ -22,6 +23,7 @@ import net.chimera.shaderpack.PostTargetPlan;
 import net.chimera.shaderpack.ProgramImageBindingManifest;
 import net.chimera.shaderpack.TargetSpec;
 import net.chimera.shaderpack.TerrainMaterialPlan;
+import net.chimera.shaderpack.UniformRegistry;
 import net.vulkanmod.vulkan.shader.GraphicsPipeline;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -459,7 +461,8 @@ final class PackPipelineInstaller {
         }
         LOGGER.debug("[chimera] pack gbuffers_entities: ok (entity pipeline installed, "
                 + "stride={}, samplers={})",
-                ChimeraVertexFormats.EXTENDED_ENTITY.getVertexSize(),
+                PackPipelines.drawnFormat(ChimeraVertexFormats.EXTENDED_ENTITY,
+                        UniformRegistry.Stage.ENTITY, FamilyAdapterPlan.Family.ENTITY).getVertexSize(),
                 Arrays.toString(entity.samplerSlots()));
         if (TRACE_TRANSITIONS) {
             LOGGER.info("[chimera] pack gbuffers_entities converted vertex:\n{}",
@@ -534,7 +537,8 @@ final class PackPipelineInstaller {
         }
         LOGGER.debug("[chimera] pack gbuffers_block: ok (block adapter installed, "
                 + "stride={}, samplers={})",
-                ChimeraVertexFormats.EXTENDED_ENTITY.getVertexSize(),
+                PackPipelines.drawnFormat(ChimeraVertexFormats.EXTENDED_ENTITY,
+                        UniformRegistry.Stage.BLOCK, FamilyAdapterPlan.Family.BLOCK).getVertexSize(),
                 Arrays.toString(block.samplerSlots()));
         pipelines.movingBlock = buildLayoutVariant(name, programPlan, DefaultVertexFormat.BLOCK, "moving_block");
     }
@@ -643,14 +647,14 @@ final class PackPipelineInstaller {
         }
         LOGGER.debug("[chimera] pack gbuffers_particles: ok (particle adapter installed, "
                 + "stride={}, samplers={})",
-                DefaultVertexFormat.PARTICLE.getVertexSize(),
+                PackPipelines.particleFormat().getVertexSize(),
                 Arrays.toString(particle.samplerSlots()));
     }
 
     /** gbuffers_particles_translucent on the host particle format. */
     void installTranslucentParticles(String name, PackProgramPlan programPlan) {
         PackPipelines.PackParticle particle = PackPipelines.buildParticleFamily(programPlan,
-                advancedResources(), storage);
+                PackPipelines.particleFormat(), advancedResources(), storage);
         if (particle == null) {
             markFamilyPipelineFallback(name, "PARTICLE_PIPELINE_BUILD_FAILED");
             return;
@@ -708,7 +712,8 @@ final class PackPipelineInstaller {
             return null;
         }
         LOGGER.debug("[chimera] pack {}: {} layout variant installed (stride={})", name, layout,
-                ChimeraVertexFormats.extendedLayout(host).getVertexSize());
+                PackPipelines.drawnFormat(ChimeraVertexFormats.extendedLayout(host),
+                        programPlan.familyAdapter().stage(), programPlan.familyAdapter().family()).getVertexSize());
         return variant;
     }
 
@@ -720,7 +725,8 @@ final class PackPipelineInstaller {
         PackAdvancedResourcePlan advanced = advancedResources();
         for (HostLayoutLane lane : HostLayoutLane.forProgram(name)) {
             PackPipelines.PackParticle built = switch (lane) {
-                case WEATHER -> PackPipelines.buildParticleFamily(programPlan, advanced, storage);
+                case WEATHER -> PackPipelines.buildParticleFamily(programPlan, DefaultVertexFormat.PARTICLE, advanced,
+                        storage);
                 case HAND_GLINT -> PackPipelines.buildHandGlint(programPlan, advanced, storage);
                 default -> PackPipelines.buildHostLayout(programPlan, advanced, storage);
             };

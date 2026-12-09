@@ -26,6 +26,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.function.BiFunction;
 import java.util.function.UnaryOperator;
 import java.util.regex.Pattern;
 
@@ -439,12 +440,13 @@ public final class PackPipelines {
      * BlendModeOverride.OFF.
      */
     static BuiltGeometry buildGeometry(
-            PackProgramPlan plan, UniformRegistry.Stage stage, String pipelineName, VertexFormat format,
+            PackProgramPlan plan, UniformRegistry.Stage stage, String pipelineName, VertexFormat family,
             String convertedVertex, PackAdvancedResourcePlan advancedResources, PackStorageBufferOwner storageOwner
     ) {
         if (!buildsGeometry(plan, stage, convertedVertex)) {
             return null;
         }
+        VertexFormat format = drawnFormat(family, stage, plan.familyAdapter().family());
         try {
             UniformRegistry.ProgramInterface interfacePlan = plan.interfacePlan().effective(stage);
             int[] declaredSlots = interfacePlan.samplers().stream()
@@ -472,21 +474,110 @@ public final class PackPipelines {
             PackDescriptorContracts.verifyAdvancedLayout(descriptors, plan.name(), advancedResources, vertexSource,
                     between, fragmentSource, storageOwner);
             ProgramImageBindingManifest imageBindings = ProgramImageBindingManifest.from(layout, ordinary);
-            GeometryOutputPlan outputPlan = stage.shadowPass() ? null : plan.geometryOutputPlan();
+            boolean motion = takesObjectMotion(plan, stage, format, pipelineName);
+            GeometryOutputPlan outputPlan = stage.shadowPass() ? null
+                    : motion ? plan.geometryOutputPlan().withObjectMotion() : plan.geometryOutputPlan();
             int[] attachmentFormats = stage.shadowPass() ? shadowAttachmentFormats(plan)
                     : outputPlan != null && outputPlan.requiresDynamicAttachments()
                     ? outputPlan.outputFormatsArray() : null;
             PackBlendPlan.Mode[] attachmentBlends = stage.shadowPass()
                     ? plan.blendPlan().shadowAttachments(attachmentFormats.length)
                     : routedBlends(plan.blendPlan(), outputPlan, attachmentFormats);
-            GraphicsPipeline pipeline = createRouted(pipelineName, format, descriptors, vertexSource, between,
-                    fragmentSource, imageBindings, attachmentFormats, attachmentBlends, blendFuncOverride(plan, stage));
-            return new BuiltGeometry(pipeline, slots, vertexSource, fragmentSource, outputPlan, imageBindings,
-                    readsTangent(plan, format));
+            PackBlendPlan.Mode programBlend = blendFuncOverride(plan, stage);
+            BiFunction<ObjectMotionOutput.Stages, PackDescriptorLayout, GraphicsPipeline> create = (stages, bound) ->
+                    createRouted(pipelineName, format, bound, stages.vertex(), between, stages.fragment(),
+                            imageBindings, attachmentFormats, attachmentBlends, programBlend);
+            ObjectMotionOutput.Stages plain = new ObjectMotionOutput.Stages(vertexSource, fragmentSource);
+            Created created = motion ? createWithObjectMotion(plain, descriptors, ObjectMotionOutput.FIELDS,
+                    stages -> ObjectMotionOutput.add(stages.vertex(), stages.fragment(), format,
+                            outputPlan.objectMotionLocation()), pipelineName, create)
+                    : new Created(create.apply(plain, descriptors), plain);
+            if (motion) MrtPipelineContext.recordObjectMotion(created.pipeline(), outputPlan.objectMotionLocation());
+            return new BuiltGeometry(created.pipeline(), slots, created.stages().vertex(), created.stages().fragment(),
+                    outputPlan, imageBindings, readsTangent(plan, format));
         } catch (Exception e) {
             handleBuildFailure(plan.name(), pipelineName, e);
             return null;
         }
+    }
+
+    /**
+     * Whether this load's world family programs draw each vertex's move, for DLSS: a load that takes the jitter, with
+     * mobs' motion on.
+     */
+    public static boolean drawsMotion() {
+        return WorldJitter.enabled() && ObjectMotionScope.entities();
+    }
+
+    /** Whether this load's terrain and water programs may write the motion of what they sway. */
+    public static boolean drawsTerrainMotion() {
+        return WorldJitter.enabled() && ObjectMotionScope.terrain();
+    }
+
+    /** A built pipeline and the stages it was built from. */
+    private record Created(GraphicsPipeline pipeline, ObjectMotionOutput.Stages stages) {}
+
+    /**
+     * The pipeline {@code create} builds from {@code plain} with DLSS's object motion, as {@code writer} adds it,
+     * and {@code fields} after the host block's, or from {@code plain} and {@code layout} alone, the failure logged,
+     * when that doesn't build. The attachment stays either way, so every variant of a lane draws in the same window.
+     */
+    private static Created createWithObjectMotion(ObjectMotionOutput.Stages plain, PackDescriptorLayout layout,
+            List<PackDescriptorLayout.Field> fields, UnaryOperator<ObjectMotionOutput.Stages> writer,
+            String pipelineName, BiFunction<ObjectMotionOutput.Stages, PackDescriptorLayout, GraphicsPipeline> create) {
+        try {
+            ObjectMotionOutput.Stages written = writer.apply(plain);
+            Created created = new Created(create.apply(written,
+                    layout.withFieldsAfter(UniformRegistry.DYNAMIC_TRANSFORMS_BINDING, fields)), written);
+            LOGGER.debug("[chimera] object motion on for {}", pipelineName);
+            return created;
+        } catch (RuntimeException failure) {
+            LOGGER.warn("[chimera] object motion off for {}: {}", pipelineName, failure.toString());
+            LOGGER.debug("[chimera] object motion failure for {}", pipelineName, failure);
+            return new Created(create.apply(plain, layout), plain);
+        }
+    }
+
+    /** Whether a {@code stage} program drawn on {@code drawn} writes DLSS's object motion; a refusal is logged. */
+    private static boolean takesObjectMotion(PackProgramPlan plan, UniformRegistry.Stage stage, VertexFormat drawn,
+                                             String pipelineName) {
+        return ObjectMotionOutput.applies(stage, drawn)
+                && unrefused(ObjectMotionOutput.refusal(plan, attachmentLimit()), pipelineName);
+    }
+
+    /** Whether a terrain or water program on {@code vertex} writes DLSS's object motion; a refusal is logged. */
+    private static boolean takesTerrainMotion(PackProgramPlan plan, UniformRegistry.Stage stage, String vertex,
+                                              String pipelineName) {
+        return drawsTerrainMotion() && ObjectMotionOutput.appliesToTerrain(stage)
+                && unrefused(ObjectMotionOutput.terrainRefusal(plan, vertex, attachmentLimit()), pipelineName);
+    }
+
+    private static boolean unrefused(String refusal, String pipelineName) {
+        if (refusal != null) {
+            LOGGER.debug("[chimera] object motion off for {}: {}", pipelineName, refusal);
+        }
+        return refusal == null;
+    }
+
+    private static int attachmentLimit() {
+        return Math.min(MrtPipelineContext.LOGICAL_LIMIT, deviceMaxColorAttachments());
+    }
+
+    /** The format a {@code stage} program of {@code family} draws {@code layout} on: with the move if it writes it. */
+    public static VertexFormat drawnFormat(VertexFormat layout, UniformRegistry.Stage stage,
+                                           FamilyAdapterPlan.Family family) {
+        return ChimeraVertexFormats.family(layout, drawsMotion() && writesMoves(stage, family));
+    }
+
+    /**
+     * Whether a load for DLSS draws a {@code stage} program of {@code family} with each vertex's move: a world draw,
+     * but not the first-person hand, which moves with the camera and keeps DLSS's motion at zero (CameraMotion).
+     * Crumbling and spider eyes write no depth, so no motion; a beacon beam's scrolling UV never matches.
+     */
+    public static boolean writesMoves(UniformRegistry.Stage stage, FamilyAdapterPlan.Family family) {
+        return !stage.shadowPass() && stage != UniformRegistry.Stage.HAND
+                && family != FamilyAdapterPlan.Family.SPIDER_EYES && family != FamilyAdapterPlan.Family.DAMAGED_BLOCK
+                && family != FamilyAdapterPlan.Family.BEACON_BEAM;
     }
 
     /** Whether an executable plan has both converted stages, an interface, and a stage to build for. */
@@ -505,12 +596,16 @@ public final class PackPipelines {
 
     /**
      * The blend modes for a world pipeline's attachments: the authored route's when it takes its own
-     * attachments, and the host pass's otherwise.
+     * attachments, and the host pass's otherwise. The object motion target never blends.
      */
     private static PackBlendPlan.Mode[] routedBlends(PackBlendPlan blendPlan, GeometryOutputPlan outputPlan,
                                                      int[] attachmentFormats) {
-        return attachmentFormats == null ? hostPassBlends(blendPlan)
-                : blendPlan.attachments(outputPlan.targetSlots());
+        if (attachmentFormats == null) return hostPassBlends(blendPlan);
+        PackBlendPlan.Mode[] blends = blendPlan.attachments(outputPlan.targetSlots());
+        if (blends == null || !outputPlan.objectMotion()) return blends;
+        PackBlendPlan.Mode[] withMotion = Arrays.copyOf(blends, blends.length + 1);
+        withMotion[blends.length] = PackBlendPlan.Mode.OFF;
+        return withMotion;
     }
 
     /**
@@ -710,15 +805,27 @@ public final class PackPipelines {
             PackDescriptorContracts.verifyAdvancedLayout(descriptors, plan.name(), advancedResources, vertex, between,
                     fragment, storageOwner);
             ProgramImageBindingManifest imageBindings = ProgramImageBindingManifest.from(layout, ordinary);
+            String pipelineName = "pack_" + plan.name();
+            boolean motion = takesTerrainMotion(plan, stage, vertex, pipelineName);
             // an authored route takes its own attachments; otherwise the layer draws in the host pass
-            GeometryOutputPlan outputPlan = plan.geometryOutputPlan();
+            GeometryOutputPlan outputPlan = motion ? plan.geometryOutputPlan().withObjectMotion()
+                    : plan.geometryOutputPlan();
             boolean dynamicAttachments = outputPlan != null && outputPlan.requiresDynamicAttachments();
             int[] attachmentFormats = dynamicAttachments ? outputPlan.outputFormatsArray() : null;
             PackBlendPlan.Mode[] attachmentBlends = routedBlends(plan.blendPlan(), outputPlan, attachmentFormats);
-            GraphicsPipeline pipeline = createRouted("pack_" + plan.name(),
-                    ChimeraVertexFormats.terrainFormat(materialPlan), descriptors, vertex, between, fragment,
-                    imageBindings, attachmentFormats, attachmentBlends, blendFuncOverride(plan, stage));
-            return new PackTerrain(pipeline, slots, fragment, outputPlan, imageBindings);
+            VertexFormat format = ChimeraVertexFormats.terrainFormat(materialPlan);
+            PackBlendPlan.Mode programBlend = blendFuncOverride(plan, stage);
+            BiFunction<ObjectMotionOutput.Stages, PackDescriptorLayout, GraphicsPipeline> create = (stages, bound) ->
+                    createRouted(pipelineName, format, bound, stages.vertex(), between, stages.fragment(),
+                            imageBindings, attachmentFormats, attachmentBlends, programBlend);
+            ObjectMotionOutput.Stages plain = new ObjectMotionOutput.Stages(vertex, fragment);
+            Created created = motion ? createWithObjectMotion(plain, descriptors, ObjectMotionOutput.TERRAIN_FIELDS,
+                    stages -> ObjectMotionOutput.addToTerrain(stages.vertex(), stages.fragment(),
+                            descriptors.fields(UniformRegistry.DYNAMIC_TRANSFORMS_BINDING),
+                            outputPlan.objectMotionLocation()), pipelineName, create)
+                    : new Created(create.apply(plain, descriptors), plain);
+            if (motion) MrtPipelineContext.recordObjectMotion(created.pipeline(), outputPlan.objectMotionLocation());
+            return new PackTerrain(created.pipeline(), slots, fragment, outputPlan, imageBindings);
         } catch (Exception e) {
             handleBuildFailure(plan.name(), e);
             return null;
@@ -898,16 +1005,24 @@ public final class PackPipelines {
     public static PackParticle buildParticle(
             PackProgramPlan plan, PackAdvancedResourcePlan advancedResources, PackStorageBufferOwner storageOwner
     ) {
-        return buildParticle(plan, "pack_gbuffers_particles", DefaultVertexFormat.PARTICLE,
-                advancedResources, storageOwner);
+        return buildParticle(plan, "pack_gbuffers_particles", particleFormat(), advancedResources, storageOwner);
     }
 
-    /** Builds an independent opaque or translucent particle-family pipeline. */
+    /** Builds an independent particle-family pipeline on {@code format}: translucent particles' or weather's. */
     public static PackParticle buildParticleFamily(
-            PackProgramPlan plan, PackAdvancedResourcePlan advancedResources, PackStorageBufferOwner storageOwner
+            PackProgramPlan plan, VertexFormat format, PackAdvancedResourcePlan advancedResources,
+            PackStorageBufferOwner storageOwner
     ) {
-        return plan == null ? null : buildParticle(plan, "pack_" + plan.name(),
-                DefaultVertexFormat.PARTICLE, advancedResources, storageOwner);
+        return plan == null ? null : buildParticle(plan, "pack_" + plan.name(), format, advancedResources,
+                storageOwner);
+    }
+
+    /**
+     * The layout particle programs draw vanilla's sheets on: with each vertex's move for a load for DLSS
+     * (ChimeraEntityBridge.movingParticles). Weather shares the host layout but not the move.
+     */
+    public static VertexFormat particleFormat() {
+        return drawsMotion() ? ChimeraVertexFormats.MOVING_PARTICLE : DefaultVertexFormat.PARTICLE;
     }
 
     /**

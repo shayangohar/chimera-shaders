@@ -66,6 +66,17 @@ public final class MrtPipelineContext {
         if (pipeline != null) PipelineSide.of(pipeline).writtenOutputs = locations;
     }
 
+    /** Keeps which of {@code pipeline}'s attachments takes DLSS's object motion, for its later variants. */
+    public static void recordObjectMotion(GraphicsPipeline pipeline, int attachment) {
+        PipelineSide.of(pipeline).objectMotionAttachment = attachment;
+    }
+
+    /** The bit of the object motion attachment in the variant being created, or 0. */
+    static int objectMotionOutput() {
+        PipelineSide side = SCOPE.get().pipeline();
+        return side == null || side.objectMotionAttachment < 0 ? 0 : 1 << side.objectMotionAttachment;
+    }
+
     /** Blends for the pipeline's variants in VulkanMod's own render passes; all-null modes register nothing. */
     public static void registerHostPassBlends(GraphicsPipeline pipeline, PackBlendPlan.Mode[] blends) {
         if (pipeline == null || blends == null || Arrays.stream(blends).allMatch(Objects::isNull)) return;
@@ -112,6 +123,14 @@ public final class MrtPipelineContext {
     public static int writtenOutputs() {
         PipelineSide side = SCOPE.get().pipeline();
         return side == null ? SpirvOutputWrites.ALL : side.writtenOutputs;
+    }
+
+    /**
+     * {@link #writtenOutputs()} for a variant that writes depth or not. One that doesn't leaves the object motion
+     * attachment alone: its depth tag would name a surface it isn't (CameraMotion).
+     */
+    public static int writtenOutputs(boolean depthWrites) {
+        return depthWrites ? writtenOutputs() : writtenOutputs() & ~objectMotionOutput();
     }
 
     static Contract contract(int[] formats, PackBlendPlan.Mode[] blends) {

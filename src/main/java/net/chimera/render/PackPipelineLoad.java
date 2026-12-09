@@ -6,6 +6,7 @@ import net.chimera.render.shader.ChimeraEntityBridge;
 import net.chimera.render.shader.ChimeraSkyBridge;
 import net.chimera.render.shader.CompiledStages;
 import net.chimera.shaderpack.ConformanceReport;
+import net.chimera.shaderpack.GeometryOutputPlan;
 import net.chimera.shaderpack.PackAdvancedResourcePlan;
 import net.chimera.shaderpack.PackFeatureFlags;
 import net.chimera.shaderpack.PackPipelines;
@@ -92,7 +93,9 @@ final class PackPipelineLoad {
         if (family == null) {
             return "none";
         }
-        return family.outputPlan() == null ? List.of(0) : family.outputPlan().targetSlots();
+        GeometryOutputPlan outputs = family.outputPlan();
+        if (outputs == null) return List.of(0);
+        return outputs.objectMotion() ? outputs.targetSlots() + " and object motion" : outputs.targetSlots();
     }
 
     /** Reports a pack shadow program the terrain cannot consume, or a pack with no shadow program. */

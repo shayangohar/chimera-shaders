@@ -9,6 +9,7 @@ import com.mojang.blaze3d.vertex.DefaultVertexFormat;
 import com.mojang.blaze3d.vertex.VertexFormat;
 import net.chimera.render.shader.ChimeraShaderLoader;
 import net.chimera.render.shader.GlslCompiler;
+import net.chimera.render.shader.MrtPipelineContext;
 import net.chimera.render.vertex.ChimeraVertexFormats;
 import net.chimera.testing.TestPacks;
 import org.junit.jupiter.api.Tag;
@@ -38,6 +39,7 @@ import java.util.TreeSet;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.LongConsumer;
 import java.util.function.Predicate;
+import java.util.function.Supplier;
 
 /**
  * Compiles every program a pack plan would install, as the runtime prepares and compiles it, so a converter
@@ -203,7 +205,9 @@ final class PackCompileTest {
             String fragmentError = check(program.name() + ".fsh", prepared.fragment(), false);
             boolean betweenCompiles = prepared.between().present().stream()
                     .map(between -> checkBetween(program.name(), between)).toList().stream().allMatch(ok -> ok);
-            boolean variantsCompile = compileInputVariants(program, stage);
+            boolean variantsCompile = compileInputVariants(program, stage)
+                    & compileObjectMotion(program, stage, "object motion", prepared, movingLayout(program, stage))
+                    & compileTerrainMotion(program, stage, prepared);
             // -Pchimera.packCompile.dumpProgram=<name> writes that program's prepared stages for review
             if (program.name().equals(System.getProperty("chimera.packCompile.dumpProgram"))) {
                 dump(pack, program.name() + ".vsh", prepared.vertex());
@@ -293,7 +297,64 @@ final class PackCompileTest {
             String fragmentError = fragment.equals(program.convertedFragment())
                     ? null : check(variantKey(program, layout, ".fsh"), prepared.fragment(), false);
             if (fragmentError != null) failures.add(program.name() + " " + label + " fragment: " + fragmentError);
-            return error == null && fragmentError == null;
+            boolean motion = compileObjectMotion(program, stage, layout + " object motion", prepared,
+                    ChimeraVertexFormats.family(ChimeraVertexFormats.extendedLayout(host), true));
+            return error == null && fragmentError == null && motion;
+        }
+
+        /** The layout a load for DLSS draws the program's main variant on; null where nothing moves. */
+        private static VertexFormat movingLayout(PackProgramPlan program, UniformRegistry.Stage stage) {
+            FamilyAdapterPlan.Family family = program.familyAdapter().family();
+            if (!PackPipelines.writesMoves(stage, family)) return null;
+            return switch (family) {
+                case PARTICLE, PARTICLE_TRANSLUCENT -> ChimeraVertexFormats.MOVING_PARTICLE;
+                default -> stage == UniformRegistry.Stage.ENTITY || stage == UniformRegistry.Stage.BLOCK
+                        ? ChimeraVertexFormats.family(ChimeraVertexFormats.EXTENDED_ENTITY, true) : null;
+            };
+        }
+
+        /**
+         * The stages with DLSS's object motion output, as a load for DLSS builds a program that takes it on
+         * {@code drawn}; false when they don't compile. The snapshot keys list the programs that take it.
+         */
+        private boolean compileObjectMotion(PackProgramPlan program, UniformRegistry.Stage stage, String label,
+                                            PackPipelines.PreparedPipeline prepared, VertexFormat drawn) {
+            if (drawn == null || !ObjectMotionOutput.applies(stage, drawn)
+                    || ObjectMotionOutput.refusal(program, MrtPipelineContext.LOGICAL_LIMIT) != null) {
+                return true;
+            }
+            return compileWritten(program, label, () -> ObjectMotionOutput.add(prepared.vertex(),
+                    prepared.fragment(), drawn, program.geometryOutputPlan().objectMotionLocation()));
+        }
+
+        /** The stages of a terrain or water program a load for DLSS gives its copy at last frame's time. */
+        private boolean compileTerrainMotion(PackProgramPlan program, UniformRegistry.Stage stage,
+                                             PackPipelines.PreparedPipeline prepared) {
+            if (!ObjectMotionOutput.appliesToTerrain(stage) || ObjectMotionOutput.terrainRefusal(program,
+                    prepared.vertex(), MrtPipelineContext.LOGICAL_LIMIT) != null) {
+                return true;
+            }
+            return compileWritten(program, "object motion", () -> ObjectMotionOutput.addToTerrain(prepared.vertex(),
+                    prepared.fragment(), PackPipelines.prepareLayout(prepared, program.name(), resources)
+                            .fields(UniformRegistry.DYNAMIC_TRANSFORMS_BINDING),
+                    program.geometryOutputPlan().objectMotionLocation()));
+        }
+
+        /** Compiles the stages {@code writer} gives, recorded under {@code label}; false when they don't compile. */
+        private boolean compileWritten(PackProgramPlan program, String label,
+                                       Supplier<ObjectMotionOutput.Stages> writer) {
+            ObjectMotionOutput.Stages written;
+            try {
+                written = writer.get();
+            } catch (IllegalArgumentException failure) {
+                failures.add(program.name() + " " + label + ": " + failure.getMessage());
+                return false;
+            }
+            String vertexError = check(variantKey(program, label, ".vsh"), written.vertex(), true);
+            String fragmentError = check(variantKey(program, label, ".fsh"), written.fragment(), false);
+            if (vertexError != null) failures.add(program.name() + " " + label + " vertex: " + vertexError);
+            if (fragmentError != null) failures.add(program.name() + " " + label + " fragment: " + fragmentError);
+            return vertexError == null && fragmentError == null;
         }
 
         private static String variantKey(PackProgramPlan program, String label, String extension) {

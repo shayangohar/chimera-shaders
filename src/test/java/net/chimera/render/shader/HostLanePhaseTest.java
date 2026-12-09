@@ -29,11 +29,11 @@ final class HostLanePhaseTest {
         try {
             ChimeraEntityBridge.beginWorldWindow();
             assertEquals(PackRenderingPhase.NONE, ChimeraEntityBridge.hostLaneWritePhase(), "the block outline");
-            ChimeraEntityBridge.beginEntity("minecraft:fishing_bobber");
+            ChimeraEntityBridge.beginEntity("minecraft:fishing_bobber", null);
             assertEquals(PackRenderingPhase.ENTITIES, ChimeraEntityBridge.hostLaneWritePhase());
             ChimeraEntityBridge.endContext();
-            ChimeraEntityBridge.beginBlockEntity(0);
-            ChimeraEntityBridge.beginEntity("minecraft:pig");
+            ChimeraEntityBridge.beginBlockEntity(0, null);
+            ChimeraEntityBridge.beginEntity("minecraft:pig", null);
             assertEquals(PackRenderingPhase.BLOCK_ENTITIES, ChimeraEntityBridge.hostLaneWritePhase(),
                     "a spawner's mob is written in the block entity's wrapper");
             ChimeraEntityBridge.endContext();

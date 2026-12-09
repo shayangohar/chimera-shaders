@@ -28,6 +28,7 @@ import net.minecraft.world.phys.Vec3;
 import net.vulkanmod.vulkan.VRenderSystem;
 import net.vulkanmod.vulkan.shader.PipelineState;
 import net.vulkanmod.vulkan.util.MappedBuffer;
+import org.joml.Matrix4d;
 import org.joml.Matrix4f;
 import org.joml.Vector3f;
 import org.joml.Vector4f;
@@ -52,6 +53,11 @@ final class PackFrameState {
     private final Matrix4f projection = new Matrix4f();
     private final Matrix4f previousModelView = new Matrix4f();
     private final Matrix4f previousProjection = new Matrix4f();
+    private final Matrix4f motionClip = new Matrix4f();
+    private final Matrix4f previousMotionClip = new Matrix4f();
+    private final Matrix4f previousClipMotion = new Matrix4f();
+    private final Matrix4d clipToPlayer = new Matrix4d();
+    private final Matrix4d clipToPrevious = new Matrix4d();
     private final Matrix4f modelViewInverse = new Matrix4f();
     private final Matrix4f projectionInverse = new Matrix4f();
     private final Matrix4f previousModelViewInverse = new Matrix4f();
@@ -113,6 +119,8 @@ final class PackFrameState {
     private int frameCounter;
     private float frameTime;
     private float frameTimeCounter;
+    /** The frameTimeCounter packs read last frame. */
+    private float previousFrameTimeCounter;
     private int worldTime;
     private int worldDay;
     private int moonPhase;
@@ -358,6 +366,7 @@ final class PackFrameState {
 
         var position = camera.getPosition();
         advanceCamera(position.x, position.y, position.z, viewportChanged);
+        writeObjectMotion(renderWidth, renderHeight);
         irisPlayer.capture(minecraft, frameTime);
         irisWorld.capture(minecraft, partialTick);
         selectedBlock.capture(minecraft);
@@ -487,6 +496,7 @@ final class PackFrameState {
     void advanceFrameTime(float deltaSeconds) {
         // as in Iris, frameTime is the whole elapsed frame, stalls included, and frameTimeCounter resets hourly
         this.frameTime = Math.max(deltaSeconds, 0.0f);
+        this.previousFrameTimeCounter = this.frameTimeCounter;
         this.frameTimeCounter = wrapFrameTimeCounter(this.frameTimeCounter + this.frameTime);
     }
 
@@ -939,6 +949,28 @@ final class PackFrameState {
                 - Math.floor(cameraOrigin.previousRawZ));
     }
 
+    /** Fills ObjectMotionUniforms; last frame's clip steps back by the camera's move first. */
+    private void writeObjectMotion(int renderWidth, int renderHeight) {
+        float halfWidth = renderWidth * 0.5F;
+        float halfHeight = renderHeight * 0.5F;
+        motionClip.scaling(halfWidth, halfHeight, 1.0F).mul(projection).mul(modelView);
+        // subtracted in doubles, so the step stays exact far from the origin
+        previousMotionClip.scaling(halfWidth, halfHeight, 1.0F).mul(previousProjection).mul(previousModelView)
+                .translate((float) (cameraOrigin.rawX - cameraOrigin.previousRawX),
+                        (float) (cameraOrigin.rawY - cameraOrigin.previousRawY),
+                        (float) (cameraOrigin.rawZ - cameraOrigin.previousRawZ));
+        // terrain starts from this frame's raster clip; back to player space in doubles, since its depth row is steep
+        clipToPlayer.set(mvp).invert();
+        previousClipMotion.set(clipToPrevious.set(previousMotionClip).mul(clipToPlayer));
+        ObjectMotionUniforms.set(motionClip, previousMotionClip, halfWidth, halfHeight, previousClipMotion,
+                previousFrameTimeCounter);
+    }
+
+    /** {@link #writeObjectMotion} at a render size, for tests; ObjectMotionUniforms holds the result. */
+    void writeObjectMotionForTest(int renderWidth, int renderHeight) {
+        writeObjectMotion(renderWidth, renderHeight);
+    }
+
     private void advanceCamera(double x, double y, double z, boolean reseedHistory) {
         cameraOrigin.advance(x, y, z);
         if (reseedHistory) {
@@ -1027,6 +1059,7 @@ final class PackFrameState {
         frameCounter = 0;
         frameTime = 0.0f;
         frameTimeCounter = 0.0f;
+        previousFrameTimeCounter = 0.0f;
         viewInitialized = false;
         wetnessValue = 0.0f;
         eyeBrightnessBlockSmooth = 0.0f;

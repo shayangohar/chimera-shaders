@@ -2,7 +2,7 @@
 
 package net.chimera.dlss;
 
-/** The DLSS mode a player picks, in the order NVIDIA's RTX UI guidelines give: Auto, then NGX's, DLAA last. */
+/** The DLSS mode a player picks, in NVIDIA's UI order. */
 public enum DlssMode {
     AUTO(null),
     QUALITY(Ngx.Quality.QUALITY),

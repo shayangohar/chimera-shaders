@@ -96,6 +96,43 @@ final class CameraMotionTest {
         }
     }
 
+    /** A thing's own motion stands where its tag is the pixel's depth; elsewhere, and on the hand, the camera's. */
+    @Test
+    void objectMotionStandsWhereItsDepthIsThePixels() {
+        HeadlessVulkan.assumeEnabled();
+        Camera start = Camera.of(70, 30, -10, 10.5, 64.25, -20.1);
+        Camera moved = Camera.of(72, 35, -9.5, 11.25, 64.37, -20.35);
+        float[] depth = depths(start.projection());
+        int owned = 10 * WIDTH + 20;
+        // a nearer surface drew over the thing here, so the depth is no longer the tag
+        int covered = 12 * WIDTH + 25;
+        int hand = 2 * WIDTH + 2;
+        int[] object = new int[WIDTH * HEIGHT * 2];
+        for (int texel : new int[] {owned, covered, hand}) object[texel * 2] = packHalf(3.5F, -2.25F);
+        object[owned * 2 + 1] = Float.floatToRawIntBits(depth[owned]);
+        object[covered * 2 + 1] = Float.floatToRawIntBits(Math.nextUp(depth[covered]));
+        object[hand * 2 + 1] = Float.floatToRawIntBits(depth[hand]);
+        try (Gpu gpu = new Gpu()) {
+            float[] camera = gpu.run(depth, moved, start);
+            float[] with = gpu.run(depth, object, moved, start);
+            for (int texel = 0; texel < WIDTH * HEIGHT; texel++) {
+                if (texel == owned) {
+                    assertEquals(3.5F, with[texel * 2], "the thing's own x");
+                    assertEquals(-2.25F, with[texel * 2 + 1], "the thing's own y");
+                } else {
+                    assertEquals(camera[texel * 2], with[texel * 2], "the camera's x at " + texel);
+                    assertEquals(camera[texel * 2 + 1], with[texel * 2 + 1], "the camera's y at " + texel);
+                }
+            }
+            assertEquals(0.0F, with[hand * 2], "the hand moves with the camera");
+        }
+    }
+
+    /** GLSL's packHalf2x16: x in the low half. */
+    private static int packHalf(float x, float y) {
+        return (Float.floatToFloat16(y) & 0xFFFF) << 16 | (Float.floatToFloat16(x) & 0xFFFF);
+    }
+
     /** Depths from 2 to 61 blocks ahead, with sky along the top and the pack hand in the bottom-left corner. */
     private static float[] depths(Matrix4d projection) {
         float[] depth = new float[WIDTH * HEIGHT];
@@ -169,7 +206,12 @@ final class CameraMotionTest {
         private final GpuImage motion = new GpuImage(gpu, VK_FORMAT_R16G16_SFLOAT, WIDTH, HEIGHT,
                 VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT, VK_IMAGE_ASPECT_COLOR_BIT,
                 VK_IMAGE_ASPECT_COLOR_BIT);
+        private final GpuImage object = new GpuImage(gpu, VK_FORMAT_R32G32_UINT, WIDTH, HEIGHT,
+                VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT, VK_IMAGE_ASPECT_COLOR_BIT,
+                VK_IMAGE_ASPECT_COLOR_BIT);
         private final HostBuffer upload = new HostBuffer(gpu, WIDTH * HEIGHT * 4L, VK_BUFFER_USAGE_TRANSFER_SRC_BIT);
+        private final HostBuffer objectUpload = new HostBuffer(gpu, WIDTH * HEIGHT * 8L,
+                VK_BUFFER_USAGE_TRANSFER_SRC_BIT);
         private final HostBuffer readback = new HostBuffer(gpu, WIDTH * HEIGHT * 4L,
                 VK_BUFFER_USAGE_TRANSFER_DST_BIT);
         private final HostBuffer values = new HostBuffer(gpu, ComputeValueBlock.bufferSize(CameraMotion.VALUES),
@@ -181,19 +223,29 @@ final class CameraMotionTest {
                     Shaderc.shaderc_glsl_compute_shader, options -> {});
             try {
                 kernel = new GpuCompute(gpu, code, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
-                        VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER);
+                        VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
+                        VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER);
             } finally {
                 MemoryUtil.memFree(code);
             }
             kernel.writeImage(0, depth, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
             kernel.writeImage(1, motion, VK_IMAGE_LAYOUT_GENERAL);
-            kernel.writeBuffer(2, values);
+            kernel.writeImage(2, object, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+            kernel.writeBuffer(3, values);
         }
 
         /** The motion for {@code depthValues} as {@code current} sees what {@code previous} saw, x and y per texel. */
         float[] run(float[] depthValues, Camera current, Camera previous) {
+            return run(depthValues, new int[WIDTH * HEIGHT * 2], current, previous);
+        }
+
+        /** As run, with things' own motion and depth tags, two words per texel, where they wrote any. */
+        float[] run(float[] depthValues, int[] objectValues, Camera current, Camera previous) {
             for (int index = 0; index < depthValues.length; index++) {
                 upload.mapped.putFloat(index * 4, depthValues[index]);
+            }
+            for (int index = 0; index < objectValues.length; index++) {
+                objectUpload.mapped.putInt(index * 4, objectValues[index]);
             }
             writeValues(current, previous);
             try (MemoryStack stack = MemoryStack.stackPush()) {
@@ -203,8 +255,13 @@ final class CameraMotionTest {
                         depth.region(stack));
                 depth.transition(stack, command, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
                         VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+                object.transition(stack, command, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
+                vkCmdCopyBufferToImage(command, objectUpload.buffer, object.image,
+                        VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, object.region(stack));
+                object.transition(stack, command, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                        VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
                 motion.transition(stack, command, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_GENERAL);
-                kernel.dispatch(command, CameraMotion.groups(WIDTH), CameraMotion.groups(HEIGHT));
+                kernel.dispatch(command, ComputeKernel.imageGroups(WIDTH), ComputeKernel.imageGroups(HEIGHT));
                 motion.transition(stack, command, VK_IMAGE_LAYOUT_GENERAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
                 vkCmdCopyImageToBuffer(command, motion.image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, readback.buffer,
                         motion.region(stack));
@@ -255,7 +312,9 @@ final class CameraMotionTest {
             kernel.close();
             values.close();
             readback.close();
+            objectUpload.close();
             upload.close();
+            object.close();
             motion.close();
             depth.close();
             gpu.close();

@@ -68,7 +68,7 @@ final class PackFinalUpscaleTest {
     /** DLSS takes only an image at the size the targets were made for, while it still runs. */
     @Test
     void dlssTakesOnlyItsRenderSize() {
-        Dlss.Upscale quality = new Dlss.Upscale(Ngx.Quality.QUALITY, 1707, 960, Ngx.Preset.AUTO);
+        Dlss.Upscale quality = new Dlss.Upscale(Ngx.Quality.QUALITY, 1707, 960);
         assertTrue(PackFinalUpscale.runs(quality, true, true, 1707, 960));
         assertFalse(PackFinalUpscale.runs(null, true, true, 1707, 960), "targets made without DLSS");
         assertFalse(PackFinalUpscale.runs(quality, false, true, 1707, 960), "DLSS failed since");

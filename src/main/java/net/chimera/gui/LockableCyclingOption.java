@@ -10,7 +10,7 @@ import net.vulkanmod.config.option.CyclingOption;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 
-/** A cycling choice that keeps its tooltip while greyed out, so each value still explains itself. */
+/** A cycling option that keeps its tooltip while greyed out (LockableRangeOption). */
 final class LockableCyclingOption<E> extends CyclingOption<E> {
     LockableCyclingOption(Component name, E[] values, Consumer<E> setter, Supplier<E> getter) {
         super(name, values, setter, getter);
@@ -21,8 +21,7 @@ final class LockableCyclingOption<E> extends CyclingOption<E> {
         return new CyclingOptionWidget(this, this.name) {
             @Override
             public boolean isMouseOver(double mouseX, double mouseY) {
-                return this.visible && mouseX >= this.x && mouseY >= this.y
-                        && mouseX < this.x + this.width && mouseY < this.y + this.height;
+                return LockableRangeOption.over(this, mouseX, mouseY);
             }
 
             @Override

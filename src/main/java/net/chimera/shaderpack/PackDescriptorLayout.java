@@ -87,6 +87,27 @@ public record PackDescriptorLayout(List<UniformBlock> uniformBlocks, List<Storag
         return new PackDescriptorLayout(uniformBlocks, storageBuffers, replacement, pushConstants);
     }
 
+    /** The fields of the block at {@code binding}, none without one. */
+    public List<Field> fields(int binding) {
+        return uniformBlocks.stream().filter(block -> block.binding() == binding).findFirst()
+                .map(UniformBlock::fields).orElse(List.of());
+    }
+
+    /** The same layout with {@code fields} after those of the block at {@code binding}. */
+    public PackDescriptorLayout withFieldsAfter(int binding, List<Field> fields) {
+        List<UniformBlock> blocks = new ArrayList<>();
+        for (UniformBlock block : uniformBlocks) {
+            if (block.binding() != binding) {
+                blocks.add(block);
+                continue;
+            }
+            List<Field> extended = new ArrayList<>(block.fields());
+            extended.addAll(fields);
+            blocks.add(new UniformBlock(binding, block.stages(), block.size(), extended));
+        }
+        return new PackDescriptorLayout(blocks, storageBuffers, images, pushConstants);
+    }
+
     /** This layout plus a program's storage buffers and advanced images. */
     public PackDescriptorLayout withAdvanced(List<StorageBuffer> buffers, List<ImageSlot> advancedImages) {
         List<StorageBuffer> allBuffers = new ArrayList<>(storageBuffers);

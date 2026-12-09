@@ -4,6 +4,7 @@ package net.chimera.dlss;
 
 import net.chimera.ChimeraMod;
 import net.chimera.config.ChimeraConfig;
+import net.chimera.config.ObjectMotion;
 import net.chimera.render.ChimeraDevice;
 import net.neoforged.fml.loading.FMLPaths;
 import net.vulkanmod.vulkan.Renderer;
@@ -44,12 +45,12 @@ public final class Dlss {
     static final int ADAPTER_UNSUPPORTED = 4;
     static final int OS_UNSUPPORTED = 8;
 
-    /** The pack's render size at {@code quality}, and the model DLSS upscales it with. */
-    public record Upscale(Ngx.Quality quality, int width, int height, Ngx.Preset model) {}
+    /** The pack's render size at {@code quality}. */
+    public record Upscale(Ngx.Quality quality, int width, int height) {}
 
     private static NgxCore core;
     private static Ngx.Setup setup;
-    /** Why DLSS can't run on this machine, for the player, or null while it can. */
+    /** For the player; null while DLSS can run. */
     private static String unavailable = "Vulkan is not up yet";
     private static boolean started;
     private static Ngx ngx;
@@ -129,11 +130,16 @@ public final class Dlss {
             if (size.width() <= 0 || size.height() <= 0 || size.width() > width || size.height() > height) {
                 throw new IllegalStateException("render size " + size + " for " + width + "x" + height);
             }
-            return new Upscale(quality, size.width(), size.height(), model(settings.model(), gpu));
+            return new Upscale(quality, size.width(), size.height());
         } catch (RuntimeException failure) {
             fail("the render size query", failure);
             return null;
         }
+    }
+
+    /** The model DLSS upscales with now. */
+    public static Ngx.Preset model() {
+        return settings == null ? Ngx.Preset.AUTO : model(settings.model(), gpu);
     }
 
     /** The preset NGX is asked for: the player's, or for Auto the one that suits {@code gpu}. */
@@ -148,12 +154,12 @@ public final class Dlss {
     }
 
     /** A DLSS instance for {@code upscale}, created on VulkanMod's immediate command buffer, which this waits on. */
-    public static DlssFeature createFeature(Upscale upscale, int displayWidth, int displayHeight) {
+    public static DlssFeature createFeature(Upscale upscale, Ngx.Preset model, int displayWidth, int displayHeight) {
         if (ngx == null) throw new IllegalStateException("NGX is not up");
         VkCommandBuffer command = Vulkan.beginImmediateCmd();
         try {
             return DlssFeature.create(ngx, command, upscale.width(), upscale.height(), displayWidth, displayHeight,
-                    upscale.quality(), upscale.model(), DlssUpscale.FEATURE_FLAGS);
+                    upscale.quality(), model, DlssUpscale.FEATURE_FLAGS);
         } finally {
             Vulkan.endImmediateCmd();
         }
@@ -164,15 +170,12 @@ public final class Dlss {
         if (!running) return;
         running = false;
         failed = true;
-        LOGGER.warn("[chimera] dlss: {} failed, DLSS is off until restart: {}", step, failure.toString());
+        LOGGER.warn("[chimera] DLSS off until restart: {} failed: {}", step, failure.toString());
         LOGGER.debug("[chimera] dlss: failure", failure);
         Renderer.scheduleSwapChainUpdate();
     }
 
-    /**
-     * Takes the player's settings from the Performance page. Once DLSS runs, a change rebuilds the targets at the
-     * new render size and DLSS's instance with the new model; turning DLSS on or off loads the pack again.
-     */
+    /** Takes the Performance page's settings; a change to what DLSS runs on rebuilds the targets. */
     public static void configure(DlssSettings next) {
         DlssSettings previous = settings;
         settings = next;
@@ -184,6 +187,21 @@ public final class Dlss {
     /** The sharpening after DLSS, from 0 to 1; none while DLSS doesn't run. */
     public static float sharpness() {
         return running ? settings.sharpness() / 100.0F : 0.0F;
+    }
+
+    /** What a pack loaded now writes its own motion for; nothing while DLSS doesn't run. */
+    public static ObjectMotion objectMotion() {
+        return on() ? settings.objectMotion() : ObjectMotion.OFF;
+    }
+
+    /** Whether a pack loaded now takes DLSS's changes to its TAA settings. */
+    public static boolean changesPackTaa() {
+        return on() && settings.packTaa();
+    }
+
+    /** The player's offset to NVIDIA's mip bias, in levels. */
+    public static float mipBiasOffset() {
+        return settings == null ? 0.0F : settings.mipBias() / 4.0F;
     }
 
     /** Whether DLSS upscales the world. */
@@ -201,7 +219,7 @@ public final class Dlss {
         return failed;
     }
 
-    /** The GPU NGX looked at, or null before the device is chosen or without NGX. */
+    /** Null before the device is chosen, or without NGX. */
     public static DlssGpu gpu() {
         return gpu;
     }
@@ -218,17 +236,17 @@ public final class Dlss {
         started = true;
         if (settings == null) settings = ChimeraConfig.get().dlss();
         if (settings.enabled() && unavailable != null) {
-            LOGGER.warn("[chimera] dlss: picked in the settings, but {}", unavailable);
+            LOGGER.warn("[chimera] DLSS off: {}", unavailable);
         }
         follow();
     }
 
-    /** Runs DLSS as the settings say, as far as this machine and session allow; NGX starts the first time. */
+    /** Runs DLSS as the settings say, where this machine and session allow; starts NGX once. */
     private static void follow() {
         boolean was = running;
         running = settings.enabled() && !failed && unavailable == null && (ngx != null || startNgx());
         if (running) {
-            LOGGER.info("[chimera] DLSS on: mode {}, model {}", settings.mode(), settings.model());
+            LOGGER.info("[chimera] DLSS on: {}, model {}", settings.mode(), settings.model());
         } else if (was) {
             LOGGER.info("[chimera] DLSS off");
         }
@@ -242,7 +260,7 @@ public final class Dlss {
             if (!support.available()) throw new IllegalStateException("NGX reports DLSS unavailable: " + support);
             return true;
         } catch (RuntimeException failure) {
-            LOGGER.warn("[chimera] dlss: picked, but NGX failed: {}", failure.toString());
+            LOGGER.warn("[chimera] DLSS off: NGX failed: {}", failure.toString());
             LOGGER.debug("[chimera] dlss: NGX failure", failure);
             shutdown();
             failed = true;

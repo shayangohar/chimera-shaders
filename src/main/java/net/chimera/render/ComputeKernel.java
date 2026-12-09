@@ -73,6 +73,8 @@ import static org.lwjgl.vulkan.VK10.vkUpdateDescriptorSets;
  */
 final class ComputeKernel implements AutoCloseable {
     private static final Logger LOGGER = LoggerFactory.getLogger("chimera");
+    /** The work group edge of Chimera's own image kernels. */
+    static final int IMAGE_GROUP = 8;
 
     private final String label;
     private final int[] descriptorTypes;
@@ -193,17 +195,20 @@ final class ComputeKernel implements AutoCloseable {
 
     /** Binds the pipeline and the frame slot's set, and writes the frame's live values into its block. */
     void bind(VkCommandBuffer commandBuffer, MemoryStack stack, FrameSlot frame, List<ComputeValueBlock.Value> values) {
-        vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, pipeline);
-        vkCmdBindDescriptorSets(commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE,
-                pipelineLayout, 0, stack.longs(frame.descriptorSet), null);
-        if (values.isEmpty() || frame.uniformData == null) return;
-        MemoryUtil.memSet(frame.uniformData, 0);
-        List<UniformRegistry.UniformDeclaration> declarations = values.stream()
-                .map(value -> new UniformRegistry.UniformDeclaration(value.name(), value.type()))
-                .toList();
-        int[] offsets = values.stream().mapToInt(ComputeValueBlock.Value::offset).toArray();
-        int[] sizes = values.stream().mapToInt(ComputeValueBlock.Value::size).toArray();
-        PackUniformProvider.writeComputeUniforms(declarations, offsets, sizes, frame.uniformData);
+        bind(commandBuffer, stack, frame, block -> {
+            if (values.isEmpty()) return;
+            List<UniformRegistry.UniformDeclaration> declarations = values.stream()
+                    .map(value -> new UniformRegistry.UniformDeclaration(value.name(), value.type()))
+                    .toList();
+            int[] offsets = values.stream().mapToInt(ComputeValueBlock.Value::offset).toArray();
+            int[] sizes = values.stream().mapToInt(ComputeValueBlock.Value::size).toArray();
+            PackUniformProvider.writeComputeUniforms(declarations, offsets, sizes, block);
+        });
+    }
+
+    /** Work groups of {@link #IMAGE_GROUP} covering {@code pixels}. */
+    static int imageGroups(int pixels) {
+        return (pixels + IMAGE_GROUP - 1) / IMAGE_GROUP;
     }
 
     private boolean createSetLayout(MemoryStack stack) {

@@ -276,6 +276,8 @@ public final class ChimeraMainPass implements MainPass {
             this.packDepthTargets.beginFrame(Renderer.getCommandBuffer());
         }
         if (this.packCenterDepth != null) this.packCenterDepth.beginFrame(Renderer.getCommandBuffer());
+        this.upscale.beginLevel(Renderer.getCommandBuffer(), this.targets.hdrFramebuffer.getWidth(),
+                this.targets.hdrFramebuffer.getHeight());
         if (this.packPostTargets.isConfigured()) {
             postChain.beginPostFrame(Renderer.getCommandBuffer(),
                     PackConfig.targetSettings(this.packConfig, 0).irisClearColor(0, fogColor));

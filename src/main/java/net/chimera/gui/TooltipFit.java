@@ -2,7 +2,7 @@
 
 package net.chimera.gui;
 
-/** Keeps a VulkanMod settings tooltip on screen: it draws 10 px lines from its top, inside a 3 px border. */
+/** Keeps a VulkanMod settings tooltip on screen; the sizes are VulkanMod's. */
 public final class TooltipFit {
     static final int LINE = 10;
     static final int BORDER = 3;
@@ -10,7 +10,7 @@ public final class TooltipFit {
 
     private TooltipFit() {}
 
-    /** The top for {@code lines} drawn from {@code y}, raised to end above a {@code screenHeight} screen's edge. */
+    /** {@code y}, moved so {@code lines} fit on a {@code screenHeight} screen. */
     public static int top(int y, int lines, int screenHeight) {
         int lowest = screenHeight - MARGIN - BORDER - lines * LINE;
         return Math.max(BORDER + MARGIN, Math.min(y, lowest));

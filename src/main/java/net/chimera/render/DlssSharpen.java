@@ -20,13 +20,9 @@ import static org.lwjgl.vulkan.VK10.VK_PIPELINE_STAGE_ALL_COMMANDS_BIT;
 import static org.lwjgl.vulkan.VK10.VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT;
 import static org.lwjgl.vulkan.VK10.vkCmdDispatch;
 
-/**
- * Sharpening after DLSS, which has none of its own: each pixel moves away from its four neighbours' mean by the
- * strength, then stays inside their range, so edges gain contrast without halos.
- */
+/** Sharpening after DLSS: an unsharp mask over the four neighbours, held to their range so it adds no halos. */
 final class DlssSharpen implements AutoCloseable {
     private static final Logger LOGGER = LoggerFactory.getLogger("chimera");
-    static final int GROUP_SIZE = 8;
     /** The strength at the slider's top; past it, flat texture turns grainy. */
     static final float FULL_STRENGTH = 1.5F;
     /** One float, padded to std140's sixteen bytes. */
@@ -60,7 +56,7 @@ final class DlssSharpen implements AutoCloseable {
                 vec3 detail = centre.rgb - (up + down + right + left) * 0.25;
                 imageStore(sharpened, texel, vec4(clamp(centre.rgb + strength * detail, low, high), centre.a));
             }
-            """, GROUP_SIZE, GROUP_SIZE);
+            """, ComputeKernel.IMAGE_GROUP, ComputeKernel.IMAGE_GROUP);
 
     private final ComputeKernel kernel;
     private final long sampler = ChimeraSamplers.flat(false, true);
@@ -77,7 +73,7 @@ final class DlssSharpen implements AutoCloseable {
                     BLOCK_SIZE);
             return kernel == null ? null : new DlssSharpen(kernel);
         } catch (RuntimeException failure) {
-            LOGGER.warn("[chimera] dlss: the sharpening kernel failed, so no sharpening: {}", failure.toString());
+            LOGGER.warn("[chimera] DLSS sharpening unavailable: {}", failure.toString());
             return null;
         }
     }
@@ -101,14 +97,11 @@ final class DlssSharpen implements AutoCloseable {
         kernel.writeImage(frame, 1, sharpened.getImageView(), 0L, VK_IMAGE_LAYOUT_GENERAL);
         PackVulkanBarriers.beforeCompute(command, stack);
         kernel.bind(command, stack, frame, block -> block.putFloat(0, strength));
-        vkCmdDispatch(command, groups(sharpened.width), groups(sharpened.height), 1);
+        vkCmdDispatch(command, ComputeKernel.imageGroups(sharpened.width),
+                ComputeKernel.imageGroups(sharpened.height), 1);
         VulkanImage.transitionLayout(stack, command, sharpened, VK_IMAGE_LAYOUT_GENERAL,
                 VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
                 VK_ACCESS_SHADER_WRITE_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_ACCESS_SHADER_READ_BIT);
-    }
-
-    static int groups(int pixels) {
-        return (pixels + GROUP_SIZE - 1) / GROUP_SIZE;
     }
 
     @Override

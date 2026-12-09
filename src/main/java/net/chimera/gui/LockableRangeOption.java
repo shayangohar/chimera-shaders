@@ -5,6 +5,7 @@ package net.chimera.gui;
 import net.minecraft.network.chat.Component;
 import net.vulkanmod.config.gui.widget.OptionWidget;
 import net.vulkanmod.config.gui.widget.RangeOptionWidget;
+import net.vulkanmod.config.gui.widget.VAbstractWidget;
 import net.vulkanmod.config.option.RangeOption;
 
 import java.util.function.Consumer;
@@ -27,8 +28,7 @@ final class LockableRangeOption extends RangeOption {
         return new RangeOptionWidget(this, this.name) {
             @Override
             public boolean isMouseOver(double mouseX, double mouseY) {
-                return this.visible && mouseX >= this.x && mouseY >= this.y
-                        && mouseX < this.x + this.width && mouseY < this.y + this.height;
+                return over(this, mouseX, mouseY);
             }
 
             @Override
@@ -36,5 +36,11 @@ final class LockableRangeOption extends RangeOption {
                 if (this.active) super.renderHovering(xPadding, yPadding);
             }
         };
+    }
+
+    /** Whether the mouse is over {@code widget}, active or not. */
+    static boolean over(VAbstractWidget widget, double mouseX, double mouseY) {
+        return widget.visible && mouseX >= widget.x && mouseY >= widget.y && mouseX < widget.x + widget.getWidth()
+                && mouseY < widget.y + widget.getHeight();
     }
 }

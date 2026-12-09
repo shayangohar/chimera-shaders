@@ -79,6 +79,24 @@ final class MrtPipelineContextTest {
         }
     }
 
+    /** GraphicsPipelineMrtMixin leaves this bit unwritten in a variant that writes no depth. */
+    @Test
+    void aPipelineNamesItsObjectMotionAttachment() {
+        PipelineSide side = new PipelineSide();
+        try {
+            MrtPipelineContext.beginPipeline(side);
+            assertEquals(0, MrtPipelineContext.objectMotionOutput(), "none recorded");
+            side.objectMotionAttachment = 3;
+            assertEquals(0b1000, MrtPipelineContext.objectMotionOutput());
+            side.writtenOutputs = 0b1011;
+            assertEquals(0b1011, MrtPipelineContext.writtenOutputs(true));
+            assertEquals(0b0011, MrtPipelineContext.writtenOutputs(false), "no depth, no motion");
+        } finally {
+            MrtPipelineContext.end();
+        }
+        assertEquals(0, MrtPipelineContext.objectMotionOutput(), "nothing outside a creation");
+    }
+
     /** A creation without a registered contract renders into the pass's, with every output written. */
     @Test
     void anUnregisteredPipelineTakesThePassContract() {

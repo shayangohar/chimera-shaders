@@ -216,7 +216,8 @@ final class PackPipelineSet {
                 pipeline(this.shadowBlock),
                 entityIds,
                 readsTangent(false),
-                readsTangent(true));
+                readsTangent(true),
+                PackPipelines.drawsMotion());
     }
 
     /** Whether a pipeline drawing family vertices in the shadow pass, or outside it, reads at_tangent. */

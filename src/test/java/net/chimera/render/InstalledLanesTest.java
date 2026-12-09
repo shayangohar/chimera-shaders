@@ -60,7 +60,7 @@ final class InstalledLanesTest {
         weatherWithoutProgram.put(ChimeraEntityBridge.Family.WEATHER, null);
         InstalledLanes hand = new InstalledLanes(null, null, null, null, null, null, null, null, null, null,
                 new PackPipelines.PackHand(Map.of()), null, null, null, weatherWithoutProgram, null, null, null, null,
-                true, true);
+                true, true, false);
         assertTrue(hand.any(), "a hand program is a lane");
         assertTrue(hand.hostLayout().isEmpty(), "a host-layout lane without a pipeline keeps its host draw");
     }

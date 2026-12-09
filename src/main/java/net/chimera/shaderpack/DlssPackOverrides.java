@@ -446,7 +446,8 @@ public final class DlssPackOverrides {
         overrides.options().forEach((name, value) -> {
             String current = values.effectiveText(name);
             if (kept.contains(name)) {
-                if (!value.equals(current)) keptOn.add(name);
+                // a preferred switch kept at the family's own value is off as well
+                if (!value.equals(current) && !current.equals(overrides.shown().get(name))) keptOn.add(name);
                 return;
             }
             set.put(name, value);

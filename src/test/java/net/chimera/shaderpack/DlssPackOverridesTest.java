@@ -365,6 +365,13 @@ final class DlssPackOverridesTest {
         assertEquals(Map.of("taaEnabled", "true"), dlss.options());
         assertEquals(Map.of("taaEnabled", "false"), dlss.shown());
         assertEquals(Set.of("taaOffset"), dlss.zeroedUniforms());
+        String previous = System.setProperty("chimera.option.taaEnabled", "false");
+        try {
+            assertEquals("pack TAA off (Vanilla Plus)", dlss(pack).status(), "kept at the family's own value");
+        } finally {
+            if (previous == null) System.clearProperty("chimera.option.taaEnabled");
+            else System.setProperty("chimera.option.taaEnabled", previous);
+        }
         Files.writeString(pack.resolve("shaders/shaders.properties"), "uniform.vec2.packJitter = vec2(1.0, 1.0)\n");
         DlssPackOverrides.Overrides undeclared = dlss(pack);
         assertEquals(Map.of("taaEnabled", "false"), undeclared.options(), "without the uniform, it keeps its jitter");

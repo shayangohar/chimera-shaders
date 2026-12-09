@@ -693,6 +693,21 @@ final class PackFrameState {
         return resized;
     }
 
+    /** Serves {@code width} x {@code height} as the view size, and the custom values that read it; no history reset. */
+    void serveViewSize(int width, int height) {
+        screenSizeWidth = Math.max(width, 1);
+        screenSizeHeight = Math.max(height, 1);
+        viewWidth = screenSizeWidth;
+        viewHeight = screenSizeHeight;
+        aspectRatio = screenSizeWidth / screenSizeHeight;
+        runtimeSettings.evaluateView(this::value, session);
+    }
+
+    /** Serves the frame's own view size again. */
+    void restoreViewSize() {
+        serveViewSize(lastViewportWidth, lastViewportHeight);
+    }
+
     private void captureHostState() {
         MappedBuffer fog = VRenderSystem.getShaderFogColor();
         for (int i = 0; i < 4; i++) {

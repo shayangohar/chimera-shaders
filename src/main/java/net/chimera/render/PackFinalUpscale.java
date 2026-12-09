@@ -29,7 +29,8 @@ import static org.lwjgl.vulkan.VK10.*;
  */
 final class PackFinalUpscale {
     /** What a DLSS feature is made for; a change remakes it. */
-    private record Use(Dlss.Upscale upscale, Ngx.Preset model, int windowWidth, int windowHeight, int format) {}
+    private record Use(Dlss.Upscale upscale, Ngx.Preset model, int windowWidth, int windowHeight, int format,
+                       int flags) {}
 
     private final ChimeraMainPass pass;
     private DlssFeature feature;
@@ -109,15 +110,41 @@ final class PackFinalUpscale {
      * run or fails. A run ends the open render pass.
      */
     VulkanImage upscale(VkCommandBuffer command, VulkanImage source) {
+        return upscale(command, source, DlssUpscale.FEATURE_FLAGS, VK_FORMAT_R8G8B8A8_UNORM);
+    }
+
+    /**
+     * {@code source}, a pack target in the middle of its post chain, upscaled in its own format where DLSS can
+     * write that: HDR with DLSS's own exposure for a float target, its alpha kept.
+     */
+    VulkanImage upscaleTarget(VkCommandBuffer command, VulkanImage source) {
+        boolean hdr = floatFormat(source.format);
+        int flags = DlssUpscale.FEATURE_FLAGS | DlssFeature.FLAG_ALPHA_UPSCALING
+                | (hdr ? DlssFeature.FLAG_HDR | DlssFeature.FLAG_AUTO_EXPOSURE : 0);
+        int format = PackPassComputes.storageSupported(source.format) ? source.format
+                : hdr ? VK_FORMAT_R16G16B16A16_SFLOAT : VK_FORMAT_R8G8B8A8_UNORM;
+        return upscale(command, source, flags, format);
+    }
+
+    static boolean floatFormat(int format) {
+        return switch (format) {
+            case VK_FORMAT_R16G16B16A16_SFLOAT, VK_FORMAT_R32G32B32A32_SFLOAT, VK_FORMAT_B10G11R11_UFLOAT_PACK32,
+                 VK_FORMAT_R16G16B16_SFLOAT, VK_FORMAT_R32G32B32_SFLOAT, VK_FORMAT_E5B9G9R9_UFLOAT_PACK32 -> true;
+            default -> false;
+        };
+    }
+
+    private VulkanImage upscale(VkCommandBuffer command, VulkanImage source, int flags, int outputFormat) {
         if (!runs(source)) return source;
         Framebuffer window = pass.targets.compositeFramebuffer;
         Renderer.getInstance().endRenderPass(command);
         try (MemoryStack stack = MemoryStack.stackPush()) {
             Use use = new Use(pass.targets.upscale(), Dlss.model(), window.getWidth(), window.getHeight(),
-                    source.format);
+                    source.format, flags);
             boolean newInstance = !use.equals(this.featureUse);
             DlssFeature dlss = feature(use);
-            prepareImages(stack, command, source.width, source.height, window.getWidth(), window.getHeight());
+            prepareImages(stack, command, source.width, source.height, window.getWidth(), window.getHeight(),
+                    outputFormat);
             source.transitionImageLayout(stack, command, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
             VulkanImage depth = pass.depth.sampledHdrDepth(stack, command);
             CameraMotion camera = cameraMotion();
@@ -153,10 +180,11 @@ final class PackFinalUpscale {
         if (this.sharpen == null) return upscaled;
         try {
             if (this.sharpened == null || this.sharpened.width != upscaled.width
-                    || this.sharpened.height != upscaled.height) {
+                    || this.sharpened.height != upscaled.height || this.sharpened.format != upscaled.format) {
                 VulkanImage made = VulkanImage.builder(upscaled.width, upscaled.height)
-                        .setFormat(VK_FORMAT_R8G8B8A8_UNORM)
-                        .setUsage(VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT)
+                        .setFormat(upscaled.format)
+                        .setUsage(VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT
+                                | VK_IMAGE_USAGE_TRANSFER_SRC_BIT)
                         .setLinearFiltering(true).setClamp(true).createVulkanImage();
                 if (this.sharpened != null) this.sharpened.free();
                 this.sharpened = made;
@@ -174,7 +202,8 @@ final class PackFinalUpscale {
     private DlssFeature feature(Use use) {
         if (use.equals(this.featureUse)) return this.feature;
         releaseFeature();
-        this.feature = Dlss.createFeature(use.upscale(), use.model(), use.windowWidth(), use.windowHeight());
+        this.feature = Dlss.createFeature(use.upscale(), use.model(), use.windowWidth(), use.windowHeight(),
+                use.flags());
         this.featureUse = use;
         return this.feature;
     }
@@ -196,11 +225,13 @@ final class PackFinalUpscale {
     }
 
     private void prepareImages(MemoryStack stack, VkCommandBuffer command, int renderWidth, int renderHeight,
-            int windowWidth, int windowHeight) {
+            int windowWidth, int windowHeight, int outputFormat) {
         // made before the old one is freed, so a failed allocation leaves no freed image in a field
-        if (this.output == null || this.output.width != windowWidth || this.output.height != windowHeight) {
-            VulkanImage made = VulkanImage.builder(windowWidth, windowHeight).setFormat(VK_FORMAT_R8G8B8A8_UNORM)
-                    .setUsage(VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT)
+        if (this.output == null || this.output.width != windowWidth || this.output.height != windowHeight
+                || this.output.format != outputFormat) {
+            VulkanImage made = VulkanImage.builder(windowWidth, windowHeight).setFormat(outputFormat)
+                    .setUsage(VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT
+                            | VK_IMAGE_USAGE_TRANSFER_SRC_BIT)
                     .setLinearFiltering(true).setClamp(true).createVulkanImage();
             if (this.output != null) this.output.free();
             this.output = made;

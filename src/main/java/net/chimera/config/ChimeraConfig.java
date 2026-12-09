@@ -32,6 +32,7 @@ public final class ChimeraConfig {
     private static final String DLSS_OBJECT_MOTION = "dlssObjectMotion";
     private static final String DLSS_MIP_BIAS = "dlssMipBias";
     private static final String DLSS_PACK_TAA = "dlssPackTaa";
+    private static final String DLSS_FULL_RES_POST = "dlssFullResPost";
     private static ChimeraConfig instance;
 
     private final Path file;
@@ -46,6 +47,7 @@ public final class ChimeraConfig {
     private volatile ObjectMotion dlssObjectMotion = DlssSettings.DEFAULT.objectMotion();
     private volatile int dlssMipBias = DlssSettings.DEFAULT.mipBias();
     private volatile boolean dlssPackTaa = DlssSettings.DEFAULT.packTaa();
+    private volatile boolean dlssFullResPost = DlssSettings.DEFAULT.fullResPost();
 
     private ChimeraConfig(Path file) {
         this.file = file;
@@ -81,6 +83,7 @@ public final class ChimeraConfig {
             config.dlssMipBias = clamped(properties, DLSS_MIP_BIAS, -DlssSettings.MIP_BIAS_RANGE,
                     DlssSettings.MIP_BIAS_RANGE, config.dlssMipBias, file);
             config.dlssPackTaa = flag(properties, DLSS_PACK_TAA, config.dlssPackTaa, file);
+            config.dlssFullResPost = flag(properties, DLSS_FULL_RES_POST, config.dlssFullResPost, file);
         }
         return config;
     }
@@ -145,7 +148,7 @@ public final class ChimeraConfig {
     /** DLSS's settings, enabled when it is the method. */
     public DlssSettings dlss() {
         return new DlssSettings(upscaling == Upscaling.DLSS, dlssMode, dlssModel, dlssSharpness, dlssObjectMotion,
-                dlssMipBias, dlssPackTaa);
+                dlssMipBias, dlssPackTaa, dlssFullResPost);
     }
 
     public synchronized void setSelection(String pack, boolean enabled) {
@@ -200,6 +203,11 @@ public final class ChimeraConfig {
         save();
     }
 
+    public synchronized void setDlssFullResPost(boolean full) {
+        this.dlssFullResPost = full;
+        save();
+    }
+
     /** Writes the file through a temporary sibling; a failed write is logged, never thrown. */
     private void save() {
         Properties properties = new Properties();
@@ -214,6 +222,7 @@ public final class ChimeraConfig {
         properties.setProperty(DLSS_OBJECT_MOTION, dlssObjectMotion.name());
         properties.setProperty(DLSS_MIP_BIAS, Integer.toString(dlssMipBias));
         properties.setProperty(DLSS_PACK_TAA, Boolean.toString(dlssPackTaa));
+        properties.setProperty(DLSS_FULL_RES_POST, Boolean.toString(dlssFullResPost));
         try {
             Files.createDirectories(file.getParent());
             Path temporary = file.resolveSibling(file.getFileName() + ".tmp");

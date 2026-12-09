@@ -2,6 +2,9 @@
 
 package net.chimera.render;
 
+import net.chimera.shaderpack.DlssSplitPlan;
+import net.chimera.shaderpack.DlssPackOverrides;
+import net.chimera.dlss.Dlss;
 import net.chimera.render.shader.ChimeraEntityBridge;
 import net.chimera.render.shader.ChimeraSkyBridge;
 import net.chimera.render.shader.ChimeraTerrainPipelines;
@@ -18,6 +21,8 @@ import net.chimera.shaderpack.PackTargetGraphPlan;
 import net.chimera.shaderpack.PassComputePlan;
 import net.chimera.shaderpack.PostTargetPlan;
 import net.chimera.shaderpack.TargetStep;
+import net.vulkanmod.vulkan.framebuffer.RenderPass;
+import net.vulkanmod.vulkan.framebuffer.Framebuffer;
 import net.vulkanmod.vulkan.Renderer;
 import net.vulkanmod.vulkan.shader.GraphicsPipeline;
 import net.vulkanmod.vulkan.texture.VulkanImage;
@@ -45,6 +50,8 @@ import static org.lwjgl.vulkan.VK10.*;
  */
 final class PackPostChain {
     private static final Logger LOGGER = LoggerFactory.getLogger("chimera");
+    /** colortex0's clear colour this frame, which the tail's targets open with too. */
+    private float[] colortex0Clear;
     private final ChimeraMainPass pass;
 
     /** The stage whose failure the window's abort turns into the pack's fallback; null for none. */
@@ -72,6 +79,7 @@ final class PackPostChain {
     void beginPostFrame(VkCommandBuffer commandBuffer, float[] colortex0Clear) {
         VulkanImage hdrColor = pass.targets.hdrFramebuffer.getColorAttachment();
         pass.packPostTargets.beginFrame(commandBuffer, hdrColor, colortex0Clear);
+        this.colortex0Clear = colortex0Clear;
         pass.packPostFrameStarted = true;
     }
 
@@ -172,14 +180,8 @@ final class PackPostChain {
             ChimeraMainPass.preparePackFullscreenState();
             for (PackPostExecution stage : pass.session.packPostExecution) {
                 if (!scheduledIn(stage, window)) continue;
-                if (stage.post() == null && computeOnly(stage.name())) {
-                    if (!pass.session.stageFailures.skipped(stage.name())) {
-                        runComputeOnlyStage(commandBuffer, hdrColor, stage);
-                    }
-                    continue;
-                }
-                if (!stageRunnable(stage)) continue;
-                runPostStage(commandBuffer, hdrColor, stage);
+                runStage(commandBuffer, hdrColor, stage);
+                if (pass.postTail.runsAfter(stage.name())) pass.postTail.run(commandBuffer, this, this.colortex0Clear);
             }
         } catch (RuntimeException e) {
             abortPostWindow(commandBuffer, window, e);
@@ -192,6 +194,24 @@ final class PackPostChain {
         }
     }
 
+    private void runStage(VkCommandBuffer commandBuffer, VulkanImage hdrColor, PackPostExecution stage) {
+        if (stage.post() == null && computeOnly(stage.name())) {
+            if (!pass.session.stageFailures.skipped(stage.name())) {
+                runComputeOnlyStage(commandBuffer, hdrColor, stage);
+            }
+            return;
+        }
+        if (stageRunnable(pass.packPostTargets, stage)) {
+            runPostStage(commandBuffer, pass.packPostTargets, hdrColor, stage);
+        }
+    }
+
+    /** Runs one stage after the split on the tail's window-size targets. */
+    void runTailStage(VkCommandBuffer commandBuffer, PackPostTargets targets, VulkanImage hdrColor,
+                      PackPostExecution stage) {
+        if (stageRunnable(targets, stage)) runPostStage(commandBuffer, targets, hdrColor, stage);
+    }
+
     /** True when the frame schedule runs this non-final stage in the window. */
     private boolean scheduledIn(PackPostExecution stage, PackFrameSchedulePlan.PostWindow window) {
         PackFrameSchedulePlan.PostStage scheduled = pass.packFrameSchedule.postStage(stage.name());
@@ -199,7 +219,7 @@ final class PackPostChain {
     }
 
     /** True when the stage is installed, executable and has its inputs; otherwise marks its identity boundary. */
-    private boolean stageRunnable(PackPostExecution stage) {
+    private boolean stageRunnable(PackPostTargets targets, PackPostExecution stage) {
         PackPipelines.PackPost post = stage.post();
         if (post == null) {
             markPostStageIdentityBoundary(stage, "not installed");
@@ -209,12 +229,12 @@ final class PackPostChain {
             markPostStageIdentityBoundary(stage, "threw earlier this session");
             return false;
         }
-        TargetStep graphStep = postGraphStep(stage);
+        TargetStep graphStep = postGraphStep(targets, stage);
         if (graphStep == null || !graphStep.executable()) {
             markPostGraphIdentityBoundary(stage, graphStep);
             return false;
         }
-        if (!pass.packPostTargets.areInputsAvailable(post.requiredColorInputs())
+        if (!targets.areInputsAvailable(post.requiredColorInputs())
                 || !packDepthInputsAvailable(post.frameInputs())) {
             markPostStageIdentityBoundary(stage,
                     unavailablePostInputs(post));
@@ -264,31 +284,31 @@ final class PackPostChain {
      * Draws one post stage into its graph targets. A stage that throws stays identity for the session while
      * the chain goes on; a device-level failure, or one too many, turns the pack off.
      */
-    private void runPostStage(VkCommandBuffer commandBuffer, VulkanImage hdrColor, PackPostExecution stage) {
+    private void runPostStage(VkCommandBuffer commandBuffer, PackPostTargets targets, VulkanImage hdrColor,
+                              PackPostExecution stage) {
         PackPipelines.PackPost post = stage.post();
         ProgramImageBindingTransaction<ChimeraTextureBindingState.Snapshot> previous = null;
         boolean attempted = false;
         try {
             // the sides the pass reads and writes, as planned; earlier steps that did not run pass through
-            pass.packPostTargets.beginStep(commandBuffer, post.name());
+            targets.beginStep(commandBuffer, post.name());
             // Iris runs a pass's computes first, over the images the pass then reads
             if (pass.packPassComputes != null) {
                 pass.packPassComputes.dispatchBefore(post.name(), commandBuffer, computeSources(commandBuffer),
                         hdrColor.width, hdrColor.height);
             }
-            pass.packPostTargets.generateMipmaps(commandBuffer, post.name());
+            targets.generateMipmaps(commandBuffer, post.name());
             if (pass.packAdvancedImageOwner != null) pass.packAdvancedImageOwner.afterImageWrites(commandBuffer);
             pass.prepareProgramImages(post.pipeline());
-            previous = pass.images.bindProgramImages(post.pipeline(), pass.packPostTargets.sourceImages(),
-                    hdrColor,
+            previous = pass.images.bindProgramImages(post.pipeline(), targets.sourceImages(), hdrColor,
                     DrawMaterialContext.captureLive());
             attempted = true;
-            pass.packPostTargets.prepare(post, commandBuffer);
+            targets.prepare(post, commandBuffer);
             pass.drawFullscreen(commandBuffer, post.pipeline());
-            pass.packPostTargets.finish(commandBuffer);
+            targets.finish(commandBuffer);
         } catch (RuntimeException stageFailure) {
             if (attempted) {
-                pass.packPostTargets.abortStep(commandBuffer);
+                targets.abortStep(commandBuffer);
             }
             markPostStageFailure(post, stageFailure);
             isolateOrRethrow(post.name(), stageFailure);
@@ -347,6 +367,11 @@ final class PackPostChain {
             pass.packFinalApplied = true;
             return;
         }
+        if (pass.postTail.active()) {
+            finishTail(commandBuffer);
+            pass.packFinalApplied = true;
+            return;
+        }
         if (pass.pipelines.finalPost == null) {
             upscaleWorldWithoutFinal(commandBuffer);
             pass.packFinalApplied = true;
@@ -379,6 +404,36 @@ final class PackPostChain {
                 this.escalatedStage = null;
                 fallBackToVanilla("POST_RUNTIME_FAILED:"
                         + ChimeraMainPass.runtimeFailureReason("post-stage:" + finalName, failure), finalName, failure);
+                pass.logPackRuntimeFailure("final", failure);
+            }
+        }
+    }
+
+    /** The tail's final, already at window size; as without final when the tail didn't run this frame. */
+    private void finishTail(VkCommandBuffer commandBuffer) {
+        try {
+            VulkanImage image = pass.postTail.finish(commandBuffer, this);
+            if (image == null) {
+                upscaleWorldWithoutFinal(commandBuffer);
+            } else {
+                pass.resolveWorldToOutput(commandBuffer, image);
+            }
+        } catch (RuntimeException failure) {
+            PackPostExecution execution = pass.session.packFinalExecution;
+            String name = execution == null ? "final" : execution.name();
+            if (pass.pipelines.finalPost != null) markPostStageFailure(pass.pipelines.finalPost, failure);
+            try {
+                Renderer.getInstance().endRenderPass(commandBuffer);
+                renderIdentityResolve(commandBuffer, pass.postTail.colortex0());
+            } catch (RuntimeException fallbackFailure) {
+                pass.logPackRuntimeFailure("final-identity-resolve", fallbackFailure);
+            }
+            try {
+                isolateOrRethrow(name, failure);
+            } catch (RuntimeException escalated) {
+                this.escalatedStage = null;
+                fallBackToVanilla("POST_RUNTIME_FAILED:"
+                        + ChimeraMainPass.runtimeFailureReason("post-stage:" + name, failure), name, failure);
                 pass.logPackRuntimeFailure("final", failure);
             }
         }
@@ -420,19 +475,36 @@ final class PackPostChain {
 
     /** Draws the final program into its own image and returns that image, readable by the resolve. */
     private VulkanImage renderPackFinal(VkCommandBuffer commandBuffer) {
+        return renderPackFinal(commandBuffer, pass.packPostTargets, pass.targets.packFinalFramebuffer,
+                pass.targets.packFinalRenderPass);
+    }
+
+    /** Final from the tail's targets at window size; null when final can't run there. */
+    VulkanImage runTailFinal(VkCommandBuffer commandBuffer, PackPostTargets targets, Framebuffer framebuffer,
+                             RenderPass renderPass) {
+        PackPostExecution execution = pass.session.packFinalExecution;
+        if (pass.pipelines.finalPost == null || execution == null || !pass.postTail.holds(execution.name())
+                || !stageRunnable(targets, execution)) {
+            return null;
+        }
+        return renderPackFinal(commandBuffer, targets, framebuffer, renderPass);
+    }
+
+    private VulkanImage renderPackFinal(VkCommandBuffer commandBuffer, PackPostTargets targets,
+                                        Framebuffer framebuffer, RenderPass renderPass) {
         pass.prepareProgramImages(pass.pipelines.finalPost.pipeline());
         // final renders in GL row order; the caller's resolve turns it into host order
         Renderer.getInstance().endRenderPass(commandBuffer);
-        pass.packPostTargets.generateMipmaps(commandBuffer, pass.pipelines.finalPost.name());
-        Renderer.getInstance().beginRendering(pass.targets.packFinalRenderPass, pass.targets.packFinalFramebuffer);
+        targets.generateMipmaps(commandBuffer, pass.pipelines.finalPost.name());
+        Renderer.getInstance().beginRendering(renderPass, framebuffer);
         ChimeraMainPass.PackRenderState finalState = pass.capturePackRenderState();
         ProgramImageBindingTransaction<ChimeraTextureBindingState.Snapshot> previous = null;
         try {
             ChimeraMainPass.preparePackFullscreenState();
             for (int target = 0; target < pass.packFinalInputs.length; target++) {
-                pass.packFinalInputs[target] = pass.packPostTargets.activeTarget(target);
+                pass.packFinalInputs[target] = targets.activeTarget(target);
             }
-            VulkanImage resolved = pass.packPostTargets.activeTarget(0);
+            VulkanImage resolved = targets.activeTarget(0);
             previous = pass.images.bindProgramImages(pass.pipelines.finalPost.pipeline(), pass.packFinalInputs,
                     resolved,
                     DrawMaterialContext.captureLive());
@@ -444,7 +516,7 @@ final class PackPostChain {
             pass.restorePackRenderState(finalState);
         }
         Renderer.getInstance().endRenderPass(commandBuffer);
-        VulkanImage finalColor = pass.targets.packFinalFramebuffer.getColorAttachment();
+        VulkanImage finalColor = framebuffer.getColorAttachment();
         try (MemoryStack stack = MemoryStack.stackPush()) {
             finalColor.transitionImageLayout(stack, commandBuffer,
                     VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
@@ -453,10 +525,14 @@ final class PackPostChain {
     }
 
     TargetStep postGraphStep(PackPostExecution stage) {
-        if (stage == null || pass.packPostTargets.graph() == null) {
+        return postGraphStep(pass.packPostTargets, stage);
+    }
+
+    private static TargetStep postGraphStep(PackPostTargets targets, PackPostExecution stage) {
+        if (stage == null || targets.graph() == null) {
             return null;
         }
-        return pass.packPostTargets.graph().step(stage.name());
+        return targets.graph().step(stage.name());
     }
 
     /** Converts a static graph rejection into a per-stage identity boundary. */
@@ -669,15 +745,14 @@ final class PackPostChain {
             if (pass.packPlan == null) {
                 return;
             }
-            int maxAttachments = ChimeraMainPass.deviceMaxColorAttachments();
-            pass.packTargetGraph = PackTargetGraphPlan.build(pass.packPlan.activePrograms(), pass.packConfig,
-                    pass.packPlan.resources(), new PackTargetGraphPlan.Limits(width, height, maxAttachments,
-                            ChimeraMainPass.deviceMaxImageDimension()),
-                    pass.packPassComputes == null ? PackTargetGraphPlan.ComputeUse.NONE : pass.packPassComputes.use());
-            pass.packFrameSchedule = PackFrameSchedulePlan.build(
-                    pass.packPlan.activePrograms(), pass.packTargetGraph, computeDepthReads());
-            pass.packNeedsHdrDepth = pass.packTargetGraph.depth().any();
-            pass.packDepthTargets.configure(width, height, pass.packTargetGraph.depth());
+            List<PackProgramPlan> programs = pass.packPlan.activePrograms();
+            PackTargetGraphPlan full = graph(programs, width, height);
+            List<PackProgramPlan> head = split(programs, full);
+            pass.packTargetGraph = head == programs ? full : graph(head, width, height);
+            pass.packFrameSchedule = PackFrameSchedulePlan.build(head, pass.packTargetGraph, computeDepthReads());
+            // the tail's depth reads are captured at render size, then scaled
+            pass.packNeedsHdrDepth = full.depth().any();
+            pass.packDepthTargets.configure(width, height, full.depth());
             pass.session.packTargetResourcesReady =
                     pass.packPostTargets.configure(pass.packTargetGraph, storageTargets());
             // a resize keeps the session's pipelines
@@ -710,6 +785,71 @@ final class PackPostChain {
                             + ChimeraMainPass.runtimeFailureReason("post-resource-allocation", e), e));
             PackFailureNotices.publish();
         }
+    }
+
+    private PackTargetGraphPlan graph(List<PackProgramPlan> programs, int width, int height) {
+        return PackTargetGraphPlan.build(programs, pass.packConfig, pass.packPlan.resources(),
+                new PackTargetGraphPlan.Limits(width, height, ChimeraMainPass.deviceMaxColorAttachments(),
+                        ChimeraMainPass.deviceMaxImageDimension()),
+                pass.packPassComputes == null ? PackTargetGraphPlan.ComputeUse.NONE : pass.packPassComputes.use());
+    }
+
+    /**
+     * The programs that run before DLSS: all of them, or, where DLSS splits the chain after the pack's TAA pass,
+     * those up to it, with the tail installed at window size.
+     */
+    private List<PackProgramPlan> split(List<PackProgramPlan> programs, PackTargetGraphPlan full) {
+        pass.postTail.cleanUp();
+        if (!splitsWanted()) return programs;
+        Framebuffer window = pass.targets.compositeFramebuffer;
+        DlssSplitPlan plan = DlssSplitPlan.of(pass.packSource.options().dlss().family(), programs, full,
+                pass.packPlan.resources());
+        TargetStep stage = plan.splits() ? full.step(plan.stage()) : null;
+        int colour = stage == null || stage.outputTargets().isEmpty() ? -1 : stage.outputTargets().getFirst();
+        String why = plan.splits() ? refusal(plan, programs, full, colour) : plan.refusal();
+        if (why == null) {
+            List<PackProgramPlan> tail = programs.stream().filter(program -> plan.tail().contains(program.name()))
+                    .toList();
+            try {
+                if (!pass.postTail.configure(plan, graph(tail, window.getWidth(), window.getHeight()), colour,
+                        window.getWidth(), window.getHeight())) {
+                    why = "its targets weren't made";
+                }
+            } catch (RuntimeException failure) {
+                why = "its targets failed: " + failure.getMessage();
+            }
+        }
+        if (why != null) {
+            pass.postTail.cleanUp();
+            LOGGER.debug("[chimera] DLSS after final: {}", why);
+            if (pass.conformanceReport != null) pass.conformanceReport.addDeviation("DLSS_AFTER_FINAL:" + why);
+            return programs;
+        }
+        LOGGER.debug("[chimera] DLSS after {}: tail {}, seeds {} {}, carries {}", plan.stage(), plan.tail(),
+                plan.seeds(), plan.depthSeeds(), plan.carried());
+        if (pass.conformanceReport != null) pass.conformanceReport.addDeviation("DLSS_SPLIT:" + plan.stage());
+        return programs.stream().filter(program -> !plan.tail().contains(program.name())).toList();
+    }
+
+    /** DLSS upscales, the pack's TAA takes DLSS's changes, and the player wants the effects after it at full size. */
+    private boolean splitsWanted() {
+        return pass.targets.upscale() != null && pass.targets.compositeFramebuffer != null && pass.packSource != null
+                && DlssPackOverrides.enabled() && Dlss.postAtWindowSize();
+    }
+
+    /** Why the runtime can't run {@code plan}'s tail, or null. */
+    private String refusal(DlssSplitPlan plan, List<PackProgramPlan> programs, PackTargetGraphPlan full, int colour) {
+        PackFrameSchedulePlan.PostStage scheduled = PackFrameSchedulePlan.build(programs, full, computeDepthReads())
+                .postStage(plan.stage());
+        if (scheduled == null || scheduled.window() != PackFrameSchedulePlan.PostWindow.LATE) {
+            return plan.stage() + " runs before the translucents";
+        }
+        if (!plan.seeds().contains(colour)) return "the tail doesn't read " + plan.stage() + "'s colour";
+        if (plan.carried().contains(0)) return "the passes before it read colortex0 from the tail";
+        if (plan.tail().stream().anyMatch(name -> computePasses().contains(name))) {
+            return "a pass after it runs computes";
+        }
+        return null;
     }
 
     /** Whether the post chain runs: the graph has a step, or computes run in it, as Iris runs compute-only passes. */

@@ -114,6 +114,8 @@ public final class ChimeraMainPass implements MainPass {
     private GraphicsPipeline presentPipeline;
     final OutputResolvePipelines outputResolve = new OutputResolvePipelines();
     final PackPostTargets packPostTargets = new PackPostTargets();
+    /** The post passes after the pack's TAA pass, at window size, when DLSS runs there. */
+    final PackPostTail postTail = new PackPostTail(this);
     final PackDepthTargets packDepthTargets = new PackDepthTargets();
     PackTargetGraphPlan packTargetGraph;
     PackFrameSchedulePlan packFrameSchedule = PackFrameSchedulePlan.empty();

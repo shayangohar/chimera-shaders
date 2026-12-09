@@ -26,6 +26,7 @@ import static org.lwjgl.vulkan.VK10.*;
 /** Binds each pack program's images for a draw and restores the host bindings afterwards. */
 final class PackImageBindings {
     private final ChimeraMainPass pass;
+    private Map<String, VulkanImage> servedDepth;
 
     final Map<GraphicsPipeline, ChimeraMainPass.ProgramImages> programImages = new IdentityHashMap<>();
 
@@ -175,11 +176,18 @@ final class PackImageBindings {
         };
     }
 
+    /** Depth snapshots served in place of the frame's, scaled to the passes after DLSS; null serves the frame's. */
+    void serveDepth(Map<String, VulkanImage> depth) {
+        this.servedDepth = depth;
+    }
+
     /**
      * A depth snapshot, the last capture until this frame's. depthtex0 falls back to the live world depth once
      * that is readable; before then, sampling the attachment would be a feedback loop.
      */
-    private VulkanImage depthTargetImage(String name) {
+    VulkanImage depthTargetImage(String name) {
+        VulkanImage served = this.servedDepth == null ? null : this.servedDepth.get(name);
+        if (served != null) return served;
         if (!name.equals("depthtex0")) return pass.packDepthTargets.sampledImage(name);
         VulkanImage depth = pass.packDepthTargets.image(name);
         if (depth != null) return depth;

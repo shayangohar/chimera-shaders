@@ -82,6 +82,7 @@ final class MainPassTargets {
     void createResources() {
         pass.session.packPostChainActive = false;
         pass.packPostTargets.cleanUp();
+        pass.postTail.cleanUp();
         pass.packDepthTargets.cleanUp();
         cleanUpFramebuffersAndPasses();
         pass.cleanUpPipelines();
@@ -281,7 +282,7 @@ final class MainPassTargets {
      * A framebuffer as Reforged's builder makes one, with transfer usage on its colour image, which the post
      * chain and screenshots copy.
      */
-    private static Framebuffer framebuffer(int width, int height, int colorFormat) {
+    static Framebuffer framebuffer(int width, int height, int colorFormat) {
         VulkanImage color = VulkanImage.builder(width, height)
                 .setFormat(colorFormat)
                 .setUsage(VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT

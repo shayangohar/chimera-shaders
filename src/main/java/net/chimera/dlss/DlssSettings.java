@@ -5,16 +5,16 @@ package net.chimera.dlss;
 import net.chimera.config.ObjectMotion;
 
 /**
- * The player's DLSS settings: sharpness in percent, the mip bias offset in quarter levels, and whether DLSS changes
- * the pack's TAA settings.
+ * The player's DLSS settings: sharpness in percent, the mip bias offset in quarter levels, whether DLSS changes
+ * the pack's TAA settings, and whether the pack's effects after its TAA run at window size.
  */
 public record DlssSettings(boolean enabled, DlssMode mode, Ngx.Preset model, int sharpness,
-                           ObjectMotion objectMotion, int mipBias, boolean packTaa) {
+                           ObjectMotion objectMotion, int mipBias, boolean packTaa, boolean fullResPost) {
     /** The mip bias offset's reach either way, in quarter levels. */
     public static final int MIP_BIAS_RANGE = 4;
     /** NVIDIA's defaults, off until picked. */
     public static final DlssSettings DEFAULT = new DlssSettings(false, DlssMode.AUTO, Ngx.Preset.AUTO, 0,
-            ObjectMotion.ALL, 0, true);
+            ObjectMotion.ALL, 0, true, true);
 
     public DlssSettings {
         if (mode == null) mode = DlssMode.AUTO;
@@ -26,11 +26,12 @@ public record DlssSettings(boolean enabled, DlssMode mode, Ngx.Preset model, int
 
     /** The main page's settings, with the advanced page's at their defaults. */
     public DlssSettings(boolean enabled, DlssMode mode, Ngx.Preset model, int sharpness) {
-        this(enabled, mode, model, sharpness, ObjectMotion.ALL, 0, true);
+        this(enabled, mode, model, sharpness, ObjectMotion.ALL, 0, true, true);
     }
 
     /** Whether the change needs new targets; a new model only remakes the DLSS instance, and sharpness nothing. */
     boolean rebuildsFrom(DlssSettings previous) {
-        return previous == null || enabled != previous.enabled || mode != previous.mode;
+        return previous == null || enabled != previous.enabled || mode != previous.mode
+                || fullResPost != previous.fullResPost;
     }
 }

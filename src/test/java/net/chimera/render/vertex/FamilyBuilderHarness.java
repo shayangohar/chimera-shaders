@@ -25,7 +25,6 @@ final class FamilyBuilderHarness implements AutoCloseable {
     int entityId;
     int blockEntityId;
     int itemId;
-    /** The entity or block entity drawing. */
     Object owner;
     boolean renderingLevel;
     /** Whether a program reads the tangent. */

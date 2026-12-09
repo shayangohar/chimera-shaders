@@ -25,10 +25,7 @@ import java.util.concurrent.Executor;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.LongConsumer;
 
-/**
- * NVIDIA's DLSS library, downloaded on the player's click from NVIDIA's own GitHub release and kept only at the
- * pinned size and SHA-256. Windows only: DLSS on Linux is untested.
- */
+/** NVIDIA's DLSS library from NVIDIA's GitHub, on the player's click, kept only at the pinned size and SHA-256. */
 public final class DlssDownload {
     private static final Logger LOGGER = LoggerFactory.getLogger("chimera");
     static final String VERSION = "310.9.16";
@@ -68,10 +65,7 @@ public final class DlssDownload {
         return failure;
     }
 
-    /**
-     * Downloads the library into chimera/dlss unless a download runs or finished; once it's in place, DLSS takes
-     * it and {@code done} runs, both on {@code main}.
-     */
+    /** Downloads the library unless a download runs or finished; then DLSS takes it and {@code done} runs on main. */
     public static synchronized void start(Executor main, Runnable done) {
         if (state == State.RUNNING || state == State.DONE) return;
         state = State.RUNNING;
@@ -123,10 +117,7 @@ public final class DlssDownload {
         }
     }
 
-    /**
-     * Writes {@code body} to {@code target} through {@link #PART} beside it, and moves it in place only at exactly
-     * {@code size} bytes with SHA-256 {@code sha256}; the partial file never stays.
-     */
+    /** Writes {@code body} through {@link #PART}, moved to {@code target} only at {@code size} bytes and hash. */
     static void save(InputStream body, Path target, long size, String sha256, LongConsumer progress)
             throws IOException {
         Path part = target.resolveSibling(PART);

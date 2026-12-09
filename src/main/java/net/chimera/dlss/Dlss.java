@@ -33,10 +33,9 @@ import static org.lwjgl.vulkan.VK10.vkEnumerateInstanceExtensionProperties;
 import static org.lwjgl.vulkan.VK10.vkGetPhysicalDeviceProperties;
 
 /**
- * DLSS on VulkanMod's device. NGX's extensions go on whenever the NGX core is found on an NVIDIA GPU, so a DLSS
- * library downloaded into chimera/dlss later runs without a restart; with the library, NGX must also say the GPU
- * can run DLSS. NGX itself starts the first time the player picks DLSS. Any NGX failure turns DLSS off until
- * restart.
+ * DLSS on VulkanMod's device. NGX's extensions go on whenever its core loads on an NVIDIA GPU, so a library added
+ * later runs without a restart. NGX starts the first time the player picks DLSS; any NGX failure turns DLSS off
+ * until restart.
  */
 public final class Dlss {
     private static final Logger LOGGER = LoggerFactory.getLogger("chimera");
@@ -56,9 +55,7 @@ public final class Dlss {
     /** For the player; null while DLSS can run. */
     private static String unavailable = "Vulkan is not up yet";
     private static boolean started;
-    /** Whether NGX's device extensions went on. */
     private static boolean extensionsOn;
-    /** Whether DLSS waits only for NVIDIA's library in chimera/dlss. */
     private static boolean needsLibrary;
     private static Ngx ngx;
     private static DlssGpu gpu;
@@ -90,10 +87,7 @@ public final class Dlss {
         }
     }
 
-    /**
-     * NGX's device extensions for {@code physical}, with or without the library; none once NGX is missing or says
-     * the GPU can't run DLSS.
-     */
+    /** NGX's device extensions for {@code physical}, library or not; none once NGX is missing or rules the GPU out. */
     public static List<String> deviceExtensions(VkPhysicalDevice physical) {
         if (core == null) return List.of();
         try (MemoryStack stack = MemoryStack.stackPush()) {
@@ -139,10 +133,7 @@ public final class Dlss {
         return needsLibrary;
     }
 
-    /**
-     * Takes the library once it's in chimera/dlss, downloaded or copied there; NGX's requirements then say whether
-     * this GPU runs DLSS.
-     */
+    /** Takes the library once it's in chimera/dlss, downloaded or copied; NGX then says whether this GPU runs DLSS. */
     public static void findLibrary() {
         if (!needsLibrary || !hasLibrary(setup.dataFolder())) return;
         needsLibrary = false;
@@ -159,7 +150,7 @@ public final class Dlss {
         return FMLPaths.GAMEDIR.get().resolve("chimera").resolve("dlss");
     }
 
-    /** For the player: Windows downloads the library from the Performance page; elsewhere they put it in place. */
+    /** Why DLSS waits, for the player; Windows offers a download instead of the folder. */
     static String missingLibrary(Path folder) {
         return Platform.get() == Platform.WINDOWS ? "DLSS needs NVIDIA's DLSS library."
                 : "DLSS needs NVIDIA's libnvidia-ngx-dlss.so in " + folder + ".";

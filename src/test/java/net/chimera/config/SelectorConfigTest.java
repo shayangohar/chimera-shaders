@@ -59,7 +59,9 @@ final class SelectorConfigTest {
         fresh.setDlssObjectMotion(ObjectMotion.ENTITIES);
         fresh.setDlssMipBias(-3);
         fresh.setDlssPackTaa(false);
+        fresh.setDlssFullResPost(false);
         DlssSettings reread = ChimeraConfig.load(file).dlss();
+        assertFalse(reread.fullResPost(), "post effects at render size");
         assertEquals(ObjectMotion.ENTITIES, reread.objectMotion());
         assertEquals(-3, reread.mipBias(), "a negative offset");
         assertFalse(reread.packTaa());

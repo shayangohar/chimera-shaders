@@ -2,6 +2,7 @@
 
 package net.chimera.dlss;
 
+import net.chimera.config.ObjectMotion;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import org.junit.jupiter.api.Test;
@@ -96,6 +97,8 @@ final class DlssTest {
         assertFalse(new DlssSettings(true, DlssMode.QUALITY, Ngx.Preset.AUTO, 40).rebuildsFrom(quality), "sharper");
         assertTrue(new DlssSettings(false, DlssMode.QUALITY, Ngx.Preset.AUTO, 0).rebuildsFrom(quality), "off");
         assertTrue(new DlssSettings(true, DlssMode.DLAA, Ngx.Preset.AUTO, 0).rebuildsFrom(quality), "mode");
+        assertTrue(new DlssSettings(true, DlssMode.QUALITY, Ngx.Preset.AUTO, 0, ObjectMotion.ALL, 0, true, false)
+                .rebuildsFrom(quality), "post effects at render size split no longer");
         assertFalse(new DlssSettings(true, DlssMode.QUALITY, Ngx.Preset.K, 0).rebuildsFrom(quality),
                 "a model only remakes the DLSS instance");
         assertEquals(100, new DlssSettings(true, DlssMode.QUALITY, Ngx.Preset.AUTO, 300).sharpness(), "held");

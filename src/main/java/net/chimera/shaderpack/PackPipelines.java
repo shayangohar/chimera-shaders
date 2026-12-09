@@ -529,11 +529,11 @@ public final class PackPipelines {
             ObjectMotionOutput.Stages written = writer.apply(plain);
             Created created = new Created(create.apply(written,
                     layout.withFieldsAfter(UniformRegistry.DYNAMIC_TRANSFORMS_BINDING, fields)), written);
-            LOGGER.debug("[chimera] object motion: {} writes its own", pipelineName);
+            LOGGER.debug("[chimera] object motion on for {}", pipelineName);
             return created;
         } catch (RuntimeException failure) {
-            LOGGER.warn("[chimera] object motion: {} keeps the camera's: {}", pipelineName, failure.toString());
-            LOGGER.debug("[chimera] object motion: {} failure", pipelineName, failure);
+            LOGGER.warn("[chimera] object motion off for {}: {}", pipelineName, failure.toString());
+            LOGGER.debug("[chimera] object motion failure for {}", pipelineName, failure);
             return new Created(create.apply(plain, layout), plain);
         }
     }
@@ -554,7 +554,7 @@ public final class PackPipelines {
 
     private static boolean unrefused(String refusal, String pipelineName) {
         if (refusal != null) {
-            LOGGER.debug("[chimera] object motion: {} keeps the camera's, as {}", pipelineName, refusal);
+            LOGGER.debug("[chimera] object motion off for {}: {}", pipelineName, refusal);
         }
         return refusal == null;
     }

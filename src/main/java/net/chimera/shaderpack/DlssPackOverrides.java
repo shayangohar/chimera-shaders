@@ -116,13 +116,13 @@ public final class DlssPackOverrides {
         Fit fit(ShaderPackOptions pack, Map<String, String> base) {
             for (Map.Entry<String, String> option : new TreeMap<>(options).entrySet()) {
                 if (!offers(pack.options(), option.getKey(), option.getValue())) {
-                    return new Fit(List.of(), "the pack doesn't offer " + option.getKey() + "=" + option.getValue());
+                    return new Fit(List.of(), "pack lacks " + option.getKey() + "=" + option.getValue());
                 }
             }
             // a zeroed uniform is the family's jitter cut, so a pack without it keeps its jitter
             for (String uniform : new TreeSet<>(zeroedUniforms)) {
                 if (!pack.customUniforms().contains(uniform)) {
-                    return new Fit(List.of(), "the pack doesn't declare the uniform " + uniform);
+                    return new Fit(List.of(), "pack lacks uniform " + uniform);
                 }
             }
             // the text staging patches: the player's values with these on top
@@ -139,8 +139,8 @@ public final class DlssPackOverrides {
                 List<SourcePatch> resolved = patch.resolve(texts, pack.sourceFiles());
                 if (resolved.isEmpty()) {
                     return new Fit(List.of(), patch.file().equals(SourcePatch.EVERY_FILE)
-                            ? "no file holds the line DLSS patches once"
-                            : patch.file() + " lacks the line DLSS patches");
+                            ? "no file holds the patched line once"
+                            : patch.file() + " lacks the patched line");
                 }
                 taken.addAll(resolved);
             }
@@ -220,7 +220,7 @@ public final class DlssPackOverrides {
         }
     }
 
-    private static final String STILL_NOISE = "its noise holds still";
+    private static final String STILL_NOISE = "noise freezes";
     private static final String ZEROED_EIGHT = "vec2(0.0), vec2(0.0), vec2(0.0), vec2(0.0), vec2(0.0), vec2(0.0), "
             + "vec2(0.0), vec2(0.0)";
     private static final String BLISS_FIRST_OFFSET = "\n    vec2( 1.0, -3.0)/8.0,";
@@ -234,7 +234,7 @@ public final class DlssPackOverrides {
     static final List<Family> FAMILIES = List.of(
             // its define also picks its finer shadow filter, and doubles its sharpening, held at its off strength
             family("Complementary", choice("TAA_DEFINE", "-1", "0", "1"), "TAA_DEFINE=0")
-                    .preferring(preferred(STILL_NOISE + " and its shadows take the Low filter",
+                    .preferring(preferred(STILL_NOISE + " and shadows use the Low filter",
                             List.of("TAA_DEFINE=1", "TAA_JITTER=0"),
                             patch("/program/composite6.glsl", "DoTAA(color, temp, z1);", ";"))
                             .optionally(patch("/program/final.glsl", "float sharpenMult = IMAGE_SHARPENING;",
@@ -266,7 +266,7 @@ public final class DlssPackOverrides {
             // on their neighbour, and returns before the history, leaving the tonemap and exposure the pass also writes
             family("Kappa", declares("taaEnabled", "ResolutionScale", "TAAU_FXAA_PostPass"), "ResolutionScale=1.0",
                     "TAAU_FXAA_PostPass=false", "taaBlendWeight=1.00", "taaAntiFlicker=0.0", "uniform taaOffset")
-                    .remaining("its temporal upscaler always runs and still blends some history into fine detail")
+                    .remaining("its TAAU still blends history into fine detail")
                     .preferring(preferred(null, List.of(), patch("/program/post/temporal.fsh",
                             "vec4 SceneColor = TextureLanczosTonemapped(colortex0, AdjustedUV, Exposure);",
                             "vec4 SceneColor = vec4(InverseReinhard(saturate(texelFetch(colortex0,"

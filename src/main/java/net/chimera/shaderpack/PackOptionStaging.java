@@ -60,8 +60,7 @@ final class PackOptionStaging {
             String result = patch.applyTo(text);
             // the family checked the player's values and its own; only a -Dchimera.option edit takes the line
             if (result == null) {
-                LOGGER.warn("[chimera] DLSS: {} no longer holds the line it patches, so the pack's TAA may keep "
-                        + "history", patch.file());
+                LOGGER.warn("[chimera] DLSS: {} lacks the patched line; pack TAA may stay on", patch.file());
             } else {
                 patched.put(patch.file(), result);
             }

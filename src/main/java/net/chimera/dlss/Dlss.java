@@ -170,7 +170,7 @@ public final class Dlss {
         if (!running) return;
         running = false;
         failed = true;
-        LOGGER.warn("[chimera] dlss: {} failed, DLSS is off until restart: {}", step, failure.toString());
+        LOGGER.warn("[chimera] DLSS off until restart: {} failed: {}", step, failure.toString());
         LOGGER.debug("[chimera] dlss: failure", failure);
         Renderer.scheduleSwapChainUpdate();
     }
@@ -236,7 +236,7 @@ public final class Dlss {
         started = true;
         if (settings == null) settings = ChimeraConfig.get().dlss();
         if (settings.enabled() && unavailable != null) {
-            LOGGER.warn("[chimera] dlss: picked in the settings, but {}", unavailable);
+            LOGGER.warn("[chimera] DLSS off: {}", unavailable);
         }
         follow();
     }
@@ -246,7 +246,7 @@ public final class Dlss {
         boolean was = running;
         running = settings.enabled() && !failed && unavailable == null && (ngx != null || startNgx());
         if (running) {
-            LOGGER.info("[chimera] DLSS on: mode {}, model {}", settings.mode(), settings.model());
+            LOGGER.info("[chimera] DLSS on: {}, model {}", settings.mode(), settings.model());
         } else if (was) {
             LOGGER.info("[chimera] DLSS off");
         }
@@ -260,7 +260,7 @@ public final class Dlss {
             if (!support.available()) throw new IllegalStateException("NGX reports DLSS unavailable: " + support);
             return true;
         } catch (RuntimeException failure) {
-            LOGGER.warn("[chimera] dlss: picked, but NGX failed: {}", failure.toString());
+            LOGGER.warn("[chimera] DLSS off: NGX failed: {}", failure.toString());
             LOGGER.debug("[chimera] dlss: NGX failure", failure);
             shutdown();
             failed = true;

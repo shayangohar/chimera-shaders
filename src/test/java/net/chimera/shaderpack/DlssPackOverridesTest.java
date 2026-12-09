@@ -336,8 +336,8 @@ final class DlssPackOverridesTest {
         DlssPackOverrides.Overrides missed = dlss(pack);
         assertEquals(Map.of("TAA_DEFINE", "0"), missed.options(), "a version the patch misses");
         assertEquals("pack TAA off (Complementary)", missed.status());
-        assertEquals("/program/composite6.glsl lacks the line DLSS patches, so its noise holds still and its shadows "
-                + "take the Low filter", missed.lost());
+        assertEquals("/program/composite6.glsl lacks the patched line, so noise freezes and shadows use the Low "
+                + "filter", missed.lost());
         assertTrue(missed.patches().isEmpty());
 
         Path noJitter = pack(dir.resolve("b"), "#define TAA_DEFINE -1 //[-1 0 1]\n#define TAA_JITTER 1 //[1 2 3]\n",
@@ -349,7 +349,7 @@ final class DlssPackOverridesTest {
                 "#version 120\n#include \"/program/composite6.glsl\"\nvoid main() {}\n");
         DlssPackOverrides.Overrides unjittered = dlss(noJitter);
         assertEquals(Map.of("TAA_DEFINE", "0"), unjittered.options(), "a jitter it can't turn off");
-        assertTrue(unjittered.lost().startsWith("the pack doesn't offer TAA_JITTER=0, so "), unjittered.lost());
+        assertTrue(unjittered.lost().startsWith("pack lacks TAA_JITTER=0, so "), unjittered.lost());
     }
 
     /** Vanilla Plus keeps its TAA define for its noise, with taaOffset, its only jitter, read as zero. */
@@ -379,7 +379,7 @@ final class DlssPackOverridesTest {
         DlssPackOverrides.Overrides undeclared = dlss(pack);
         assertEquals(Map.of("taaEnabled", "false"), undeclared.options(), "without the uniform, it keeps its jitter");
         assertEquals(Set.of(), undeclared.zeroedUniforms());
-        assertEquals("the pack doesn't declare the uniform taaOffset, so its noise holds still", undeclared.lost());
+        assertEquals("pack lacks uniform taaOffset, so noise freezes", undeclared.lost());
     }
 
     /** Bliss's local jitter tables move its sky and undo its jitter in solids, so it needs them as much as its own. */
@@ -406,7 +406,7 @@ final class DlssPackOverridesTest {
         Files.writeString(sky, skyText.formatted("vec2(0.125,-0.375)"));
         DlssPackOverrides.Overrides unmatched = dlss(shaders.getParent());
         assertEquals("false", unmatched.options().get("TAA"));
-        assertEquals("no file holds the line DLSS patches once, so its noise holds still", unmatched.lost());
+        assertEquals("no file holds the patched line once, so noise freezes", unmatched.lost());
     }
 
     /**
@@ -417,18 +417,18 @@ final class DlssPackOverridesTest {
     @Test
     void aPreferredPatchReadsTheStagedSource(@TempDir Path dir) throws IOException {
         ShaderPackOptions pack = options(dir, "#define MODE 0 //[0 1]\n");
-        assertEquals("/settings.glsl lacks the line DLSS patches", fit(pack, Map.of("MODE", "1"),
+        assertEquals("/settings.glsl lacks the patched line", fit(pack, Map.of("MODE", "1"),
                 List.of(patch("/settings.glsl", "#define MODE 0", "#define MODE 2"))).misfit(),
                 "the value it sets rewrites the line");
-        assertEquals("/settings.glsl lacks the line DLSS patches", fit(pack, Map.of(), List.of(
+        assertEquals("/settings.glsl lacks the patched line", fit(pack, Map.of(), List.of(
                 patch("/settings.glsl", "MODE 0", "MODE 0 MODE 0"), patch("/settings.glsl", "MODE 0", "MODE 1")))
                 .misfit(), "each patch reads the last one's result");
         DlssPackOverrides.Preferred.Fit every = fit(pack, Map.of(), List.of(patch("*", "void main()", "void run()")));
         assertEquals(List.of("/composite.fsh", "/composite.vsh"), every.patches().stream()
                 .map(DlssPackOverrides.SourcePatch::file).toList());
-        assertEquals("no file holds the line DLSS patches once", fit(pack, Map.of(), List.of(patch("*", "1", "2")))
+        assertEquals("no file holds the patched line once", fit(pack, Map.of(), List.of(patch("*", "1", "2")))
                 .misfit(), "a line one file holds twice, in #version 120 and vec4(1.0)");
-        assertEquals("no file holds the line DLSS patches once", fit(pack, Map.of(), List.of(patch("*", "none", "")))
+        assertEquals("no file holds the patched line once", fit(pack, Map.of(), List.of(patch("*", "none", "")))
                 .misfit());
         DlssPackOverrides.Preferred.Fit optional = fit(pack, Map.of(), List.of(),
                 patch("/settings.glsl", "MODE 2", "MODE 1"), patch("/composite.fsh", "gl_FragColor", "colour"));

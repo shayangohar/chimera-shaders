@@ -66,8 +66,8 @@ final class PackFinalUpscale {
         DlssReload.Load loaded = DlssReload.Load.loaded();
         if (this.reload.check(wanted, loaded,
                 () -> ChimeraRenderer.reloadPack() != ChimeraRenderer.PackRequestResult.NOT_READY)) {
-            ChimeraMod.LOGGER.info("[chimera] dlss: reloading the pack {}", wanted.jitter() == loaded.jitter()
-                    ? "for DLSS's settings" : wanted.jitter() ? "for DLSS" : "with its own TAA");
+            ChimeraMod.LOGGER.info("[chimera] DLSS: reloading the pack{}",
+                    wanted.jitter() == loaded.jitter() ? " for new settings" : "");
         }
         Dlss.Upscale upscale = pass.targets.upscale();
         Framebuffer window = pass.targets.compositeFramebuffer;
@@ -164,8 +164,7 @@ final class PackFinalUpscale {
             this.sharpen.record(stack, command, upscaled, this.sharpened, strength);
             return this.sharpened;
         } catch (RuntimeException failure) {
-            ChimeraMod.LOGGER.warn("[chimera] dlss: sharpening failed, so it is off until restart: {}",
-                    failure.toString());
+            ChimeraMod.LOGGER.warn("[chimera] DLSS sharpening off until restart: {}", failure.toString());
             HandleRetirement.retire(this.sharpen::close);
             this.sharpen = null;
             return upscaled;

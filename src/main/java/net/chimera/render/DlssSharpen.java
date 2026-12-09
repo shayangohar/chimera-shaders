@@ -73,7 +73,7 @@ final class DlssSharpen implements AutoCloseable {
                     BLOCK_SIZE);
             return kernel == null ? null : new DlssSharpen(kernel);
         } catch (RuntimeException failure) {
-            LOGGER.warn("[chimera] dlss: the sharpening kernel failed, so no sharpening: {}", failure.toString());
+            LOGGER.warn("[chimera] DLSS sharpening unavailable: {}", failure.toString());
             return null;
         }
     }

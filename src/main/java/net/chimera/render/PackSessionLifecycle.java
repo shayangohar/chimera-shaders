@@ -590,7 +590,7 @@ final class PackSessionLifecycle {
             DlssPackOverrides.setEnabled(Dlss.changesPackTaa());
             ObjectMotionScope.set(Dlss.objectMotion().entities(), Dlss.objectMotion().terrain());
             if (Dlss.on() && !Dlss.changesPackTaa()) {
-                LOGGER.info("[chimera] DLSS: pack TAA left as its settings set it");
+                LOGGER.info("[chimera] DLSS: pack TAA left alone");
             }
         }
         PackSource.LoadResult result = fresh

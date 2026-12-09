@@ -231,6 +231,9 @@ final class PackFinalUpscale {
         try (MemoryStack stack = MemoryStack.stackPush()) {
             sizeObjectMotion(width, height);
             clear(stack, command, this.objectMotion);
+        } catch (RuntimeException failure) {
+            // the pack loads again without DLSS, and so without the target
+            Dlss.fail("the object motion target", failure);
         }
     }
 

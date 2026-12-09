@@ -157,6 +157,13 @@ public final class DlssPackOverrides {
      */
     record Family(String name, Predicate<OptionSet> matches, Map<String, String> options, Set<String> zeroedUniforms,
                   Set<String> skippedPrograms, String remains, Preferred preferred) {
+        Family {
+            // a fallback's warning says what it loses
+            if (preferred != null && preferred.without() == null && remains == null) {
+                throw new IllegalArgumentException(name + " prefers values without saying what falling back loses");
+            }
+        }
+
         Family remaining(String what) {
             return new Family(name, matches, options, zeroedUniforms, skippedPrograms, what, preferred);
         }

@@ -18,6 +18,7 @@ import java.util.Set;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** While DLSS is on, a pack's own TAA, jitter and render scale are set off by family, for the load alone. */
@@ -433,6 +434,17 @@ final class DlssPackOverridesTest {
                 patch("/settings.glsl", "MODE 2", "MODE 1"), patch("/composite.fsh", "gl_FragColor", "colour"));
         assertEquals(null, optional.misfit());
         assertEquals(List.of(patch("/composite.fsh", "gl_FragColor", "colour")), optional.patches());
+    }
+
+    /** A family whose values turn its TAA off must say what its fallback loses, or the warning would end in null. */
+    @Test
+    void aFallbackSaysWhatItLoses() {
+        DlssPackOverrides.Preferred silent = new DlssPackOverrides.Preferred(Map.of(), Set.of(), Set.of(), List.of(),
+                List.of(), null);
+        assertThrows(IllegalArgumentException.class, () -> new DlssPackOverrides.Family("x", options -> true,
+                Map.of(), Set.of(), Set.of(), null, silent));
+        assertEquals("its TAA remains", new DlssPackOverrides.Family("x", options -> true, Map.of(), Set.of(),
+                Set.of(), "its TAA remains", silent).remains());
     }
 
     private static DlssPackOverrides.Preferred.Fit fit(ShaderPackOptions pack, Map<String, String> options,

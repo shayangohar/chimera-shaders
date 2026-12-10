@@ -258,12 +258,12 @@ final class PackPipelineInstaller {
             casters.pipeline().cleanUp();
             return;
         }
-        pipelines.laneVariants.put(name.equals("shadow_block") ? ChimeraEntityBridge.Family.SHADOW_BLOCK
-                : ChimeraEntityBridge.Family.SHADOW_ENTITIES,
-                laneVariants(name, programPlan, UniformRegistry.Stage.SHADOW_ENTITY));
+        LaneVariants variants = laneVariants(name, programPlan, UniformRegistry.Stage.SHADOW_ENTITY);
         if (name.equals("shadow_block")) {
             pipelines.shadowBlock = casters;
+            pipelines.laneVariants.put(ChimeraEntityBridge.Family.SHADOW_BLOCK, variants);
         } else {
+            pipelines.laneVariants.put(ChimeraEntityBridge.Family.SHADOW_ENTITIES, variants);
             pipelines.shadowEntities = casters;
             pipelines.shadowMovingBlock = buildLayoutVariant(name, programPlan, DefaultVertexFormat.BLOCK,
                     "moving_block");

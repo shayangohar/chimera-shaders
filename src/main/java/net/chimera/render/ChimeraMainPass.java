@@ -385,6 +385,11 @@ public final class ChimeraMainPass implements MainPass {
                 ? outputs : null;
     }
 
+    /** Ends a run of draws that {@link #prepareProgramImages} opened: its stored targets leave the general layout. */
+    public void releaseWorldStorage() {
+        images.releaseWorldStorage();
+    }
+
     /** A block-entity lane's program as other vertex stages draw it; null when the pack installed none. */
     public LaneVariants laneVariants(ChimeraEntityBridge.Family lane) {
         return pipelines.laneVariants.get(lane);

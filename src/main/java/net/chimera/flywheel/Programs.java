@@ -126,7 +126,7 @@ final class Programs {
     }
 
     /** {@code namespace:path} is the resource {@code namespace:flywheel/path}, as Flywheel lays its shaders out. */
-    static String read(ResourceLocation shader) throws IOException {
+    private static String read(ResourceLocation shader) throws IOException {
         Optional<Resource> resource = Minecraft.getInstance().getResourceManager().getResource(
                 ResourceLocation.fromNamespaceAndPath(shader.getNamespace(), "flywheel/" + shader.getPath()));
         if (resource.isEmpty()) return null;

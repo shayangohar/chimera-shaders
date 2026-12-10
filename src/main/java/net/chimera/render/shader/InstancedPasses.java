@@ -19,13 +19,13 @@ public final class InstancedPasses {
 
     private InstancedPasses() {}
 
-    /** Null when nothing draws instances. */
     public static void set(Drawer next) {
         drawer = next;
     }
 
-    public static Drawer drawer() {
-        return drawer;
+    /** Forgets {@code gone} if it is the one set. */
+    public static void clear(Drawer gone) {
+        if (drawer == gone) drawer = null;
     }
 
     public static void drawTranslucent() {

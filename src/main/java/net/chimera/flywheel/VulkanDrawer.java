@@ -18,6 +18,9 @@ import net.chimera.render.shader.InstancedPasses;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.GameRenderer;
 import net.minecraft.client.renderer.texture.AbstractTexture;
+import net.minecraft.client.renderer.texture.TextureManager;
+import net.minecraft.client.resources.model.ModelBakery;
+import net.minecraft.resources.ResourceLocation;
 import net.vulkanmod.gl.GlTexture;
 import net.vulkanmod.vulkan.Renderer;
 import net.vulkanmod.vulkan.VRenderSystem;
@@ -50,23 +53,20 @@ final class VulkanDrawer implements FlywheelEngine.Drawer, InstancedPasses.Drawe
      * the last frame prepared, and that must not change under it when this frame's are copied.
      */
     private final List<SlotData<GrownBuffer>> casterSlots = new ArrayList<>();
-    /** What a pack's later passes draw: the last frame drawn under it, and the slot that holds its copy. */
-    private FlywheelEngine.Frame shown;
+    /** The frame drawn under a pack that its translucent pass has still to draw from; null once it has. */
+    private FlywheelEngine.Frame translucent;
+    /** The same for the shadow pass, which comes round in the next frame. */
+    private FlywheelEngine.Frame casters;
     /** The slot holding the copy of the frame last drawn, with or without a pack; null when it drew nothing. */
     private SlotData<GrownBuffer> current;
-    private boolean translucentDue;
-    private boolean castersDue;
-    private boolean begun;
 
     @Override
     public void draw(FlywheelEngine.Frame frame) {
         // every frame, so the next one's "previous frame" values are this one's
         uniforms.write(frame.context(), frame.renderOrigin());
-        // a pack draws the level only; a scene in a screen is drawn as without one
-        boolean pack = FlywheelBackend.packLoaded() && ChimeraEntityBridge.renderingLevel();
-        shown = pack && !frame.draws().isEmpty() ? frame : null;
-        translucentDue = shown != null;
-        castersDue = shown != null;
+        boolean pack = underPack();
+        translucent = pack && !frame.draws().isEmpty() ? frame : null;
+        casters = translucent;
         current = null;
         if (frame.draws().isEmpty()) return;
         current = sync(slots, frame);
@@ -78,9 +78,14 @@ final class VulkanDrawer implements FlywheelEngine.Drawer, InstancedPasses.Drawe
             return;
         }
         InstancedPasses.set(this);
-        if (!drawPack(List.of(Family.BLOCK), calls(frame, OPAQUE), frame.context().modelView(), current)) {
+        if (!drawPack(List.of(Family.BLOCK), calls(frame, OPAQUE), frame, frame.context().modelView(), current)) {
             throw new IllegalStateException("the shader pack has no block-entity program");
         }
+    }
+
+    /** A pack draws the level only; a scene in a screen is drawn as without one. */
+    private static boolean underPack() {
+        return FlywheelBackend.packLoaded() && ChimeraEntityBridge.renderingLevel();
     }
 
     /** The listed draws whose material is {@code wanted} and whose mesh has something to draw. */
@@ -95,19 +100,21 @@ final class VulkanDrawer implements FlywheelEngine.Drawer, InstancedPasses.Drawe
 
     @Override
     public void drawTranslucent() {
-        if (!translucentDue) return;
-        translucentDue = false;
-        laterPass(() -> drawPack(List.of(Family.BLOCK_TRANSLUCENT, Family.BLOCK), calls(shown, OPAQUE.negate()),
-                shown.context().modelView(), current));
+        FlywheelEngine.Frame frame = translucent;
+        translucent = null;
+        if (frame == null) return;
+        laterPass(() -> drawPack(List.of(Family.BLOCK_TRANSLUCENT, Family.BLOCK), calls(frame, OPAQUE.negate()),
+                frame, frame.context().modelView(), current));
     }
 
     @Override
     public void drawShadowCasters() {
-        if (!castersDue) return;
-        castersDue = false;
+        FlywheelEngine.Frame frame = casters;
+        casters = null;
+        if (frame == null) return;
         // a pack without a caster program for block entities casts no shadow from instances
         laterPass(() -> drawPack(List.of(Family.SHADOW_BLOCK, Family.SHADOW_ENTITIES),
-                calls(shown, material -> true), null, sync(casterSlots, shown)));
+                calls(frame, material -> true), frame, null, sync(casterSlots, frame)));
     }
 
     /** A pass outside Flywheel's own hook, where a failure has nobody else to catch it. */
@@ -115,9 +122,8 @@ final class VulkanDrawer implements FlywheelEngine.Drawer, InstancedPasses.Drawe
         try {
             pass.run();
         } catch (RuntimeException failure) {
-            shown = null;
-            translucentDue = false;
-            castersDue = false;
+            translucent = null;
+            casters = null;
             FlywheelBackend.demote(failure);
         }
     }
@@ -136,7 +142,7 @@ final class VulkanDrawer implements FlywheelEngine.Drawer, InstancedPasses.Drawe
         try {
             for (DrawCall call : calls) {
                 Programs.Program program = Programs.get(call.program());
-                record(slot, call, program.buffers(), program.pipeline());
+                record(slot, call, program.buffers(), program.pipeline(), false);
             }
         } finally {
             end();
@@ -144,18 +150,14 @@ final class VulkanDrawer implements FlywheelEngine.Drawer, InstancedPasses.Drawe
     }
 
     /** With the pack's programs, in its pass; false when the pack installed none of {@code lanes}. */
-    private boolean drawPack(List<Family> lanes, List<DrawCall> calls, Matrix4fc view, SlotData<GrownBuffer> slot) {
-        try {
-            return PackLanes.draw(lanes, calls, view, shown, () -> begin(slot), (call, program) ->
-                    record(slot, call, program.buffers(), program.entity().pipeline()));
-        } finally {
-            end();
-        }
+    private boolean drawPack(List<Family> lanes, List<DrawCall> calls, FlywheelEngine.Frame frame, Matrix4fc view,
+                             SlotData<GrownBuffer> slot) {
+        return PackLanes.draw(lanes, calls, view, frame, () -> begin(slot), (call, program) ->
+                record(slot, call, program.buffers(), program.entity().pipeline(), true), this::end);
     }
 
     /** Binds the slot's meshes and the game's overlay and light textures for the draws that follow. */
     private void begin(SlotData<GrownBuffer> slot) {
-        begun = true;
         // whatever drew last may have left strips, lines or another unit behind
         VRenderSystem.setPrimitiveTopology(VertexFormat.Mode.TRIANGLES);
         VRenderSystem.setPolygonModeGL(GL11.GL_FILL);
@@ -174,26 +176,30 @@ final class VulkanDrawer implements FlywheelEngine.Drawer, InstancedPasses.Drawe
     }
 
     private void end() {
-        if (!begun) return;
-        begun = false;
         MaterialState.reset();
         GameRenderer game = Minecraft.getInstance().gameRenderer;
         game.overlayTexture().teardownOverlayColor();
         game.lightTexture().turnOffLightLayer();
     }
 
-    /** Records {@code call} with {@code pipeline}, whose buffers are {@code buffers}. */
-    private void record(SlotData<GrownBuffer> slot, DrawCall call, List<UBO> buffers, GraphicsPipeline pipeline) {
+    /**
+     * Records {@code call} with {@code pipeline}, whose buffers are {@code buffers}. A {@code pack}'s program
+     * samples the breaking overlay where the material's texture would be; Flywheel's own has a unit for it.
+     */
+    private void record(SlotData<GrownBuffer> slot, DrawCall call, List<UBO> buffers, GraphicsPipeline pipeline,
+                        boolean pack) {
         Programs.attach(buffers, slot);
         slot.draws.offset(call.index() * SlotData.DRAW_STEP);
         Material material = call.material();
         MaterialState.apply(material);
-        AbstractTexture texture = Minecraft.getInstance().getTextureManager().getTexture(call.texture());
+        TextureManager textures = Minecraft.getInstance().getTextureManager();
+        ResourceLocation stage = call.breaking() == DrawCall.WHOLE ? null
+                : ModelBakery.BREAKING_LOCATIONS.get(call.breaking());
+        AbstractTexture texture = textures.getTexture(stage != null && pack ? stage : material.texture());
         texture.setFilter(material.blur(), material.mipmap());
         VTextureSelector.bindTexture(Programs.DIFFUSE_UNIT, image(texture.getId()));
-        if (call.overlay() != null) {
-            VTextureSelector.bindTexture(Programs.CRUMBLING_UNIT, image(Minecraft.getInstance().getTextureManager()
-                    .getTexture(call.overlay()).getId()));
+        if (stage != null) {
+            VTextureSelector.bindTexture(Programs.CRUMBLING_UNIT, image(textures.getTexture(stage).getId()));
         }
         Renderer renderer = Renderer.getInstance();
         renderer.bindGraphicsPipeline(pipeline);
@@ -214,12 +220,11 @@ final class VulkanDrawer implements FlywheelEngine.Drawer, InstancedPasses.Drawe
     @Override
     public void drawCrumbling(FlywheelEngine.Frame frame, List<Engine.CrumblingBlock> blocks) {
         if (current == null) return;
-        boolean pack = shown != null;
-        List<DrawCall> calls = Crumbling.calls(frame, blocks, current, pack);
+        List<DrawCall> calls = Crumbling.calls(frame, blocks, current);
         if (calls.isEmpty()) return;
-        if (pack) {
+        if (underPack()) {
             // a pack without a program for the overlay draws none over instances
-            drawPack(List.of(Family.DAMAGED_BLOCK), calls, frame.context().modelView(), current);
+            drawPack(List.of(Family.DAMAGED_BLOCK), calls, frame, frame.context().modelView(), current);
         } else {
             drawPlain(current, calls);
         }
@@ -227,11 +232,7 @@ final class VulkanDrawer implements FlywheelEngine.Drawer, InstancedPasses.Drawe
 
     @Override
     public void delete() {
-        if (InstancedPasses.drawer() == this) InstancedPasses.set(null);
-        shown = null;
-        current = null;
-        translucentDue = false;
-        castersDue = false;
+        InstancedPasses.clear(this);
         for (List<SlotData<GrownBuffer>> each : List.of(slots, casterSlots)) {
             for (SlotData<GrownBuffer> slot : each) slot.buffers().forEach(GrownBuffer::free);
         }

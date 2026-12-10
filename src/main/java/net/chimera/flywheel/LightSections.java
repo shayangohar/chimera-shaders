@@ -11,7 +11,6 @@ import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import it.unimi.dsi.fastutil.longs.LongSet;
 import java.util.SortedMap;
 import java.util.TreeMap;
-import java.util.function.BiConsumer;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.SectionPos;
 import net.minecraft.world.level.LevelAccessor;
@@ -25,16 +24,13 @@ import org.lwjgl.system.MemoryUtil;
  */
 final class LightSections {
     /** A level's light and the blocks that stop it. */
+    @FunctionalInterface
     interface Source {
-        /** From 0 to 15. */
-        int block(int x, int y, int z);
-
-        /** From 0 to 15. */
-        int sky(int x, int y, int z);
-
-        boolean solid(int x, int y, int z);
+        /** Block light in the low four bits, sky light in the next four, and {@link #SOLID} where light stops. */
+        int at(int x, int y, int z);
     }
 
+    static final int SOLID = 1 << 8;
     private static final int SIDE = 18;
     private static final int BLOCKS = SIDE * SIDE * SIDE;
     /** One bit a block, in whole ints. */
@@ -61,22 +57,11 @@ final class LightSections {
 
     static Source of(LevelAccessor level) {
         BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
-        return new Source() {
-            @Override
-            public int block(int x, int y, int z) {
-                return level.getBrightness(LightLayer.BLOCK, pos.set(x, y, z));
-            }
-
-            @Override
-            public int sky(int x, int y, int z) {
-                return level.getBrightness(LightLayer.SKY, pos.set(x, y, z));
-            }
-
-            @Override
-            public boolean solid(int x, int y, int z) {
-                BlockState state = level.getBlockState(pos.set(x, y, z));
-                return state.canOcclude() && state.isCollisionShapeFullBlock(level, pos);
-            }
+        return (x, y, z) -> {
+            BlockState state = level.getBlockState(pos.set(x, y, z));
+            boolean solid = state.canOcclude() && state.isCollisionShapeFullBlock(level, pos);
+            return level.getBrightness(LightLayer.BLOCK, pos) | level.getBrightness(LightLayer.SKY, pos) << 4
+                    | (solid ? SOLID : 0);
         };
     }
 
@@ -145,12 +130,12 @@ final class LightSections {
             int x = minX + index % SIDE;
             int y = minY + index / (SIDE * SIDE);
             int z = minZ + index / SIDE % SIDE;
-            if (source.solid(x, y, z)) {
+            int read = source.at(x, y, z);
+            if ((read & SOLID) != 0) {
                 long word = at + (index >> 5) * (long) Integer.BYTES;
                 MemoryUtil.memPutInt(word, MemoryUtil.memGetInt(word) | 1 << (index & 31));
             }
-            MemoryUtil.memPutByte(at + SOLID_BYTES + index,
-                    (byte) (source.block(x, y, z) & 0xF | (source.sky(x, y, z) & 0xF) << 4));
+            MemoryUtil.memPutByte(at + SOLID_BYTES + index, (byte) read);
         }
         return placed;
     }
@@ -176,21 +161,25 @@ final class LightSections {
                     .put(SectionPos.z(section), entry.getIntValue() + 1);
         }
         IntArrayList out = new IntArrayList();
-        layer(out, byY, (ys, byX) -> layer(ys, byX, (xs, byZ) -> layer(xs, byZ, (zs, place) -> {})));
+        layer(out, byY);
         return out.toIntArray();
     }
 
-    /** Writes a layer; {@code next} writes what an entry points at, which for a place is nothing. */
-    private static <T> void layer(IntArrayList out, SortedMap<Integer, T> entries, BiConsumer<IntArrayList, T> next) {
+    /** Writes a layer and, after it, the layers its entries point at. */
+    @SuppressWarnings("unchecked")
+    private static void layer(IntArrayList out, SortedMap<Integer, ?> entries) {
         int first = entries.firstKey();
         int slots = out.size() + 2;
         out.add(first);
         out.add(entries.lastKey() - first + 1);
         out.size(slots + entries.lastKey() - first + 1);
         entries.forEach((coordinate, entry) -> {
-            int value = entry instanceof Integer place ? place.intValue() : out.size();
-            out.set(slots + coordinate - first, value);
-            next.accept(out, entry);
+            if (entry instanceof Integer place) {
+                out.set(slots + coordinate - first, place.intValue());
+            } else {
+                out.set(slots + coordinate - first, out.size());
+                layer(out, (SortedMap<Integer, ?>) entry);
+            }
         });
     }
 

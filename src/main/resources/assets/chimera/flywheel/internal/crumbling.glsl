@@ -3,15 +3,15 @@
 
 // where the block-breaking overlay's texture lies on a vertex, as the game's decal lays it by the nearest face
 #ifdef _FLW_CRUMBLING
-const int DOWN = 0;
-const int UP = 1;
-const int NORTH = 2;
-const int SOUTH = 3;
-const int WEST = 4;
-const int EAST = 5;
+const int _FLW_FACE_DOWN = 0;
+const int _FLW_FACE_UP = 1;
+const int _FLW_FACE_NORTH = 2;
+const int _FLW_FACE_SOUTH = 3;
+const int _FLW_FACE_WEST = 4;
+const int _FLW_FACE_EAST = 5;
 
 // based on net.minecraftforge.client.ForgeHooksClient.getNearestStable
-int getNearestFacing(vec3 normal) {
+int _flw_nearestFacing(vec3 normal) {
     float maxAlignment = -2;
     int face = 2;
 
@@ -25,40 +25,40 @@ int getNearestFacing(vec3 normal) {
 
     if (-alignment.y > maxAlignment) {
         maxAlignment = -alignment.y;
-        face = DOWN;
+        face = _FLW_FACE_DOWN;
     }
     if (alignment.y > maxAlignment) {
         maxAlignment = alignment.y;
-        face = UP;
+        face = _FLW_FACE_UP;
     }
     if (-alignment.z > maxAlignment) {
         maxAlignment = -alignment.z;
-        face = NORTH;
+        face = _FLW_FACE_NORTH;
     }
     if (alignment.z > maxAlignment) {
         maxAlignment = alignment.z;
-        face = SOUTH;
+        face = _FLW_FACE_SOUTH;
     }
     if (-alignment.x > maxAlignment) {
         maxAlignment = -alignment.x;
-        face = WEST;
+        face = _FLW_FACE_WEST;
     }
     if (alignment.x > maxAlignment) {
         maxAlignment = alignment.x;
-        face = EAST;
+        face = _FLW_FACE_EAST;
     }
 
     return face;
 }
 
-vec2 getCrumblingTexCoord() {
-    switch (getNearestFacing(flw_vertexNormal)) {
-        case DOWN: return vec2(flw_vertexPos.x, -flw_vertexPos.z);
-        case UP: return vec2(flw_vertexPos.x, flw_vertexPos.z);
-        case NORTH: return vec2(-flw_vertexPos.x, -flw_vertexPos.y);
-        case SOUTH: return vec2(flw_vertexPos.x, -flw_vertexPos.y);
-        case WEST: return vec2(-flw_vertexPos.z, -flw_vertexPos.y);
-        case EAST: return vec2(flw_vertexPos.z, -flw_vertexPos.y);
+vec2 _flw_crumblingCoord() {
+    switch (_flw_nearestFacing(flw_vertexNormal)) {
+        case _FLW_FACE_DOWN: return vec2(flw_vertexPos.x, -flw_vertexPos.z);
+        case _FLW_FACE_UP: return vec2(flw_vertexPos.x, flw_vertexPos.z);
+        case _FLW_FACE_NORTH: return vec2(-flw_vertexPos.x, -flw_vertexPos.y);
+        case _FLW_FACE_SOUTH: return vec2(flw_vertexPos.x, -flw_vertexPos.y);
+        case _FLW_FACE_WEST: return vec2(-flw_vertexPos.z, -flw_vertexPos.y);
+        case _FLW_FACE_EAST: return vec2(flw_vertexPos.z, -flw_vertexPos.y);
     }
 
     // default to north

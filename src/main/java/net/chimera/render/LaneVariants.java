@@ -14,7 +14,7 @@ import net.vulkanmod.vulkan.shader.GraphicsPipeline;
  * pipelines go. The Flywheel backend draws its instances with these.
  */
 public final class LaneVariants {
-    /** Builds the lane's program around a vertex stage; null when the build fails. */
+    /** Builds the lane's program around a vertex stage; null when the pack's buffers do not attach to it. */
     @FunctionalInterface
     public interface Builder {
         PackPipelines.PackEntity build(PackPipelines.VertexVariant variant);
@@ -32,7 +32,7 @@ public final class LaneVariants {
         };
     }
 
-    /** What {@code make} made for {@code key}, on the first call; a failure it throws is thrown at every call. */
+    /** What {@code make} made for {@code key}, on the first call; a failure is thrown, and tried again next call. */
     @SuppressWarnings("unchecked")
     public <T> T get(Object key, Function<Builder, T> make) {
         return (T) made.computeIfAbsent(key, unused -> make.apply(builder));

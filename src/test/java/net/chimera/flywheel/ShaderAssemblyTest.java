@@ -18,6 +18,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.TreeSet;
 import net.chimera.flywheel.Fixtures.ShapedType;
 import net.chimera.flywheel.ProgramKey.Context;
@@ -254,8 +255,9 @@ final class ShaderAssemblyTest {
         assertEquals(new TreeSet<>(instanceShaders), new TreeSet<>(types.stream().map(InstanceType::vertexShader)
                 .toList()), "a layout for every instance shader the jars ship");
         compileEvery(files, types);
-        InstancedStages.around(PACK_STAGE, 2).forEach(ShaderAssemblyTest::compiles);
-        assertEquals(types.size() + 3, InstancedStages.around(PACK_STAGE, 2).size(), "every shipped kind");
+        Map<String, String> stages = InstancedStages.around(PACK_STAGE, 2);
+        stages.forEach(ShaderAssemblyTest::compiles);
+        assertEquals(types.size() + 3, stages.size(), "every shipped kind");
 
         String sable = System.getProperty("chimera.sable.jar", "");
         if (sable.isBlank()) return;

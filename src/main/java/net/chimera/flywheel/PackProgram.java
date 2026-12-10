@@ -6,6 +6,7 @@ import static org.lwjgl.vulkan.VK10.VK_SHADER_STAGE_VERTEX_BIT;
 
 import com.mojang.blaze3d.vertex.DefaultVertexFormat;
 import com.mojang.blaze3d.vertex.VertexFormat;
+import dev.engine_room.flywheel.api.instance.InstanceType;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
@@ -13,6 +14,8 @@ import net.chimera.flywheel.ShaderAssembly.Binding;
 import net.chimera.render.LaneVariants;
 import net.chimera.shaderpack.PackDescriptorLayout;
 import net.chimera.shaderpack.PackPipelines;
+import net.minecraft.resources.ResourceLocation;
+import net.vulkanmod.vulkan.device.DeviceManager;
 import net.vulkanmod.vulkan.shader.descriptor.UBO;
 
 /**
@@ -25,11 +28,18 @@ record PackProgram(PackPipelines.PackEntity entity, List<UBO> buffers) {
     /** The buffers the instanced stage adds after the pack program's own descriptors, {@link Binding}'s first. */
     private static final int BUFFERS = Binding.LIGHT_SECTIONS.ordinal() + 1;
 
+    /** What tells one build of a lane's program from another: the pack's own fragment stage does the rest. */
+    record Kind(InstanceType<?> instance, ResourceLocation materialVertex, ProgramKey.Context context) {
+        static Kind of(ProgramKey key) {
+            return new Kind(key.instance(), key.materialVertex(), key.context());
+        }
+    }
+
     /** @throws IllegalStateException when the program does not build around the instanced stage */
     static PackProgram build(LaneVariants.Builder lane, ProgramKey key) {
         PackPipelines.PackEntity entity = lane.build(new Stage(key));
         if (entity == null) {
-            throw new IllegalStateException("the pack's program did not build for " + key.instance().vertexShader());
+            throw new IllegalStateException("the pack's buffers did not attach for " + key.instance().vertexShader());
         }
         // the stage's buffers have the highest bindings of all
         List<UBO> all = entity.pipeline().getBuffers().stream().sorted(Comparator.comparingInt(UBO::getBinding))
@@ -59,6 +69,11 @@ record PackProgram(PackPipelines.PackEntity entity, List<UBO> buffers) {
                 // bound whole from the buffer attached at the draw; no pack buffer has a negative index
                 storage.add(new PackDescriptorLayout.StorageBuffer(firstBinding + i, VK_SHADER_STAGE_VERTEX_BIT, 0,
                         -1 - i));
+            }
+            int limit = DeviceManager.deviceProperties.limits().maxDescriptorSetStorageBuffersDynamic();
+            if (storage.size() > limit) {
+                throw new IllegalStateException("the device binds " + limit + " storage buffers a draw; the pack's "
+                        + "program and the instances need " + storage.size());
             }
             return new PackDescriptorLayout(blocks, storage, program.images(), program.pushConstants());
         }

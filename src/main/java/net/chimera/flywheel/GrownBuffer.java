@@ -36,7 +36,7 @@ final class GrownBuffer implements SlotData.Buffer {
         }
 
         /** VulkanMod binds a buffer that is not its own from the bytes it calls used. */
-        void at(int bytes) {
+        void offset(int bytes) {
             this.usedBytes = bytes;
         }
     }
@@ -58,7 +58,7 @@ final class GrownBuffer implements SlotData.Buffer {
 
     /** Where in the buffer VulkanMod points a descriptor bound from it next. */
     void offset(int bytes) {
-        buffer.at(bytes);
+        buffer.offset(bytes);
     }
 
     /** The buffer as VulkanMod's descriptors and raw binds take it; null before the first {@link #ensure}. */

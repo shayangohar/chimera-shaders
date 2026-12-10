@@ -3,6 +3,7 @@
 package net.chimera.flywheel;
 
 import java.util.HashSet;
+import java.util.List;
 import java.util.Set;
 import java.util.regex.Pattern;
 import net.minecraft.resources.ResourceLocation;
@@ -27,10 +28,12 @@ final class ShaderAssembly {
     private static final ResourceLocation MAIN_FRAGMENT = internal("main.frag");
     private static final ResourceLocation PACK_API_VERTEX = internal("pack_api.vert");
     private static final ResourceLocation PACK_MAIN_VERTEX = internal("pack_main.vert");
-    /** The inputs of Chimera's entity vertex layout, as its converted vertex stages declare them. */
-    private static final Pattern ENTITY_INPUT = Pattern.compile("layout\\(location = \\d+\\) in \\w+ "
-            + "(?:Position|Color|UV0|UV1|UV2|Normal|EntityIds|MidTexCoord|ChimeraPackedTangent);");
-    private static final int ENTITY_INPUTS = 9;
+    /** The inputs of Chimera's entity vertex layout, which pack_api.vert declares again as globals. */
+    private static final List<String> ENTITY_INPUTS = List.of("Position", "Color", "UV0", "UV1", "UV2", "Normal",
+            "EntityIds", "MidTexCoord", "ChimeraPackedTangent");
+    /** One of them as a converted vertex stage declares it. */
+    private static final Pattern ENTITY_INPUT = Pattern.compile("layout\\(location = \\d+\\) in \\w+ (?:"
+            + String.join("|", ENTITY_INPUTS) + ");");
     private static final Pattern MAIN = Pattern.compile("\\bvoid\\s+main\\s*\\(");
     /** Flywheel's cutout that discards nothing; with it a program has no discard at all. */
     private static final ResourceLocation NO_CUTOUT = ResourceLocation.fromNamespaceAndPath("flywheel",
@@ -48,7 +51,7 @@ final class ShaderAssembly {
 
     /** @throws IllegalStateException when a shader file is missing or includes itself */
     String vertex(ProgramKey key) {
-        StringBuilder glsl = new StringBuilder("#version 460\n").append(defines(key, 0));
+        StringBuilder glsl = header(key);
         appendVertex(key, API_VERTEX, MAIN_VERTEX, glsl);
         return glsl.toString();
     }
@@ -56,8 +59,7 @@ final class ShaderAssembly {
     /**
      * A shader pack's block-entity vertex stage made to draw instances. Flywheel's vertex stage runs first and its
      * results stand where the pack's stage read vertex attributes, so the pack's own code, and its fragment stage,
-     * run unchanged; Colorwheel calls this its fallback mode. Flywheel's code comes first in the file, out of reach
-     * of the pack's macros.
+     * run unchanged. Flywheel's code comes first in the file, out of reach of the pack's macros.
      *
      * @param packVertex   the pack program's vertex stage on Chimera's entity vertex layout, descriptors bound
      * @param firstBinding the first descriptor binding the pack program leaves free; the six buffers follow it
@@ -66,9 +68,9 @@ final class ShaderAssembly {
     String packVertex(ProgramKey key, String packVertex, int firstBinding) {
         int found = (int) ENTITY_INPUT.matcher(packVertex).results().count();
         boolean main = MAIN.matcher(packVertex).find();
-        if (!packVertex.startsWith("#version") || found != ENTITY_INPUTS || !main) {
-            throw new IllegalStateException("not an entity-layout vertex stage: " + found + " of " + ENTITY_INPUTS
-                    + " inputs" + (main ? "" : ", no main"));
+        if (!packVertex.startsWith("#version") || found != ENTITY_INPUTS.size() || !main) {
+            throw new IllegalStateException("not an entity-layout vertex stage: " + found + " of "
+                    + ENTITY_INPUTS.size() + " inputs" + (main ? "" : ", no main"));
         }
         // every main, as a pack may keep one for each way its options can be set
         String pack = MAIN.matcher(ENTITY_INPUT.matcher(packVertex).replaceAll(""))
@@ -91,7 +93,7 @@ final class ShaderAssembly {
 
     /** @throws IllegalStateException when a shader file is missing or includes itself */
     String fragment(ProgramKey key) {
-        StringBuilder glsl = new StringBuilder("#version 460\n").append(defines(key, 0));
+        StringBuilder glsl = header(key);
         if (!key.cutout().equals(NO_CUTOUT)) glsl.append("#define _FLW_USE_DISCARD\n");
         Set<ResourceLocation> done = new HashSet<>();
         sources.append(API_FRAGMENT, done, glsl);
@@ -101,6 +103,10 @@ final class ShaderAssembly {
         sources.append(key.cutout(), done, glsl);
         sources.append(MAIN_FRAGMENT, done, glsl);
         return glsl.toString();
+    }
+
+    private static StringBuilder header(ProgramKey key) {
+        return new StringBuilder("#version 460\n").append(defines(key, 0));
     }
 
     /** What follows the version line; a binding is its ordinal counted from {@code firstBinding}. */

@@ -85,10 +85,10 @@ final class PackPipelineSet {
     /** gbuffers_beaconbeam on the beam's widened block layout (Iris BEACON). */
     PackPipelines.PackParticle beaconBeam;
 
-    /** Programs of the installed host-layout lanes, such as weather, lines, glint and lightning. */
     /** The block-entity lanes' programs as other vertex stages draw them. */
     final EnumMap<ChimeraEntityBridge.Family, LaneVariants> laneVariants =
             new EnumMap<>(ChimeraEntityBridge.Family.class);
+    /** Programs of the installed host-layout lanes, such as weather, lines, glint and lightning. */
     final EnumMap<ChimeraEntityBridge.Family, PackPipelines.PackParticle> hostLayout =
             new EnumMap<>(ChimeraEntityBridge.Family.class);
 

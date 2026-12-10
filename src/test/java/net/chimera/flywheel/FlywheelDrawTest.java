@@ -5,6 +5,7 @@ package net.chimera.flywheel;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.lwjgl.vulkan.VK10.*;
 
+import dev.engine_room.flywheel.api.backend.Engine;
 import dev.engine_room.flywheel.api.instance.Instance;
 import dev.engine_room.flywheel.api.instance.InstanceHandle;
 import dev.engine_room.flywheel.api.instance.InstanceType;
@@ -27,6 +28,7 @@ import dev.engine_room.flywheel.lib.material.SimpleMaterial;
 import dev.engine_room.flywheel.lib.material.SimpleMaterialShaders;
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -36,6 +38,7 @@ import net.chimera.testing.GpuDraw;
 import net.chimera.testing.GpuImage;
 import net.chimera.testing.HeadlessVulkan;
 import net.chimera.testing.HostBuffer;
+import net.minecraft.core.BlockPos;
 import net.minecraft.core.SectionPos;
 import net.minecraft.core.Vec3i;
 import net.minecraft.resources.ResourceLocation;
@@ -65,6 +68,16 @@ final class FlywheelDrawTest {
     private static final int LIT = 0x8040FF;
     private static final int OVERLAID = 0x2060A0;
     private static final ResourceLocation WHITE_TEXTURE = ResourceLocation.parse("test:white");
+    /** The breaking overlay's texture: its left texel and its right. */
+    private static final int BROKEN = 0x305070;
+    private static final int CRACKED = 0x705030;
+    private static final ResourceLocation BREAKING_TEXTURE = ResourceLocation.parse("test:breaking");
+    /** A program's descriptors in the order of their bindings; the last is the breaking overlay's texture. */
+    private static final int[] DESCRIPTORS = {VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,
+            VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
+            VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
+            VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
+            VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER};
     /** Opaque on its left half and clear on its right. */
     private static final ResourceLocation HALF_TEXTURE = ResourceLocation.parse("test:half");
     private static final Layout LAYOUT = new Layouts().matrix("pose", FloatRepr.FLOAT, 4)
@@ -244,6 +257,11 @@ final class FlywheelDrawTest {
                 .put("flywheel:cutout/off.glsl", "bool flw_discardPredicate(vec4 color) { return false; }\n")
                 .put("test:cutout/half.glsl", "bool flw_discardPredicate(vec4 color) { return color.a < 0.5; }\n")
                 .put("test:light/none.glsl", "void flw_shaderLight() {}\n")
+                // what the breaking overlay's material names
+                .put("flywheel:fog/none.glsl", "vec4 flw_fogFilter(vec4 color) { return color; }\n")
+                .put("flywheel:cutout/one_tenth.glsl",
+                        "bool flw_discardPredicate(vec4 color) { return color.a < 0.1; }\n")
+                .put("flywheel:light/smooth_when_embedded.glsl", "void flw_shaderLight() {}\n")
                 // half a texel on, to the middle of the lightmap's texel for a whole light level
                 .put("test:light/lookup.glsl", """
                         void flw_shaderLight() {
@@ -262,10 +280,15 @@ final class FlywheelDrawTest {
         /** The depth the picture is cleared to; the far plane unless a test moves it. */
         float backgroundDepth = 1;
         final LightSections light = new LightSections();
+        /** The blocks being broken, whose instances take the breaking overlay. */
+        List<Engine.CrumblingBlock> breaking = List.of();
         private final SlotData<Grown> slot = new SlotData<>(Grown::new);
 
         Scene() {
             textures.put(WHITE_TEXTURE, texture(1, 1, texels(1, WHITE, 255)));
+            ByteBuffer cracks = texels(2, BROKEN, 255);
+            cracks.putInt(4, CRACKED << 8 | 255);
+            textures.put(BREAKING_TEXTURE, texture(2, 1, cracks));
             ByteBuffer half = texels(2, WHITE, 255);
             half.put(7, (byte) 0);
             textures.put(HALF_TEXTURE, texture(2, 1, half));
@@ -348,11 +371,13 @@ final class FlywheelDrawTest {
         }
 
         /** The pipeline for a draw, with this frame's buffers and the draw's texture in its descriptor set. */
-        private GpuDraw.Pipeline pipeline(InstancedDraw draw) {
-            ProgramKey program = draw.program();
-            boolean blend = draw.material.transparency() == Transparency.TRANSLUCENT;
-            GpuDraw.Pipeline pipeline = pipelines.computeIfAbsent(List.of(program, blend, draw.material.texture()),
+        private GpuDraw.Pipeline pipeline(DrawCall call) {
+            ProgramKey program = call.program();
+            boolean blend = call.material().transparency() == Transparency.TRANSLUCENT;
+            boolean breaking = call.breaking() != DrawCall.WHOLE;
+            GpuDraw.Pipeline pipeline = pipelines.computeIfAbsent(List.of(program, blend, call.material().texture()),
                     key -> {
+                        int[] descriptors = Arrays.copyOf(DESCRIPTORS, breaking ? 10 : 9);
                         ByteBuffer vertex = GlslCompiler.compile(program + ".vert", assembly.vertex(program),
                                 Shaderc.shaderc_glsl_vertex_shader, GlslCompiler::optimize);
                         ByteBuffer fragment = GlslCompiler.compile(program + ".frag", assembly.fragment(program),
@@ -361,13 +386,7 @@ final class FlywheelDrawTest {
                             return target.pipeline(vertex, fragment, MeshPool.VERTEX_BYTES, new int[]{
                                     VK_FORMAT_R32G32B32_SFLOAT, VK_FORMAT_R8G8B8A8_UNORM, VK_FORMAT_R32G32_SFLOAT,
                                     VK_FORMAT_R16G16_SINT, VK_FORMAT_R16G16_SINT, VK_FORMAT_R8G8B8A8_SNORM},
-                                    new int[]{0, 12, 16, 24, 28, 32}, blend,
-                                    VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC,
-                                    VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
-                                    VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
-                                    VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
-                                    VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
-                                    VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER);
+                                    new int[]{0, 12, 16, 24, 28, 32}, blend, descriptors);
                         } finally {
                             MemoryUtil.memFree(vertex);
                             MemoryUtil.memFree(fragment);
@@ -379,8 +398,12 @@ final class FlywheelDrawTest {
             pipeline.descriptors.writeBuffer(Binding.EMBEDDINGS.ordinal(), slot.embeddings.buffer);
             pipeline.descriptors.writeBuffer(Binding.LIGHT_LUT.ordinal(), slot.lightTable.buffer);
             pipeline.descriptors.writeBuffer(Binding.LIGHT_SECTIONS.ordinal(), slot.lightData.buffer);
-            pipeline.descriptors.writeImage(Binding.DIFFUSE_TEXTURE.ordinal(), textures.get(draw.material.texture()),
-                    VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+            pipeline.descriptors.writeImage(Binding.DIFFUSE_TEXTURE.ordinal(),
+                    textures.get(call.material().texture()), VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+            if (breaking) {
+                pipeline.descriptors.writeImage(Binding.CRUMBLING_TEXTURE.ordinal(), textures.get(BREAKING_TEXTURE),
+                        VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+            }
             pipeline.descriptors.writeImage(Binding.OVERLAY_TEXTURE.ordinal(), overlay,
                     VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
             pipeline.descriptors.writeImage(Binding.LIGHT_TEXTURE.ordinal(), lightmap,
@@ -393,15 +416,20 @@ final class FlywheelDrawTest {
             embeddings.flush();
             List<InstancedDraw> draws = instancers.prepare();
             slot.sync(block, instancers, embeddings, light);
-            List<GpuDraw.Pipeline> used = draws.stream().map(this::pipeline).toList();
+            List<DrawCall> calls = new ArrayList<>();
+            for (int i = 0; i < draws.size(); i++) calls.add(DrawCall.of(i, draws.get(i)));
+            calls.addAll(Crumbling.calls(new FlywheelEngine.Frame(null, Vec3i.ZERO, draws, instancers, embeddings,
+                    light), breaking, slot));
+            List<GpuDraw.Pipeline> used = calls.stream().map(this::pipeline).toList();
             try (MemoryStack stack = MemoryStack.stackPush()) {
                 VkCommandBuffer command = gpu.begin();
                 target.begin(stack, command, 0x40 / 255F, 0x40 / 255F, 0x40 / 255F, backgroundDepth);
-                for (int i = 0; i < draws.size(); i++) {
-                    InstancedDraw draw = draws.get(i);
+                for (int i = 0; i < calls.size(); i++) {
+                    DrawCall call = calls.get(i);
+                    MeshPool.Entry mesh = call.draw().mesh;
                     used.get(i).draw(stack, command, slot.vertices.buffer, slot.indices.buffer,
-                            draw.mesh.mesh.indexCount(), draw.instancer.packedCount(), draw.mesh.firstIndex(),
-                            draw.mesh.baseVertex(), i * SlotData.DRAW_STEP);
+                            mesh.mesh.indexCount(), call.instances(), mesh.firstIndex(), mesh.baseVertex(),
+                            call.firstInstance(), call.index() * SlotData.DRAW_STEP);
                 }
                 target.end(command);
                 vkCmdCopyImageToBuffer(command, target.colour.image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
@@ -543,22 +571,7 @@ final class FlywheelDrawTest {
             // east of x 0 the level is lit 12 by blocks and 3 by the sky, west of it 2 and 9
             scene.light.request(new LongOpenHashSet(new long[] {SectionPos.asLong(0, 0, 0),
                     SectionPos.asLong(-1, 0, 0)}));
-            scene.light.prepare(new LightSections.Source() {
-                @Override
-                public int block(int x, int y, int z) {
-                    return x >= 0 ? 12 : 2;
-                }
-
-                @Override
-                public int sky(int x, int y, int z) {
-                    return x >= 0 ? 3 : 9;
-                }
-
-                @Override
-                public boolean solid(int x, int y, int z) {
-                    return false;
-                }
-            });
+            scene.light.prepare((x, y, z) -> x >= 0 ? 12 | 3 << 4 : 2 | 9 << 4);
             Mesh unit = quad(1);
             Material looked = plain().useLight(true)
                     .light(new SimpleLightShader(ResourceLocation.parse("test:light/lookup.glsl"))).build();
@@ -569,6 +582,44 @@ final class FlywheelDrawTest {
             assertColour(0xC030FF, scene.colourAt(4.5F, 2.5F), "the eastern section's light");
             assertColour(0x2090FF, scene.colourAt(-5.5F, 2.5F), "the western section's light");
             assertColour(0x000000, scene.colourAt(4.5F, -5.5F), "below both: no section, so the lookup says so");
+        }
+    }
+
+    @Test
+    void theBreakingOverlayCoversOnlyTheInstanceBeingBroken() {
+        HeadlessVulkan.assumeEnabled();
+        try (Scene scene = new Scene()) {
+            Mesh unit = quad(1);
+            // overlaid, as the overlay's own draw must not be
+            Material material = plain().useOverlay(true).build();
+            Placed before = scene.place(unit, material, null).at(-4, 2, 0, RED);
+            Placed broken = scene.place(unit, material, null).at(0, 2, 0, RED);
+            Placed after = scene.place(unit, material, null).at(0, -4, 0, RED);
+            for (Placed each : List.of(before, broken, after)) {
+                each.overlayU = 3;
+                each.overlayV = 5;
+            }
+            scene.breaking = List.of(new Engine.CrumblingBlock() {
+                @Override
+                public BlockPos pos() {
+                    return BlockPos.ZERO;
+                }
+
+                @Override
+                public int progress() {
+                    return 7;
+                }
+
+                @Override
+                public List<Instance> instances() {
+                    return List.of(broken);
+                }
+            });
+            scene.render();
+            assertColour(BROKEN, scene.colourAt(0.25F, 2.5F), "the overlay over the instance being broken");
+            assertColour(CRACKED, scene.colourAt(0.75F, 2.5F), "laid across it by where each vertex stands");
+            assertColour(OVERLAID, scene.colourAt(-3.5F, 2.5F), "the instance before it is left as it was");
+            assertColour(OVERLAID, scene.colourAt(0.5F, -3.5F), "and the one after it");
         }
     }
 

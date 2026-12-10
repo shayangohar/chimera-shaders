@@ -29,9 +29,9 @@ final class SlotDataTest {
     private final List<Memory> memories = new ArrayList<>();
     private final DotType type = new DotType(4);
 
-    /** Mapped memory with some room to start with, replaced by just enough when that runs out. */
     private final LightSections light = new LightSections();
 
+    /** Mapped memory with some room to start with, replaced by just enough when that runs out. */
     private final class Memory implements SlotData.Buffer {
         private long address;
         private long bytes;

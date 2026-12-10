@@ -463,7 +463,11 @@ public final class PackPipelines {
         }
     }
 
-    /** An entity-family program with its vertex stage rebuilt by {@code variant}; null when the build fails. */
+    /**
+     * An entity-family program with its vertex stage rebuilt by {@code variant}.
+     *
+     * @throws IllegalStateException when the build fails; the program itself is left as it was
+     */
     public static PackEntity buildVertexVariant(
             PackProgramPlan plan, UniformRegistry.Stage stage, String pipelineName, VertexVariant variant,
             PackAdvancedResourcePlan advancedResources, PackStorageBufferOwner storageOwner
@@ -548,9 +552,16 @@ public final class PackPipelines {
             return new BuiltGeometry(created.pipeline(), slots, created.stages().vertex(), created.stages().fragment(),
                     outputPlan, imageBindings, readsTangent(plan, format));
         } catch (Exception e) {
-            handleBuildFailure(plan.name(), pipelineName, e);
-            return null;
+            return failedBuild(plan, pipelineName, variant, e);
         }
+    }
+
+    /** A program's own failed build is recorded and it falls back; a variant's is its caller's to report. */
+    private static BuiltGeometry failedBuild(PackProgramPlan plan, String pipelineName, VertexVariant variant,
+                                             Exception failure) {
+        if (variant != null) throw new IllegalStateException(pipelineName + " did not build", failure);
+        handleBuildFailure(plan.name(), pipelineName, failure);
+        return null;
     }
 
     /**

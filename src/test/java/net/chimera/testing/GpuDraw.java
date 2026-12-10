@@ -203,13 +203,14 @@ public final class GpuDraw implements AutoCloseable {
          * order.
          */
         public void draw(MemoryStack stack, VkCommandBuffer command, HostBuffer vertices, HostBuffer indices,
-                int indexCount, int instanceCount, int firstIndex, int vertexOffset, int... dynamicOffsets) {
+                int indexCount, int instanceCount, int firstIndex, int vertexOffset, int firstInstance,
+                int... dynamicOffsets) {
             vkCmdBindPipeline(command, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
             vkCmdBindDescriptorSets(command, VK_PIPELINE_BIND_POINT_GRAPHICS, layout, 0,
                     stack.longs(descriptors.set()), stack.ints(dynamicOffsets));
             vkCmdBindVertexBuffers(command, 0, stack.longs(vertices.buffer), stack.longs(0));
             vkCmdBindIndexBuffer(command, indices.buffer, 0, VK_INDEX_TYPE_UINT32);
-            vkCmdDrawIndexed(command, indexCount, instanceCount, firstIndex, vertexOffset, 0);
+            vkCmdDrawIndexed(command, indexCount, instanceCount, firstIndex, vertexOffset, firstInstance);
         }
 
         private void close() {

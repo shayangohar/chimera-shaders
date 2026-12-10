@@ -19,22 +19,8 @@ final class LightSectionsTest {
     /** Added to every block's light, to tell a later reading from an earlier one. */
     private int brighter;
     /** Light and solidity that differ from block to block, so a misplaced block reads wrong. */
-    private final LightSections.Source level = new LightSections.Source() {
-        @Override
-        public int block(int x, int y, int z) {
-            return x + 3 * y + 5 * z + brighter & 15;
-        }
-
-        @Override
-        public int sky(int x, int y, int z) {
-            return 7 * x + y + 2 * z & 15;
-        }
-
-        @Override
-        public boolean solid(int x, int y, int z) {
-            return (x + 2 * y + 3 * z) % 7 == 0;
-        }
-    };
+    private final LightSections.Source level = (x, y, z) -> x + 3 * y + 5 * z + brighter & 15
+            | (7 * x + y + 2 * z & 15) << 4 | ((x + 2 * y + 3 * z) % 7 == 0 ? LightSections.SOLID : 0);
 
     @AfterEach
     void free() {
@@ -108,10 +94,10 @@ final class LightSectionsTest {
             int x = 16 - 1 + at[0];
             int y = -32 - 1 + at[1];
             int z = 48 - 1 + at[2];
-            assertEquals(level.block(x, y, z) | level.sky(x, y, z) << 4, lightAt(place, at[0], at[1], at[2]),
+            assertEquals(level.at(x, y, z) & 0xFF, lightAt(place, at[0], at[1], at[2]),
                     "light at " + x + " " + y + " " + z);
-            assertEquals(level.solid(x, y, z), solidAt(place, at[0], at[1], at[2]), "solid at " + x + " " + y + " "
-                    + z);
+            assertEquals((level.at(x, y, z) & LightSections.SOLID) != 0, solidAt(place, at[0], at[1], at[2]),
+                    "solid at " + x + " " + y + " " + z);
         }
     }
 
@@ -128,7 +114,7 @@ final class LightSectionsTest {
         light.request(sections(SectionPos.asLong(0, 0, 0), SectionPos.asLong(0, 9, 0)));
         light.prepare(level);
         assertEquals(dropped, place(0, 9, 0));
-        assertEquals(level.block(-1, 143, -1) | level.sky(-1, 143, -1) << 4, lightAt(dropped, 0, 0, 0));
+        assertEquals(level.at(-1, 143, -1) & 0xFF, lightAt(dropped, 0, 0, 0));
         assertEquals(2L * LightSections.SECTION_BYTES, light.dataBytes());
     }
 

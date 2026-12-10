@@ -35,13 +35,13 @@ final class PackLanes {
     /**
      * Draws {@code calls} with the first of {@code lanes} the pack installed.
      *
-     * @param view  the camera's view, or null to keep the matrix that is set, as the shadow pass has the light's
-     * @param begin runs once the pack's pass is open, before the first draw
+     * @param view  the camera's view; null in the shadow pass, which has the light's set and marks no world drawn
+     * @param begin runs once the pack's pass is open, before the first draw, and {@code end} after the last
      * @return false when the pack installed none of the lanes
-     * @throws IllegalStateException when a program does not build or the pack's pass does not open
+     * @throws IllegalStateException when a program does not build
      */
     static boolean draw(List<Family> lanes, List<DrawCall> calls, Matrix4fc view, FlywheelEngine.Frame frame,
-                        Runnable begin, Recorder recorder) {
+                        Runnable begin, Recorder recorder, Runnable end) {
         ChimeraMainPass pass = ChimeraRenderer.getMainPass();
         Family lane = pass == null ? null
                 : lanes.stream().filter(each -> pass.laneVariants(each) != null).findFirst().orElse(null);
@@ -51,15 +51,28 @@ final class PackLanes {
         if (calls.isEmpty()) return true;
         List<PackProgram> programs = new ArrayList<>(calls.size());
         for (DrawCall call : calls) {
-            programs.add(variants.get(call.program(), builder -> PackProgram.build(builder, call.program())));
+            programs.add(variants.get(PackProgram.Kind.of(call.program()),
+                    builder -> PackProgram.build(builder, call.program())));
         }
-        // the lane's builds are one program, so they read the same images and write the same outputs
-        pass.prepareProgramImages(programs.get(0).entity().pipeline());
-        GeometryOutputPlan outputs = programs.get(0).entity().outputPlan();
-        if (outputs != null && !outputs.requiresDynamicAttachments()) outputs = null;
-        if (outputs != null && !pass.beginPackFamilyWindow(outputs)) {
-            throw new IllegalStateException("the pack's outputs did not open for " + lane);
+        try {
+            // the lane's builds are one program, so they read the same images and write the same outputs
+            pass.prepareProgramImages(programs.get(0).entity().pipeline());
+            GeometryOutputPlan outputs = programs.get(0).entity().outputPlan();
+            if (outputs != null && !outputs.requiresDynamicAttachments()) outputs = null;
+            // a frame whose targets are not ready draws none of the lane, as its own batches draw none
+            if (outputs == null || pass.beginPackFamilyWindow(outputs)) {
+                drawOpened(pass, lane, outputs, calls, programs, view, frame, begin, recorder, end);
+            }
+        } finally {
+            pass.releaseWorldStorage();
         }
+        return true;
+    }
+
+    /** The draws themselves, with the pack's pass open for {@code outputs}, which this closes. */
+    private static void drawOpened(ChimeraMainPass pass, Family lane, GeometryOutputPlan outputs, List<DrawCall> calls,
+                                   List<PackProgram> programs, Matrix4fc view, FlywheelEngine.Frame frame,
+                                   Runnable begin, Recorder recorder, Runnable end) {
         Matrix4fStack modelView = RenderSystem.getModelViewStack();
         modelView.pushMatrix();
         try {
@@ -72,14 +85,17 @@ final class PackLanes {
                     (float) (origin.getZ() - camera.z));
             RenderSystem.applyModelViewMatrix();
             begin.run();
-            record(lane, calls, programs, recorder);
+            try {
+                record(lane, calls, programs, recorder);
+            } finally {
+                end.run();
+            }
         } finally {
             modelView.popMatrix();
             RenderSystem.applyModelViewMatrix();
             if (outputs != null) pass.endPackFamilyWindow(outputs);
             if (view != null) pass.markWorldDrawn();
         }
-        return true;
     }
 
     private static void record(Family lane, List<DrawCall> calls, List<PackProgram> programs, Recorder recorder) {
@@ -98,7 +114,7 @@ final class PackLanes {
     }
 
     /** The alpha a pack's fragment stage discards below, for Flywheel's own cutouts; a tenth for any other. */
-    static float alphaReference(CutoutShader cutout) {
+    private static float alphaReference(CutoutShader cutout) {
         if (cutout == CutoutShaders.OFF) return 0;
         if (cutout == CutoutShaders.EPSILON) return 0.01F;
         if (cutout == CutoutShaders.HALF) return 0.5F;

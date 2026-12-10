@@ -296,7 +296,7 @@ final class FlywheelDrawTest {
             // texel (3, 5), without alpha: the overlay colour shows instead of what is under it
             overlaid.putInt((5 * 16 + 3) * 4, OVERLAID << 8);
             overlay = texture(16, 16, overlaid);
-            // depth from 0 to 1, as VulkanMod makes the game's matrices
+            // depth from 0 to 1, as VulkanMod's Matrix4fM makes the game's projections
             Matrix4f view = new Matrix4f().ortho(-8, 8, -8, 8, -10, 10, true);
             block.set(FlwUniform.VIEW, new Matrix4f());
             block.set(FlwUniform.PROJECTION, view);
@@ -624,19 +624,28 @@ final class FlywheelDrawTest {
     }
 
     @Test
-    void depthIsWrittenAsTheProjectionGivesIt() {
+    void instancesMeetTerrainAtTheDepthVulkanModGivesIt() {
         HeadlessVulkan.assumeEnabled();
         try (Scene scene = new Scene()) {
             Mesh unit = quad(1);
             Material material = plain().build();
-            // the view runs from z 10 at depth 0 to z -10 at depth 1
-            scene.backgroundDepth = 0.5F;
-            scene.place(unit, material, null).at(2, 2, 5, RED);
-            scene.place(unit, material, null).at(-4, 2, -5, RED);
+            // terrain all over at z 8, its depth as VulkanMod's own draws write it
+            scene.backgroundDepth = vulkanModDepth(8);
+            scene.place(unit, material, null).at(2, 2, 9, RED);
+            scene.place(unit, material, null).at(-4, 2, 5, RED);
             scene.render();
-            assertColour(RED, scene.colourAt(2.5F, 2.5F), "at depth 0.25, in front of the background");
-            assertColour(CLEAR, scene.colourAt(-3.5F, 2.5F), "at depth 0.75, behind it");
+            assertColour(RED, scene.colourAt(2.5F, 2.5F), "in front of the terrain");
+            assertColour(CLEAR, scene.colourAt(-3.5F, 2.5F), "behind it, however near the camera");
         }
+    }
+
+    /**
+     * The depth VulkanMod's terrain has at {@code z} in the scene's projection: VRenderSystem.applyProjectionMatrix
+     * moves the game's clip depth z to (z + w) / 2.
+     */
+    private static float vulkanModDepth(float z) {
+        float game = (10 - z) / 20;
+        return (game + 1) / 2;
     }
 
     @Test

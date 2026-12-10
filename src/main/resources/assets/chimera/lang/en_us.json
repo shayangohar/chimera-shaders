@@ -46,7 +46,7 @@
   "options.chimera.dlss.library.accept": "Download",
   "options.chimera.dlss.library.read": "Read Licence",
   "options.chimera.frameGeneration": "Frame Generation",
-  "options.chimera.frameGeneration.tooltip": "Shows generated frames between drawn ones, at some input delay. Best from 60 FPS up. Turns VSync off.",
+  "options.chimera.frameGeneration.tooltip": "Shows generated frames between drawn ones, at some input delay. Best from 60 FPS up. Turns VSync off. May lower real FPS when CPU-bound.",
   "options.chimera.frameGeneration.restart": "Takes effect after a restart.",
   "options.chimera.frameGeneration.restart.more": "Takes effect after a restart. RTX 50 cards then offer more than 2x.",
   "options.chimera.frameGeneration.vsync": "Waits while VSync is on.",

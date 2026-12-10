@@ -6,6 +6,7 @@ import net.chimera.dlss.Dlss;
 import net.chimera.framegen.FrameGeneration;
 import net.chimera.render.ChimeraDevice;
 import net.chimera.render.DeviceFeatureChain;
+import net.chimera.render.ProvokingVertex;
 import net.chimera.shaderpack.PackDevice;
 import net.vulkanmod.vulkan.device.Device;
 import net.vulkanmod.vulkan.device.DeviceManager;
@@ -141,9 +142,9 @@ public abstract class ChimeraDeviceFeaturesMixin {
     }
 
     /**
-     * Chains the offered Vulkan 1.2 features, buffer device address for NGX, and dynamic rendering after the
-     * host's own structs, then makes the device, through Streamline where Frame Generation runs. New structs live
-     * on the caller's stack frame, which outlasts vkCreateDevice.
+     * Chains the offered Vulkan 1.2 features, buffer device address for NGX, dynamic rendering and last-vertex
+     * mode after the host's own structs, then makes the device, through Streamline where Frame Generation runs.
+     * New structs live on the caller's stack frame, which outlasts vkCreateDevice.
      */
     @Redirect(
             method = "createLogicalDevice",
@@ -157,6 +158,7 @@ public abstract class ChimeraDeviceFeaturesMixin {
             VkAllocationCallbacks allocator, PointerBuffer device) {
         DeviceFeatureChain.apply(info, MemoryStack.stackGet(), chimera$offered, ChimeraDevice.dynamicRendering(),
                 Dlss.deviceReady() && chimera$offersBufferDeviceAddress);
+        if (ProvokingVertex.last()) ProvokingVertex.enable(info, MemoryStack.stackGet());
         return FrameGeneration.createDevice(physical, info, device);
     }
 
@@ -186,6 +188,12 @@ public abstract class ChimeraDeviceFeaturesMixin {
                 names.add(pack);
                 added.add(pack);
             }
+        }
+        ProvokingVertex.setLast(ProvokingVertex.offersLast(DeviceManager.physicalDevice));
+        if (ProvokingVertex.last() && names.add(ProvokingVertex.EXTENSION)) added.add(ProvokingVertex.EXTENSION);
+        if (!ProvokingVertex.last()) {
+            LOGGER.warn("[chimera] no {} last-vertex mode; a pack's flat varyings take each triangle's first vertex,"
+                    + " not OpenGL's last", ProvokingVertex.EXTENSION);
         }
         for (String ngx : Dlss.deviceExtensions(DeviceManager.physicalDevice)) {
             if (!names.contains(ngx) && ChimeraDevice.supportsExtension(DeviceManager.physicalDevice, ngx)) {

@@ -33,6 +33,7 @@
     "ChimeraFramePacingMixin",
     "VTextureSelectorMixin",
     "WorldRendererMixin",
+    "ChimeraProvokingVertexMixin",
     "ChimeraDrawBuffersMixin",
     "ChimeraShadowSectionsMixin",
     "WorldRendererLevelMixin",

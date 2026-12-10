@@ -106,9 +106,8 @@ public final class ChimeraShadowCasters implements AutoCloseable {
             }
             buffers.endFamilyBatches();
             buffers.endBatch();
-            // Colorwheel casts instances unless the pack's colorwheel.properties says not; packs say so with their
-            // entity shadows off
-            if (directives.entities() || directives.anyBlockEntities()) InstancedPasses.drawShadowCasters();
+            // shadowLightBlockEntities alone casts none: an instance does not say whether its block gives light
+            InstancedPasses.drawShadowCasters(directives.entities(), directives.blockEntities());
         } finally {
             ChimeraEntityBridge.endShadowCasters();
             modelView.popMatrix();

@@ -41,9 +41,9 @@ import org.lwjgl.vulkan.VK10;
  * draws are recorded raw, since VulkanMod's own draw helpers draw one instance.
  */
 final class VulkanDrawer implements FlywheelEngine.Drawer, InstancedPasses.Drawer {
-    private static final Predicate<Material> OPAQUE = material -> material.transparency() == Transparency.OPAQUE;
-    private static final Predicate<Material> UNORDERED =
-            material -> material.transparency() == Transparency.ORDER_INDEPENDENT;
+    private static final Predicate<InstancedDraw> OPAQUE = draw -> draw.material.transparency() == Transparency.OPAQUE;
+    private static final Predicate<InstancedDraw> UNORDERED =
+            draw -> draw.material.transparency() == Transparency.ORDER_INDEPENDENT;
 
     private final UniformBlock block = new UniformBlock();
     private final GameUniforms uniforms = new GameUniforms(block);
@@ -88,12 +88,12 @@ final class VulkanDrawer implements FlywheelEngine.Drawer, InstancedPasses.Drawe
         return FlywheelBackend.packLoaded() && ChimeraEntityBridge.renderingLevel();
     }
 
-    /** The listed draws whose material is {@code wanted} and whose mesh has something to draw. */
-    private static List<DrawCall> calls(FlywheelEngine.Frame frame, Predicate<Material> wanted) {
+    /** The listed draws {@code wanted} whose mesh has something to draw. */
+    private static List<DrawCall> calls(FlywheelEngine.Frame frame, Predicate<InstancedDraw> wanted) {
         List<DrawCall> calls = new ArrayList<>();
         for (int i = 0; i < frame.draws().size(); i++) {
             InstancedDraw draw = frame.draws().get(i);
-            if (wanted.test(draw.material) && draw.mesh.drawable()) calls.add(DrawCall.of(i, draw));
+            if (wanted.test(draw) && draw.mesh.drawable()) calls.add(DrawCall.of(i, draw));
         }
         return calls;
     }
@@ -108,13 +108,15 @@ final class VulkanDrawer implements FlywheelEngine.Drawer, InstancedPasses.Drawe
     }
 
     @Override
-    public void drawShadowCasters() {
+    public void drawShadowCasters(boolean entities, boolean blockEntities) {
         FlywheelEngine.Frame frame = casters;
         casters = null;
-        if (frame == null) return;
+        if (frame == null || !entities && !blockEntities) return;
+        // a moving structure belongs to an entity; Create's other parts to block entities, as their renderers do
+        Predicate<InstancedDraw> cast = draw -> draw.instancer.key.embedding() != null ? entities : blockEntities;
         // a pack without a caster program for block entities casts no shadow from instances
-        laterPass(() -> drawPack(List.of(Family.SHADOW_BLOCK, Family.SHADOW_ENTITIES),
-                calls(frame, material -> true), frame, null, sync(casterSlots, frame)));
+        laterPass(() -> drawPack(List.of(Family.SHADOW_BLOCK, Family.SHADOW_ENTITIES), calls(frame, cast), frame,
+                null, sync(casterSlots, frame)));
     }
 
     /** A pass outside Flywheel's own hook, where a failure has nobody else to catch it. */

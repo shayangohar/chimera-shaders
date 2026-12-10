@@ -11,8 +11,11 @@ public final class InstancedPasses {
         /** After the deferred passes, before translucent terrain. */
         void drawTranslucent();
 
-        /** Among the shadow pass's casters, with the light's matrices set. */
-        void drawShadowCasters();
+        /**
+         * Among the shadow pass's casters, with the light's matrices set: what entities draw when the pack casts
+         * {@code entities}, what block entities draw when it casts {@code blockEntities}.
+         */
+        void drawShadowCasters(boolean entities, boolean blockEntities);
     }
 
     private static Drawer drawer;
@@ -32,7 +35,7 @@ public final class InstancedPasses {
         if (drawer != null) drawer.drawTranslucent();
     }
 
-    public static void drawShadowCasters() {
-        if (drawer != null) drawer.drawShadowCasters();
+    public static void drawShadowCasters(boolean entities, boolean blockEntities) {
+        if (drawer != null) drawer.drawShadowCasters(entities, blockEntities);
     }
 }

@@ -83,6 +83,24 @@ class FrameGenerationWindowTest {
         assertNoErrors("streamline-swapchain-window-test.log");
     }
 
+    /** Streamline takes the interface's mask beside the other inputs, and goes on without it when it stops. */
+    @Test
+    void theInterfaceMaskGoesWithAFrame(@TempDir Path logs) throws IOException, InterruptedException {
+        try (StreamlineWindow window = new StreamlineWindow("Chimera Frame Generation test", logs)) {
+            assumeSupported(window);
+            Run run = new Run(window);
+            try (Scene scene = new Scene(window, window.width, window.height, null)) {
+                run.masked = true;
+                run.generates(scene, 90, 1);
+                run.masked = false;
+                run.generates(scene, 60, 1);
+            }
+        } finally {
+            keepLog(logs, "streamline-mask-window-test.log");
+        }
+        assertNoErrors("streamline-mask-window-test.log");
+    }
+
     /**
      * A game started with Reflex on and Frame Generation off: the plugin unloads before the first swapchain, Reflex
      * runs alone, and Frame Generation then turns on and off again without a restart.
@@ -235,6 +253,8 @@ class FrameGenerationWindowTest {
         private final StreamlineWindow window;
         private final GenerationFrames frames;
         private boolean focused = true;
+        /** Whether each frame with inputs also gets the interface's mask. */
+        boolean masked;
 
         Run(StreamlineWindow window) {
             this.window = window;
@@ -277,6 +297,7 @@ class FrameGenerationWindowTest {
             scene.draw(command);
             if (generated > 0) {
                 ok("inputs", frames.inputs(command.address(), scene.constants(reset), scene.tags()));
+                if (masked) ok("mask", frames.tagLate(command.address(), scene.mask()));
             }
             window.submit();
             ok("options", frames.beforePresent(generated));
@@ -316,6 +337,8 @@ class FrameGenerationWindowTest {
         private final GpuImage depth;
         private final GpuImage motion;
         private final GpuImage bar;
+        /** Where the interface is: nowhere, in a frame without one. */
+        private final GpuImage mask;
         /** The frame at window size: DLSS's output, or the colour itself. */
         private final GpuImage shown;
         private boolean prepared;
@@ -330,6 +353,8 @@ class FrameGenerationWindowTest {
             this.motion = window.image(VK_FORMAT_R16G16_SFLOAT, width, height, TRANSFER,
                     VK_IMAGE_ASPECT_COLOR_BIT);
             this.bar = window.image(window.format, BAR, BAR, TRANSFER, VK_IMAGE_ASPECT_COLOR_BIT);
+            this.mask = window.image(VK_FORMAT_R16_SFLOAT, window.width, window.height, TRANSFER,
+                    VK_IMAGE_ASPECT_COLOR_BIT);
             this.shown = dlss == null ? colour : window.image(VK_FORMAT_R8G8B8A8_UNORM, window.width,
                     window.height, TRANSFER | VK_IMAGE_USAGE_STORAGE_BIT, VK_IMAGE_ASPECT_COLOR_BIT);
         }
@@ -403,6 +428,9 @@ class FrameGenerationWindowTest {
             depth.transition(stack, command, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
                     VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
             colour.transition(stack, command, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+            clear(stack, command, mask, VK_IMAGE_LAYOUT_UNDEFINED, 0, 0, 0);
+            mask.transition(stack, command, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                    VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
             if (shown != colour) {
                 shown.transition(stack, command, VK_IMAGE_LAYOUT_UNDEFINED,
                         VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
@@ -442,6 +470,11 @@ class FrameGenerationWindowTest {
                             shown == colour ? TRANSFER : TRANSFER | VK_IMAGE_USAGE_STORAGE_BIT));
         }
 
+        /** The interface's mask, which the game makes once the frame is drawn. */
+        Streamline.Tag mask() {
+            return tag(Streamline.BUFFER_UI_ALPHA, mask, TRANSFER);
+        }
+
         private static Streamline.Tag tag(int buffer, GpuImage image, int usage) {
             return new Streamline.Tag(buffer, new Streamline.Image(image.image, image.view,
                     VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, image.format, image.width, image.height, usage),
@@ -468,6 +501,7 @@ class FrameGenerationWindowTest {
             depth.close();
             motion.close();
             bar.close();
+            mask.close();
         }
     }
 }

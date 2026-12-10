@@ -391,6 +391,13 @@ public final class FrameGeneration {
         if (result != Streamline.OK) fail("the frame's inputs", Streamline.result(result) + lastError());
     }
 
+    /** The interface's mask for the frame whose inputs went earlier; throws when Streamline won't take it. */
+    public static void interfaceMask(VkCommandBuffer command, Streamline.Tag mask) {
+        if (!deviceUp) return;
+        int result = frames.tagLate(command.address(), mask);
+        if (result != Streamline.OK) throw new IllegalStateException(Streamline.result(result) + lastError());
+    }
+
     /** The frame's inputs couldn't be made: Frame Generation is off until restart. */
     public static void inputsFailed(RuntimeException failure) {
         LOGGER.debug("[chimera] frame generation: inputs failed", failure);

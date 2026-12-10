@@ -2,6 +2,7 @@
 
 package net.chimera.render;
 
+import net.chimera.config.ChimeraConfig;
 import net.chimera.framegen.FrameGeneration;
 import net.chimera.framegen.Streamline;
 import net.chimera.render.shader.CameraPair;
@@ -44,7 +45,8 @@ import static org.lwjgl.vulkan.VK10.vkCmdDispatch;
 final class FrameGenerationFeed implements AutoCloseable {
     private static final Logger LOGGER = LoggerFactory.getLogger("chimera");
     private static final int STORED = VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
-    private static final int COPIED = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+    private static final int COPIED = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT
+            | VK_IMAGE_USAGE_STORAGE_BIT;
     static final String SOURCE = String.format(Locale.ROOT, """
             #version 450
             layout(local_size_x = %d, local_size_y = %d) in;
@@ -76,6 +78,12 @@ final class FrameGenerationFeed implements AutoCloseable {
     private VulkanImage motion;
     /** The frame before the interface. */
     private VulkanImage colour;
+    private final FrameGenerationMask mask = new FrameGenerationMask();
+    /** Whether this frame's inputs went to Streamline, and whether its alpha was then zeroed for the mask. */
+    private boolean captured;
+    private boolean cleared;
+    /** Whether the mask failed this session; frames generate on without it. */
+    private boolean maskFailed;
 
     FrameGenerationFeed(ChimeraMainPass pass) {
         this.pass = pass;
@@ -96,11 +104,55 @@ final class FrameGenerationFeed implements AutoCloseable {
         try (MemoryStack stack = MemoryStack.stackPush()) {
             FrameGeneration.Inputs inputs = record(stack, command);
             if (inputs != null) FrameGeneration.inputs(command, inputs);
+            captured = inputs != null;
         } catch (RuntimeException failure) {
             FrameGeneration.inputsFailed(failure);
         } finally {
             pass.rebindMainTarget();
         }
+    }
+
+    /** A new frame: nothing of the last one's stands. */
+    void beginFrame() {
+        captured = false;
+        cleared = false;
+    }
+
+    /**
+     * Once the camera's overlays are drawn and before the rest of the interface: the frame is copied for
+     * Streamline again, with them, and its alpha zeroed, for the interface to leave its opacity in. A frame whose
+     * interface is hidden never comes here, and has no mask. Ends the open render pass and binds the output again.
+     */
+    void afterOverlays() {
+        if (!captured || cleared || maskFailed || !ChimeraConfig.get().frameGenerationInterfaceMask()) return;
+        VulkanImage frame = pass.targets.compositeFramebuffer.getColorAttachment();
+        if (!FrameGenerationMask.fits(frame) || !Renderer.isRecording()) return;
+        VkCommandBuffer command = Renderer.getCommandBuffer();
+        Renderer.getInstance().endRenderPass(command);
+        try (MemoryStack stack = MemoryStack.stackPush()) {
+            mask.clear(stack, command, frame, colour);
+            cleared = true;
+        } catch (RuntimeException failure) {
+            maskFailed(failure);
+        } finally {
+            pass.rebindMainTarget();
+        }
+    }
+
+    /** At the frame's end, with the output sampled: hands Streamline the interface's mask, where one was begun. */
+    void finish(MemoryStack stack, VkCommandBuffer command, VulkanImage output) {
+        if (!cleared) return;
+        try {
+            VulkanImage coverage = mask.read(stack, command, output, sampler);
+            FrameGeneration.interfaceMask(command, tag(Streamline.BUFFER_UI_ALPHA, coverage, STORED));
+        } catch (RuntimeException failure) {
+            maskFailed(failure);
+        }
+    }
+
+    private void maskFailed(RuntimeException failure) {
+        maskFailed = true;
+        LOGGER.warn("[chimera] Frame Generation runs without its interface mask: {}", failure.toString());
     }
 
     private boolean worldShown() {
@@ -227,6 +279,7 @@ final class FrameGenerationFeed implements AutoCloseable {
         free(this.depth);
         free(this.motion);
         free(this.colour);
+        this.mask.cleanUp();
         this.depth = null;
         this.motion = null;
         this.colour = null;
@@ -236,6 +289,7 @@ final class FrameGenerationFeed implements AutoCloseable {
     @Override
     public void close() {
         cleanUp();
+        this.mask.close();
         if (this.kernel != null) this.kernel.close();
         this.kernel = null;
         this.kernelBuilt = false;

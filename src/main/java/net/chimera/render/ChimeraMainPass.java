@@ -421,6 +421,7 @@ public final class ChimeraMainPass implements MainPass {
         this.currentFramebuffer = this.targets.compositeFramebuffer;
         this.levelPhase = false;
         this.pendingDepthClear = false;
+        this.frameFeed.beginFrame();
 
         if (this.earlyOutputPass) {
             trace("beginOutput", "outputColor",
@@ -449,6 +450,7 @@ public final class ChimeraMainPass implements MainPass {
             VulkanImage outputColor = this.targets.compositeFramebuffer.getColorAttachment();
             trace("presentRead", "outputColor", outputColor, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
             outputColor.transitionImageLayout(stack, commandBuffer, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+            this.frameFeed.finish(stack, commandBuffer, outputColor);
             if (this.packNeedsHdrDepth) {
                 depth.transitionHdrDepthForSampling(stack, commandBuffer);
             }

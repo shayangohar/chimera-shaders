@@ -382,6 +382,11 @@ public final class ChimeraRenderer {
         if (chimeraPass != null && segmentsActive()) chimeraPass.frameFeed.capture();
     }
 
+    /** The camera's overlays are drawn, and the interface proper follows. */
+    public static void afterCameraOverlays() {
+        if (chimeraPass != null && segmentsActive()) chimeraPass.frameFeed.afterOverlays();
+    }
+
     public static ChimeraMainPass getMainPass() {
         return chimeraPass;
     }

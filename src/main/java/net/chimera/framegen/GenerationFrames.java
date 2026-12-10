@@ -84,6 +84,11 @@ final class GenerationFrames {
         return result;
     }
 
+    /** One more image for a frame whose inputs already went, made once the frame was drawn; the sl::Result. */
+    int tagLate(long command, Streamline.Tag tag) {
+        return inputs ? calls.tag(token, command, List.of(tag)) : Streamline.OK;
+    }
+
     /**
      * Before the frame is presented: its last markers, and generation following {@code wanted}, the frames to
      * generate for a frame with inputs. A present outside the game's loop gets a frame of its own. Returns the

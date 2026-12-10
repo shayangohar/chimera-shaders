@@ -39,6 +39,7 @@ public final class ChimeraConfig {
     private static final String FRAME_GENERATION_MULTIPLIER = "frameGenerationMultiplier";
     private static final String REFLEX = "reflex";
     private static final String FRAME_GENERATION_MOST = "frameGenerationMost";
+    private static final String FRAME_GENERATION_INTERFACE_MASK = "frameGenerationInterfaceMask";
     private static ChimeraConfig instance;
 
     private final Path file;
@@ -58,6 +59,7 @@ public final class ChimeraConfig {
     private volatile int frameGenerationMultiplier = FrameGenerationSettings.DEFAULT.multiplier();
     private volatile ReflexMode reflex = FrameGenerationSettings.DEFAULT.reflex();
     private volatile int frameGenerationMost = FrameGenerationSettings.MIN_MULTIPLIER;
+    private volatile boolean frameGenerationInterfaceMask = true;
 
     private ChimeraConfig(Path file) {
         this.file = file;
@@ -99,6 +101,8 @@ public final class ChimeraConfig {
                     FrameGenerationSettings.MIN_MULTIPLIER, FrameGenerationSettings.MAX_MULTIPLIER,
                     config.frameGenerationMultiplier, file);
             config.reflex = named(properties, REFLEX, config.reflex, file);
+            config.frameGenerationInterfaceMask = flag(properties, FRAME_GENERATION_INTERFACE_MASK,
+                    config.frameGenerationInterfaceMask, file);
             config.frameGenerationMost = clamped(properties, FRAME_GENERATION_MOST,
                     FrameGenerationSettings.MIN_MULTIPLIER, FrameGenerationSettings.MAX_MULTIPLIER,
                     config.frameGenerationMost, file);
@@ -242,6 +246,16 @@ public final class ChimeraConfig {
         save();
     }
 
+    /** Whether Frame Generation is told where the interface is; read each frame. */
+    public boolean frameGenerationInterfaceMask() {
+        return frameGenerationInterfaceMask;
+    }
+
+    public synchronized void setFrameGenerationInterfaceMask(boolean on) {
+        this.frameGenerationInterfaceMask = on;
+        save();
+    }
+
     /** The most frames the GPU last said it shows for each drawn one; NVIDIA's least until it has said. */
     public int frameGenerationMost() {
         return frameGenerationMost;
@@ -279,6 +293,7 @@ public final class ChimeraConfig {
         properties.setProperty(FRAME_GENERATION_MULTIPLIER, Integer.toString(frameGenerationMultiplier));
         properties.setProperty(REFLEX, reflex.name());
         properties.setProperty(FRAME_GENERATION_MOST, Integer.toString(frameGenerationMost));
+        properties.setProperty(FRAME_GENERATION_INTERFACE_MASK, Boolean.toString(frameGenerationInterfaceMask));
         try {
             Files.createDirectories(file.getParent());
             Path temporary = file.resolveSibling(file.getFileName() + ".tmp");

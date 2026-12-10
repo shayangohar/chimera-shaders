@@ -6,6 +6,7 @@ import net.chimera.config.ChimeraConfig;
 import net.chimera.config.ObjectMotion;
 import net.chimera.config.Upscaling;
 import net.chimera.dlss.DlssSettings;
+import net.chimera.framegen.FrameGeneration;
 import net.minecraft.network.chat.Component;
 import net.vulkanmod.config.gui.OptionBlock;
 import net.vulkanmod.config.option.CyclingOption;
@@ -48,9 +49,16 @@ final class AdvancedPage {
         post.setImpact(PerformanceImpact.MEDIUM);
         Option<?>[] options = {motion, mipBias, packTaa, post};
         for (Option<?> option : options) option.setActivationFn(dlss);
+        SwitchOption interfaceMask = new SwitchOption(
+                Component.translatable("options.chimera.frameGeneration.interfaceMask"),
+                config::setFrameGenerationInterfaceMask, config::frameGenerationInterfaceMask);
+        interfaceMask.setTooltip(Component.translatable("options.chimera.frameGeneration.interfaceMask.tooltip"));
+        interfaceMask.setActivationFn(() -> FrameGeneration.unavailable() == null);
         String title = Component.translatable("options.chimera.upscaling.dlss").getString();
+        String generation = Component.translatable("options.chimera.frameGeneration").getString();
         String name = Component.translatable("options.chimera.page.advanced").getString();
-        return new OptionPage(name, new OptionBlock[]{new OptionBlock(title, options)});
+        return new OptionPage(name, new OptionBlock[]{new OptionBlock(title, options),
+                new OptionBlock(generation, new Option<?>[]{interfaceMask})});
     }
 
     /** The offset in levels from quarter levels; none reads Default. */

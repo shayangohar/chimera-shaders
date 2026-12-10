@@ -104,6 +104,23 @@ class GenerationFramesTest {
         assertTrue(streamline.calls.contains("on 3"), "the first frame asks for three: " + streamline.calls);
     }
 
+    /** The interface's mask, made once the frame is drawn, goes only with a frame whose inputs went. */
+    @Test
+    void aLateImageGoesOnlyWithAFramesInputs() {
+        Recorded streamline = new Recorded();
+        GenerationFrames frames = new GenerationFrames(streamline);
+        Streamline.Tag mask = new Streamline.Tag(Streamline.BUFFER_UI_ALPHA, null, 4, 4);
+        frames.start();
+        frames.renderStart();
+        streamline.taken();
+        assertEquals(Streamline.OK, frames.tagLate(1, mask));
+        assertEquals(List.of(), streamline.calls, "a frame under a menu has no inputs, so no mask");
+        frames.inputs(1, CAMERA, IMAGES);
+        streamline.taken();
+        assertEquals(Streamline.OK, frames.tagLate(1, mask));
+        assertEquals(List.of("tags"), streamline.calls);
+    }
+
     @Test
     void aFrameRunsInReflexsOrder() {
         Recorded streamline = new Recorded();

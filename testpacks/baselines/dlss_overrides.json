@@ -3,7 +3,7 @@
   "AstraLex_By_LexBoosT_V93.0.zip": "AstraLex: AA=2, patch /lib/util/jitter.glsl, patch /program/composite13.glsl",
   "Auroras Shaders.zip": "TAA switch: TAA=false",
   "BSLClassic_v10.0.zip": "BSL: TAA=true, TAA_MODE=0, patch /lib/settings.glsl, patch /lib/util/jitter.glsl, patch /program/composite7.glsl",
-  "BSL_v10.1.8.zip": "BSL: TAA=true, TAA_MODE=0, patch /lib/settings.glsl, patch /lib/util/jitter.glsl, patch /program/composite7.glsl",
+  "BSL_v10.1.9.zip": "BSL: TAA=true, TAA_MODE=0, patch /lib/settings.glsl, patch /lib/util/jitter.glsl, patch /program/composite7.glsl",
   "Bliss_v2.1.2_(Chocapic13_Shaders_edit).zip": "Bliss: TAA=true, TAA_UPSCALING=false, patch /dimensions/all_solid.fsh, patch /dimensions/composite5.fsh, patch /lib/TAA_jitter.glsl, patch /lib/specular.glsl, patch /world-1/gbuffers_skytextured.vsh, patch /world0/gbuffers_skytextured.vsh, patch /world1/gbuffers_skytextured.vsh, patch /world1/gbuffers_weather.vsh",
   "Bloop-1.8.0-Alpha-3.zip": "TAA switch: TAA=false",
   "Body Camera Shader - V1.6.2.zip": "none",

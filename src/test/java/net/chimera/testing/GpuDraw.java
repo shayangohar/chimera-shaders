@@ -34,6 +34,7 @@ import java.nio.ByteBuffer;
 import java.nio.LongBuffer;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.Consumer;
 
 import static net.chimera.testing.HeadlessVulkan.ok;
 import static org.lwjgl.vulkan.VK10.*;
@@ -48,6 +49,7 @@ public final class GpuDraw implements AutoCloseable {
     private final int width;
     private final int height;
     private final List<Pipeline> pipelines = new ArrayList<>();
+    private Consumer<VkPipelineRasterizationStateCreateInfo> rasterization = raster -> {};
     public final GpuImage colour;
     private final GpuImage depth;
     private long renderPass;
@@ -116,6 +118,11 @@ public final class GpuDraw implements AutoCloseable {
      * buffer, attribute {@code i} in {@code formats[i]} at {@code offsets[i]}; {@code blend} mixes by source alpha.
      * Its one descriptor set takes {@code types} in order.
      */
+    /** Pipelines made after this take {@code extra} on their rasterization state, as a device extension may add. */
+    public void rasterization(Consumer<VkPipelineRasterizationStateCreateInfo> extra) {
+        rasterization = extra;
+    }
+
     public Pipeline pipeline(ByteBuffer vertex, ByteBuffer fragment, int stride, int[] formats, int[] offsets,
             boolean blend, int... types) {
         Pipeline pipeline = new Pipeline(vertex, fragment, stride, formats, offsets, blend, types);
@@ -165,6 +172,10 @@ public final class GpuDraw implements AutoCloseable {
                                 .colorBlendOp(VK_BLEND_OP_ADD).alphaBlendOp(VK_BLEND_OP_ADD)
                                 .colorWriteMask(VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT
                                         | VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT);
+                VkPipelineRasterizationStateCreateInfo raster = VkPipelineRasterizationStateCreateInfo.calloc(stack)
+                        .sType$Default().polygonMode(VK_POLYGON_MODE_FILL).cullMode(VK_CULL_MODE_BACK_BIT)
+                        .frontFace(VK_FRONT_FACE_COUNTER_CLOCKWISE).lineWidth(1);
+                rasterization.accept(raster);
                 VkGraphicsPipelineCreateInfo.Buffer info = VkGraphicsPipelineCreateInfo.calloc(1, stack)
                         .sType$Default().pStages(stages)
                         .pVertexInputState(VkPipelineVertexInputStateCreateInfo.calloc(stack).sType$Default()
@@ -175,9 +186,7 @@ public final class GpuDraw implements AutoCloseable {
                                 .topology(VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST))
                         .pViewportState(VkPipelineViewportStateCreateInfo.calloc(stack).sType$Default()
                                 .pViewports(viewport).pScissors(scissor))
-                        .pRasterizationState(VkPipelineRasterizationStateCreateInfo.calloc(stack).sType$Default()
-                                .polygonMode(VK_POLYGON_MODE_FILL).cullMode(VK_CULL_MODE_BACK_BIT)
-                                .frontFace(VK_FRONT_FACE_COUNTER_CLOCKWISE).lineWidth(1))
+                        .pRasterizationState(raster)
                         .pMultisampleState(VkPipelineMultisampleStateCreateInfo.calloc(stack).sType$Default()
                                 .rasterizationSamples(VK_SAMPLE_COUNT_1_BIT))
                         .pDepthStencilState(VkPipelineDepthStencilStateCreateInfo.calloc(stack).sType$Default()

@@ -48,10 +48,35 @@ class FrameGenerationWindowTest {
         try (StreamlineWindow window = new StreamlineWindow("Chimera Frame Generation test", logs)) {
             assumeSupported(window);
             try (Scene scene = new Scene(window, window.width, window.height, null)) {
-                generates(window, scene, 1);
+                new Run(window).generates(scene, FRAMES, 1);
             }
         } finally {
             keepLog(logs, "streamline-window-test.log");
+        }
+    }
+
+    /** What a resize, the setting and a menu do: a new swapchain, the plugin unloaded and loaded, more frames. */
+    @Test
+    void generationFollowsTheSwapchainAndTheSetting(@TempDir Path logs) throws IOException, InterruptedException {
+        try (StreamlineWindow window = new StreamlineWindow("Chimera Frame Generation test", logs)) {
+            assumeSupported(window);
+            Streamline streamline = window.streamline;
+            Run run = new Run(window);
+            try (Scene scene = new Scene(window, window.width, window.height, null)) {
+                run.generates(scene, 90, 1);
+                // a resize: VulkanMod makes the new swapchain from the old one, then destroys the old
+                window.createSwapchain(true);
+                run.generates(scene, 90, 1);
+                // three generated frames for each drawn one
+                run.generates(scene, 90, 3);
+                // the setting off: the plugin unloads between its swapchain's end and a plain one's making
+                window.createSwapchain(() -> ok("unload", streamline.setLoaded(Streamline.FRAME_GENERATION, false)));
+                run.presentsPlainly(scene, 30);
+                window.createSwapchain(() -> ok("load", streamline.setLoaded(Streamline.FRAME_GENERATION, true)));
+                run.generates(scene, 90, 1);
+            }
+        } finally {
+            keepLog(logs, "streamline-swapchain-window-test.log");
         }
     }
 
@@ -65,7 +90,8 @@ class FrameGenerationWindowTest {
         try (StreamlineWindow window = new StreamlineWindow("Chimera Frame Generation test", logs,
                 () -> Ngx.instanceExtensions(core, setup), physical -> Ngx.deviceExtensions(core, physical, setup))) {
             assumeSupported(window);
-            try (Ngx ngx = Ngx.init(core, window.gpu.device(), setup)) {
+            Ngx ngx = Ngx.init(core, window.gpu.device(), setup);
+            try {
                 assertTrue(ngx.support().available(), "DLSS unavailable beside Streamline: " + ngx.support());
                 int renderWidth = window.width / 2;
                 int renderHeight = window.height / 2;
@@ -75,11 +101,19 @@ class FrameGenerationWindowTest {
                 try (MemoryStack stack = MemoryStack.stackPush()) {
                     window.gpu.submitAndWait(stack);
                 }
+                Run run = new Run(window);
                 try (Scene scene = new Scene(window, renderWidth, renderHeight, dlss)) {
-                    generates(window, scene, 1);
+                    run.generates(scene, FRAMES, 1);
                 } finally {
                     dlss.close();
                 }
+                // Chimera's NGX shuts down, as after a DLSS failure; Streamline's keeps generating
+                ngx.close();
+                try (Scene scene = new Scene(window, window.width, window.height, null)) {
+                    run.generates(scene, 90, 1);
+                }
+            } finally {
+                ngx.close();
             }
         } finally {
             keepLog(logs, "streamline-dlss-window-test.log");
@@ -94,20 +128,57 @@ class FrameGenerationWindowTest {
         assertEquals(Streamline.OK, streamline.reflexMode(Streamline.REFLEX_LOW_LATENCY), "Reflex options");
     }
 
-    /** Runs the scene's frames as a game does, and checks most came with {@code generated} extra ones. */
-    private static void generates(StreamlineWindow window, Scene scene, int generated) throws InterruptedException {
-        Streamline streamline = window.streamline;
-        List<Streamline.GenerationState> states = new ArrayList<>();
-        boolean focused = true;
-        for (int frame = 0; frame < FRAMES; frame++) {
+    /** A game's frames through one window, numbered on across swapchains and settings. */
+    private static final class Run {
+        private final StreamlineWindow window;
+        private final Streamline streamline;
+        private int frame;
+        private boolean focused = true;
+
+        Run(StreamlineWindow window) {
+            this.window = window;
+            this.streamline = window.streamline;
+        }
+
+        /** Runs {@code count} frames with Frame Generation on, and checks most came with {@code generated} more. */
+        void generates(Scene scene, int count, int generated) throws InterruptedException {
+            List<Streamline.GenerationState> states = new ArrayList<>();
+            int warmUp = frame + 4;
+            for (int end = frame + count; frame < end; frame++) {
+                if (frame == warmUp) ok("options", streamline.generation(Streamline.GENERATION_ON, generated));
+                frame(scene, frame < warmUp);
+                if (frame > warmUp) {
+                    Streamline.GenerationState state = streamline.generationState();
+                    assertNotNull(state, "no Frame Generation state");
+                    states.add(state);
+                }
+            }
+            ok("options off", streamline.generation(Streamline.GENERATION_OFF, 1));
+            // Frame Generation runs only in the focused window, which a person at the desk can take away
+            assumeTrue(focused, "the test window lost the focus");
+            Streamline.GenerationState last = states.get(states.size() - 1);
+            assertEquals(0, last.status(), "Frame Generation status, last of " + states.size() + ": " + last);
+            long full = states.stream().filter(state -> state.framesPresented() == generated + 1).count();
+            System.out.println("Frame Generation: " + full + " of " + states.size() + " frames came with "
+                    + generated + " generated; last " + last);
+            assertTrue(full > states.size() / 2, "frames with " + generated + " generated: " + full + " of "
+                    + states.size() + ", last " + last);
+        }
+
+        /** Runs {@code count} frames with the plugin unloaded: Streamline still takes every call, and presents. */
+        void presentsPlainly(Scene scene, int count) throws InterruptedException {
+            for (int end = frame + count; frame < end; frame++) frame(scene, true);
+        }
+
+        /** One frame as the game runs it: the wait, the markers, the camera, the draw, the inputs, the present. */
+        private void frame(Scene scene, boolean reset) throws InterruptedException {
             long token = streamline.frameToken(frame);
             assertTrue(token != NULL, "no frame token");
             ok("sleep", streamline.reflexSleep(token));
             ok("simulation start", streamline.marker(Streamline.MARKER_SIMULATION_START, token));
             Thread.sleep(FRAME_MILLIS);
             ok("simulation end", streamline.marker(Streamline.MARKER_SIMULATION_END, token));
-            ok("constants", streamline.setConstants(token, scene.constants(frame == 0)));
-            if (frame == 4) ok("options", streamline.generation(Streamline.GENERATION_ON, generated));
+            ok("constants", streamline.setConstants(token, scene.constants(reset)));
             ok("render start", streamline.marker(Streamline.MARKER_RENDER_SUBMIT_START, token));
             VkCommandBuffer command = window.beginFrame();
             scene.draw(command, frame);
@@ -117,23 +188,8 @@ class FrameGenerationWindowTest {
             ok("present start", streamline.marker(Streamline.MARKER_PRESENT_START, token));
             assertEquals(VK_SUCCESS, window.present(), "present");
             ok("present end", streamline.marker(Streamline.MARKER_PRESENT_END, token));
-            if (frame > 4) {
-                Streamline.GenerationState state = streamline.generationState();
-                assertNotNull(state, "no Frame Generation state");
-                states.add(state);
-            }
             focused &= window.focused();
         }
-        ok("options off", streamline.generation(Streamline.GENERATION_OFF, 1));
-        // Frame Generation runs only in the focused window, which a person at the desk can take away
-        assumeTrue(focused, "the test window lost the focus");
-        Streamline.GenerationState last = states.get(states.size() - 1);
-        assertEquals(0, last.status(), "Frame Generation status, last of " + states.size() + ": " + last);
-        long full = states.stream().filter(state -> state.framesPresented() == generated + 1).count();
-        System.out.println("Frame Generation: " + full + " of " + states.size() + " frames came with " + generated
-                + " generated; last " + last);
-        assertTrue(full > states.size() / 2, "frames with " + generated + " generated: " + full + " of "
-                + states.size() + ", last " + last);
     }
 
     private static void keepLog(Path logs, String name) throws IOException {
@@ -176,7 +232,8 @@ class FrameGenerationWindowTest {
         /** The frame before any interface, copied onto the acquired swapchain image. */
         void draw(VkCommandBuffer command, int frame) {
             try (MemoryStack stack = MemoryStack.stackPush()) {
-                if (!prepared) prepare(stack, command);
+                boolean first = !prepared;
+                if (first) prepare(stack, command);
                 clear(stack, command, colour, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, 0.1F, 0.2F, 0.4F);
                 int left = frame * 3 % (colour.width - BAR);
                 int top = colour.height / 2;
@@ -191,8 +248,8 @@ class FrameGenerationWindowTest {
                         VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
                 if (dlss != null) {
                     DlssUpscale.record(command, dlss, new DlssFeature.Frame(dlssImage(colour), dlssImage(depth),
-                            dlssImage(motion), dlssImage(shown), 0, 0, 1, 1, frame == 0),
-                            frame == 0 ? VK_IMAGE_LAYOUT_UNDEFINED : VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+                            dlssImage(motion), dlssImage(shown), 0, 0, 1, 1, first),
+                            VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
                 }
                 shown.transition(stack, command, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
                         VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);

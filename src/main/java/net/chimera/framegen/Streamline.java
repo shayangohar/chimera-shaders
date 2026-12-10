@@ -157,6 +157,8 @@ public final class Streamline implements AutoCloseable {
     public final Path folder;
     private final SharedLibrary library;
     private final Map<String, Long> functions = new ConcurrentHashMap<>();
+    /** The plugins' functions, by name, while the plugins they came from stay loaded. */
+    private final Map<String, Long> pluginFunctions = new ConcurrentHashMap<>();
     private final List<ByteBuffer> owned = new ArrayList<>();
     private final long viewport;
     private final long constants;
@@ -249,8 +251,13 @@ public final class Streamline implements AutoCloseable {
         return new Version(memGetInt(address), memGetInt(address + 4), memGetInt(address + 8));
     }
 
-    /** Loads or unloads {@code feature}'s plugin; the swapchain must be remade after either. */
+    /**
+     * Loads or unloads {@code feature}'s plugin. A plugin that makes swapchains may change only while none exists:
+     * a swapchain it made is its own object, which crashes any other code that takes it.
+     */
     public int setLoaded(int feature, boolean loaded) {
+        // a reloaded plugin may hand out new addresses
+        pluginFunctions.clear();
         return TWO_NUMBERS.call(function("slSetFeatureLoaded"), feature, loaded ? 1 : 0);
     }
 
@@ -490,7 +497,7 @@ public final class Streamline implements AutoCloseable {
 
     /** A plugin's function, which Streamline hands out once the plugin runs. */
     private long feature(int feature, String name) {
-        Long known = functions.get(name);
+        Long known = pluginFunctions.get(name);
         if (known != null) return known;
         try (MemoryStack stack = MemoryStack.stackPush()) {
             long out = memAddress(stack.callocPointer(1));
@@ -498,7 +505,7 @@ public final class Streamline implements AutoCloseable {
                     memAddress(stack.UTF8(name)), out));
             long address = memGetAddress(out);
             if (address == NULL) throw new IllegalStateException("Streamline has no " + name);
-            functions.put(name, address);
+            pluginFunctions.put(name, address);
             return address;
         }
     }
@@ -519,6 +526,7 @@ public final class Streamline implements AutoCloseable {
         initialised = false;
         NO_ARGUMENTS.call(function("slShutdown"));
         functions.clear();
+        pluginFunctions.clear();
         for (ByteBuffer buffer : owned) memFree(buffer);
         owned.clear();
     }

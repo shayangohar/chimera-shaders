@@ -175,14 +175,35 @@ final class StreamlineWindow implements AutoCloseable {
             ok(vkCreateSemaphore(gpu.device(), semaphore, null, handle));
             rendered = handle.get(0);
         }
-        createSwapchain();
+        createSwapchain(false);
     }
 
-    /** Makes the swapchain, after destroying the one before, as VulkanMod's resize does once the device idles. */
-    void createSwapchain() {
+    /**
+     * Makes the swapchain once the device idles. With {@code fromOld} the old one is handed to the new and destroyed
+     * after it, as VulkanMod's resize does; otherwise it is destroyed first.
+     */
+    void createSwapchain(boolean fromOld) {
+        createSwapchain(fromOld, () -> {});
+    }
+
+    /**
+     * Destroys the swapchain, runs {@code between}, and makes a new one: the only order in which a plugin that
+     * makes swapchains may load or unload, since its swapchain must end while it still runs.
+     */
+    void createSwapchain(Runnable between) {
+        createSwapchain(false, between);
+    }
+
+    private void createSwapchain(boolean fromOld, Runnable between) {
         try (MemoryStack stack = MemoryStack.stackPush()) {
             ok(streamline.deviceWaitIdle(gpu.device().address()));
-            if (swapchain != NULL) streamline.destroySwapchain(gpu.device().address(), swapchain);
+            long old = swapchain;
+            if (old != NULL && !fromOld) {
+                streamline.destroySwapchain(gpu.device().address(), old);
+                old = NULL;
+                swapchain = NULL;
+            }
+            between.run();
             VkSurfaceCapabilitiesKHR capabilities = VkSurfaceCapabilitiesKHR.calloc(stack);
             ok(vkGetPhysicalDeviceSurfaceCapabilitiesKHR(gpu.physical(), surface, capabilities));
             IntBuffer count = stack.mallocInt(1);
@@ -207,7 +228,8 @@ final class StreamlineWindow implements AutoCloseable {
                             | VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_SAMPLED_BIT)
                     .imageSharingMode(VK_SHARING_MODE_EXCLUSIVE).preTransform(capabilities.currentTransform())
                     .compositeAlpha(VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR).presentMode(VK_PRESENT_MODE_IMMEDIATE_KHR)
-                    .clipped(true).address(), memAddress(handle)));
+                    .clipped(true).oldSwapchain(old).address(), memAddress(handle)));
+            if (old != NULL) streamline.destroySwapchain(gpu.device().address(), old);
             swapchain = handle.get(0);
             ok(streamline.swapchainImages(gpu.device().address(), swapchain, memAddress(count), NULL));
             LongBuffer handles = stack.mallocLong(count.get(0));

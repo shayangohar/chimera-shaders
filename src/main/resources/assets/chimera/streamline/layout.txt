@@ -140,12 +140,3 @@ ReflexOptions.frameLimitUs 36
 ReflexOptions.useMarkersToOptimize 40
 ReflexOptions.virtualKey 42
 ReflexOptions.idThread 44
-ReflexReport size 152
-ReflexReport version 1
-ReflexReport guid 0d569b37a1c84453be4d40f4de57952b
-ReflexReport.simStartTime 48
-ReflexReport.gpuRenderEndTime 136
-ReflexState size 12848
-ReflexState version 2
-ReflexState guid f0bb5985daf94728b2fdae80a2bd7989
-ReflexState.frameReport 40

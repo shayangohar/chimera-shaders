@@ -87,9 +87,5 @@ int main() {
     STRUCT(ReflexOptions)
     FIELD(ReflexOptions, mode) FIELD(ReflexOptions, frameLimitUs) FIELD(ReflexOptions, useMarkersToOptimize)
     FIELD(ReflexOptions, virtualKey) FIELD(ReflexOptions, idThread)
-    STRUCT(ReflexReport)
-    FIELD(ReflexReport, simStartTime) FIELD(ReflexReport, gpuRenderEndTime)
-    STRUCT(ReflexState)
-    FIELD(ReflexState, frameReport)
     return 0;
 }

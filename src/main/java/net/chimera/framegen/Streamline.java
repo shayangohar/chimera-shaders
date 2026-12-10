@@ -122,10 +122,6 @@ public final class Streamline implements AutoCloseable, GenerationFrames.Calls {
     private static final SlLayout.Struct OPTIONS = SlLayout.struct("DLSSGOptions");
     private static final SlLayout.Struct STATE = SlLayout.struct("DLSSGState");
     private static final SlLayout.Struct REFLEX_OPTIONS = SlLayout.struct("ReflexOptions");
-    private static final SlLayout.Struct REFLEX_STATE = SlLayout.struct("ReflexState");
-    private static final SlLayout.Struct REFLEX_REPORT = SlLayout.struct("ReflexReport");
-    /** sl::kReflexFrameReportCount. */
-    private static final int REFLEX_REPORTS = 64;
     /** sl::Result::eErrorFeatureMissing, as Streamline answers for a plugin that isn't running. */
     public static final int FEATURE_MISSING = 31;
     /** sl::Boolean::eInvalid, the header's value for a reserved option. */
@@ -162,12 +158,6 @@ public final class Streamline implements AutoCloseable, GenerationFrames.Calls {
     public record GenerationState(int status, int minSize, int framesPresented, int maxFramesToGenerate,
             long memoryBytes) {}
 
-    /**
-     * What the driver timed of the frames Reflex's markers named: how many of its last 64, and their mean time
-     * from the simulation's start to the GPU's last work, in microseconds.
-     */
-    public record ReflexLatency(int frames, long meanMicros) {}
-
     public final Path folder;
     private final SharedLibrary library;
     private final Map<String, Long> functions = new ConcurrentHashMap<>();
@@ -179,7 +169,6 @@ public final class Streamline implements AutoCloseable, GenerationFrames.Calls {
     private final long options;
     private final long state;
     private final long reflexOptions;
-    private final long reflexState;
     private final long tokenOut;
     private final long frameIndex;
     private boolean initialised;
@@ -193,7 +182,6 @@ public final class Streamline implements AutoCloseable, GenerationFrames.Calls {
         this.options = own(OPTIONS.size());
         this.state = own(STATE.size());
         this.reflexOptions = own(REFLEX_OPTIONS.size());
-        this.reflexState = own(REFLEX_STATE.size());
         this.tokenOut = own(Long.BYTES);
         this.frameIndex = own(Integer.BYTES);
     }
@@ -490,26 +478,6 @@ public final class Streamline implements AutoCloseable, GenerationFrames.Calls {
                 memGetInt(state + SlLayout.offset("DLSSGState.numFramesActuallyPresented")),
                 memGetInt(state + SlLayout.offset("DLSSGState.numFramesToGenerateMax")),
                 memGetLong(state + SlLayout.offset("DLSSGState.estimatedVRAMUsageInBytes")));
-    }
-
-    /** slReflexGetState, read down to one figure; null when Reflex's plugin isn't running or won't say. */
-    public ReflexLatency reflexLatency() {
-        long get = feature(REFLEX, "slReflexGetState");
-        if (get == NULL) return null;
-        REFLEX_STATE.init(reflexState);
-        if (POINTER.call(get, reflexState) != OK) return null;
-        int timed = 0;
-        long total = 0;
-        for (int index = 0; index < REFLEX_REPORTS; index++) {
-            long report = reflexState + SlLayout.offset("ReflexState.frameReport")
-                    + (long) index * REFLEX_REPORT.size();
-            long start = memGetLong(report + SlLayout.offset("ReflexReport.simStartTime"));
-            long end = memGetLong(report + SlLayout.offset("ReflexReport.gpuRenderEndTime"));
-            if (start == 0 || end <= start) continue;
-            timed++;
-            total += end - start;
-        }
-        return new ReflexLatency(timed, timed == 0 ? 0 : total / timed);
     }
 
     /** Frees what Frame Generation holds for the viewport, for a long time off. */

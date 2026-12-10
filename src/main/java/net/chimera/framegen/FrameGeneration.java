@@ -35,7 +35,6 @@ import java.nio.IntBuffer;
 import java.nio.LongBuffer;
 import java.nio.file.Path;
 import java.util.List;
-import java.util.Locale;
 
 import static org.lwjgl.system.APIUtil.apiCreateLibrary;
 import static org.lwjgl.system.MemoryUtil.NULL;
@@ -101,9 +100,6 @@ public final class FrameGeneration {
     private static boolean generated;
     /** Presents in a row with a bad status. */
     private static int badStatus;
-    private static final long LATENCY_EVERY_NANOS = 250_000_000L;
-    private static long latencyAt;
-    private static String latency = "";
     /** Whether Streamline found the window too small to generate for; a new swapchain may fit. */
     private static boolean tooSmall;
 
@@ -546,28 +542,13 @@ public final class FrameGeneration {
     public static String reflexStatus() {
         if (reflexUnavailable() != null) return "off";
         if (!deviceUp) return "restart to turn on";
-        return (reflexMode() == ReflexMode.BOOST ? "boost" : "on") + latency();
-    }
-
-    /**
-     * What the driver timed of recent frames, for F3: the mean from the simulation's start to the GPU's last work,
-     * asked a few times a second. Empty until the driver has timed a frame.
-     */
-    private static String latency() {
-        long now = System.nanoTime();
-        if (now - latencyAt >= LATENCY_EVERY_NANOS) {
-            latencyAt = now;
-            Streamline.ReflexLatency timed = reflexDown == null ? streamline.reflexLatency() : null;
-            latency = timed == null || timed.frames() == 0 ? ""
-                    : String.format(Locale.ROOT, ", %.1f ms", timed.meanMicros() / 1000.0);
-        }
-        return latency;
+        return reflexMode() == ReflexMode.BOOST ? "boost" : "on";
     }
 
     /** Frame Generation's state in a few words, for F3, while the setting is on; {@code pack} for a loaded one. */
     public static String status(boolean pack) {
         String reflex = reflexMode() == ReflexMode.BOOST ? "boost" : "on";
-        if (running()) return multiplier() + "x, Reflex " + reflex + latency();
+        if (running()) return multiplier() + "x, Reflex " + reflex;
         if (failed) return "failed";
         if (unavailable() != null) return "off";
         if (!deviceUp) return "restart to turn on";

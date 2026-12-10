@@ -36,7 +36,6 @@ import static org.lwjgl.vulkan.VK10.VK_IMAGE_USAGE_TRANSFER_DST_BIT;
 import static org.lwjgl.vulkan.VK10.VK_PIPELINE_STAGE_ALL_COMMANDS_BIT;
 import static org.lwjgl.vulkan.VK10.VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT;
 import static org.lwjgl.vulkan.VK10.vkCmdCopyImage;
-import static org.lwjgl.vulkan.VK10.vkCmdDispatch;
 
 /**
  * Hands Frame Generation each world frame's inputs: the world's depth and motion turned from GL's row order to
@@ -260,15 +259,9 @@ final class FrameGenerationFeed implements AutoCloseable {
         turner.writeImage(slot, 1, worldMotion.getImageView(), sampler, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
         turner.writeImage(slot, 2, this.depth.getImageView(), 0L, VK_IMAGE_LAYOUT_GENERAL);
         turner.writeImage(slot, 3, this.motion.getImageView(), 0L, VK_IMAGE_LAYOUT_GENERAL);
-        PackVulkanBarriers.beforeCompute(command, stack);
-        turner.bind(command, stack, slot, block -> {});
-        vkCmdDispatch(command, ComputeKernel.imageGroups(this.depth.width),
-                ComputeKernel.imageGroups(this.depth.height), 1);
-        for (VulkanImage written : List.of(this.depth, this.motion)) {
-            VulkanImage.transitionLayout(stack, command, written, VK_IMAGE_LAYOUT_GENERAL,
-                    VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
-                    VK_ACCESS_SHADER_WRITE_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_ACCESS_SHADER_READ_BIT);
-        }
+        FrameGenerationMask.dispatch(stack, command, turner, slot, this.depth.width, this.depth.height);
+        FrameGenerationMask.sampled(stack, command, this.depth);
+        FrameGenerationMask.sampled(stack, command, this.motion);
     }
 
     /** Copies the output, which holds the world and the hand, before the interface draws over it. */

@@ -33,12 +33,35 @@ import java.util.stream.IntStream;
 
 /** Chimera's Performance page: upscaling and DLSS, Frame Generation, and NVIDIA's libraries while they're missing. */
 final class PerformancePage {
-    /** The method picked on {@code pickedOn} before Apply. */
-    private static Upscaling picked;
-    private static Screen pickedOn;
-    /** Whether Frame Generation was picked on, or off, on {@code pickedGeneratingOn} before Apply. */
-    private static Boolean pickedGenerating;
-    private static Screen pickedGeneratingOn;
+    /** A choice made on one screen before Apply; any other screen shows the saved value. */
+    private static final class Draft<T> {
+        private T value;
+        private Screen on;
+
+        T get(T saved) {
+            return value != null && on == Minecraft.getInstance().screen ? value : saved;
+        }
+
+        /**
+         * Rebuilds the open screen around {@code next} before the next frame, as a window resize does, once: the
+         * rebuild's restored draft calls back here. Queued, as Undo calls this while it walks the pages.
+         */
+        void set(T next, T saved) {
+            if (next.equals(get(saved))) return;
+            value = next;
+            on = Minecraft.getInstance().screen;
+            rebuild(on);
+        }
+
+        void clear() {
+            value = null;
+            on = null;
+        }
+    }
+
+    private static final Draft<Upscaling> METHOD = new Draft<>();
+    /** Frame Generation's draft, which Reflex's row follows. */
+    private static final Draft<Boolean> GENERATING = new Draft<>();
 
     private PerformancePage() {}
 
@@ -54,7 +77,7 @@ final class PerformancePage {
         method.setTranslator(next -> Component.translatable("options.chimera.upscaling." + key(next)));
         method.setTooltip(next -> methodTooltip(next, blocked));
         method.setActivationFn(() -> blocked == null);
-        method.setOnChange(() -> pick(method.getNewValue()));
+        method.setOnChange(() -> METHOD.set(method.getNewValue(), config.upscaling()));
 
         List<OptionBlock> blocks = new ArrayList<>();
         Option<?>[] first = DlssDownload.offered()
@@ -100,13 +123,13 @@ final class PerformancePage {
         frames.setTooltip(next -> framesTooltip(next, reason));
         // a setting left on where Frame Generation can't run still turns off
         frames.setActivationFn(() -> reason == null || config.frameGeneration().enabled());
-        frames.setOnChange(() -> pickGenerating(frames.getNewValue() != 0));
+        frames.setOnChange(() -> GENERATING.set(frames.getNewValue() != 0, config.frameGeneration().enabled()));
         String title = Component.translatable("options.chimera.frameGeneration").getString();
         if (StreamlineDownload.offered()) {
             return new OptionBlock(title, new Option<?>[]{frames,
                     new LibraryOption(LibraryOption.Source.FRAME_GENERATION)});
         }
-        boolean generating = reason == null && generating(config.frameGeneration().enabled());
+        boolean generating = reason == null && GENERATING.get(config.frameGeneration().enabled());
         return new OptionBlock(title, new Option<?>[]{frames, reflexOption(config, generating)});
     }
 
@@ -145,22 +168,6 @@ final class PerformancePage {
         }
         if (!FrameGeneration.active()) return Component.translatable("options.chimera.reflex.restart");
         return generating ? Component.translatable("options.chimera.reflex.held") : null;
-    }
-
-    /** As {@link #pick}, when Frame Generation's draft turns on or off, so Reflex's row follows it. */
-    private static void pickGenerating(boolean on) {
-        Minecraft minecraft = Minecraft.getInstance();
-        Screen screen = minecraft.screen;
-        if (on == generating(ChimeraConfig.get().frameGeneration().enabled())) return;
-        pickedGenerating = on;
-        pickedGeneratingOn = screen;
-        rebuild(screen);
-    }
-
-    /** Whether Frame Generation is picked on, on this screen before Apply, else as saved. */
-    static boolean generating(boolean saved) {
-        return pickedGenerating != null && pickedGeneratingOn == Minecraft.getInstance().screen
-                ? pickedGenerating : saved;
     }
 
     /** The most frames on offer: the GPU's count, else the larger of its remembered count and the saved multiplier. */
@@ -211,10 +218,8 @@ final class PerformancePage {
 
     /** Runs the applied settings. */
     static void apply() {
-        picked = null;
-        pickedOn = null;
-        pickedGenerating = null;
-        pickedGeneratingOn = null;
+        METHOD.clear();
+        GENERATING.clear();
         Dlss.configure(ChimeraConfig.get().dlss());
         FrameGeneration.configure(ChimeraConfig.get().frameGeneration());
         Minecraft minecraft = Minecraft.getInstance();
@@ -234,22 +239,9 @@ final class PerformancePage {
         });
     }
 
-    /**
-     * Rebuilds the open screen around {@code method} before the next frame, as a window resize does, once: the
-     * rebuild's restored draft calls back here. Queued, as Undo calls this while it walks the pages.
-     */
-    private static void pick(Upscaling method) {
-        Minecraft minecraft = Minecraft.getInstance();
-        Screen screen = minecraft.screen;
-        if (method == shown(ChimeraConfig.get().upscaling())) return;
-        picked = method;
-        pickedOn = screen;
-        rebuild(screen);
-    }
-
     /** The method picked on this screen before Apply, else the saved one. */
     static Upscaling shown(Upscaling saved) {
-        return picked != null && pickedOn == Minecraft.getInstance().screen ? picked : saved;
+        return METHOD.get(saved);
     }
 
     /** Why no upscaling method can run, or null when DLSS can. */

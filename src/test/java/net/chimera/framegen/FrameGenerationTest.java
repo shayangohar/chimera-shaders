@@ -39,7 +39,7 @@ class FrameGenerationTest {
         guard.follow(true);
         assertTrue(Files.exists(mark));
         guard.follow(true);
-        assertTrue(guard.held());
+        assertTrue(Files.exists(mark), "asked again, the mark stays");
         // one showed
         guard.follow(false);
         assertFalse(Files.exists(mark));

@@ -124,14 +124,15 @@ final class FrameGenerationMask implements AutoCloseable {
         return mask;
     }
 
-    private static void dispatch(MemoryStack stack, VkCommandBuffer command, ComputeKernel kernel,
+    static void dispatch(MemoryStack stack, VkCommandBuffer command, ComputeKernel kernel,
             ComputeKernel.FrameSlot slot, int width, int height) {
         PackVulkanBarriers.beforeCompute(command, stack);
         kernel.bind(command, stack, slot, block -> {});
         vkCmdDispatch(command, ComputeKernel.imageGroups(width), ComputeKernel.imageGroups(height), 1);
     }
 
-    private static void sampled(MemoryStack stack, VkCommandBuffer command, VulkanImage written) {
+    /** Ends a kernel's write to {@code written}, which is sampled from here. */
+    static void sampled(MemoryStack stack, VkCommandBuffer command, VulkanImage written) {
         VulkanImage.transitionLayout(stack, command, written, VK_IMAGE_LAYOUT_GENERAL,
                 VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
                 VK_ACCESS_SHADER_WRITE_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_ACCESS_SHADER_READ_BIT);

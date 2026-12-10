@@ -46,8 +46,4 @@ final class StartGuard {
             // without the mark a start that crashes repeats; with one that stays, the next start stands down
         }
     }
-
-    boolean held() {
-        return held;
-    }
 }

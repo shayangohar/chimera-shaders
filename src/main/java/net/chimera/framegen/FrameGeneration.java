@@ -76,9 +76,6 @@ public final class FrameGeneration {
     private static boolean started;
     /** Streamline from its start until it shuts down or is given up. */
     private static Streamline streamline;
-    private static boolean instanceUp;
-    /** Whether VulkanMod's device was made through Streamline, which then takes every swapchain call. */
-    private static boolean deviceUp;
     private static GenerationSwapchain.Calls calls;
     private static final GenerationSwapchain SWAPCHAIN = new GenerationSwapchain();
     /** Why Streamline, once tried this session, gave up, for the player; else null. */
@@ -90,7 +87,7 @@ public final class FrameGeneration {
     /** For the player, once the start guard has turned the setting off this session. */
     private static String turnedOff;
     private static boolean failed;
-    /** The game's frames through Streamline, while the device is its. */
+    /** The game's frames through Streamline while the device is its; Streamline then takes every swapchain call. */
     private static GenerationFrames frames;
     private static StartGuard guard;
     /** Whether Streamline has presented a frame, and a generated one, this session. */
@@ -155,10 +152,7 @@ public final class FrameGeneration {
         start();
         if (streamline != null) {
             int result = streamline.createInstance(createInfo.address(), memAddress(instanceOut));
-            if (result == VK_SUCCESS) {
-                instanceUp = true;
-                return result;
-            }
+            if (result == VK_SUCCESS) return result;
             abandon("the instance", "Vulkan result " + result);
         }
         return VK10.vkCreateInstance(createInfo, null, instanceOut);
@@ -166,7 +160,7 @@ public final class FrameGeneration {
 
     /** VulkanMod's glfwCreateWindowSurface: Streamline learns the surface's window from its own version. */
     public static int createSurface(long instance, long window, long surfaceOut) {
-        if (streamline != null && instanceUp) {
+        if (streamline != null) {
             try (MemoryStack stack = MemoryStack.stackPush()) {
                 int result = streamline.createWin32Surface(instance, VkWin32SurfaceCreateInfoKHR.calloc(stack)
                         .sType$Default().hinstance(moduleHandle())
@@ -190,7 +184,7 @@ public final class FrameGeneration {
      */
     public static int createDevice(VkPhysicalDevice physical, VkDeviceCreateInfo createInfo,
             PointerBuffer deviceOut) {
-        if (streamline != null && instanceUp) {
+        if (streamline != null) {
             int supported = streamline.supported(Streamline.FRAME_GENERATION, physical);
             String noGeneration = supported == Streamline.OK ? null : unsupportedReason(supported, driverRequired());
             if (noGeneration != null && !reflexAlone(physical)) {
@@ -256,7 +250,6 @@ public final class FrameGeneration {
                 return active.setLoaded(Streamline.FRAME_GENERATION, loaded);
             }
         };
-        deviceUp = true;
         generationUp = noGeneration == null;
         if (!generationUp) {
             unavailable = noGeneration;
@@ -310,7 +303,7 @@ public final class FrameGeneration {
 
     /** VulkanMod's vkCreateSwapchainKHR, on an idle device. */
     public static int createSwapchain(VkDevice device, VkSwapchainCreateInfoKHR createInfo, LongBuffer out) {
-        if (!deviceUp) return KHRSwapchain.vkCreateSwapchainKHR(device, createInfo, null, out);
+        if (!active()) return KHRSwapchain.vkCreateSwapchainKHR(device, createInfo, null, out);
         boolean wanted = settings.enabled() && generationUp && !failed;
         tooSmall = false;
         int result = SWAPCHAIN.create(calls, createInfo, memAddress(out), wanted);
@@ -322,7 +315,7 @@ public final class FrameGeneration {
 
     /** VulkanMod's vkDestroySwapchainKHR. */
     public static void destroySwapchain(VkDevice device, long swapchain) {
-        if (deviceUp) {
+        if (active()) {
             SWAPCHAIN.destroy(calls, swapchain);
         } else {
             KHRSwapchain.vkDestroySwapchainKHR(device, swapchain, null);
@@ -331,7 +324,7 @@ public final class FrameGeneration {
 
     /** VulkanMod's vkGetSwapchainImagesKHR. */
     public static int swapchainImages(VkDevice device, long swapchain, IntBuffer count, LongBuffer images) {
-        if (!deviceUp) return KHRSwapchain.vkGetSwapchainImagesKHR(device, swapchain, count, images);
+        if (!active()) return KHRSwapchain.vkGetSwapchainImagesKHR(device, swapchain, count, images);
         return streamline.swapchainImages(device.address(), swapchain, memAddress(count),
                 images == null ? NULL : memAddress(images));
     }
@@ -339,24 +332,24 @@ public final class FrameGeneration {
     /** VulkanMod's vkAcquireNextImageKHR. */
     public static int acquire(VkDevice device, long swapchain, long timeout, long semaphore, long fence,
             IntBuffer index) {
-        if (!deviceUp) return KHRSwapchain.vkAcquireNextImageKHR(device, swapchain, timeout, semaphore, fence, index);
+        if (!active()) return KHRSwapchain.vkAcquireNextImageKHR(device, swapchain, timeout, semaphore, fence, index);
         return streamline.acquireNextImage(device.address(), swapchain, timeout, semaphore, fence,
                 memAddress(index));
     }
 
     /** VulkanMod's vkDeviceWaitIdle: Streamline first flushes the frames it still holds. */
     public static int waitIdle(VkDevice device) {
-        return deviceUp ? streamline.deviceWaitIdle(device.address()) : VK10.vkDeviceWaitIdle(device);
+        return active() ? streamline.deviceWaitIdle(device.address()) : VK10.vkDeviceWaitIdle(device);
     }
 
     /** The start of the game's frame: Reflex's wait, then the simulation. */
     public static void frameStart() {
-        if (deviceUp) frames.start();
+        if (active()) frames.start();
     }
 
     /** The game's ticks are done and its drawing starts. */
     public static void renderStart() {
-        if (deviceUp) frames.renderStart();
+        if (active()) frames.renderStart();
     }
 
     /** Whether this frame's inputs would be used: frames may generate, and none came yet. */
@@ -366,7 +359,7 @@ public final class FrameGeneration {
 
     /** Whether the plugin owns the swapchain and nothing keeps it from generating into it. */
     private static boolean mayGenerate() {
-        return deviceUp && SWAPCHAIN.loaded() && settings.enabled() && !failed && !tooSmall && !vsync();
+        return active() && SWAPCHAIN.loaded() && settings.enabled() && !failed && !tooSmall && !vsync();
     }
 
     /** Hands Streamline this frame's camera and images, once, while {@code command} records the frame. */
@@ -390,12 +383,12 @@ public final class FrameGeneration {
 
     /** Whether Frame Generation reads the world's motion, so the world should write it. */
     public static boolean usesMotion() {
-        return deviceUp && settings.enabled() && !failed;
+        return active() && settings.enabled() && !failed;
     }
 
     /** VulkanMod's vkQueuePresentKHR, with Reflex's markers around it; frames generate only with inputs. */
     public static int present(VkQueue queue, VkPresentInfoKHR presentInfo) {
-        if (!deviceUp) return KHRSwapchain.vkQueuePresentKHR(queue, presentInfo);
+        if (!active()) return KHRSwapchain.vkQueuePresentKHR(queue, presentInfo);
         int before = frames.generating();
         int options = frames.beforePresent(mayGenerate() ? settings.multiplier() - 1 : 0);
         if (options != Streamline.OK) {
@@ -440,7 +433,7 @@ public final class FrameGeneration {
 
     /** Ahead of a fullscreen change: generation stops and its frames go out before the window changes. */
     public static void windowChanging() {
-        if (deviceUp) calls.stop();
+        if (active()) calls.stop();
     }
 
     private static boolean vsync() {
@@ -464,7 +457,7 @@ public final class FrameGeneration {
         FrameGenerationSettings previous = settings;
         ReflexMode before = reflexMode();
         settings = next;
-        if (!deviceUp) return;
+        if (!active()) return;
         if (reflexMode() != before) applyReflex();
         // the plugin loads and unloads with a new swapchain
         if (next.enabled() != previous.enabled()) Renderer.scheduleSwapChainUpdate();
@@ -497,14 +490,15 @@ public final class FrameGeneration {
      */
     public static String unavailable() {
         if (unavailable != null || streamline != null) return unavailable;
-        return block();
+        return block(true);
     }
 
-    private static String block() {
+    /** Why Streamline can't start here, for Frame Generation or for Reflex alone; null when it can. */
+    private static String block(boolean generation) {
         String block = platformBlock();
         if (block != null) return block;
         DlssGpu gpu = Dlss.gpu();
-        if (gpu == null || !gpu.fp8()) return NEEDS_RTX_40;
+        if (gpu == null || generation && !gpu.fp8()) return generation ? NEEDS_RTX_40 : NEEDS_NVIDIA;
         return StreamlineLibraries.ready(Dlss.folder()) ? null : NEEDS_LIBRARIES;
     }
 
@@ -521,20 +515,13 @@ public final class FrameGeneration {
     /** As {@link #unavailable}, for Reflex, which needs no RTX 40. */
     public static String reflexUnavailable() {
         if (reflexDown != null || streamline != null) return reflexDown;
-        return reflexBlock();
-    }
-
-    private static String reflexBlock() {
-        String block = platformBlock();
-        if (block != null) return block;
-        if (Dlss.gpu() == null) return NEEDS_NVIDIA;
-        return StreamlineLibraries.ready(Dlss.folder()) ? null : NEEDS_LIBRARIES;
+        return block(false);
     }
 
     /** Reflex's state in a word or two, for F3, while it is on without Frame Generation. */
     public static String reflexStatus() {
         if (reflexUnavailable() != null) return "off";
-        if (!deviceUp) return "restart needed";
+        if (!active()) return "restart needed";
         return reflexMode() == ReflexMode.BOOST ? "boost" : "on";
     }
 
@@ -548,7 +535,7 @@ public final class FrameGeneration {
         if (running()) return multiplier() + "x" + rates();
         if (failed) return "failed";
         if (unavailable() != null) return "off";
-        if (!deviceUp) return "restart needed";
+        if (!active()) return "restart needed";
         if (tooSmall) return "window too small";
         if (vsync()) return "VSync on";
         return pack ? "idle" : "no shader pack";
@@ -571,17 +558,12 @@ public final class FrameGeneration {
 
     /** Whether the game presents through Streamline. */
     public static boolean active() {
-        return deviceUp;
+        return frames != null;
     }
 
     /** Whether frames generate now. */
     public static boolean running() {
         return frames != null && frames.generating() > 0;
-    }
-
-    /** Whether Frame Generation failed this session, which keeps it off until restart. */
-    public static boolean failed() {
-        return failed;
     }
 
     /** Frame Generation off until restart after {@code step} failed; a new swapchain unloads the plugin. */
@@ -590,7 +572,7 @@ public final class FrameGeneration {
         failed = true;
         unavailable = FAILED;
         LOGGER.warn("[chimera] Frame Generation off until restart: {} failed: {}", step, detail);
-        if (!deviceUp) return;
+        if (!active()) return;
         // Reflex falls back to the player's own mode
         applyReflex();
         Renderer.scheduleSwapChainUpdate();
@@ -627,8 +609,6 @@ public final class FrameGeneration {
     private static void close() {
         Streamline closing = streamline;
         streamline = null;
-        instanceUp = false;
-        deviceUp = false;
         frames = null;
         if (closing == null) return;
         try {

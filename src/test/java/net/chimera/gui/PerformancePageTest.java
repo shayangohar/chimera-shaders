@@ -95,7 +95,8 @@ final class PerformancePageTest {
         for (String key : List.of("options.chimera.page.advanced", "options.chimera.dlss.objectMotion",
                 "options.chimera.dlss.mipBias", "options.chimera.dlss.mipBias.default",
                 "options.chimera.dlss.mipBias.tooltip", "options.chimera.dlss.packTaa",
-                "options.chimera.dlss.packTaa.tooltip")) {
+                "options.chimera.dlss.packTaa.tooltip", "options.chimera.flywheel",
+                "options.chimera.flywheel.tooltip", "options.chimera.flywheel.block", "chimera.flywheel.stopped")) {
             assertTrue(names.has(key), key);
         }
         for (DlssPackOverrides.TaaState state : DlssPackOverrides.TaaState.values()) {

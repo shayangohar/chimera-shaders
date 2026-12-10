@@ -4,6 +4,7 @@ package net.chimera.render;
 
 import com.mojang.blaze3d.vertex.DefaultVertexFormat;
 import com.mojang.blaze3d.vertex.VertexFormat;
+import net.chimera.render.shader.ChimeraEntityBridge;
 import net.chimera.render.shader.ChimeraShaderLoader;
 import net.chimera.render.shader.ChimeraTerrainPipelines;
 import net.chimera.render.shader.HostLayoutLane;
@@ -257,9 +258,12 @@ final class PackPipelineInstaller {
             casters.pipeline().cleanUp();
             return;
         }
+        LaneVariants variants = laneVariants(name, programPlan, UniformRegistry.Stage.SHADOW_ENTITY);
         if (name.equals("shadow_block")) {
             pipelines.shadowBlock = casters;
+            pipelines.laneVariants.put(ChimeraEntityBridge.Family.SHADOW_BLOCK, variants);
         } else {
+            pipelines.laneVariants.put(ChimeraEntityBridge.Family.SHADOW_ENTITIES, variants);
             pipelines.shadowEntities = casters;
             pipelines.shadowMovingBlock = buildLayoutVariant(name, programPlan, DefaultVertexFormat.BLOCK,
                     "moving_block");
@@ -541,6 +545,21 @@ final class PackPipelineInstaller {
                         UniformRegistry.Stage.BLOCK, FamilyAdapterPlan.Family.BLOCK).getVertexSize(),
                 Arrays.toString(block.samplerSlots()));
         pipelines.movingBlock = buildLayoutVariant(name, programPlan, DefaultVertexFormat.BLOCK, "moving_block");
+        pipelines.laneVariants.put(ChimeraEntityBridge.Family.BLOCK,
+                laneVariants(name, programPlan, UniformRegistry.Stage.BLOCK));
+    }
+
+    /** {@code name}'s program as other vertex stages draw it, each build attached as the lane's own pipeline is. */
+    private LaneVariants laneVariants(String name, PackProgramPlan programPlan, UniformRegistry.Stage stage) {
+        return new LaneVariants(variant -> {
+            PackPipelines.PackEntity built = PackPipelines.buildVertexVariant(programPlan, stage,
+                    "pack_" + name + "_instanced", variant, advancedResources(), storage);
+            if (built != null && !attachPackStoragePipeline(name, built.pipeline(), built.imageBindings())) {
+                built.pipeline().cleanUp();
+                return null;
+            }
+            return built;
+        });
     }
 
     /**
@@ -555,6 +574,10 @@ final class PackPipelineInstaller {
             models = null;
         }
         pipelines.blockTranslucent = models;
+        if (models != null) {
+            pipelines.laneVariants.put(ChimeraEntityBridge.Family.BLOCK_TRANSLUCENT,
+                    laneVariants(name, programPlan, UniformRegistry.Stage.BLOCK));
+        }
         pipelines.blockTranslucentText = buildLayoutVariant(name, programPlan,
                 DefaultVertexFormat.POSITION_COLOR_TEX_LIGHTMAP, "text");
         if (models == null && pipelines.blockTranslucentText == null) {
@@ -577,6 +600,8 @@ final class PackPipelineInstaller {
             return;
         }
         pipelines.damagedBlock = damaged;
+        pipelines.laneVariants.put(ChimeraEntityBridge.Family.DAMAGED_BLOCK,
+                laneVariants(name, programPlan, programPlan.familyAdapter().stage()));
         markFamilyPipelineInstalled(name, "DAMAGED_BLOCK_INSTALLED");
     }
 

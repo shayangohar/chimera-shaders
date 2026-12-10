@@ -553,17 +553,29 @@ public final class ChimeraEntityBridge {
         GraphicsPipeline selected = pipelineFor(family, format);
         if (selected == null) return false;
         HostLayoutLane lane = HostLayoutLane.of(family);
+        open(family, selected, lane != null ? lane.alphaReference()
+                : IrisShaderKeys.reference(shader, family, shadowCasterPass), phase);
+        noteDraw(family, shader, format);
+        return true;
+    }
+
+    /** Opens a draw of {@code family} with {@code pipeline}, a build of the lane's program the lanes do not hold. */
+    public static boolean beginDraw(Family family, GraphicsPipeline pipeline, float alphaReference) {
+        if (!enabled || drawActive) return false;
+        open(family, pipeline, alphaReference, phase(family));
+        return true;
+    }
+
+    private static void open(Family family, GraphicsPipeline pipeline, float alphaReference,
+                             PackRenderingPhase phase) {
         activeFamily = family;
-        activePipeline = selected;
-        activeAlphaReference = lane != null ? lane.alphaReference()
-                : IrisShaderKeys.reference(shader, family, shadowCasterPass);
+        activePipeline = pipeline;
+        activeAlphaReference = alphaReference;
         activePhase = phase;
         for (int index = 0; index < VTextureSelector.SIZE; index++) {
             previousTextures[index] = VTextureSelector.getBoundTexture(index);
         }
         drawActive = true;
-        noteDraw(family, shader, format);
-        return true;
     }
 
     public static void endDraw() {

@@ -34,6 +34,7 @@
     "VTextureSelectorMixin",
     "WorldRendererMixin",
     "ChimeraProvokingVertexMixin",
+    "ChimeraVisualizedBlockEntityMixin",
     "ChimeraDrawBuffersMixin",
     "ChimeraShadowSectionsMixin",
     "WorldRendererLevelMixin",

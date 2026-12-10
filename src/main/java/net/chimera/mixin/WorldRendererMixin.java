@@ -10,6 +10,7 @@ import net.chimera.render.ChimeraRenderer;
 import net.chimera.render.PreSkyPasses;
 import net.chimera.render.TerrainLayers;
 import net.chimera.render.shader.FamilyBufferSource;
+import net.chimera.render.shader.InstancedPasses;
 import net.chimera.render.shader.PackUniformProvider;
 import net.chimera.render.shader.TerrainVertexUniforms;
 import net.minecraft.client.Camera;
@@ -54,6 +55,7 @@ public abstract class WorldRendererMixin {
                 // the deferred passes, then the entity batches separateEntityDraws held back for them
                 pass.captureOpaqueDepthBeforeTranslucent();
                 FamilyBufferSource.endHeldLevelBatches(pass);
+                if (!ChimeraRenderer.shadowPassActive()) InstancedPasses.drawTranslucent();
             }
             pass.beginTerrainLayerWindow(type);
             try {

@@ -434,14 +434,69 @@ public final class PackPipelines {
                 || GlslTokenRewriter.containsIdentifier(vertex.source(), "at_tangent");
     }
 
+    /** A vertex stage built around a program's bound one, with the descriptors it adds after the program's own. */
+    public interface VertexVariant {
+        /** The vertex layout the stage reads. */
+        VertexFormat format();
+
+        /** {@code firstBinding} is the first descriptor binding the program leaves free. */
+        String vertex(String boundVertex, int firstBinding);
+
+        PackDescriptorLayout descriptors(PackDescriptorLayout program, int firstBinding);
+    }
+
     /**
-     * Builds one geometry-family pipeline; null when the plan cannot serve {@code stage} or the build fails. A
-     * shadow-lane program draws unblended unless the pack says otherwise, as Iris's shadow programs default to
-     * BlendModeOverride.OFF.
+     * A bound vertex stage as a {@link VertexVariant} takes it: with the device's leniencies and extensions
+     * settled, since their passes read a whole stage and do not follow the code a variant adds.
      */
+    static String variantInput(String boundVertex) {
+        return GlslVendorExtensions.forVulkan(boundVertex, PackDevice.current());
+    }
+
+    /** A program's vertex stage and descriptors as a variant rebuilds them, or as they are without one. */
+    private record Rebuilt(String vertex, PackDescriptorLayout descriptors) {
+        static Rebuilt by(VertexVariant variant, String vertex, PackDescriptorLayout descriptors) {
+            if (variant == null) return new Rebuilt(vertex, descriptors);
+            int firstBinding = descriptors.descriptorBindings().size();
+            return new Rebuilt(variant.vertex(variantInput(vertex), firstBinding),
+                    variant.descriptors(descriptors, firstBinding));
+        }
+    }
+
+    /**
+     * An entity-family program with its vertex stage rebuilt by {@code variant}.
+     *
+     * @throws IllegalStateException when the build fails; the program itself is left as it was
+     */
+    public static PackEntity buildVertexVariant(
+            PackProgramPlan plan, UniformRegistry.Stage stage, String pipelineName, VertexVariant variant,
+            PackAdvancedResourcePlan advancedResources, PackStorageBufferOwner storageOwner
+    ) {
+        BuiltGeometry built = plan == null ? null : buildGeometry(plan, stage, pipelineName, variant.format(),
+                plan.convertedVertex(), advancedResources, storageOwner, variant);
+        return built == null ? null
+                : new PackEntity(built.pipeline(), built.samplerSlots(), built.vertexSource(),
+                built.fragmentSource(), built.outputPlan(), built.imageBindings(), built.readsTangent());
+    }
+
     static BuiltGeometry buildGeometry(
             PackProgramPlan plan, UniformRegistry.Stage stage, String pipelineName, VertexFormat family,
             String convertedVertex, PackAdvancedResourcePlan advancedResources, PackStorageBufferOwner storageOwner
+    ) {
+        return buildGeometry(plan, stage, pipelineName, family, convertedVertex, advancedResources, storageOwner,
+                null);
+    }
+
+    /**
+     * Builds one geometry-family pipeline; null when the plan cannot serve {@code stage} or the build fails. A
+     * shadow-lane program draws unblended unless the pack says otherwise, as Iris's shadow programs default to
+     * BlendModeOverride.OFF. A {@code variant}, when given, replaces the vertex stage once the program's own
+     * stages and descriptors have been checked.
+     */
+    private static BuiltGeometry buildGeometry(
+            PackProgramPlan plan, UniformRegistry.Stage stage, String pipelineName, VertexFormat family,
+            String convertedVertex, PackAdvancedResourcePlan advancedResources, PackStorageBufferOwner storageOwner,
+            VertexVariant variant
     ) {
         if (!buildsGeometry(plan, stage, convertedVertex)) {
             return null;
@@ -473,6 +528,7 @@ public final class PackPipelines {
                     plan.name(), advancedResources);
             PackDescriptorContracts.verifyAdvancedLayout(descriptors, plan.name(), advancedResources, vertexSource,
                     between, fragmentSource, storageOwner);
+            Rebuilt rebuilt = Rebuilt.by(variant, vertexSource, descriptors);
             ProgramImageBindingManifest imageBindings = ProgramImageBindingManifest.from(layout, ordinary);
             boolean motion = takesObjectMotion(plan, stage, format, pipelineName);
             GeometryOutputPlan outputPlan = stage.shadowPass() ? null
@@ -487,18 +543,25 @@ public final class PackPipelines {
             BiFunction<ObjectMotionOutput.Stages, PackDescriptorLayout, GraphicsPipeline> create = (stages, bound) ->
                     createRouted(pipelineName, format, bound, stages.vertex(), between, stages.fragment(),
                             imageBindings, attachmentFormats, attachmentBlends, programBlend);
-            ObjectMotionOutput.Stages plain = new ObjectMotionOutput.Stages(vertexSource, fragmentSource);
-            Created created = motion ? createWithObjectMotion(plain, descriptors, ObjectMotionOutput.FIELDS,
+            ObjectMotionOutput.Stages plain = new ObjectMotionOutput.Stages(rebuilt.vertex(), fragmentSource);
+            Created created = motion ? createWithObjectMotion(plain, rebuilt.descriptors(), ObjectMotionOutput.FIELDS,
                     stages -> ObjectMotionOutput.add(stages.vertex(), stages.fragment(), format,
                             outputPlan.objectMotionLocation()), pipelineName, create)
-                    : new Created(create.apply(plain, descriptors), plain);
+                    : new Created(create.apply(plain, rebuilt.descriptors()), plain);
             if (motion) MrtPipelineContext.recordObjectMotion(created.pipeline(), outputPlan.objectMotionLocation());
             return new BuiltGeometry(created.pipeline(), slots, created.stages().vertex(), created.stages().fragment(),
                     outputPlan, imageBindings, readsTangent(plan, format));
         } catch (Exception e) {
-            handleBuildFailure(plan.name(), pipelineName, e);
-            return null;
+            return failedBuild(plan, pipelineName, variant, e);
         }
+    }
+
+    /** A program's own failed build is recorded and it falls back; a variant's is its caller's to report. */
+    private static BuiltGeometry failedBuild(PackProgramPlan plan, String pipelineName, VertexVariant variant,
+                                             Exception failure) {
+        if (variant != null) throw new IllegalStateException(pipelineName + " did not build", failure);
+        handleBuildFailure(plan.name(), pipelineName, failure);
+        return null;
     }
 
     /**

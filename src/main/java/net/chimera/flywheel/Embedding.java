@@ -1,0 +1,87 @@
+// SPDX-License-Identifier: LGPL-3.0-only AND MIT
+// Adapted from Flywheel's EmbeddedEnvironment, Copyright (c) 2021-2024 Jozufozu, MIT; see NOTICE.
+
+package net.chimera.flywheel;
+
+import dev.engine_room.flywheel.api.instance.Instance;
+import dev.engine_room.flywheel.api.instance.InstanceType;
+import dev.engine_room.flywheel.api.instance.Instancer;
+import dev.engine_room.flywheel.api.instance.InstancerProvider;
+import dev.engine_room.flywheel.api.model.Model;
+import dev.engine_room.flywheel.api.visualization.VisualEmbedding;
+import net.minecraft.core.Vec3i;
+import org.joml.Matrix3f;
+import org.joml.Matrix3fc;
+import org.joml.Matrix4f;
+import org.joml.Matrix4fc;
+
+/** A structure that moves as one, such as a contraption: its instances share a transform set each frame. */
+final class Embedding implements VisualEmbedding {
+    /** The slot of the composed transform in the engine's matrix block; never 0, which means no embedding. */
+    final int matrixIndex;
+    private final Embeddings owner;
+    private final Vec3i renderOrigin;
+    private final Embedding parent;
+    private final Provider provider;
+    private final Matrix4f pose = new Matrix4f();
+    private final Matrix3f normal = new Matrix3f();
+    private volatile boolean deleted;
+
+    Embedding(Embeddings owner, Vec3i renderOrigin, Embedding parent, int matrixIndex) {
+        this.owner = owner;
+        this.renderOrigin = renderOrigin;
+        this.parent = parent;
+        this.matrixIndex = matrixIndex;
+        this.provider = new Provider(owner.instancers, this);
+    }
+
+    @Override
+    public void transforms(Matrix4fc pose, Matrix3fc normal) {
+        this.pose.set(pose);
+        this.normal.set(normal);
+    }
+
+    @Override
+    public InstancerProvider instancerProvider() {
+        return provider;
+    }
+
+    @Override
+    public Vec3i renderOrigin() {
+        return renderOrigin;
+    }
+
+    @Override
+    public VisualEmbedding createEmbedding(Vec3i renderOrigin) {
+        return owner.create(renderOrigin, this);
+    }
+
+    @Override
+    public void delete() {
+        deleted = true;
+    }
+
+    boolean deleted() {
+        return deleted;
+    }
+
+    /** The transform from this embedding's space to the level's, through every parent. */
+    void compose(Matrix4f pose, Matrix3f normal) {
+        if (parent == null) {
+            pose.set(this.pose);
+            normal.set(this.normal);
+        } else {
+            parent.compose(pose, normal);
+            pose.mul(this.pose);
+            normal.mul(this.normal);
+        }
+    }
+
+    /** Hands out instancers that draw in one place: an embedding, or the level when there is none. */
+    record Provider(Instancers instancers, Embedding embedding) implements InstancerProvider {
+        @Override
+        public <I extends Instance> Instancer<I> instancer(InstanceType<I> type, Model model, int bias) {
+            return instancers.instancer(new InstancerKey<>(embedding, type, model, bias));
+        }
+    }
+}

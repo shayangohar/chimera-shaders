@@ -3,6 +3,8 @@
 package net.chimera;
 
 import net.chimera.command.ChimeraCommands;
+import net.chimera.flywheel.FlywheelBackend;
+import net.chimera.flywheel.FlywheelMod;
 import net.chimera.gui.ChimeraKeybinds;
 import net.chimera.gui.ChimeraSettingsPage;
 import net.chimera.gui.ShaderPackScreen;
@@ -46,8 +48,12 @@ public final class ChimeraMod {
         ChimeraKeybinds.register(modBus);
         ChimeraSettingsPage.register();
         PackTemporaryRoots.sweepInBackground();
-        modBus.addListener(RegisterClientReloadListenersEvent.class,
-                event -> event.registerReloadListener(ChimeraMaterialReloadListener.live()));
+        // Flywheel closes its backend registry when the first resource load begins
+        if (FlywheelMod.installed()) FlywheelBackend.register();
+        modBus.addListener(RegisterClientReloadListenersEvent.class, event -> {
+            event.registerReloadListener(ChimeraMaterialReloadListener.live());
+            if (FlywheelMod.installed()) event.registerReloadListener(FlywheelBackend.reloadListener());
+        });
         // the mod list's Config button opens the pack selector, as Iris's does
         container.registerExtensionPoint(IConfigScreenFactory.class, (mod, parent) -> new ShaderPackScreen(parent));
     }

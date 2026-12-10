@@ -95,6 +95,20 @@ final class Fixtures {
         }
     }
 
+    /** Dots of any layout, drawn by the shader at {@code vertexShader}; {@code writer} packs one. */
+    record ShapedType(Layout layout, ResourceLocation vertexShader, InstanceWriter<Dot> writer)
+            implements InstanceType<Dot> {
+        @Override
+        public Dot create(InstanceHandle handle) {
+            return new Dot(null, handle);
+        }
+
+        @Override
+        public ResourceLocation cullShader() {
+            return vertexShader;
+        }
+    }
+
     /** Index {@code i} is {@code i}. */
     static final IndexSequence COUNTING = (address, count) -> {
         for (int i = 0; i < count; i++) MemoryUtil.memPutInt(address + i * 4L, i);

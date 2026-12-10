@@ -13,11 +13,10 @@ The English interface text, src/main/resources/assets/chimera/lang/en_us.json,
 is adapted from Iris (https://github.com/IrisShaders/Iris, LGPL-3.0-only) and
 was modified for Chimera in 2026.
 
-The Flywheel backend's bookkeeping in src/main/java/net/chimera/flywheel
-(Handle, PackedInstancer, InstancedDraw, Instancers, MeshPool, MaterialBits,
-Embedding, Embeddings, FlywheelEngine) is adapted from Flywheel
-(https://github.com/Engine-Room/Flywheel, MIT) and was modified for Chimera in
-2026. Flywheel's licence:
+Parts of the Flywheel backend, in src/main/java/net/chimera/flywheel and
+src/main/resources/assets/chimera/flywheel, are adapted from Flywheel
+(https://github.com/Engine-Room/Flywheel, MIT) and were modified for Chimera in
+2026; each such file says so at its top. Flywheel's licence:
 
 Copyright (c) 2021-2024 Jozufozu
 

@@ -76,7 +76,8 @@ int main() {
     FIELD(DLSSGOptions, colorWidth) FIELD(DLSSGOptions, colorHeight) FIELD(DLSSGOptions, colorBufferFormat)
     FIELD(DLSSGOptions, mvecBufferFormat) FIELD(DLSSGOptions, depthBufferFormat)
     FIELD(DLSSGOptions, hudLessBufferFormat) FIELD(DLSSGOptions, uiBufferFormat)
-    FIELD(DLSSGOptions, onErrorCallback) FIELD(DLSSGOptions, queueParallelismMode)
+    FIELD(DLSSGOptions, onErrorCallback) FIELD(DLSSGOptions, bReserved15)
+    FIELD(DLSSGOptions, queueParallelismMode)
     FIELD(DLSSGOptions, enableUserInterfaceRecomposition) FIELD(DLSSGOptions, dynamicTargetFrameRate)
     STRUCT(DLSSGState)
     FIELD(DLSSGState, estimatedVRAMUsageInBytes) FIELD(DLSSGState, status) FIELD(DLSSGState, minWidthOrHeight)
@@ -86,10 +87,5 @@ int main() {
     STRUCT(ReflexOptions)
     FIELD(ReflexOptions, mode) FIELD(ReflexOptions, frameLimitUs) FIELD(ReflexOptions, useMarkersToOptimize)
     FIELD(ReflexOptions, virtualKey) FIELD(ReflexOptions, idThread)
-    STRUCT(ReflexState)
-    FIELD(ReflexState, lowLatencyAvailable) FIELD(ReflexState, latencyReportAvailable)
-    FIELD(ReflexState, frameReport) FIELD(ReflexState, frameReport2)
-    STRUCT(ReflexReport)
-    STRUCT(ReflexReport2)
     return 0;
 }

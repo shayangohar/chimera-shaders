@@ -49,6 +49,7 @@
   "options.chimera.frameGeneration.tooltip": "NVIDIA DLSS Frame Generation shows AI-made frames between the drawn ones. Works best from 60 FPS up. Adds a little input delay, which Reflex keeps down.",
   "options.chimera.frameGeneration.restart": "Restart the game to turn Frame Generation on.",
   "options.chimera.frameGeneration.vsync": "Frame Generation waits while VSync is on.",
+  "options.chimera.frameGeneration.pack": "Frame Generation runs with a shader pack.",
   "options.chimera.frameGeneration.more": "RTX 50 series cards offer more frames here once Frame Generation has run.",
   "options.chimera.frameGeneration.library": "Frame Generation Libraries",
   "options.chimera.frameGeneration.library.tooltip": "Downloads NVIDIA's Frame Generation libraries (5 MB). The game then needs a restart.",

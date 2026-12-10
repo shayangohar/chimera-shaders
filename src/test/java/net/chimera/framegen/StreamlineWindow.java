@@ -153,7 +153,7 @@ final class StreamlineWindow implements AutoCloseable {
                     @Override
                     public int createDevice(VkPhysicalDevice physical, VkDeviceCreateInfo create, PointerBuffer out) {
                         // the game asks before it lets Streamline make the device
-                        supported = streamline.supported(Streamline.FRAME_GENERATION, physical.address());
+                        supported = streamline.supported(Streamline.FRAME_GENERATION, physical);
                         // the feature chain Chimera puts on VulkanMod's device, which Streamline adds its own to
                         try (MemoryStack stack = MemoryStack.stackPush()) {
                             VkPhysicalDeviceDynamicRenderingFeaturesKHR dynamic =
@@ -205,11 +205,14 @@ final class StreamlineWindow implements AutoCloseable {
 
             @Override
             public void stop() {
+                if (frames.generating() == 0) return;
                 frames.stop();
+                ok(streamline.deviceWaitIdle(device));
             }
 
             @Override
             public int setLoaded(boolean loaded) {
+                if (!loaded) streamline.freeResources();
                 return streamline.setLoaded(Streamline.FRAME_GENERATION, loaded);
             }
         };

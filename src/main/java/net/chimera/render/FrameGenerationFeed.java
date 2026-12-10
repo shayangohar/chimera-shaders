@@ -82,12 +82,15 @@ final class FrameGenerationFeed implements AutoCloseable {
     }
 
     /**
-     * Takes the frame's inputs once the world and the hand are drawn and before the interface is. A paused game
-     * and a frame under a screen give none, so no frames generate there: a screen blurs and dims the world it
-     * covers, which the frame taken here wouldn't show. Ends the open render pass and binds the output again.
+     * Takes the frame's inputs once the world, the hand and the world's own effects are drawn and before the
+     * interface is. A paused game and a frame under a screen give none, so no frames generate there: a screen
+     * blurs and dims the world it covers, which the frame taken here wouldn't show. Ends the open render pass and
+     * binds the output again.
      */
     void capture() {
         if (!FrameGeneration.wantsInputs() || !worldShown()) return;
+        // a frame VulkanMod skipped records nothing, and a frame without a world has last frame's depth
+        if (!Renderer.isRecording() || Renderer.skipRendering || !pass.levelPhase) return;
         VkCommandBuffer command = Renderer.getCommandBuffer();
         Renderer.getInstance().endRenderPass(command);
         try (MemoryStack stack = MemoryStack.stackPush()) {
@@ -106,18 +109,21 @@ final class FrameGenerationFeed implements AutoCloseable {
                 && minecraft.screen == null && minecraft.getOverlay() == null && !minecraft.isPaused();
     }
 
-    /** The inputs, recorded outside any render pass; null without the motion pass or the kernel. */
+    /**
+     * The inputs, recorded outside any render pass. Without the motion pass or the kernel there are none, ever,
+     * which fails Frame Generation where the player can see why nothing generates.
+     */
     private FrameGeneration.Inputs record(MemoryStack stack, VkCommandBuffer command) {
         VulkanImage worldDepth = pass.depth.sampledHdrDepth(stack, command);
         VulkanImage worldMotion = pass.upscale.frameMotion(stack, command, worldDepth);
         ComputeKernel turner = kernel();
-        if (worldMotion == null || turner == null) return null;
+        if (worldMotion == null || turner == null) throw new IllegalStateException("a compute pass didn't build");
         VulkanImage frame = pass.targets.compositeFramebuffer.getColorAttachment();
-        prepare(worldDepth.width, worldDepth.height, frame);
+        boolean remade = prepare(worldDepth.width, worldDepth.height, frame);
         turn(stack, command, turner, worldDepth, worldMotion);
         copy(stack, command, frame);
         CameraPair camera = PackUniformProvider.cameraPair();
-        boolean restart = history.restarts(pass.upscale.worldFrame(), false, camera.epoch(),
+        boolean restart = history.restarts(pass.upscale.worldFrame(), remade, camera.epoch(),
                 !Minecraft.getInstance().options.getCameraType().isFirstPerson(), PackUniformProvider.cameraStep(),
                 true);
         return new FrameGeneration.Inputs(FrameGenerationCamera.constants(camera, pass.upscale.jitterX(),
@@ -147,9 +153,14 @@ final class FrameGenerationFeed implements AutoCloseable {
         return this.kernel;
     }
 
-    /** Makes the images at the world's and the window's sizes; each new one before the old is freed. */
-    private void prepare(int width, int height, VulkanImage frame) {
+    /**
+     * Makes the images at the world's and the window's sizes, each new one before the old is freed; true when
+     * any was made, which breaks the frames' sequence.
+     */
+    private boolean prepare(int width, int height, VulkanImage frame) {
+        boolean remade = false;
         if (this.depth == null || this.depth.width != width || this.depth.height != height) {
+            remade = true;
             VulkanImage madeDepth = VulkanImage.builder(width, height).setFormat(VK_FORMAT_R32_SFLOAT)
                     .setUsage(STORED).createVulkanImage();
             VulkanImage madeMotion = VulkanImage.builder(width, height).setFormat(VK_FORMAT_R16G16_SFLOAT)
@@ -165,7 +176,9 @@ final class FrameGenerationFeed implements AutoCloseable {
                     .setUsage(COPIED).createVulkanImage();
             free(this.colour);
             this.colour = made;
+            remade = true;
         }
+        return remade;
     }
 
     /** Writes the world's depth and motion into the window's row order; both images end sampled. */

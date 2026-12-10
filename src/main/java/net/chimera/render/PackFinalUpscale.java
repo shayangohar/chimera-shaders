@@ -302,8 +302,9 @@ final class PackFinalUpscale {
             sizeObjectMotion(width, height);
             clear(stack, command, this.objectMotion);
         } catch (RuntimeException failure) {
-            // the pack loads again without DLSS, and so without the target
+            // the pack loads again without what wanted the target, and so without it
             Dlss.fail("the object motion target", failure);
+            if (FrameGeneration.usesMotion()) FrameGeneration.inputsFailed(failure);
         }
     }
 

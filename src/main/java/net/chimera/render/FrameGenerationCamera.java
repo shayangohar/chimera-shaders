@@ -36,8 +36,22 @@ final class FrameGenerationCamera {
                 1.0F / motionWidth, 1.0F / motionHeight,
                 new float[] {(float) camera.x(), (float) camera.y(), (float) camera.z()},
                 new float[] {up.x, up.y, up.z}, new float[] {right.x, right.y, right.z},
-                new float[] {forward.x, forward.y, forward.z}, camera.near(), camera.far(),
+                new float[] {forward.x, forward.y, forward.z}, near(viewToClip), far(viewToClip),
                 2.0F * (float) Math.atan(1.0 / viewToClip.m11()), viewToClip.m11() / viewToClip.m00(), false, false,
                 reset);
+    }
+
+    /**
+     * The near plane of a perspective projection with depth on 0 to 1. The planes come from the matrix that drew
+     * the depth: the far plane a pack reads as a uniform is the render distance, a quarter of the projection's.
+     */
+    static float near(Matrix4f projection) {
+        return projection.m32() / projection.m22();
+    }
+
+    /** The far plane; the largest float for a projection without one. */
+    static float far(Matrix4f projection) {
+        float far = projection.m32() / (projection.m22() + 1.0F);
+        return Float.isFinite(far) && far > 0 ? far : Float.MAX_VALUE;
     }
 }

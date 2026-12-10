@@ -658,7 +658,7 @@ final class PackFrameState {
                 new Matrix4f(previousModelView), (float) (cameraOrigin.rawX - cameraOrigin.previousRawX),
                 (float) (cameraOrigin.rawY - cameraOrigin.previousRawY),
                 (float) (cameraOrigin.rawZ - cameraOrigin.previousRawZ), cameraOrigin.rawX, cameraOrigin.rawY,
-                cameraOrigin.rawZ, nearPlane, farPlane, historyEpoch);
+                cameraOrigin.rawZ, historyEpoch);
     }
 
     Matrix4f projectionForTest() {

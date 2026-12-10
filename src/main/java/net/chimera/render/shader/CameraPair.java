@@ -11,4 +11,4 @@ import org.joml.Matrix4f;
  */
 public record CameraPair(Matrix4f projection, Matrix4f modelView, Matrix4f previousProjection,
         Matrix4f previousModelView, float stepX, float stepY, float stepZ, double x, double y, double z,
-        float near, float far, int epoch) {}
+        int epoch) {}

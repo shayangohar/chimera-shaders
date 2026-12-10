@@ -39,10 +39,13 @@ public abstract class GameRendererDepthMixin {
         if (!ChimeraHandRenderer.diverted()) original.call(renderer, tick, poses, buffers, player, light);
     }
 
-    /** The frame as it stands between the world and the interface is what Frame Generation interpolates. */
-    @Inject(method = "render", at = @At(value = "INVOKE", shift = At.Shift.AFTER,
-            target = "Lnet/minecraft/client/renderer/GameRenderer;renderLevel(Lnet/minecraft/client/DeltaTracker;)V"),
-            require = 1)
+    /**
+     * The frame as it stands between the world and the interface is what Frame Generation interpolates: after
+     * the glowing outlines and the spectator's effect, which draw once renderLevel returns, at the main target's
+     * bind for the interface.
+     */
+    @Inject(method = "render", at = @At(value = "INVOKE",
+            target = "Lcom/mojang/blaze3d/pipeline/RenderTarget;bindWrite(Z)V"), require = 1)
     private void chimera$afterLevel(DeltaTracker timer, boolean renderLevel, CallbackInfo callback) {
         ChimeraRenderer.afterLevel();
     }

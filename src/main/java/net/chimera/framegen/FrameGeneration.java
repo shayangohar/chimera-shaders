@@ -55,7 +55,7 @@ public final class FrameGeneration {
     static final String NEEDS_RTX_40 = "Frame Generation needs an NVIDIA RTX 40 series or newer graphics card.";
     static final String NEEDS_LIBRARIES = "Frame Generation needs NVIDIA's Streamline libraries.";
     private static final String FAILED = "Frame Generation failed and is off until restart.";
-    /** Marks a start that hasn't reached a frame yet, in the libraries' folder. */
+    /** Marks a session that hasn't shown a generated frame yet, in the libraries' folder. */
     static final String STARTING = "frame-generation.starting";
     /** sl::Result values that rule a machine out. */
     private static final int DRIVER_OUT_OF_DATE = 2;
@@ -63,6 +63,8 @@ public final class FrameGeneration {
     private static final int HARDWARE_SCHEDULING_OFF = 4;
     private static final int NO_SUPPORTED_ADAPTER = 6;
     private static final int ADAPTER_NOT_SUPPORTED = 7;
+    /** sl::DLSSGStatus::eFailResolutionTooLow: no fault, the window is under Streamline's least size. */
+    private static final int TOO_SMALL = 1;
     /** sl::DLSSGStatus bits. */
     private static final String[] STATUS = {"the window is too small", "Reflex isn't running",
             "the HDR format isn't supported", "the camera constants are invalid",
@@ -85,7 +87,10 @@ public final class FrameGeneration {
     private static boolean failed;
     /** The game's frames through Streamline, while the device is its. */
     private static GenerationFrames frames;
-    private static boolean reachedFrame;
+    /** Whether this session showed a generated frame, which ends the start's guard. */
+    private static boolean generated;
+    /** Whether Streamline found the window too small to generate for; a new swapchain may fit. */
+    private static boolean tooSmall;
 
     private FrameGeneration() {}
 
@@ -101,7 +106,7 @@ public final class FrameGeneration {
         if (unavailable == null && !beginStart(folder)) {
             ChimeraConfig.get().setFrameGeneration(false);
             settings = ChimeraConfig.get().frameGeneration();
-            unavailable = "Frame Generation was turned off: the game didn't finish starting with it last time.";
+            unavailable = "Frame Generation was turned off: the game closed unexpectedly with it on last time.";
         }
         if (unavailable != null) {
             LOGGER.warn("[chimera] Frame Generation off: {}", unavailable);
@@ -128,7 +133,10 @@ public final class FrameGeneration {
         return null;
     }
 
-    /** False when the last start left its mark, so never reached a frame; else leaves this start's mark. */
+    /**
+     * False when the last session left its mark, so ended, other than by closing, before it showed a generated
+     * frame; else leaves this session's mark.
+     */
     static boolean beginStart(Path folder) {
         Path mark = folder.resolve(STARTING);
         try {
@@ -189,7 +197,7 @@ public final class FrameGeneration {
     public static int createDevice(VkPhysicalDevice physical, VkDeviceCreateInfo createInfo,
             PointerBuffer deviceOut) {
         if (streamline != null && instanceUp) {
-            int supported = streamline.supported(Streamline.FRAME_GENERATION, physical.address());
+            int supported = streamline.supported(Streamline.FRAME_GENERATION, physical);
             if (supported != Streamline.OK) {
                 leave(unsupportedReason(supported, requirements()));
             } else {
@@ -232,18 +240,29 @@ public final class FrameGeneration {
 
             @Override
             public void stop() {
+                if (game.generating() == 0) return;
                 game.stop();
+                // the frames Streamline still holds go out before the swapchain changes
+                active.deviceWaitIdle(device);
             }
 
             @Override
             public int setLoaded(boolean loaded) {
+                // unloaded for good: what generation kept through its pauses goes too
+                if (!loaded) active.freeResources();
                 return active.setLoaded(Streamline.FRAME_GENERATION, loaded);
             }
         };
         deviceUp = true;
-        applyReflex();
-        LOGGER.debug("[chimera] frame generation: Streamline {} runs on {}", StreamlineLibraries.VERSION,
-                requirements());
+        // a plugin that failed to start on the device is gone, whatever Streamline said of the GPU before
+        List<String> missing = active.missingFunctions();
+        if (missing.isEmpty()) {
+            applyReflex();
+            LOGGER.debug("[chimera] frame generation: Streamline {} runs on {}", StreamlineLibraries.VERSION,
+                    requirements());
+        } else {
+            fail("starting NVIDIA's plugins", "Streamline has no " + missing + lastError());
+        }
         return VK_SUCCESS;
     }
 
@@ -274,6 +293,7 @@ public final class FrameGeneration {
     public static int createSwapchain(VkDevice device, VkSwapchainCreateInfoKHR createInfo, LongBuffer out) {
         if (!deviceUp) return KHRSwapchain.vkCreateSwapchainKHR(device, createInfo, null, out);
         boolean wanted = settings.enabled() && !failed;
+        tooSmall = false;
         int result = SWAPCHAIN.create(calls, createInfo, memAddress(out), wanted);
         if (wanted && !SWAPCHAIN.loaded()) fail("loading the plugin", lastError());
         LOGGER.debug("[chimera] frame generation: swapchain made, plugin {}",
@@ -320,9 +340,14 @@ public final class FrameGeneration {
         if (deviceUp) frames.renderStart();
     }
 
-    /** Whether this frame's inputs would be used: the plugin owns the swapchain and none came yet. */
+    /** Whether this frame's inputs would be used: frames may generate, and none came yet. */
     public static boolean wantsInputs() {
-        return deviceUp && SWAPCHAIN.loaded() && settings.enabled() && !failed && frames.wantsInputs();
+        return mayGenerate() && frames.wantsInputs();
+    }
+
+    /** Whether the plugin owns the swapchain and nothing keeps it from generating into it. */
+    private static boolean mayGenerate() {
+        return deviceUp && SWAPCHAIN.loaded() && settings.enabled() && !failed && !tooSmall && !vsync();
     }
 
     /** Hands Streamline this frame's camera and images, once, while {@code command} records the frame. */
@@ -346,9 +371,8 @@ public final class FrameGeneration {
     /** VulkanMod's vkQueuePresentKHR, with Reflex's markers around it; frames generate only with inputs. */
     public static int present(VkQueue queue, VkPresentInfoKHR presentInfo) {
         if (!deviceUp) return KHRSwapchain.vkQueuePresentKHR(queue, presentInfo);
-        boolean wanted = SWAPCHAIN.loaded() && settings.enabled() && !failed && !vsync();
         int before = frames.generating();
-        int options = frames.beforePresent(wanted ? settings.multiplier() - 1 : 0);
+        int options = frames.beforePresent(mayGenerate() ? settings.multiplier() - 1 : 0);
         if (options != Streamline.OK) {
             fail("the Frame Generation options", Streamline.result(options) + lastError());
         } else if (before == 0 && frames.generating() > 0) {
@@ -357,12 +381,15 @@ public final class FrameGeneration {
         }
         int result = streamline.present(queue.address(), presentInfo.address());
         int status = frames.afterPresent();
-        if (status != 0) fail("Frame Generation", status(status));
-        if (result == VK_SUCCESS && !reachedFrame) {
-            reachedFrame = true;
+        if ((status & TOO_SMALL) != 0 && !tooSmall) {
+            tooSmall = true;
+            LOGGER.debug("[chimera] frame generation: the window is too small");
+        }
+        if ((status & ~TOO_SMALL) != 0) fail("Frame Generation", status(status & ~TOO_SMALL));
+        if (result == VK_SUCCESS && status == 0 && frames.generating() > 0 && !generated) {
+            generated = true;
             finishStart(Dlss.folder());
-            if (wanted) LOGGER.info("[chimera] Frame Generation on: {}x, Reflex {}", settings.multiplier(),
-                    settings.reflexInUse());
+            LOGGER.info("[chimera] Frame Generation on: {}x, Reflex {}", frames.shown(), settings.reflexInUse());
         }
         return result;
     }
@@ -431,6 +458,7 @@ public final class FrameGeneration {
         String reflex = settings.reflexInUse() == ReflexMode.BOOST ? "boost" : "on";
         if (running()) return multiplier() + "x, Reflex " + reflex;
         if (failed) return "failed";
+        if (tooSmall) return "waiting, the window is too small";
         if (deviceUp) return vsync() ? "waiting, VSync is on" : "waiting";
         return unavailable != null ? "off" : "restart to turn on";
     }

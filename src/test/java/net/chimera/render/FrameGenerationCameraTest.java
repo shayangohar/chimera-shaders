@@ -24,7 +24,7 @@ class FrameGenerationCameraTest {
     private static CameraPair camera(Matrix4f modelView, Matrix4f previousModelView, float stepX, float stepY,
             float stepZ) {
         return new CameraPair(projection(), modelView, projection(), previousModelView, stepX, stepY, stepZ, 8, 64,
-                8, 0.05F, 256.0F, 1);
+                8, 1);
     }
 
     /** A matrix as Streamline reads it: stored by rows, multiplying a row vector on its left. */
@@ -71,7 +71,16 @@ class FrameGenerationCameraTest {
         assertEquals(-10, view.z / view.w, 1e-3F);
         assertEquals(FOV, constants.fov(), 1e-5F);
         assertEquals(ASPECT, constants.aspect(), 1e-5F);
+        assertEquals(0.05F, constants.near(), 1e-6F, "the planes that drew the depth");
+        assertEquals(256.0F, constants.far(), 0.5F, "as near as floats hold it beside so close a near plane");
         assertFalse(constants.depthInverted());
+    }
+
+    @Test
+    void aProjectionWithoutAFarPlaneHasTheLargestOne() {
+        Matrix4f endless = new Matrix4f().perspective(FOV, ASPECT, 0.05F, Float.POSITIVE_INFINITY, true);
+        assertEquals(0.05F, FrameGenerationCamera.near(endless), 1e-6F);
+        assertEquals(Float.MAX_VALUE, FrameGenerationCamera.far(endless));
     }
 
     @Test

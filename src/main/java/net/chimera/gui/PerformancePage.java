@@ -145,6 +145,7 @@ final class PerformancePage {
         if (Minecraft.getInstance().options.enableVsync().get()) {
             return Component.translatable("options.chimera.frameGeneration.vsync");
         }
+        if (ChimeraRenderer.loadedPack() == null) return Component.translatable("options.chimera.frameGeneration.pack");
         return FrameGeneration.maxMultiplier() > FrameGenerationSettings.MIN_MULTIPLIER ? null
                 : Component.translatable("options.chimera.frameGeneration.more");
     }

@@ -6,6 +6,9 @@ import net.chimera.dlss.NativeCall;
 import org.lwjgl.system.JNI;
 import org.lwjgl.system.MemoryStack;
 import org.lwjgl.system.SharedLibrary;
+import org.lwjgl.vulkan.VkPhysicalDevice;
+import org.lwjgl.vulkan.VkPhysicalDeviceIDProperties;
+import org.lwjgl.vulkan.VkPhysicalDeviceProperties2;
 
 import java.nio.ByteBuffer;
 import java.nio.file.Path;
@@ -33,6 +36,8 @@ import static org.lwjgl.system.MemoryUtil.memUTF8;
 import static org.lwjgl.system.libffi.LibFFI.ffi_type_pointer;
 import static org.lwjgl.system.libffi.LibFFI.ffi_type_uint32;
 import static org.lwjgl.system.libffi.LibFFI.ffi_type_uint64;
+import static org.lwjgl.vulkan.VK10.VK_LUID_SIZE;
+import static org.lwjgl.vulkan.VK11.vkGetPhysicalDeviceProperties2;
 
 /**
  * NVIDIA's Streamline, loaded from a folder of its libraries and used with its manual hooking: the host calls
@@ -117,11 +122,10 @@ public final class Streamline implements AutoCloseable, GenerationFrames.Calls {
     private static final SlLayout.Struct OPTIONS = SlLayout.struct("DLSSGOptions");
     private static final SlLayout.Struct STATE = SlLayout.struct("DLSSGState");
     private static final SlLayout.Struct REFLEX_OPTIONS = SlLayout.struct("ReflexOptions");
-    private static final SlLayout.Struct REFLEX_STATE = SlLayout.struct("ReflexState");
-    private static final SlLayout.Struct REFLEX_REPORT = SlLayout.struct("ReflexReport");
-    private static final SlLayout.Struct REFLEX_REPORT_2 = SlLayout.struct("ReflexReport2");
-    /** sl::kReflexFrameReportCount. */
-    private static final int REFLEX_REPORTS = 64;
+    /** sl::Result::eErrorFeatureMissing, as Streamline answers for a plugin that isn't running. */
+    public static final int FEATURE_MISSING = 31;
+    /** sl::Boolean::eInvalid, the header's value for a reserved option. */
+    private static final byte INVALID = 2;
 
     /** A version as Streamline reports it; all zero when unknown. */
     public record Version(int major, int minor, int build) {
@@ -223,12 +227,22 @@ public final class Streamline implements AutoCloseable, GenerationFrames.Calls {
         initialised = true;
     }
 
-    /** The sl::Result of asking whether {@code feature} runs on {@code physicalDevice}. */
-    public int supported(int feature, long physicalDevice) {
+    /**
+     * The sl::Result of asking whether {@code feature} runs on {@code physical}. Streamline asks the plugin about
+     * the GPU only when it is given the GPU's LUID; without one it answers for the machine.
+     */
+    public int supported(int feature, VkPhysicalDevice physical) {
         try (MemoryStack stack = MemoryStack.stackPush()) {
+            VkPhysicalDeviceIDProperties identity = VkPhysicalDeviceIDProperties.calloc(stack).sType$Default();
+            vkGetPhysicalDeviceProperties2(physical, VkPhysicalDeviceProperties2.calloc(stack).sType$Default()
+                    .pNext(identity.address()));
             long adapter = memAddress(stack.calloc(8, ADAPTER.size()));
             ADAPTER.init(adapter);
-            memPutAddress(adapter + SlLayout.offset("AdapterInfo.vkPhysicalDevice"), physicalDevice);
+            if (identity.deviceLUIDValid()) {
+                memPutAddress(adapter + SlLayout.offset("AdapterInfo.deviceLUID"), memAddress(identity.deviceLUID()));
+                memPutInt(adapter + SlLayout.offset("AdapterInfo.deviceLUIDSizeInBytes"), VK_LUID_SIZE);
+            }
+            memPutAddress(adapter + SlLayout.offset("AdapterInfo.vkPhysicalDevice"), physical.address());
             return NUMBER_POINTER.call(function("slIsFeatureSupported"), feature, adapter);
         }
     }
@@ -263,10 +277,11 @@ public final class Streamline implements AutoCloseable, GenerationFrames.Calls {
 
     /** Streamline's version of the Vulkan function {@code name}, which takes no instance to find. */
     public long proxy(String name) {
+        // found first: a map can't be filled from inside its own fill
+        long find = function("vkGetInstanceProcAddr");
         return functions.computeIfAbsent(name, key -> {
             try (MemoryStack stack = MemoryStack.stackPush()) {
-                long proxy = PROC_ADDRESS.callWord(function("vkGetInstanceProcAddr"), NULL,
-                        memAddress(stack.UTF8(key)));
+                long proxy = PROC_ADDRESS.callWord(find, NULL, memAddress(stack.UTF8(key)));
                 if (proxy == NULL) throw new IllegalStateException("Streamline has no " + key);
                 return proxy;
             }
@@ -333,38 +348,21 @@ public final class Streamline implements AutoCloseable, GenerationFrames.Calls {
     /** Waits for the moment Reflex wants the frame's simulation to start. */
     @Override
     public int reflexSleep(long token) {
-        return POINTER.call(feature(REFLEX, "slReflexSleep"), token);
+        long sleep = feature(REFLEX, "slReflexSleep");
+        return sleep == NULL ? FEATURE_MISSING : POINTER.call(sleep, token);
     }
 
     public int reflexMode(int mode) {
         REFLEX_OPTIONS.init(reflexOptions);
         memPutInt(reflexOptions + SlLayout.offset("ReflexOptions.mode"), mode);
-        return POINTER.call(feature(REFLEX, "slReflexSetOptions"), reflexOptions);
-    }
-
-    /** Whether the driver offers Reflex's low latency mode here. */
-    public boolean reflexAvailable() {
-        ByteBuffer reflex = memCalloc(REFLEX_STATE.size());
-        try {
-            long address = memAddress(reflex);
-            REFLEX_STATE.init(address);
-            // each report is a struct with its own header
-            for (int index = 0; index < REFLEX_REPORTS; index++) {
-                REFLEX_REPORT.init(address + SlLayout.offset("ReflexState.frameReport")
-                        + (long) index * REFLEX_REPORT.size());
-                REFLEX_REPORT_2.init(address + SlLayout.offset("ReflexState.frameReport2")
-                        + (long) index * REFLEX_REPORT_2.size());
-            }
-            return POINTER.call(feature(REFLEX, "slReflexGetState"), address) == OK
-                    && memGetByte(address + SlLayout.offset("ReflexState.lowLatencyAvailable")) != 0;
-        } finally {
-            memFree(reflex);
-        }
+        long set = feature(REFLEX, "slReflexSetOptions");
+        return set == NULL ? FEATURE_MISSING : POINTER.call(set, reflexOptions);
     }
 
     @Override
     public int marker(int marker, long token) {
-        return NUMBER_POINTER.call(feature(PCL, "slPCLSetMarker"), marker, token);
+        long set = feature(PCL, "slPCLSetMarker");
+        return set == NULL ? FEATURE_MISSING : NUMBER_POINTER.call(set, marker, token);
     }
 
     /** The frame's camera, once a frame. */
@@ -464,15 +462,17 @@ public final class Streamline implements AutoCloseable, GenerationFrames.Calls {
         memPutInt(options + SlLayout.offset("DLSSGOptions.mode"), mode);
         memPutInt(options + SlLayout.offset("DLSSGOptions.numFramesToGenerate"), framesToGenerate);
         memPutInt(options + SlLayout.offset("DLSSGOptions.flags"), RETAIN_RESOURCES_WHEN_OFF);
-        return TWO_POINTERS.call(feature(FRAME_GENERATION, "slDLSSGSetOptions"), viewport, options);
+        memPutByte(options + SlLayout.offset("DLSSGOptions.bReserved15"), INVALID);
+        long set = feature(FRAME_GENERATION, "slDLSSGSetOptions");
+        return set == NULL ? FEATURE_MISSING : TWO_POINTERS.call(set, viewport, options);
     }
 
     /** Frame Generation's state since the last ask, or null when Streamline won't say. */
     @Override
     public GenerationState generationState() {
         STATE.init(state);
-        int result = THREE_POINTERS.call(feature(FRAME_GENERATION, "slDLSSGGetState"), viewport, state, NULL);
-        if (result != OK) return null;
+        long get = feature(FRAME_GENERATION, "slDLSSGGetState");
+        if (get == NULL || THREE_POINTERS.call(get, viewport, state, NULL) != OK) return null;
         return new GenerationState(memGetInt(state + SlLayout.offset("DLSSGState.status")),
                 memGetInt(state + SlLayout.offset("DLSSGState.minWidthOrHeight")),
                 memGetInt(state + SlLayout.offset("DLSSGState.numFramesActuallyPresented")),
@@ -502,19 +502,35 @@ public final class Streamline implements AutoCloseable, GenerationFrames.Calls {
         });
     }
 
-    /** A plugin's function, which Streamline hands out once the plugin runs. */
+    /**
+     * A plugin's function, which Streamline hands out while the plugin runs; NULL for a plugin that didn't start
+     * on the device or was unloaded, remembered until a plugin loads or unloads.
+     */
     private long feature(int feature, String name) {
         Long known = pluginFunctions.get(name);
         if (known != null) return known;
         try (MemoryStack stack = MemoryStack.stackPush()) {
             long out = memAddress(stack.callocPointer(1));
-            check("slGetFeatureFunction " + name, NUMBER_TWO_POINTERS.call(function("slGetFeatureFunction"), feature,
-                    memAddress(stack.UTF8(name)), out));
-            long address = memGetAddress(out);
-            if (address == NULL) throw new IllegalStateException("Streamline has no " + name);
+            int result = NUMBER_TWO_POINTERS.call(function("slGetFeatureFunction"), feature,
+                    memAddress(stack.UTF8(name)), out);
+            long address = result == OK ? memGetAddress(out) : NULL;
             pluginFunctions.put(name, address);
             return address;
         }
+    }
+
+    /**
+     * The plugins' functions Streamline doesn't hand out, once the device is made: a plugin that fails to start
+     * there is gone, though Streamline called it supported before.
+     */
+    public List<String> missingFunctions() {
+        List<String> missing = new ArrayList<>();
+        if (feature(FRAME_GENERATION, "slDLSSGSetOptions") == NULL) missing.add("slDLSSGSetOptions");
+        if (feature(FRAME_GENERATION, "slDLSSGGetState") == NULL) missing.add("slDLSSGGetState");
+        if (feature(REFLEX, "slReflexSleep") == NULL) missing.add("slReflexSleep");
+        if (feature(REFLEX, "slReflexSetOptions") == NULL) missing.add("slReflexSetOptions");
+        if (feature(PCL, "slPCLSetMarker") == NULL) missing.add("slPCLSetMarker");
+        return missing;
     }
 
     private long own(int bytes) {

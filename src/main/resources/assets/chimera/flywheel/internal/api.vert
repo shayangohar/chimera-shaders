@@ -2,8 +2,6 @@
 // Adapted from Flywheel's internal/api_impl.vert, Copyright (c) 2021-2024 Jozufozu, MIT; see NOTICE.
 
 #include "chimera:internal/api.glsl"
-#include "chimera:internal/light.glsl"
-#include "chimera:internal/shade.glsl"
 
 layout(location = 0) out vec4 flw_vertexPos;
 layout(location = 1) out vec4 flw_vertexColor;

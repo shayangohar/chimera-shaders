@@ -8,6 +8,7 @@ import dev.engine_room.flywheel.api.layout.FloatRepr;
 import dev.engine_room.flywheel.api.layout.Layout;
 import dev.engine_room.flywheel.api.layout.MatrixElementType;
 import dev.engine_room.flywheel.api.layout.ScalarElementType;
+import dev.engine_room.flywheel.api.layout.UnsignedIntegerRepr;
 import dev.engine_room.flywheel.api.layout.ValueRepr;
 import dev.engine_room.flywheel.api.layout.VectorElementType;
 import java.util.ArrayList;
@@ -83,6 +84,19 @@ final class Layouts {
             return 0;
         }
     }
+
+    /** One element of each kind the first few layouts in the tests leave out, read by {@link #EVERY_KIND_SUM}. */
+    static Layouts everyKind() {
+        return new Layouts().scalar("a", FloatRepr.BYTE).scalar("b", FloatRepr.UNSIGNED_BYTE)
+                .scalar("c", FloatRepr.SHORT).scalar("d", FloatRepr.NORMALIZED_UNSIGNED_SHORT)
+                .scalar("e", FloatRepr.INT).scalar("f", FloatRepr.UNSIGNED_INT)
+                .scalar("g", FloatRepr.NORMALIZED_INT).scalar("h", FloatRepr.NORMALIZED_UNSIGNED_INT)
+                .scalar("i", UnsignedIntegerRepr.UNSIGNED_INT).scalar("j", UnsignedIntegerRepr.UNSIGNED_SHORT)
+                .element("k", new Array(new Vector(FloatRepr.FLOAT, 2), 2));
+    }
+
+    /** A GLSL expression over an instance {@code i} of {@link #everyKind}. */
+    static final String EVERY_KIND_SUM = "i.a + i.b + i.c + i.d + i.e + i.f + i.g + i.h + float(i.i + i.j) + i.k[1].y";
 
     Layouts scalar(String name, ValueRepr repr) {
         return element(name, new Scalar(repr));

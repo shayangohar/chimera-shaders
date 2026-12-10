@@ -42,16 +42,19 @@ final class ShaderAssemblyTest {
         return new ShapedType(layout.build(), ResourceLocation.parse(vertexShader), (address, dot) -> {});
     }
 
-    /** Throws shaderc's report when a stage does not compile. */
-    private static void compile(String name, String glsl, int kind) {
-        MemoryUtil.memFree(GlslCompiler.compile(name, glsl, kind, GlslCompiler::optimize));
+    /** Throws shaderc's report, under the key's name, when the stage does not compile. */
+    private static String vertex(ShaderAssembly assembly, ProgramKey key) {
+        String glsl = assembly.vertex(key);
+        MemoryUtil.memFree(GlslCompiler.compile(key + ".vert", glsl, Shaderc.shaderc_glsl_vertex_shader,
+                GlslCompiler::optimize));
+        return glsl;
     }
 
-    private static void compileBoth(ShaderAssembly assembly, ProgramKey key) {
-        String name = key.instance().vertexShader() + " " + key.materialVertex() + " " + key.materialFragment() + " "
-                + key.fog() + " " + key.cutout() + " " + key.light() + " " + key.context();
-        compile(name + ".vert", assembly.vertex(key), Shaderc.shaderc_glsl_vertex_shader);
-        compile(name + ".frag", assembly.fragment(key), Shaderc.shaderc_glsl_fragment_shader);
+    private static String fragment(ShaderAssembly assembly, ProgramKey key) {
+        String glsl = assembly.fragment(key);
+        MemoryUtil.memFree(GlslCompiler.compile(key + ".frag", glsl, Shaderc.shaderc_glsl_fragment_shader,
+                GlslCompiler::optimize));
+        return glsl;
     }
 
     @Test
@@ -67,7 +70,14 @@ final class ShaderAssemblyTest {
                         """)
                 .put("test:util/shift.glsl",
                         "vec3 shift(vec3 from, vec3 by) { return from + by * flw_renderSeconds; }\n")
-                .put("test:material/plain.vert", "void flw_materialVertex() { flw_vertexId; gl_VertexID; }\n")
+                .put("test:instance/kinds.vert", "void flw_instanceVertex(in FlwInstance i) { flw_vertexPos.x += "
+                        + Layouts.EVERY_KIND_SUM + "; }\n")
+                // a mod's shader may use a name Flywheel's internals define later in the stage
+                .put("test:material/plain.vert", """
+                        float diffuse(vec3 normal) { return normal.y; }
+                        void flw_materialVertex() { flw_vertexColor.a = diffuse(flw_vertexNormal) + flw_vertexId; \
+                        gl_VertexID; }
+                        """)
                 .put("test:material/plain.frag", "void flw_materialFragment() { flw_fragColor.a *= 0.5; }\n")
                 .put("test:fog/none.glsl", "vec4 flw_fogFilter(vec4 color) { return color; }\n")
                 .put("test:cutout/half.glsl", "bool flw_discardPredicate(vec4 color) { return color.a < 0.5; }\n")
@@ -77,28 +87,41 @@ final class ShaderAssemblyTest {
                             FlwLightAo light;
                             if (flw_light(flw_vertexPos.xyz, flw_vertexNormal, light)) flw_fragLight = light.light;
                         }
+                        """)
+                // what Sable's replacement light shaders ask of the internals
+                .put("test:light/scene.glsl", """
+                        void flw_shaderLight() {
+                            ivec3 origin = flw_renderOrigin;
+                            if (flw_vertexLightingSceneId != 0) origin = ivec3(0);
+                            FlwLightAo light;
+                            if (flw_light(flw_vertexLightingSceneId, flw_vertexLightingPos.xyz, flw_vertexNormal, \
+                        origin, light)) flw_fragLight = light.light;
+                            vec2 fetched;
+                            if (flw_lightFetch(flw_vertexLightingSceneId, ivec3(0), fetched)) flw_fragLight = fetched;
+                            flw_fragLight.y *= flw_skyLightScale;
+                        }
                         """);
         ShaderAssembly assembly = new ShaderAssembly(new ShaderSources(files));
         InstanceType<?> dots = type("test:instance/dot.vert", new Layouts()
                 .vector("pos", FloatRepr.FLOAT, 3)
                 .vector("color", FloatRepr.NORMALIZED_UNSIGNED_BYTE, 4)
                 .vector("light", IntegerRepr.SHORT, 2));
+        InstanceType<?> kinds = type("test:instance/kinds.vert", Layouts.everyKind());
         for (Context context : Context.values()) {
             ProgramKey key = new ProgramKey(dots, ResourceLocation.parse("test:material/plain.vert"),
                     ResourceLocation.parse("test:material/plain.frag"), ResourceLocation.parse("test:fog/none.glsl"),
                     ResourceLocation.parse("test:cutout/half.glsl"), ResourceLocation.parse("test:light/level.glsl"),
                     context);
-            compileBoth(assembly, key);
-            String vertex = assembly.vertex(key);
+            String vertex = vertex(assembly, key);
             assertEquals(context == Context.EMBEDDED, vertex.contains("#define FLW_EMBEDDED\n"));
             assertEquals(context == Context.CRUMBLING, vertex.contains("#define _FLW_CRUMBLING\n"));
             assertTrue(vertex.indexOf("struct FlwInstance") < vertex.indexOf("// test:instance/dot.vert"));
             assertTrue(vertex.indexOf("// test:util/shift.glsl") < vertex.indexOf("// test:instance/dot.vert"));
-            assertTrue(assembly.fragment(key).contains("#define _FLW_USE_DISCARD\n"));
-            ProgramKey solid = new ProgramKey(dots, key.materialVertex(), key.materialFragment(), key.fog(),
-                    NO_CUTOUT, key.light(), context);
-            assertFalse(assembly.fragment(solid).contains("#define _FLW_USE_DISCARD"), "nothing to discard");
-            compileBoth(assembly, solid);
+            assertTrue(fragment(assembly, key).contains("#define _FLW_USE_DISCARD\n"));
+            ProgramKey solid = new ProgramKey(kinds, key.materialVertex(), key.materialFragment(), key.fog(),
+                    NO_CUTOUT, ResourceLocation.parse("test:light/scene.glsl"), context);
+            vertex(assembly, solid);
+            assertFalse(fragment(assembly, solid).contains("#define _FLW_USE_DISCARD"), "nothing to discard");
         }
     }
 
@@ -181,10 +204,8 @@ final class ShaderAssemblyTest {
         for (Context context : Context.values()) {
             for (InstanceType<?> type : types) {
                 for (ResourceLocation vertex : files.in("flywheel", "material/")) {
-                    if (!vertex.getPath().endsWith(".vert")) continue;
-                    compile(type.vertexShader() + " " + vertex + " " + context, assembly.vertex(new ProgramKey(type,
-                            vertex, DEFAULT_FRAGMENT, LINEAR_FOG, NO_CUTOUT, EMBEDDED_LIGHT, context)),
-                            Shaderc.shaderc_glsl_vertex_shader);
+                    if (vertex.getPath().endsWith(".vert")) vertex(assembly, new ProgramKey(type, vertex,
+                            DEFAULT_FRAGMENT, LINEAR_FOG, NO_CUTOUT, EMBEDDED_LIGHT, context));
                 }
             }
             for (ResourceLocation fragment : files.in("flywheel", "material/")) {
@@ -204,10 +225,5 @@ final class ShaderAssemblyTest {
                         light, context));
             }
         }
-    }
-
-    private static void fragment(ShaderAssembly assembly, ProgramKey key) {
-        compile(key.materialFragment() + " " + key.fog() + " " + key.cutout() + " " + key.light() + " "
-                + key.context(), assembly.fragment(key), Shaderc.shaderc_glsl_fragment_shader);
     }
 }

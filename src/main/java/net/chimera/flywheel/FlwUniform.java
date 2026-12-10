@@ -157,16 +157,17 @@ enum FlwUniform {
         return offset;
     }
 
-    /** The name shaders read it by. */
-    String glslName() {
-        return declaration.substring(declaration.indexOf(' ') + 1);
-    }
-
-    /** The block's declaration at {@code binding}, with Flywheel's derived names. */
+    /**
+     * The block's declaration at {@code binding}, with Flywheel's derived names. Each member states its offset,
+     * so the compiler holds the shaders to the offsets values are written at.
+     */
     static String glsl(int binding) {
         StringBuilder glsl = new StringBuilder("layout(std140, binding = ").append(binding)
                 .append(") uniform _ChimeraFlywheelUniforms {\n");
-        for (FlwUniform uniform : values()) glsl.append("    ").append(uniform.declaration).append(";\n");
+        for (FlwUniform uniform : values()) {
+            glsl.append("    layout(offset = ").append(uniform.offset).append(") ").append(uniform.declaration)
+                    .append(";\n");
+        }
         return glsl.append("};\n\n").append(NAMES).toString();
     }
 }

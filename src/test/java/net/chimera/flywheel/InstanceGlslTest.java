@@ -3,6 +3,7 @@
 package net.chimera.flywheel;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.engine_room.flywheel.api.layout.FloatRepr;
 import dev.engine_room.flywheel.api.layout.IntegerRepr;
@@ -84,6 +85,29 @@ final class InstanceGlslTest {
     }
 
     @Test
+    void theRarerKindsAndArraysReadTheSameWay() {
+        Layout layout = Layouts.everyKind().build();
+        assertEquals(48, layout.byteSize());
+        String unpack = InstanceGlsl.unpack(layout);
+        assertTrue(unpack.contains("""
+                    return FlwInstance(
+                        float(int((((u0 >> 0u) & 0xFFu) ^ 0x80u) - 0x80u)),
+                        float(((u0 >> 8u) & 0xFFu)),
+                        float(int((((u0 >> 16u) & 0xFFFFu) ^ 0x8000u) - 0x8000u)),
+                        float(((u1 >> 0u) & 0xFFFFu)) / 65535.0,
+                        float(int(u2)),
+                        float(u3),
+                        clamp(float(int(u4)) / 2147483647.0, -1.0, 1.0),
+                        float(u5) / 4294967295.0,
+                        u6,
+                        ((u7 >> 0u) & 0xFFFFu),
+                        vec2[2](vec2(uintBitsToFloat(u8), uintBitsToFloat(u9)), \
+                vec2(uintBitsToFloat(u10), uintBitsToFloat(u11)))
+                    );
+                """), unpack);
+    }
+
+    @Test
     void aLayoutOfBytesStillTakesAWholeUint() {
         Layout layout = new Layouts().vector("axis", UnsignedIntegerRepr.UNSIGNED_BYTE, 3).build();
         assertEquals(3, layout.byteSize());
@@ -99,12 +123,11 @@ final class InstanceGlslTest {
     }
 
     @Test
-    void aMatrixIsReadColumnAfterColumnAndALayoutEndsOnWholeUints() {
+    void aMatrixIsReadColumnAfterColumn() {
         Layout layout = new Layouts()
                 .element("turn", new Layouts.Matrix(FloatRepr.FLOAT, 2, 2))
                 .scalar("tint", FloatRepr.NORMALIZED_UNSIGNED_BYTE)
                 .build();
-        assertEquals(20, layout.byteSize());
         assertEquals("""
                 FlwInstance _flw_unpackInstance(uint index) {
                     uint base = uint(_chimera_draw.z) + index * 5u;

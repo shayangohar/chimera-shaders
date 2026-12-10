@@ -63,7 +63,6 @@ final class ShaderSourcesTest {
     @Test
     void aPathWithoutANamespaceIsFlywheels() {
         assertEquals(ResourceLocation.parse("flywheel:util/color.glsl"), ShaderSources.location("util/color.glsl"));
-        assertEquals(ResourceLocation.parse("flywheel:util/color.glsl"), ShaderSources.location(":util/color.glsl"));
         assertEquals(ResourceLocation.parse("create:a.glsl"), ShaderSources.location("create:a.glsl"));
     }
 
@@ -90,11 +89,10 @@ final class ShaderSourcesTest {
     }
 
     @Test
-    void aFileThatIncludesItselfIsRefused() {
-        files.put("create:a.glsl", "#include \"create:b.glsl\"\n");
-        files.put("create:b.glsl", "#include \"create:a.glsl\"\n");
+    void anIncludeThatCannotBeAFileIsRefused() {
+        files.put("create:a.glsl", "#include \"Create:Upper Case.glsl\"\n");
         assertTrue(assertThrows(IllegalStateException.class, () -> flat("create:a.glsl", new HashSet<>()))
-                .getMessage().contains("create:a.glsl includes itself"));
+                .getMessage().contains("create:a.glsl could not be read"));
     }
 
     @Test

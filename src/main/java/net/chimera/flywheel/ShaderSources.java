@@ -3,15 +3,14 @@
 package net.chimera.flywheel;
 
 import java.io.IOException;
-import java.util.ArrayDeque;
 import java.util.ArrayList;
-import java.util.Deque;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import net.minecraft.ResourceLocationException;
 import net.minecraft.resources.ResourceLocation;
 
 /**
@@ -27,7 +26,6 @@ final class ShaderSources {
 
     private final Files files;
     private final Map<ResourceLocation, Source> sources = new HashMap<>();
-    private final Deque<ResourceLocation> open = new ArrayDeque<>();
 
     /** Where shader files come from. */
     interface Files {
@@ -47,41 +45,43 @@ final class ShaderSources {
      * Appends {@code file} after every file it includes, however deep. A file already in {@code done} is left
      * out, so one stage holds each file once.
      *
-     * @throws IllegalStateException when a file is missing, unreadable or includes itself
+     * @throws IllegalStateException when a file is missing, unreadable or names a file that cannot exist
      */
     void append(ResourceLocation file, Set<ResourceLocation> done, StringBuilder out) {
-        if (open.contains(file)) throw new IllegalStateException("Flywheel shader " + file + " includes itself");
+        append(file, null, done, out);
+    }
+
+    private void append(ResourceLocation file, ResourceLocation includer, Set<ResourceLocation> done,
+            StringBuilder out) {
         if (!done.add(file)) return;
-        Source source = sources.computeIfAbsent(file, this::load);
-        open.push(file);
-        try {
-            for (ResourceLocation include : source.includes) append(include, done, out);
-        } finally {
-            open.pop();
+        Source source = sources.get(file);
+        if (source == null) {
+            source = load(file, includer);
+            sources.put(file, source);
         }
+        for (ResourceLocation include : source.includes) append(include, file, done, out);
         out.append("// ").append(file).append('\n').append(source.text).append('\n');
     }
 
-    private Source load(ResourceLocation file) {
-        String text;
+    private Source load(ResourceLocation file, ResourceLocation includer) {
         try {
-            text = files.read(file);
-        } catch (IOException e) {
+            String text = files.read(file);
+            if (text == null) {
+                throw new IllegalStateException("Flywheel shader " + file + " is missing"
+                        + (includer == null ? "" : ", included by " + includer));
+            }
+            List<ResourceLocation> includes = new ArrayList<>();
+            Matcher include = INCLUDE.matcher(text);
+            StringBuilder rest = new StringBuilder();
+            while (include.find()) {
+                includes.add(location(include.group(1)));
+                include.appendReplacement(rest, "");
+            }
+            include.appendTail(rest);
+            return new Source(GL_INDEX.matcher(rest).replaceAll("gl_$1Index"), includes);
+        } catch (IOException | ResourceLocationException e) {
             throw new IllegalStateException("Flywheel shader " + file + " could not be read", e);
         }
-        if (text == null) {
-            throw new IllegalStateException("Flywheel shader " + file + " is missing"
-                    + (open.isEmpty() ? "" : ", included by " + open.peek()));
-        }
-        List<ResourceLocation> includes = new ArrayList<>();
-        Matcher include = INCLUDE.matcher(text);
-        StringBuilder rest = new StringBuilder();
-        while (include.find()) {
-            includes.add(location(include.group(1)));
-            include.appendReplacement(rest, "");
-        }
-        include.appendTail(rest);
-        return new Source(GL_INDEX.matcher(rest).replaceAll("gl_$1Index"), includes);
     }
 
     /** A location as shaders write it: {@code namespace:path}, or just a path in Flywheel's namespace. */

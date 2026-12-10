@@ -439,7 +439,6 @@ bool flw_light(vec3 worldPos, vec3 normal, out FlwLightAo light) {
     return _chimera_light(worldPos, normal, flw_renderOrigin, light);
 }
 
-// Sable replaces Flywheel's light shaders with ones that name a scene and an origin; every scene is the level here
 bool flw_light(uint scene, vec3 worldPos, vec3 normal, ivec3 renderOrigin, out FlwLightAo light) {
     return _chimera_light(worldPos, normal, renderOrigin, light);
 }

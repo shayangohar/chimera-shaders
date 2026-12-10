@@ -2,6 +2,9 @@
 // Adapted from Flywheel's internal/common.frag and internal/instancing/main.frag,
 // Copyright (c) 2021-2024 Jozufozu, MIT; see NOTICE.
 
+#include "chimera:internal/diffuse.glsl"
+#include "chimera:internal/light.glsl"
+
 #ifdef _FLW_CRUMBLING
 layout(binding = _CHIMERA_CRUMBLING_TEXTURE) uniform sampler2D _flw_crumblingTex;
 

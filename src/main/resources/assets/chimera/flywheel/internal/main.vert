@@ -2,6 +2,9 @@
 // Adapted from Flywheel's internal/common.vert, internal/vertex_input.vert and internal/instancing/main.vert,
 // Copyright (c) 2021-2024 Jozufozu, MIT; see NOTICE.
 
+#include "chimera:internal/fog_distance.glsl"
+#include "chimera:internal/light.glsl"
+
 // Mojang's NEW_ENTITY vertex, which Flywheel's meshes are written as
 layout(location = 0) in vec3 _flw_aPos;
 layout(location = 1) in vec4 _flw_aColor;

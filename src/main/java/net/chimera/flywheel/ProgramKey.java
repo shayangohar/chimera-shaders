@@ -9,14 +9,9 @@ import net.minecraft.resources.ResourceLocation;
 /** Everything that decides a program's shader text: the instance type and the material's five shaders. */
 record ProgramKey(InstanceType<?> instance, ResourceLocation materialVertex, ResourceLocation materialFragment,
                   ResourceLocation fog, ResourceLocation cutout, ResourceLocation light, Context context) {
-    /** Where the instances are drawn. */
+    /** Where the instances are drawn: in the level, in an embedding, or as the block-breaking overlay. */
     enum Context {
-        /** In the level. */
-        LEVEL,
-        /** In an embedding, whose transform applies after the instance's own. */
-        EMBEDDED,
-        /** As the block-breaking overlay. */
-        CRUMBLING
+        LEVEL, EMBEDDED, CRUMBLING
     }
 
     static ProgramKey of(InstanceType<?> instance, Material material, Context context) {

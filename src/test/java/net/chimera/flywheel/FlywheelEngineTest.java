@@ -49,22 +49,27 @@ final class FlywheelEngineTest {
         Instancer<Dot> dots = context.instancerProvider().instancer(new DotType(4),
                 Fixtures.model(Fixtures.mesh(0, 4)), 0);
         dots.createInstance();
+        context.createEmbedding(new Vec3i(4, 5, 6));
         engine.render(null);
         assertEquals(1, drawn.size());
         assertEquals(1, drawn.get(0).draws().size());
         assertSame(dots, drawn.get(0).draws().get(0).instancer);
+        assertTrue(drawn.get(0).embeddings().any());
         engine.delete();
         assertTrue(deleted);
     }
 
     @Test
-    void anEmbeddingMadeByTheLevelHasNoParent() {
+    void theBreakingOverlayReadsTheLastFramesDraws() {
         VisualizationContext context = engine.createVisualizationContext();
-        Embedding ship = (Embedding) context.createEmbedding(new Vec3i(4, 5, 6));
-        assertEquals(1, ship.matrixIndex);
-        assertEquals(new Vec3i(4, 5, 6), ship.renderOrigin());
+        Instancer<Dot> dots = context.instancerProvider().instancer(new DotType(4),
+                Fixtures.model(Fixtures.mesh(0, 4)), 0);
+        dots.createInstance();
+        engine.renderCrumbling(null, List.of());
+        assertTrue(drawn.get(0).draws().isEmpty(), "nothing is prepared outside a render");
         engine.render(null);
-        assertTrue(drawn.get(0).embeddings().any());
+        engine.renderCrumbling(null, List.of());
+        assertEquals(1, drawn.get(2).draws().size());
         engine.delete();
     }
 

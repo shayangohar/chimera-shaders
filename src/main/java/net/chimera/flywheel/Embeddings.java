@@ -55,8 +55,7 @@ final class Embeddings {
 
     private void grow() {
         int room = Math.max(slots, Math.max(32, capacity * 2));
-        matrices = MemoryUtil.nmemRealloc(matrices, (long) room * MATRIX_BYTES);
-        if (matrices == 0) throw new OutOfMemoryError("Flywheel embedding matrices");
+        matrices = MemoryUtil.nmemReallocChecked(matrices, (long) room * MATRIX_BYTES);
         MemoryUtil.memSet(matrices + (long) capacity * MATRIX_BYTES, 0, (long) (room - capacity) * MATRIX_BYTES);
         capacity = room;
     }

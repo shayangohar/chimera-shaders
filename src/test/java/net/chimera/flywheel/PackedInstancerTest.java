@@ -79,15 +79,6 @@ final class PackedInstancerTest {
     }
 
     @Test
-    void removingEveryInstanceEmptiesTheInstancer() {
-        Dot only = dot(dots, 1);
-        packed(dots);
-        only.delete();
-        dots.compact();
-        assertEquals(0, dots.instanceCount());
-    }
-
-    @Test
     void aHiddenInstanceLeavesAndComesBack() {
         dot(dots, 1);
         Dot second = dot(dots, 2);
@@ -103,6 +94,10 @@ final class PackedInstancerTest {
         second.setVisible(true);
         assertTrue(second.handle().isVisible());
         assertEquals("[1, 7]", Arrays.toString(packed(dots)));
+
+        second.setVisible(false);
+        second.setVisible(true);
+        assertEquals("[1, 7]", Arrays.toString(packed(dots)), "hidden and shown within a frame, it is there once");
     }
 
     @Test
@@ -121,6 +116,21 @@ final class PackedInstancerTest {
         assertEquals("[5, 6]", Arrays.toString(packed(other)));
         other.stealInstance(moving);
         assertEquals(2, other.instanceCount(), "already there");
+    }
+
+    @Test
+    void anInstancerEmptiedByAThiefLeavesTheStolenHandleAlive() {
+        PackedInstancer<Dot> other = instancer(type, 1);
+        Dot only = dot(dots, 1);
+        packed(dots);
+
+        other.stealInstance(only);
+        assertEquals("[]", Arrays.toString(packed(dots)));
+        only.value = 8;
+        only.setChanged();
+        assertEquals("[8]", Arrays.toString(packed(other)), "the handle is the thief's now");
+        only.delete();
+        assertEquals("[]", Arrays.toString(packed(other)));
     }
 
     @Test

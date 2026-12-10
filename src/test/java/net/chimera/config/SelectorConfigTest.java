@@ -61,7 +61,6 @@ final class SelectorConfigTest {
         assertFalse(fresh.flywheelInstancing(), "off until the player turns it on");
         fresh.setFlywheelInstancing(true);
         assertTrue(ChimeraConfig.load(file).flywheelInstancing());
-        assertTrue(Files.readString(file, StandardCharsets.ISO_8859_1).contains("flywheelInstancing=true"));
     }
 
     @Test

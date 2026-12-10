@@ -153,8 +153,7 @@ final class MeshPool {
                 MemoryUtil.nmemFree(address);
                 address = 0;
             } else {
-                address = MemoryUtil.nmemRealloc(address, size);
-                if (address == 0) throw new OutOfMemoryError("Flywheel mesh data: " + size + " bytes");
+                address = MemoryUtil.nmemReallocChecked(address, size);
             }
             bytes = size;
         }

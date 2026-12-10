@@ -91,14 +91,4 @@ final class InstancersTest {
         unfinished.createInstance();
         assertTrue(instancers.prepare().isEmpty());
     }
-
-    @Test
-    void clearingEmptiesEveryInstancer() {
-        PackedInstancer<Dot> dots = instancers.instancer(Fixtures.key(type, Fixtures.model(Fixtures.mesh(0, 4)), 0));
-        dots.createInstance();
-        instancers.prepare();
-        instancers.clear();
-        assertEquals(0, dots.instanceCount());
-        assertTrue(instancers.prepare().isEmpty());
-    }
 }

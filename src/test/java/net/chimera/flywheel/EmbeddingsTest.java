@@ -36,18 +36,20 @@ final class EmbeddingsTest {
     void aNestedEmbeddingMovesWithItsParent() {
         Embedding ship = embeddings.create(Vec3i.ZERO, null);
         Embedding turret = (Embedding) ship.createEmbedding(Vec3i.ZERO);
-        ship.transforms(new Matrix4f().translation(10, 0, 0), new Matrix3f());
-        turret.transforms(new Matrix4f().translation(0, 5, 0), new Matrix3f().scaling(2));
+        // a quarter turn about y, then 10 along x: the turret's own offset must turn with the ship
+        Matrix4f turn = new Matrix4f().translation(10, 0, 0).rotateY((float) Math.PI / 2);
+        ship.transforms(turn, new Matrix3f().rotateY((float) Math.PI / 2));
+        turret.transforms(new Matrix4f().translation(0, 5, 3), new Matrix3f().scaling(2));
         embeddings.flush();
 
-        assertEquals(10, matrix(ship, 12), "the pose's translation column");
-        assertEquals(0, matrix(ship, 13));
-        assertEquals(10, matrix(turret, 12));
-        assertEquals(5, matrix(turret, 13));
-        assertEquals(2, matrix(turret, 16), "the normal matrix follows the pose");
+        assertEquals(10, matrix(ship, 12), 1e-5F, "the pose's translation column");
+        assertEquals(13, matrix(turret, 12), 1e-5F, "3 along the ship's z is 3 along the level's x");
+        assertEquals(5, matrix(turret, 13), 1e-5F);
+        assertEquals(0, matrix(turret, 14), 1e-5F);
+        assertEquals(-2, matrix(turret, 18), 1e-5F, "the normal matrix composes the same way");
         assertEquals(0, matrix(turret, 19), "each of its columns is padded to four floats");
-        assertEquals(2, matrix(turret, 21));
-        assertEquals(2, matrix(turret, 26));
+        assertEquals(2, matrix(turret, 21), 1e-5F);
+        assertEquals(2, matrix(turret, 24), 1e-5F);
     }
 
     @Test
@@ -56,17 +58,13 @@ final class EmbeddingsTest {
         Embedding second = embeddings.create(Vec3i.ZERO, null);
         assertEquals(1, first.matrixIndex, "slot 0 means no embedding");
         assertEquals(2, second.matrixIndex);
-        assertEquals(3L * Embeddings.MATRIX_BYTES, bytesAfterFlush());
+        embeddings.flush();
+        assertEquals(3L * Embeddings.MATRIX_BYTES, embeddings.matrixBytes());
 
         first.delete();
         embeddings.flush();
         assertEquals(1, embeddings.create(Vec3i.ZERO, null).matrixIndex);
         assertEquals(3, embeddings.create(Vec3i.ZERO, null).matrixIndex);
-    }
-
-    private long bytesAfterFlush() {
-        embeddings.flush();
-        return embeddings.matrixBytes();
     }
 
     @Test

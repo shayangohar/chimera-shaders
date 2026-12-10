@@ -136,10 +136,7 @@ final class PackedInstancer<I extends Instance> implements Instancer<I>, Handle.
         synchronized (lock) {
             if (changed.isEmpty()) return;
             int count = instances.size();
-            if (count > capacity) {
-                grow(count);
-                changed.set(0, count);
-            }
+            if (count > capacity) grow(count);
             for (int at = changed.nextSetBit(0); at >= 0 && at < count; at = changed.nextSetBit(at + 1)) {
                 writer.write(data + (long) at * stride, instances.get(at));
             }
@@ -203,8 +200,7 @@ final class PackedInstancer<I extends Instance> implements Instancer<I>, Handle.
         int room = Math.max(count, capacity + Math.max(16, capacity * 3 / 5));
         long bytes = (long) room * stride;
         long held = (long) capacity * stride;
-        data = MemoryUtil.nmemRealloc(data, bytes);
-        if (data == 0) throw new OutOfMemoryError("Flywheel instance data: " + bytes + " bytes");
+        data = MemoryUtil.nmemReallocChecked(data, bytes);
         // the bytes a layout leaves between instances stay zero
         MemoryUtil.memSet(data + held, 0, bytes - held);
         capacity = room;

@@ -111,17 +111,18 @@ final class FlywheelEngine implements Engine {
     public void render(RenderContext context) {
         guarded(() -> {
             embeddings.flush();
-            drawer.draw(frame(context));
+            drawer.draw(frame(context, instancers.prepare()));
         });
     }
 
     @Override
     public void renderCrumbling(RenderContext context, List<CrumblingBlock> blocks) {
-        guarded(() -> drawer.drawCrumbling(frame(context), blocks));
+        // the frame plan may still be running here, so this only reads what the last render prepared
+        guarded(() -> drawer.drawCrumbling(frame(context, instancers.draws()), blocks));
     }
 
-    private Frame frame(RenderContext context) {
-        return new Frame(context, renderOrigin, instancers.prepare(), instancers, embeddings);
+    private Frame frame(RenderContext context, List<InstancedDraw> draws) {
+        return new Frame(context, renderOrigin, draws, instancers, embeddings);
     }
 
     /** A failed draw must not take the frame down with it: Flywheel's own drawing takes over instead. */

@@ -15,8 +15,9 @@ import net.minecraft.resources.ResourceLocation;
  */
 public final class FlywheelBackend {
     /**
-     * Below Flywheel's own indirect backend (1000), which never runs on VulkanMod: Flywheel falls back downwards
-     * from the backend its config names, so a higher priority would be skipped. Above VulkanMod's stub (750).
+     * Flywheel starts from the backend its config names, by default the highest priority, and falls back only to
+     * lower ones. 900 is reached from the default and from {@code flywheel:indirect} (1000), which never runs on
+     * VulkanMod, and comes before VulkanMod's own backend (750).
      */
     private static final int PRIORITY = 900;
     /** Nothing draws an engine's frames yet, so the backend is never on offer. */
@@ -37,21 +38,20 @@ public final class FlywheelBackend {
                 .register(ResourceLocation.fromNamespaceAndPath(ChimeraMod.MOD_ID, "instancing"));
     }
 
-    /** Flywheel asks on every level renderer reload; false leaves it on its own backends, which here means off. */
+    /**
+     * Flywheel asks on every level renderer reload. False leaves it to the backends below this one: off, unless
+     * VulkanMod's experimental one is enabled.
+     */
     static boolean supported() {
-        return supported(DRAWS, ChimeraConfig.get().flywheelInstancing(), demoted);
+        return DRAWS && ChimeraConfig.get().flywheelInstancing() && !demoted;
     }
 
-    static boolean supported(boolean draws, boolean switchedOn, boolean demoted) {
-        return draws && switchedOn && !demoted;
-    }
-
-    /** Stops instancing after a failure, says why once, and hands Create's drawing back to Flywheel. */
-    static void demote(String what, Throwable cause) {
+    /** Stops instancing after a failed draw, says so once, and hands Create's drawing back to Flywheel. */
+    static void demote(RuntimeException cause) {
         if (demoted) return;
         demoted = true;
-        ChimeraMod.LOGGER.error("[chimera] Flywheel instancing stopped: {}. Create draws without it until the"
-                + " switch is turned off and on again", what, cause);
+        ChimeraMod.LOGGER.error("[chimera] Flywheel instancing stopped after a failed draw. Create draws without"
+                + " it until the switch is turned off and on again", cause);
         reloadLevel(true);
     }
 

@@ -32,7 +32,6 @@ final class InstancedDraw {
     }
 
     void delete(MeshPool meshes) {
-        if (deleted) return;
         deleted = true;
         meshes.release(mesh);
     }

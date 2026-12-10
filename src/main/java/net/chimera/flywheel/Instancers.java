@@ -55,7 +55,6 @@ final class Instancers {
     List<InstancedDraw> prepare() {
         for (PackedInstancer<?> instancer = created.poll(); instancer != null; instancer = created.poll()) {
             if (instancer.instanceCount() > 0) addDraws(instancer);
-            else instancers.remove(instancer.key, instancer);
         }
         instancers.values().removeIf(instancer -> {
             if (instancer.instanceCount() > 0) {
@@ -72,6 +71,11 @@ final class Instancers {
             sorted = true;
         }
         meshes.flush();
+        return draws;
+    }
+
+    /** The draws as the last {@link #prepare} left them. */
+    List<InstancedDraw> draws() {
         return draws;
     }
 

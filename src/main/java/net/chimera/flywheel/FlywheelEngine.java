@@ -1,0 +1,144 @@
+// SPDX-License-Identifier: LGPL-3.0-only AND MIT
+// Adapted from Flywheel's EngineImpl, Copyright (c) 2021-2024 Jozufozu, MIT; see NOTICE.
+
+package net.chimera.flywheel;
+
+import dev.engine_room.flywheel.api.backend.Engine;
+import dev.engine_room.flywheel.api.backend.RenderContext;
+import dev.engine_room.flywheel.api.instance.InstancerProvider;
+import dev.engine_room.flywheel.api.task.Plan;
+import dev.engine_room.flywheel.api.visualization.VisualEmbedding;
+import dev.engine_room.flywheel.api.visualization.VisualizationContext;
+import it.unimi.dsi.fastutil.longs.LongSet;
+import java.util.List;
+import java.util.function.Consumer;
+import net.minecraft.client.Camera;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.SectionPos;
+import net.minecraft.core.Vec3i;
+import net.minecraft.world.level.LightLayer;
+import net.minecraft.world.phys.Vec3;
+
+/** Flywheel's engine for one level: it keeps the instances and hands each frame's draws to a {@link Drawer}. */
+final class FlywheelEngine implements Engine {
+    /** Instances are placed relative to an origin that follows the camera in steps this long, in blocks. */
+    private static final int ORIGIN_STEP = 256;
+
+    final Instancers instancers = new Instancers();
+    final Embeddings embeddings = new Embeddings(instancers);
+    private final Drawer drawer;
+    private final Consumer<RuntimeException> onFailure;
+    private boolean failed;
+    private final InstancerProvider levelProvider = new Embedding.Provider(instancers, null);
+    private BlockPos renderOrigin = BlockPos.ZERO;
+
+    /** What a frame draws, read on the render thread while it draws. */
+    record Frame(RenderContext context, Vec3i renderOrigin, List<InstancedDraw> draws, Instancers instancers,
+                 Embeddings embeddings) {
+    }
+
+    /** Puts an engine's frames on screen. */
+    interface Drawer {
+        void draw(Frame frame);
+
+        /** Draws the block-breaking overlay over the instances being broken. */
+        void drawCrumbling(Frame frame, List<CrumblingBlock> blocks);
+
+        void delete();
+    }
+
+    /** {@code onFailure} hears of the first draw that throws; the engine draws nothing after it. */
+    FlywheelEngine(Drawer drawer, Consumer<RuntimeException> onFailure) {
+        this.drawer = drawer;
+        this.onFailure = onFailure;
+    }
+
+    @Override
+    public VisualizationContext createVisualizationContext() {
+        return new VisualizationContext() {
+            @Override
+            public InstancerProvider instancerProvider() {
+                return levelProvider;
+            }
+
+            @Override
+            public Vec3i renderOrigin() {
+                return renderOrigin;
+            }
+
+            @Override
+            public VisualEmbedding createEmbedding(Vec3i origin) {
+                return embeddings.create(origin, null);
+            }
+        };
+    }
+
+    @Override
+    public Plan<RenderContext> createFramePlan() {
+        return instancers.framePlan();
+    }
+
+    @Override
+    public Vec3i renderOrigin() {
+        return renderOrigin;
+    }
+
+    @Override
+    public boolean updateRenderOrigin(Camera camera) {
+        return moveOrigin(camera.getPosition());
+    }
+
+    /** Recentres on the camera once it is a step away; true tells Flywheel to rebuild its visuals. */
+    boolean moveOrigin(Vec3 camera) {
+        if (camera.distanceToSqr(renderOrigin.getX(), renderOrigin.getY(), renderOrigin.getZ())
+                <= ORIGIN_STEP * ORIGIN_STEP) {
+            return false;
+        }
+        renderOrigin = BlockPos.containing(camera);
+        instancers.clear();
+        return true;
+    }
+
+    @Override
+    public void lightSections(LongSet sections) {
+    }
+
+    @Override
+    public void onLightUpdate(SectionPos section, LightLayer layer) {
+    }
+
+    @Override
+    public void render(RenderContext context) {
+        guarded(() -> {
+            embeddings.flush();
+            drawer.draw(frame(context));
+        });
+    }
+
+    @Override
+    public void renderCrumbling(RenderContext context, List<CrumblingBlock> blocks) {
+        guarded(() -> drawer.drawCrumbling(frame(context), blocks));
+    }
+
+    private Frame frame(RenderContext context) {
+        return new Frame(context, renderOrigin, instancers.prepare(), instancers, embeddings);
+    }
+
+    /** A failed draw must not take the frame down with it: Flywheel's own drawing takes over instead. */
+    private void guarded(Runnable draw) {
+        if (failed) return;
+        try {
+            draw.run();
+        } catch (RuntimeException e) {
+            failed = true;
+            onFailure.accept(e);
+        }
+    }
+
+    @Override
+    public void delete() {
+        drawer.delete();
+        instancers.delete();
+        embeddings.delete();
+    }
+}

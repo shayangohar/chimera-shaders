@@ -9,6 +9,8 @@ import net.chimera.dlss.DlssDownload;
 import net.chimera.dlss.DlssGpu;
 import net.chimera.dlss.DlssMode;
 import net.chimera.dlss.Ngx;
+import net.chimera.flywheel.FlywheelBackend;
+import net.chimera.flywheel.FlywheelMod;
 import net.chimera.framegen.FrameGeneration;
 import net.chimera.framegen.FrameGenerationSettings;
 import net.chimera.framegen.ReflexMode;
@@ -25,13 +27,17 @@ import net.vulkanmod.config.option.CyclingOption;
 import net.vulkanmod.config.option.Option;
 import net.vulkanmod.config.option.OptionPage;
 import net.vulkanmod.config.option.RangeOption;
+import net.vulkanmod.config.option.SwitchOption;
 
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.stream.IntStream;
 
-/** Chimera's Performance page: upscaling and DLSS, Frame Generation, and NVIDIA's libraries while they're missing. */
+/**
+ * Chimera's Performance page: upscaling and DLSS, Frame Generation, NVIDIA's libraries while they're missing, and
+ * Flywheel instancing where Flywheel is installed.
+ */
 final class PerformancePage {
     /** A choice made on one screen before Apply; any other screen shows the saved value. */
     private static final class Draft<T> {
@@ -86,6 +92,7 @@ final class PerformancePage {
         Upscaling shown = blocked == null ? shown(config.upscaling()) : Upscaling.OFF;
         if (shown == Upscaling.DLSS) blocks.add(dlssBlock(config, method));
         blocks.add(frameGenerationBlock(config));
+        if (FlywheelMod.installed()) blocks.add(flywheelBlock(config));
         String name = Component.translatable("options.chimera.page.performance").getString();
         return new OptionPage(name, blocks.toArray(OptionBlock[]::new));
     }
@@ -107,6 +114,18 @@ final class PerformancePage {
         sharpness.setTooltip(Component.translatable("options.chimera.dlss.sharpness.tooltip"));
         String title = Component.translatable("options.chimera.upscaling.dlss").getString();
         return new OptionBlock(title, new Option<?>[]{mode, model, sharpness});
+    }
+
+    /** Flywheel's block; changing the switch reloads the level, which is when Flywheel chooses its backend. */
+    private static OptionBlock flywheelBlock(ChimeraConfig config) {
+        SwitchOption instancing = new SwitchOption(Component.translatable("options.chimera.flywheel"), on -> {
+            if (on == config.flywheelInstancing()) return;
+            config.setFlywheelInstancing(on);
+            FlywheelBackend.switched();
+        }, config::flywheelInstancing);
+        instancing.setTooltip(Component.translatable("options.chimera.flywheel.tooltip"));
+        String title = Component.translatable("options.chimera.flywheel.block").getString();
+        return new OptionBlock(title, new Option<?>[]{instancing});
     }
 
     /** The multiplier goes as far as the GPU has said it generates, which it says once Frame Generation has run. */

@@ -3,6 +3,7 @@
 package net.chimera.gui;
 
 import it.unimi.dsi.fastutil.booleans.BooleanConsumer;
+import net.chimera.dlss.DlssDownload;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.screens.ConfirmLinkScreen;
 import net.minecraft.client.gui.screens.ConfirmScreen;
@@ -26,7 +27,7 @@ final class LicenceScreen extends ConfirmScreen {
         addExitButton(Button.builder(this.yesButton, button -> this.callback.accept(true))
                 .bounds(left, y, 100, 20).build());
         addRenderableWidget(Button.builder(Component.translatable(source.key() + ".read"),
-                ConfirmLinkScreen.confirmLink(this, source.licence())).bounds(left + 105, y, 100, 20).build());
+                ConfirmLinkScreen.confirmLink(this, DlssDownload.LICENCE)).bounds(left + 105, y, 100, 20).build());
         addExitButton(Button.builder(this.noButton, button -> this.callback.accept(false))
                 .bounds(left + 210, y, 100, 20).build());
     }

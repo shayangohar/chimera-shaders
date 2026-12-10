@@ -2,6 +2,8 @@
 
 package net.chimera.framegen;
 
+import net.chimera.dlss.LibraryDownload;
+
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -9,8 +11,6 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.security.DigestInputStream;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
 import java.util.HexFormat;
 import java.util.List;
 
@@ -87,20 +87,12 @@ public final class StreamlineLibraries {
 
     /** The file's SHA-256 in hex, or null when it can't be read. */
     static String sha256(Path file) {
-        try (InputStream in = new DigestInputStream(Files.newInputStream(file), digest())) {
+        try (InputStream in = new DigestInputStream(Files.newInputStream(file), LibraryDownload.sha256())) {
             DigestInputStream hashed = (DigestInputStream) in;
             hashed.transferTo(OutputStream.nullOutputStream());
             return HexFormat.of().formatHex(hashed.getMessageDigest().digest());
         } catch (IOException unreadable) {
             return null;
-        }
-    }
-
-    static MessageDigest digest() {
-        try {
-            return MessageDigest.getInstance("SHA-256");
-        } catch (NoSuchAlgorithmException impossible) {
-            throw new IllegalStateException(impossible);
         }
     }
 }

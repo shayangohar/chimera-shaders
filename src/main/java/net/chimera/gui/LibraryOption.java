@@ -4,6 +4,7 @@ package net.chimera.gui;
 
 import net.chimera.dlss.Dlss;
 import net.chimera.dlss.DlssDownload;
+import net.chimera.dlss.LibraryDownload;
 import net.chimera.framegen.StreamlineDownload;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
@@ -16,23 +17,17 @@ import net.vulkanmod.config.gui.widget.OptionWidget;
 import net.vulkanmod.config.option.Option;
 import net.vulkanmod.vulkan.util.ColorUtil;
 
-import java.net.URI;
-import java.nio.file.Path;
 import java.util.concurrent.Executor;
 import java.util.function.BiConsumer;
-import java.util.function.IntSupplier;
-import java.util.function.Supplier;
 
 /** A Performance page button that downloads NVIDIA's libraries once the player accepts NVIDIA's licence. */
 final class LibraryOption extends Option<Boolean> {
     /** What a button downloads; {@code key} is the stem of its translation keys. */
-    record Source(String key, URI licence, Supplier<DlssDownload.State> state, IntSupplier percent,
-            Supplier<String> failure, Supplier<Path> folder, BiConsumer<Executor, Runnable> start) {
-        static final Source DLSS = new Source("options.chimera.dlss.library", DlssDownload.LICENCE,
-                DlssDownload::state, DlssDownload::percent, DlssDownload::failure, Dlss::folder, DlssDownload::start);
+    record Source(String key, LibraryDownload download, BiConsumer<Executor, Runnable> start) {
+        static final Source DLSS = new Source("options.chimera.dlss.library", DlssDownload.DOWNLOAD,
+                DlssDownload::start);
         static final Source FRAME_GENERATION = new Source("options.chimera.frameGeneration.library",
-                StreamlineDownload.LICENCE, StreamlineDownload::state, StreamlineDownload::percent,
-                StreamlineDownload::failure, Dlss::folder, StreamlineDownload::start);
+                StreamlineDownload.DOWNLOAD, StreamlineDownload.DOWNLOAD::start);
     }
 
     private final Source source;
@@ -50,10 +45,10 @@ final class LibraryOption extends Option<Boolean> {
     }
 
     private Component label() {
-        return switch (source.state().get()) {
+        return switch (source.download().state()) {
             // once done, the page rebuilds without this row
             case READY, DONE -> Component.translatable(source.key() + ".download");
-            case RUNNING -> Component.translatable(source.key() + ".downloading", source.percent().getAsInt());
+            case RUNNING -> Component.translatable(source.key() + ".downloading", source.download().percent());
             case FAILED -> Component.translatable(source.key() + ".retry");
         };
     }
@@ -61,9 +56,9 @@ final class LibraryOption extends Option<Boolean> {
     /** After a failure, also why and where the libraries go by hand. */
     private Component tooltip() {
         MutableComponent text = Component.translatable(source.key() + ".tooltip");
-        if (source.state().get() != DlssDownload.State.FAILED) return text;
+        if (source.download().state() != LibraryDownload.State.FAILED) return text;
         return text.append("\n\n").append(Component.translatable(source.key() + ".failed",
-                source.failure().get(), source.folder().get().toString()).withStyle(ChatFormatting.GOLD));
+                source.download().failure(), Dlss.folder().toString()).withStyle(ChatFormatting.GOLD));
     }
 
     /** Shows NVIDIA's licence; accepting starts the download and returns to the options. */
@@ -92,7 +87,7 @@ final class LibraryOption extends Option<Boolean> {
 
         @Override
         public void renderWidget(double mouseX, double mouseY) {
-            this.active = this.owner.source.state().get() != DlssDownload.State.RUNNING;
+            this.active = this.owner.source.download().state() != LibraryDownload.State.RUNNING;
             super.renderWidget(mouseX, mouseY);
         }
 

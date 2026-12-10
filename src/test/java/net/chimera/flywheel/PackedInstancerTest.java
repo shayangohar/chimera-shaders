@@ -18,6 +18,7 @@ final class PackedInstancerTest {
     private final Instancers owner = new Instancers();
     private final DotType type = new DotType(4);
     private final PackedInstancer<Dot> dots = instancer(type, 0);
+    private long frame;
 
     @AfterEach
     void free() {
@@ -33,8 +34,6 @@ final class PackedInstancerTest {
         dot.value = value;
         return dot;
     }
-
-    private long frame;
 
     /** The packed values after another frame. */
     private int[] packed(PackedInstancer<Dot> instancer) {
@@ -79,6 +78,20 @@ final class PackedInstancerTest {
         assertEquals("[1, 3, 40]", Arrays.toString(packed(dots)), "its handle followed it down");
         second.setChanged();
         assertEquals("[1, 3, 40]", Arrays.toString(packed(dots)), "a deleted instance changes nothing");
+    }
+
+    @Test
+    void theDrawnCountFollowsRemovalsThatRepackNothing() {
+        dot(dots, 1);
+        Dot last = dot(dots, 2);
+        packed(dots);
+        assertEquals(2, dots.packedCount());
+        last.delete();
+        assertEquals(2, dots.packedCount(), "until the next frame packs");
+        long before = dots.packedAt();
+        packed(dots);
+        assertEquals(1, dots.packedCount());
+        assertEquals(before, dots.packedAt(), "the survivor's data did not change");
     }
 
     @Test

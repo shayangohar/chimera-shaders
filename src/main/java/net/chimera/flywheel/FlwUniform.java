@@ -131,11 +131,11 @@ enum FlwUniform {
     }
 
     private final String declaration;
-    private final Type type;
+    final Type type;
     private int offset;
 
     /** std140 sizes and alignments of the types the block uses. */
-    private enum Type {
+    enum Type {
         MAT4(64, 16), VEC4(16, 16), IVEC4(16, 16), VEC2(8, 8), FLOAT(4, 4), INT(4, 4), UINT(4, 4);
 
         final int bytes;

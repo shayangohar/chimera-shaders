@@ -23,6 +23,8 @@ final class Embeddings {
     private final Matrix3f normal = new Matrix3f();
     // slot 0 is never handed out
     private int slots = 1;
+    /** The slots the block held at the last flush; an embedding made since has no matrix yet. */
+    private int flushed;
     private long matrices;
     private int capacity;
 
@@ -45,6 +47,7 @@ final class Embeddings {
             return embedding.deleted();
         });
         if (slots > capacity) grow();
+        flushed = slots;
         for (Embedding embedding : live) {
             embedding.compose(pose, normal);
             long at = matrices + (long) embedding.matrixIndex * MATRIX_BYTES;
@@ -77,9 +80,9 @@ final class Embeddings {
         return matrices;
     }
 
-    /** How many bytes of the block hold slots that were ever handed out. */
+    /** How many bytes of the block held slots that had been handed out by the last flush. */
     long matrixBytes() {
-        return matrices == 0 ? 0 : (long) slots * MATRIX_BYTES;
+        return (long) flushed * MATRIX_BYTES;
     }
 
     /** Whether any embedding is alive, so the block changes this frame. */
@@ -91,6 +94,7 @@ final class Embeddings {
         MemoryUtil.nmemFree(matrices);
         matrices = 0;
         capacity = 0;
+        flushed = 0;
         live.clear();
     }
 }

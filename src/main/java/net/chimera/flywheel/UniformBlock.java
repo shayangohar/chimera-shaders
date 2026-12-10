@@ -10,33 +10,45 @@ final class UniformBlock {
     private long address = MemoryUtil.nmemCallocChecked(1, FlwUniform.BYTES);
 
     void set(FlwUniform uniform, Matrix4fc matrix) {
-        matrix.getToAddress(address + uniform.offset());
+        matrix.getToAddress(at(uniform, FlwUniform.Type.MAT4));
     }
 
     void set(FlwUniform uniform, float value) {
-        MemoryUtil.memPutFloat(address + uniform.offset(), value);
+        MemoryUtil.memPutFloat(at(uniform, FlwUniform.Type.FLOAT), value);
     }
 
     void set(FlwUniform uniform, float x, float y) {
-        set(uniform, x);
-        MemoryUtil.memPutFloat(address + uniform.offset() + 4, y);
+        long at = at(uniform, FlwUniform.Type.VEC2);
+        MemoryUtil.memPutFloat(at, x);
+        MemoryUtil.memPutFloat(at + 4, y);
     }
 
     void set(FlwUniform uniform, float x, float y, float z, float w) {
-        set(uniform, x, y);
-        MemoryUtil.memPutFloat(address + uniform.offset() + 8, z);
-        MemoryUtil.memPutFloat(address + uniform.offset() + 12, w);
+        long at = at(uniform, FlwUniform.Type.VEC4);
+        MemoryUtil.memPutFloat(at, x);
+        MemoryUtil.memPutFloat(at + 4, y);
+        MemoryUtil.memPutFloat(at + 8, z);
+        MemoryUtil.memPutFloat(at + 12, w);
     }
 
+    /** For an int or a uint. */
     void setInt(FlwUniform uniform, int value) {
-        MemoryUtil.memPutInt(address + uniform.offset(), value);
+        MemoryUtil.memPutInt(at(uniform, uniform.type == FlwUniform.Type.UINT ? FlwUniform.Type.UINT
+                : FlwUniform.Type.INT), value);
     }
 
     void setInts(FlwUniform uniform, int x, int y, int z, int w) {
-        setInt(uniform, x);
-        MemoryUtil.memPutInt(address + uniform.offset() + 4, y);
-        MemoryUtil.memPutInt(address + uniform.offset() + 8, z);
-        MemoryUtil.memPutInt(address + uniform.offset() + 12, w);
+        long at = at(uniform, FlwUniform.Type.IVEC4);
+        MemoryUtil.memPutInt(at, x);
+        MemoryUtil.memPutInt(at + 4, y);
+        MemoryUtil.memPutInt(at + 8, z);
+        MemoryUtil.memPutInt(at + 12, w);
+    }
+
+    /** A value of another type would overwrite the uniforms beside this one. */
+    private long at(FlwUniform uniform, FlwUniform.Type type) {
+        if (uniform.type != type) throw new IllegalArgumentException(uniform + " is a " + uniform.type);
+        return address + uniform.offset();
     }
 
     /** {@link FlwUniform#BYTES} of block. */

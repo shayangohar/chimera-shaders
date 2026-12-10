@@ -30,6 +30,7 @@ final class PackedInstancer<I extends Instance> implements Instancer<I>, Handle.
     int base = -1;
     private long data;
     private int capacity;
+    private int packedCount;
     private long packedAt;
 
     PackedInstancer(InstancerKey<I> key, Instancers owner) {
@@ -136,8 +137,9 @@ final class PackedInstancer<I extends Instance> implements Instancer<I>, Handle.
     /** Packs the instances that changed since the last call, in frame {@code frame}. */
     void pack(long frame) {
         synchronized (lock) {
-            if (changed.isEmpty()) return;
             int count = instances.size();
+            packedCount = count;
+            if (changed.isEmpty()) return;
             if (count > capacity) grow(count);
             for (int at = changed.nextSetBit(0); at >= 0 && at < count; at = changed.nextSetBit(at + 1)) {
                 writer.write(data + (long) at * stride, instances.get(at));
@@ -150,6 +152,11 @@ final class PackedInstancer<I extends Instance> implements Instancer<I>, Handle.
     /** The packed instances, {@link #stride} apart; moves when the instancer grows. */
     long data() {
         return data;
+    }
+
+    /** How many instances the packed data held when it was last brought up to date; what a frame draws. */
+    int packedCount() {
+        return packedCount;
     }
 
     /** The frame that last changed the packed data. */

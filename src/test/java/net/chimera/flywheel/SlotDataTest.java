@@ -3,6 +3,8 @@
 package net.chimera.flywheel;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -25,13 +27,14 @@ final class SlotDataTest {
     private final List<Memory> memories = new ArrayList<>();
     private final DotType type = new DotType(4);
 
-    /** Mapped memory that starts with no room at all. */
+    /** Mapped memory with some room to start with, replaced by just enough when that runs out. */
     private final class Memory implements SlotData.Buffer {
         private long address;
         private long bytes;
 
-        Memory() {
+        Memory(long room) {
             memories.add(this);
+            ensure(room);
         }
 
         @Override
@@ -57,8 +60,14 @@ final class SlotDataTest {
         }
     }
 
+    /** A slot whose buffers never need replacing in these tests. */
     private SlotData slot() {
-        return new SlotData(new Memory(), new Memory(), new Memory(), new Memory(), new Memory());
+        return slot(1 << 16);
+    }
+
+    private SlotData slot(long room) {
+        return new SlotData(new Memory(room), new Memory(room), new Memory(room), new Memory(room),
+                new Memory(room));
     }
 
     private Dot dot(PackedInstancer<Dot> instancer, int value) {
@@ -120,6 +129,11 @@ final class SlotDataTest {
         frame(odd);
         frame(even);
         assertEquals(10, evens.word(0));
+
+        SlotData late = slot();
+        frame(late);
+        assertEquals(10, ((Memory) late.instances).word(0), "a slot first used now has all of it");
+        assertEquals(30, ((Memory) late.instances).word(second.base));
     }
 
     @Test
@@ -135,9 +149,47 @@ final class SlotDataTest {
         for (int i = 0; i < 40; i++) dot(first, 100 + i);
         frame(slot);
         assertEquals(first.capacityWords(), second.base);
-        assertEquals(true, second.base > before, "the first instancer grew past its span");
+        assertTrue(second.base > before, "the first instancer grew past its span");
         assertEquals(3, ((Memory) slot.instances).word(second.base), "unchanged, but it moved");
         assertEquals(139, ((Memory) slot.instances).word(40));
+    }
+
+    @Test
+    void anInstanceMadeAfterTheFrameWasPreparedWaitsForTheNext() {
+        PackedInstancer<Dot> dots = instancer(0);
+        dot(dots, 1);
+        SlotData slot = slot();
+        Memory copied = (Memory) slot.instances;
+        embeddings.flush();
+        instancers.prepare();
+        dot(dots, 2);
+        copied.spoil(1);
+        slot.sync(block, instancers, embeddings);
+        assertEquals(1, dots.packedCount());
+        assertEquals(STALE, copied.word(1), "not packed yet, so not copied and not drawn");
+        frame(slot);
+        assertEquals(2, copied.word(1));
+    }
+
+    @Test
+    void aReplacedBufferIsFilledAgain() {
+        PackedInstancer<Dot> first = instancer(0);
+        PackedInstancer<Dot> second = instancer(1);
+        dot(first, 1);
+        dot(second, 3);
+        SlotData roomy = slot();
+        SlotData tight = slot(0);
+        frame(roomy);
+        frame(tight);
+
+        // the last instancer grows in place: no span moves, but the tight slot's buffer is outgrown
+        for (int i = 0; i < 40; i++) dot(second, 100 + i);
+        ((Memory) roomy.instances).spoil(0);
+        frame(roomy);
+        frame(tight);
+        assertEquals(STALE, ((Memory) roomy.instances).word(0), "room to spare, so the first is left alone");
+        assertEquals(1, ((Memory) tight.instances).word(0), "a new buffer holds nothing until it is filled");
+        assertEquals(139, ((Memory) tight.instances).word(second.base + 40));
     }
 
     @Test
@@ -178,6 +230,16 @@ final class SlotDataTest {
     }
 
     @Test
+    void aUniformTakesOnlyItsOwnType() {
+        block.setInt(FlwUniform.TICKS, 7);
+        block.setInt(FlwUniform.FOG_SHAPE, 1);
+        assertThrows(IllegalArgumentException.class, () -> block.set(FlwUniform.TICKS, 7F));
+        assertThrows(IllegalArgumentException.class, () -> block.set(FlwUniform.FOG_RANGE, 1, 2, 3, 4));
+        assertThrows(IllegalArgumentException.class, () -> block.set(FlwUniform.DIMENSION, new Matrix4f()));
+        assertThrows(IllegalArgumentException.class, () -> block.setInts(FlwUniform.CAMERA_POS, 1, 2, 3, 4));
+    }
+
+    @Test
     void uniformsAndEmbeddingsAreCopiedEveryFrame() {
         SlotData slot = slot();
         Embedding ship = embeddings.create(Vec3i.ZERO, null);
@@ -197,8 +259,8 @@ final class SlotDataTest {
 
     @Test
     void anEmptyEngineStillFillsEveryBuffer() {
-        SlotData slot = slot();
+        SlotData slot = slot(0);
         frame(slot);
-        for (Memory memory : memories) assertEquals(true, memory.bytes > 0, "a descriptor needs a range");
+        for (Memory memory : memories) assertTrue(memory.bytes > 0, "a descriptor needs a range");
     }
 }

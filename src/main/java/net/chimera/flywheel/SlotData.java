@@ -51,7 +51,7 @@ final class SlotData {
         for (PackedInstancer<?> instancer : instancers.drawn()) {
             if (!all && instancer.packedAt() <= syncedAt) continue;
             MemoryUtil.memCopy(instancer.data(), instances.address() + (long) instancer.base * Integer.BYTES,
-                    (long) instancer.instanceCount() * instancer.stride);
+                    (long) instancer.packedCount() * instancer.stride);
         }
         syncedAt = instancers.frame();
     }

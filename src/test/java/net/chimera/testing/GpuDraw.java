@@ -24,6 +24,7 @@ import org.lwjgl.vulkan.VkRect2D;
 import org.lwjgl.vulkan.VkRenderPassBeginInfo;
 import org.lwjgl.vulkan.VkRenderPassCreateInfo;
 import org.lwjgl.vulkan.VkShaderModuleCreateInfo;
+import org.lwjgl.vulkan.VkSubpassDependency;
 import org.lwjgl.vulkan.VkSubpassDescription;
 import org.lwjgl.vulkan.VkVertexInputAttributeDescription;
 import org.lwjgl.vulkan.VkVertexInputBindingDescription;
@@ -79,9 +80,14 @@ public final class GpuDraw implements AutoCloseable {
                             .layout(VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL))
                     .pDepthStencilAttachment(VkAttachmentReference.calloc(stack).attachment(1)
                             .layout(VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL));
+            // what follows the pass, a copy out of the colour image, waits for its colour writes
+            VkSubpassDependency.Buffer after = VkSubpassDependency.calloc(1, stack).srcSubpass(0)
+                    .dstSubpass(VK_SUBPASS_EXTERNAL).srcStageMask(VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT)
+                    .srcAccessMask(VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT)
+                    .dstStageMask(VK_PIPELINE_STAGE_TRANSFER_BIT).dstAccessMask(VK_ACCESS_TRANSFER_READ_BIT);
             LongBuffer handle = stack.mallocLong(1);
             ok(vkCreateRenderPass(device, VkRenderPassCreateInfo.calloc(stack).sType$Default()
-                    .pAttachments(attachments).pSubpasses(subpass), null, handle));
+                    .pAttachments(attachments).pSubpasses(subpass).pDependencies(after), null, handle));
             renderPass = handle.get(0);
             ok(vkCreateFramebuffer(device, VkFramebufferCreateInfo.calloc(stack).sType$Default()
                     .renderPass(renderPass).pAttachments(stack.longs(colour.view, depth.view)).width(width)
@@ -207,10 +213,10 @@ public final class GpuDraw implements AutoCloseable {
         }
 
         private void close() {
-            if (pipeline != 0) vkDestroyPipeline(device, pipeline, null);
-            if (layout != 0) vkDestroyPipelineLayout(device, layout, null);
-            if (fragmentShader != 0) vkDestroyShaderModule(device, fragmentShader, null);
-            if (vertexShader != 0) vkDestroyShaderModule(device, vertexShader, null);
+            vkDestroyPipeline(device, pipeline, null);
+            vkDestroyPipelineLayout(device, layout, null);
+            vkDestroyShaderModule(device, fragmentShader, null);
+            vkDestroyShaderModule(device, vertexShader, null);
             descriptors.close();
         }
     }
@@ -218,8 +224,8 @@ public final class GpuDraw implements AutoCloseable {
     @Override
     public void close() {
         pipelines.forEach(Pipeline::close);
-        if (framebuffer != 0) vkDestroyFramebuffer(device, framebuffer, null);
-        if (renderPass != 0) vkDestroyRenderPass(device, renderPass, null);
+        vkDestroyFramebuffer(device, framebuffer, null);
+        vkDestroyRenderPass(device, renderPass, null);
         depth.close();
         colour.close();
     }

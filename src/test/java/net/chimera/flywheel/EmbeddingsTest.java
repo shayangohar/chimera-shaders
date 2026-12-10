@@ -60,11 +60,14 @@ final class EmbeddingsTest {
         assertEquals(2, second.matrixIndex);
         embeddings.flush();
         assertEquals(3L * Embeddings.MATRIX_BYTES, embeddings.matrixBytes());
+        embeddings.create(Vec3i.ZERO, null).delete();
+        assertEquals(3L * Embeddings.MATRIX_BYTES, embeddings.matrixBytes(), "no matrix until the next flush");
 
         first.delete();
         embeddings.flush();
+        assertEquals(3, embeddings.create(Vec3i.ZERO, null).matrixIndex, "the one deleted before it had a matrix");
         assertEquals(1, embeddings.create(Vec3i.ZERO, null).matrixIndex);
-        assertEquals(3, embeddings.create(Vec3i.ZERO, null).matrixIndex);
+        assertEquals(4, embeddings.create(Vec3i.ZERO, null).matrixIndex);
     }
 
     @Test

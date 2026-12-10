@@ -59,7 +59,7 @@ final class FlywheelDrawTest {
     private static final int BLUE = 0x0000FF;
     private static final int YELLOW = 0xFFFF00;
     private static final int WHITE = 0xFFFFFF;
-    /** The colour of every lightmap texel, and the one overlay texel that replaces what is under it. */
+    /** The lightmap texel for block light 8 and sky light 4, and the overlay texel that replaces what is under it. */
     private static final int LIT = 0x8040FF;
     private static final int OVERLAID = 0x2060A0;
     private static final ResourceLocation WHITE_TEXTURE = ResourceLocation.parse("test:white");
@@ -81,7 +81,8 @@ final class FlywheelDrawTest {
         final Matrix4f pose = new Matrix4f();
         int colour = WHITE;
         int alpha = 255;
-        int light;
+        int blockLight;
+        int skyLight;
         int overlayU;
         int overlayV;
 
@@ -126,8 +127,8 @@ final class FlywheelDrawTest {
                 MemoryUtil.memPutByte(address + 65, (byte) (placed.colour >> 8));
                 MemoryUtil.memPutByte(address + 66, (byte) placed.colour);
                 MemoryUtil.memPutByte(address + 67, (byte) placed.alpha);
-                MemoryUtil.memPutShort(address + 68, (short) placed.light);
-                MemoryUtil.memPutShort(address + 70, (short) placed.light);
+                MemoryUtil.memPutShort(address + 68, (short) placed.blockLight);
+                MemoryUtil.memPutShort(address + 70, (short) placed.skyLight);
                 MemoryUtil.memPutShort(address + 72, (short) placed.overlayU);
                 MemoryUtil.memPutShort(address + 74, (short) placed.overlayV);
             };
@@ -209,7 +210,7 @@ final class FlywheelDrawTest {
         private final GpuDraw target = new GpuDraw(gpu, SIZE, SIZE);
         private final List<Runnable> closers = new ArrayList<>();
         private final Map<ResourceLocation, GpuImage> textures = new HashMap<>();
-        private final GpuImage lightmap = texture(16, 16, texels(256, LIT, 255));
+        private final GpuImage lightmap = texture(16, 16, lightmap());
         private final GpuImage overlay;
         private final HostBuffer noLight = host(16, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
         private final HostBuffer drawUniforms = host(64 * 256, VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT);
@@ -224,6 +225,8 @@ final class FlywheelDrawTest {
                             flw_vertexColor *= i.color;
                             flw_vertexOverlay = i.overlay;
                             flw_vertexLight = max(vec2(i.light) / 256.0, flw_vertexLight);
+                            // every mesh here is one quad; a wrong base vertex shows as magenta
+                            if (flw_vertexId > 3u) flw_vertexColor = vec4(1.0, 0.0, 1.0, 1.0);
                         }
                         """)
                 .put("test:material/plain.vert", "void flw_materialVertex() {}\n")
@@ -291,6 +294,13 @@ final class FlywheelDrawTest {
             MemoryUtil.memSet(buffer.mapped, 0);
             closers.add(buffer::close);
             return buffer;
+        }
+
+        /** Red rises with block light and green with sky light, 16 a level. */
+        private static ByteBuffer lightmap() {
+            ByteBuffer texels = ByteBuffer.allocate(256 * 4);
+            for (int i = 0; i < 256; i++) texels.putInt(i * 4, (i % 16 * 16) << 24 | (i / 16 * 16) << 16 | 0xFFFF);
+            return texels;
         }
 
         /** {@code count} RGBA texels of one colour. */
@@ -380,7 +390,7 @@ final class FlywheelDrawTest {
                     InstancedDraw draw = draws.get(i);
                     draw.writeUniform(MemoryUtil.memAddress(drawUniforms.mapped) + i * 256L);
                     used.get(i).draw(stack, command, ((Grown) slot.vertices).buffer, ((Grown) slot.indices).buffer,
-                            draw.mesh.mesh.indexCount(), draw.instancer.instanceCount(), draw.mesh.firstIndex(),
+                            draw.mesh.mesh.indexCount(), draw.instancer.packedCount(), draw.mesh.firstIndex(),
                             draw.mesh.baseVertex(), i * 256);
                 }
                 target.end(command);
@@ -417,35 +427,20 @@ final class FlywheelDrawTest {
     }
 
     @Test
-    void instancesLandWhereTheirPosesPutThem() {
-        HeadlessVulkan.assumeEnabled();
-        try (Scene scene = new Scene()) {
-            Mesh unit = quad(1);
-            Material material = plain().build();
-            scene.place(unit, material, null).at(-6, 2, 0, RED);
-            scene.place(unit, material, null).at(3, -5, 0, GREEN);
-            scene.render();
-            assertColour(RED, scene.colourAt(-5.5F, 2.5F), "the first instance");
-            assertColour(GREEN, scene.colourAt(3.5F, -4.5F), "the second instance");
-            assertColour(CLEAR, scene.colourAt(0.5F, 0.5F), "nothing at the mesh's own place");
-            assertColour(CLEAR, scene.colourAt(-4.5F, 2.5F), "the quad is one block wide");
-        }
-    }
-
-    @Test
-    void instancersAndMeshesShareTheirBuffers() {
+    void instancesLandWhereTheirPosesPutThemFromSharedBuffers() {
         HeadlessVulkan.assumeEnabled();
         try (Scene scene = new Scene()) {
             Material material = plain().build();
             Mesh unit = quad(1);
             Mesh wide = quad(3);
             scene.place(unit, material, null).at(-6, 2, 0, RED);
-            scene.place(wide, material, null).at(0, 0, 0, BLUE);
+            scene.place(wide, material, null).at(0, -3, 0, BLUE);
             scene.place(wide, material, null).at(0, 3, 0, YELLOW);
             scene.render();
             assertColour(RED, scene.colourAt(-5.5F, 2.5F), "the first instancer");
             assertColour(CLEAR, scene.colourAt(-3.5F, 2.5F), "its mesh is the narrow one");
-            assertColour(BLUE, scene.colourAt(2.5F, 0.5F), "the second instancer draws the wide mesh");
+            assertColour(CLEAR, scene.colourAt(0.5F, 0.5F), "nothing at the meshes' own place");
+            assertColour(BLUE, scene.colourAt(2.5F, -2.5F), "the second instancer draws the wide mesh");
             assertColour(YELLOW, scene.colourAt(2.5F, 3.5F), "and reads its own instances");
         }
     }
@@ -498,7 +493,8 @@ final class FlywheelDrawTest {
         try (Scene scene = new Scene()) {
             Mesh unit = quad(1);
             Placed lit = scene.place(unit, plain().useLight(true).build(), null).at(-6, 2, 0, WHITE);
-            lit.light = 8 * 16 + 8;
+            lit.blockLight = 8 * 16 + 8;
+            lit.skyLight = 4 * 16 + 8;
             Placed overlaid = scene.place(unit, plain().useOverlay(true).build(), null).at(0, 2, 0, WHITE);
             overlaid.overlayU = 3;
             overlaid.overlayV = 5;
@@ -506,7 +502,7 @@ final class FlywheelDrawTest {
                     .at(4, 2, 0, WHITE);
             scene.place(unit, plain().build(), null).at(-6, -2, 0, WHITE);
             scene.render();
-            assertColour(LIT, scene.colourAt(-5.5F, 2.5F), "multiplied by the lightmap");
+            assertColour(LIT, scene.colourAt(-5.5F, 2.5F), "multiplied by the lightmap texel for its light");
             assertColour(OVERLAID, scene.colourAt(0.5F, 2.5F), "replaced by the overlay texel");
             assertColour(0xCCCCCC, scene.colourAt(4.5F, 2.5F), "a face towards +z in chunk shading is 0.8 bright");
             assertColour(WHITE, scene.colourAt(-5.5F, -1.5F), "a material that asks for none of it");

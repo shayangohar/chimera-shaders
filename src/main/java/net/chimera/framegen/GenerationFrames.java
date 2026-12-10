@@ -122,16 +122,15 @@ final class GenerationFrames {
         return state.status();
     }
 
-    /** The plugin was loaded or unloaded: it starts with generation off, and without it nothing generates. */
-    void pluginChanged() {
-        generating = 0;
-        shown = 1;
-    }
-
-    /** Switches generation off ahead of the plugin's unloading; options reach only a loaded plugin. */
+    /**
+     * Switches generation off, where it is on, ahead of a swapchain's end or the plugin's unloading; the next
+     * frame with inputs switches it on again. Options reach only a loaded plugin, and only while frames generate
+     * is one loaded.
+     */
     void stop() {
         if (generating > 0) calls.generation(Streamline.GENERATION_OFF, 1);
-        pluginChanged();
+        generating = 0;
+        shown = 1;
     }
 
     /** The frames generated for each drawn one now; none while off. */

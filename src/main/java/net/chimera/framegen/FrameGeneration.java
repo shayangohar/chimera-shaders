@@ -231,8 +231,12 @@ public final class FrameGeneration {
             }
 
             @Override
-            public int setLoaded(boolean loaded) {
+            public void stop() {
                 game.stop();
+            }
+
+            @Override
+            public int setLoaded(boolean loaded) {
                 return active.setLoaded(Streamline.FRAME_GENERATION, loaded);
             }
         };

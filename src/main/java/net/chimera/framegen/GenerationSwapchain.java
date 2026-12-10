@@ -7,9 +7,10 @@ import org.lwjgl.vulkan.VkSwapchainCreateInfoKHR;
 import static org.lwjgl.system.MemoryUtil.NULL;
 
 /**
- * Loads and unloads Streamline's Frame Generation plugin as each new swapchain should have it. The plugin's
- * swapchain is its own object, which crashes the driver once the plugin is gone, so the plugin changes only
- * between a swapchain's end and the next one's making.
+ * Makes and destroys VulkanMod's swapchains through Streamline, with Frame Generation's plugin loaded or not as
+ * each new one should have it. Generation stops ahead of every change, as NVIDIA asks before a resize. The
+ * plugin's swapchain is its own object, which crashes the driver once the plugin is gone, so the plugin changes
+ * only between a swapchain's end and the next one's making.
  */
 final class GenerationSwapchain {
     /** Streamline's swapchain calls on one device. */
@@ -18,6 +19,9 @@ final class GenerationSwapchain {
         int create(long createInfo, long swapchainOut);
 
         void destroy(long swapchain);
+
+        /** Switches generation off, where it is on. */
+        void stop();
 
         /** Loads or unloads the plugin; the sl::Result. */
         int setLoaded(boolean loaded);
@@ -33,6 +37,7 @@ final class GenerationSwapchain {
      * first and the new one is made from none. A plugin that won't change stays as it is.
      */
     int create(Calls calls, VkSwapchainCreateInfoKHR createInfo, long swapchainOut, boolean wantLoaded) {
+        calls.stop();
         if (wantLoaded != loaded) {
             long old = createInfo.oldSwapchain();
             if (old != NULL) {
@@ -51,6 +56,7 @@ final class GenerationSwapchain {
             destroyedEarly = NULL;
             return;
         }
+        calls.stop();
         calls.destroy(swapchain);
     }
 

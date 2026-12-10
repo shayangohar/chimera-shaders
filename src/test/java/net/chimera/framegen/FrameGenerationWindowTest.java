@@ -131,7 +131,7 @@ class FrameGenerationWindowTest {
 
         Run(StreamlineWindow window) {
             this.window = window;
-            this.frames = new GenerationFrames(window.streamline);
+            this.frames = window.frames;
         }
 
         /** Runs {@code count} frames with Frame Generation on, and checks most came with {@code generated} more. */
@@ -142,8 +142,6 @@ class FrameGenerationWindowTest {
                 status = frame(scene, frame == 0, generated);
                 if (frames.shown() == generated + 1) full++;
             }
-            // as the game does ahead of a new swapchain
-            frames.stop();
             // Frame Generation runs only in the focused window, which a person at the desk can take away
             assumeTrue(focused, "the test window lost the focus");
             System.out.println("Frame Generation: " + full + " of " + count + " frames came with " + generated
@@ -154,7 +152,6 @@ class FrameGenerationWindowTest {
 
         /** Runs {@code count} frames with the plugin unloaded: Streamline still takes every call, and presents. */
         void presentsPlainly(Scene scene, int count) throws InterruptedException {
-            frames.pluginChanged();
             for (int frame = 0; frame < count; frame++) frame(scene, true, 0);
         }
 

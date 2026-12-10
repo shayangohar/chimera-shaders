@@ -214,7 +214,7 @@ class GenerationFramesTest {
     }
 
     @Test
-    void generationStopsAheadOfThePluginsUnloading() {
+    void generationStopsAndComesBackWithTheNextWorldFrame() {
         Recorded streamline = new Recorded();
         GenerationFrames frames = new GenerationFrames(streamline);
         worldFrame(frames, 1);
@@ -224,5 +224,7 @@ class GenerationFramesTest {
         frames.stop();
         assertEquals(List.of(), streamline.calls, "nothing to stop");
         assertEquals(0, frames.generating());
+        worldFrame(frames, 1);
+        assertTrue(streamline.calls.contains("on 1"), "a resize's stop lasts only until the world draws again");
     }
 }

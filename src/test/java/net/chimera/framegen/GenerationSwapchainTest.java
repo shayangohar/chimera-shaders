@@ -38,6 +38,11 @@ class GenerationSwapchainTest {
         }
 
         @Override
+        public void stop() {
+            calls.add("stop");
+        }
+
+        @Override
         public int setLoaded(boolean loaded) {
             calls.add(loaded ? "load" : "unload");
             return loadResult;
@@ -52,7 +57,8 @@ class GenerationSwapchainTest {
             swapchain.create(streamline, VkSwapchainCreateInfoKHR.calloc(stack).oldSwapchain(OLD), 0, true);
             swapchain.destroy(streamline, OLD);
         }
-        assertEquals(List.of("create", "destroy 1000"), streamline.calls);
+        assertEquals(List.of("stop", "create", "stop", "destroy 1000"), streamline.calls,
+                "generation stops ahead of the resize");
         assertEquals(OLD, streamline.createdFrom, "the new swapchain is made from the old");
     }
 
@@ -67,7 +73,7 @@ class GenerationSwapchainTest {
             // VulkanMod destroys the old swapchain after making the new one
             swapchain.destroy(streamline, OLD);
         }
-        assertEquals(List.of("destroy 1000", "unload", "create"), streamline.calls);
+        assertEquals(List.of("stop", "destroy 1000", "unload", "create"), streamline.calls);
         assertEquals(0, streamline.createdFrom, "a destroyed swapchain can't seed the new one");
         assertFalse(swapchain.loaded());
     }
@@ -82,7 +88,7 @@ class GenerationSwapchainTest {
             swapchain.create(streamline, VkSwapchainCreateInfoKHR.calloc(stack).oldSwapchain(OLD), 0, true);
             swapchain.destroy(streamline, OLD);
         }
-        assertEquals(List.of("destroy 1000", "load", "create"), streamline.calls);
+        assertEquals(List.of("stop", "destroy 1000", "load", "create"), streamline.calls);
         assertTrue(swapchain.loaded());
     }
 
@@ -98,7 +104,7 @@ class GenerationSwapchainTest {
             swapchain.destroy(streamline, OLD);
             swapchain.destroy(streamline, NEW);
         }
-        assertEquals(List.of("destroy 1000", "destroy 2000"), streamline.calls);
+        assertEquals(List.of("stop", "destroy 1000", "stop", "destroy 2000"), streamline.calls);
     }
 
     @Test
@@ -110,7 +116,7 @@ class GenerationSwapchainTest {
             swapchain.create(streamline, VkSwapchainCreateInfoKHR.calloc(stack), 0, false);
         }
         assertTrue(swapchain.loaded(), "still loaded, so its swapchain still ends through it");
-        assertEquals(List.of("unload", "create"), streamline.calls);
+        assertEquals(List.of("stop", "unload", "create"), streamline.calls);
     }
 
     @Test
@@ -122,6 +128,6 @@ class GenerationSwapchainTest {
             // nothing was destroyed early, so a null handle isn't one to skip
             swapchain.destroy(streamline, 0);
         }
-        assertEquals(List.of("unload", "create", "destroy 0"), streamline.calls);
+        assertEquals(List.of("stop", "unload", "create", "stop", "destroy 0"), streamline.calls);
     }
 }

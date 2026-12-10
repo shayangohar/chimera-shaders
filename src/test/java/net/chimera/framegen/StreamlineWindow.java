@@ -93,6 +93,8 @@ final class StreamlineWindow implements AutoCloseable {
     private final long rendered;
     private long swapchain;
     private final GenerationSwapchain plugin = new GenerationSwapchain();
+    /** The game's frames through this window, by the class that runs them in the game. */
+    final GenerationFrames frames;
     final List<Long> images = new ArrayList<>();
     int format;
     int width;
@@ -114,6 +116,7 @@ final class StreamlineWindow implements AutoCloseable {
         assumeTrue(!folder.isEmpty(), "runs with -Pchimera.streamline.dir=<folder of Streamline's libraries>");
         assumeTrue(!"1".equals(System.getenv("ENABLE_VULKAN_RENDERDOC_CAPTURE")), "RenderDoc's layer is on");
         streamline = Streamline.load(Path.of(folder));
+        frames = new GenerationFrames(streamline);
         streamline.init("test", PROJECT_ID, true, logs);
         assertTrue(glfwInit(), "GLFW won't start");
         glfwWindowHint(GLFW_CLIENT_API, GLFW_NO_API);
@@ -198,6 +201,11 @@ final class StreamlineWindow implements AutoCloseable {
             @Override
             public void destroy(long old) {
                 streamline.destroySwapchain(device, old);
+            }
+
+            @Override
+            public void stop() {
+                frames.stop();
             }
 
             @Override
@@ -290,6 +298,7 @@ final class StreamlineWindow implements AutoCloseable {
     public void close() {
         long device = gpu.device().address();
         streamline.deviceWaitIdle(device);
+        frames.stop();
         if (swapchain != NULL) streamline.destroySwapchain(device, swapchain);
         vkDestroySemaphore(gpu.device(), acquired, null);
         vkDestroySemaphore(gpu.device(), rendered, null);

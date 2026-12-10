@@ -239,7 +239,8 @@ class FrameGenerationWindowTest {
     private static void assumeSupported(StreamlineWindow window) {
         Streamline streamline = window.streamline;
         assumeTrue(window.supported == Streamline.OK, "Frame Generation can't run here: "
-                + Streamline.result(window.supported) + ", " + streamline.requirements(Streamline.FRAME_GENERATION));
+                + Streamline.result(window.supported) + ", needing driver "
+                + streamline.driverRequired(Streamline.FRAME_GENERATION));
         assertEquals(Streamline.OK, streamline.reflexMode(Streamline.REFLEX_LOW_LATENCY), "Reflex options");
     }
 
@@ -472,8 +473,7 @@ class FrameGenerationWindowTest {
 
         private static Streamline.Tag tag(int buffer, GpuImage image, int usage) {
             return new Streamline.Tag(buffer, new Streamline.Image(image.image, image.view,
-                    VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, image.format, image.width, image.height, usage),
-                    image.width, image.height);
+                    VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, image.format, image.width, image.height, usage));
         }
 
         /** A still camera looking down -z, as the game hands it over: GL's projection with depth on 0 to 1. */
@@ -485,7 +485,7 @@ class FrameGenerationWindowTest {
             return new Streamline.Constants(projection.get(new float[16]),
                     new Matrix4f(projection).invert().get(new float[16]), identity, identity, 0, 0,
                     1.0F / colour.width, 1.0F / colour.height, new float[] {0, 64, 0}, new float[] {0, 1, 0},
-                    new float[] {1, 0, 0}, new float[] {0, 0, -1}, 0.05F, 1024.0F, fov, aspect, false, false, reset);
+                    new float[] {1, 0, 0}, new float[] {0, 0, -1}, 0.05F, 1024.0F, fov, aspect, reset);
         }
 
         @Override

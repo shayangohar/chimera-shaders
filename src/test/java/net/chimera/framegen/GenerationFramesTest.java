@@ -63,7 +63,7 @@ class GenerationFramesTest {
         @Override
         public Streamline.GenerationState generationState() {
             calls.add("state");
-            return new Streamline.GenerationState(status, 100, 2, most, 0);
+            return new Streamline.GenerationState(status, 2, most);
         }
 
         List<String> taken() {
@@ -120,7 +120,7 @@ class GenerationFramesTest {
     void aLateImageGoesOnlyWithAFramesInputs() {
         Recorded streamline = new Recorded();
         GenerationFrames frames = new GenerationFrames(streamline);
-        Streamline.Tag mask = new Streamline.Tag(Streamline.BUFFER_UI_ALPHA, null, 4, 4);
+        Streamline.Tag mask = new Streamline.Tag(Streamline.BUFFER_UI_ALPHA, null);
         frames.start();
         frames.renderStart();
         streamline.taken();

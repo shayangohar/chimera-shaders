@@ -37,8 +37,7 @@ final class FrameGenerationCamera {
                 new float[] {(float) camera.x(), (float) camera.y(), (float) camera.z()},
                 new float[] {up.x, up.y, up.z}, new float[] {right.x, right.y, right.z},
                 new float[] {forward.x, forward.y, forward.z}, near(viewToClip), far(viewToClip),
-                2.0F * (float) Math.atan(1.0 / viewToClip.m11()), viewToClip.m11() / viewToClip.m00(), false, false,
-                reset);
+                2.0F * (float) Math.atan(1.0 / viewToClip.m11()), viewToClip.m11() / viewToClip.m00(), reset);
     }
 
     /**

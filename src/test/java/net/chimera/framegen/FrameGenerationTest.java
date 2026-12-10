@@ -56,16 +56,15 @@ class FrameGenerationTest {
 
     @Test
     void streamlinesRefusalsReadAsWhatThePlayerCanDo() {
-        Streamline.Version none = new Streamline.Version(0, 0, 0);
-        Streamline.Requirements requirements = new Streamline.Requirements(0, none, none, none,
-                new Streamline.Version(572, 16, 0));
-        assertEquals("Needs NVIDIA driver 572.16 or newer.",
-                FrameGeneration.unsupportedReason(2, requirements));
+        Streamline.Version driver = new Streamline.Version(572, 16, 0);
+        assertEquals("Needs NVIDIA driver 572.16 or newer.", FrameGeneration.unsupportedReason(2, driver));
         assertEquals("Needs a newer NVIDIA driver.", FrameGeneration.unsupportedReason(2, null));
-        assertTrue(FrameGeneration.unsupportedReason(4, requirements).contains("GPU Scheduling"));
-        assertEquals(FrameGeneration.NEEDS_RTX_40, FrameGeneration.unsupportedReason(6, requirements));
-        assertEquals(FrameGeneration.NEEDS_RTX_40, FrameGeneration.unsupportedReason(7, requirements));
-        assertTrue(FrameGeneration.unsupportedReason(15, requirements).contains("eErrorNGXFailed"));
+        assertEquals("Needs a newer NVIDIA driver.",
+                FrameGeneration.unsupportedReason(2, new Streamline.Version(0, 0, 0)));
+        assertTrue(FrameGeneration.unsupportedReason(4, driver).contains("GPU Scheduling"));
+        assertEquals(FrameGeneration.NEEDS_RTX_40, FrameGeneration.unsupportedReason(6, driver));
+        assertEquals(FrameGeneration.NEEDS_RTX_40, FrameGeneration.unsupportedReason(7, driver));
+        assertTrue(FrameGeneration.unsupportedReason(15, driver).contains("eErrorNGXFailed"));
     }
 
     @Test
@@ -139,7 +138,7 @@ class FrameGenerationTest {
     void theLayoutFileNamesEveryStructChimeraFills() {
         assertEquals(144, SlLayout.struct("Preferences").size());
         assertEquals(5, SlLayout.struct("DLSSGOptions").version());
-        assertEquals(32, SlLayout.offset("ViewportHandle.value"));
+        assertEquals(447, SlLayout.offset("Constants.reset"));
         assertEquals(0x2000e0010fedcL, SlLayout.sdkVersion());
     }
 }

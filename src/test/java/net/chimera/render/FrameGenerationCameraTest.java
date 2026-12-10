@@ -9,7 +9,6 @@ import org.joml.Vector4f;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class FrameGenerationCameraTest {
@@ -73,7 +72,6 @@ class FrameGenerationCameraTest {
         assertEquals(ASPECT, constants.aspect(), 1e-5F);
         assertEquals(0.05F, constants.near(), 1e-6F, "the planes that drew the depth");
         assertEquals(256.0F, constants.far(), 0.5F, "as near as floats hold it beside so close a near plane");
-        assertFalse(constants.depthInverted());
     }
 
     @Test
@@ -106,6 +104,5 @@ class FrameGenerationCameraTest {
         assertEquals(0.375F, constants.jitterY(), "GL's rows run the other way");
         assertEquals(1.0F / 640, constants.motionScaleX());
         assertEquals(1.0F / 360, constants.motionScaleY());
-        assertFalse(constants.motionJittered());
     }
 }

@@ -25,7 +25,6 @@ import static org.lwjgl.system.MemoryUtil.memFree;
 import static org.lwjgl.system.MemoryUtil.memGetAddress;
 import static org.lwjgl.system.MemoryUtil.memGetByte;
 import static org.lwjgl.system.MemoryUtil.memGetInt;
-import static org.lwjgl.system.MemoryUtil.memGetLong;
 import static org.lwjgl.system.MemoryUtil.memPutAddress;
 import static org.lwjgl.system.MemoryUtil.memPutByte;
 import static org.lwjgl.system.MemoryUtil.memPutFloat;
@@ -50,9 +49,6 @@ public final class Streamline implements AutoCloseable, GenerationFrames.Calls {
     public static final int FRAME_GENERATION = 1000;
     /** sl::Result::eOk. */
     public static final int OK = 0;
-    /** sl::FeatureRequirementFlags. */
-    public static final int REQUIRES_VSYNC_OFF = 1 << 3;
-    public static final int REQUIRES_HARDWARE_SCHEDULING = 1 << 4;
     /** sl::BufferType. */
     public static final int BUFFER_DEPTH = 0;
     public static final int BUFFER_MOTION_VECTORS = 1;
@@ -135,15 +131,11 @@ public final class Streamline implements AutoCloseable, GenerationFrames.Calls {
         }
     }
 
-    /** What a feature needs of this machine, beside what Streamline found here. */
-    public record Requirements(int flags, Version osDetected, Version osRequired, Version driverDetected,
-            Version driverRequired) {}
-
     /** A Vulkan image Streamline reads, in {@code layout} when it does. */
     public record Image(long image, long view, int layout, int format, int width, int height, int usage) {}
 
-    /** {@code image} as one of a frame's inputs, of which Streamline reads the top left width x height. */
-    public record Tag(int buffer, Image image, int width, int height) {}
+    /** {@code image}, whole, as one of a frame's inputs. */
+    public record Tag(int buffer, Image image) {}
 
     /**
      * sl::Constants for one frame. Matrices are row-major, sixteen floats, and carry no jitter; the motion scale
@@ -152,11 +144,10 @@ public final class Streamline implements AutoCloseable, GenerationFrames.Calls {
     public record Constants(float[] viewToClip, float[] clipToView, float[] clipToPreviousClip,
             float[] previousClipToClip, float jitterX, float jitterY, float motionScaleX, float motionScaleY,
             float[] position, float[] up, float[] right, float[] forward, float near, float far, float fov,
-            float aspect, boolean depthInverted, boolean motionJittered, boolean reset) {}
+            float aspect, boolean reset) {}
 
     /** sl::DLSSGState: a zero status is fine. */
-    public record GenerationState(int status, int minSize, int framesPresented, int maxFramesToGenerate,
-            long memoryBytes) {}
+    public record GenerationState(int status, int framesPresented, int maxFramesToGenerate) {}
 
     public final Path folder;
     private final SharedLibrary library;
@@ -241,22 +232,16 @@ public final class Streamline implements AutoCloseable, GenerationFrames.Calls {
         }
     }
 
-    public Requirements requirements(int feature) {
+    /** The oldest NVIDIA driver that runs {@code feature}; all zero when Streamline names none. */
+    public Version driverRequired(int feature) {
         try (MemoryStack stack = MemoryStack.stackPush()) {
             long address = memAddress(stack.calloc(8, REQUIREMENTS.size()));
             REQUIREMENTS.init(address);
             check("slGetFeatureRequirements", NUMBER_POINTER.call(function("slGetFeatureRequirements"), feature,
                     address));
-            return new Requirements(memGetInt(address + SlLayout.offset("FeatureRequirements.flags")),
-                    version(address + SlLayout.offset("FeatureRequirements.osVersionDetected")),
-                    version(address + SlLayout.offset("FeatureRequirements.osVersionRequired")),
-                    version(address + SlLayout.offset("FeatureRequirements.driverVersionDetected")),
-                    version(address + SlLayout.offset("FeatureRequirements.driverVersionRequired")));
+            long driver = address + SlLayout.offset("FeatureRequirements.driverVersionRequired");
+            return new Version(memGetInt(driver), memGetInt(driver + 4), memGetInt(driver + 8));
         }
-    }
-
-    private static Version version(long address) {
-        return new Version(memGetInt(address), memGetInt(address + 4), memGetInt(address + 8));
     }
 
     /**
@@ -381,13 +366,13 @@ public final class Streamline implements AutoCloseable, GenerationFrames.Calls {
         floats("Constants.cameraAspectRatio", frame.aspect());
         // no value marks a pixel without motion
         floats("Constants.motionVectorsInvalidValue", Float.MAX_VALUE);
-        flag("Constants.depthInverted", frame.depthInverted());
+        flag("Constants.depthInverted", false);
         flag("Constants.cameraMotionIncluded", true);
         flag("Constants.motionVectors3D", false);
         flag("Constants.reset", frame.reset());
         flag("Constants.orthographicProjection", false);
         flag("Constants.motionVectorsDilated", false);
-        flag("Constants.motionVectorsJittered", frame.motionJittered());
+        flag("Constants.motionVectorsJittered", false);
         floats("Constants.minRelativeLinearDepthObjectSeparation", 40.0F);
         return THREE_POINTERS.call(function("slSetConstants"), constants, token, viewport);
     }
@@ -408,7 +393,7 @@ public final class Streamline implements AutoCloseable, GenerationFrames.Calls {
         memPutByte(constants + SlLayout.offset(field), value ? TRUE : FALSE);
     }
 
-    /** Names the frame's inputs, each left as it is until the present; a tag with no image withdraws its buffer. */
+    /** Names the frame's inputs, each left as it is until the present. */
     @Override
     public int tag(long token, long command, List<Tag> tags) {
         try (MemoryStack stack = MemoryStack.stackPush()) {
@@ -417,14 +402,13 @@ public final class Streamline implements AutoCloseable, GenerationFrames.Calls {
                 Tag tag = tags.get(index);
                 long address = array + (long) index * TAG.size();
                 TAG.init(address);
-                memPutAddress(address + SlLayout.offset("ResourceTag.resource"),
-                        tag.image() == null ? NULL : resource(stack, tag.image()));
+                memPutAddress(address + SlLayout.offset("ResourceTag.resource"), resource(stack, tag.image()));
                 memPutInt(address + SlLayout.offset("ResourceTag.type"), tag.buffer());
                 memPutInt(address + SlLayout.offset("ResourceTag.lifecycle"), VALID_UNTIL_PRESENT);
                 // sl::Extent: top, left, width, height
                 long extent = address + SlLayout.offset("ResourceTag.extent");
-                memPutInt(extent + 8, tag.width());
-                memPutInt(extent + 12, tag.height());
+                memPutInt(extent + 8, tag.image().width());
+                memPutInt(extent + 12, tag.image().height());
             }
             return TAGS.call(function("slSetTagForFrame"), token, viewport, array, tags.size(), command);
         }
@@ -465,10 +449,8 @@ public final class Streamline implements AutoCloseable, GenerationFrames.Calls {
         long get = feature(FRAME_GENERATION, "slDLSSGGetState");
         if (get == NULL || THREE_POINTERS.call(get, viewport, state, NULL) != OK) return null;
         return new GenerationState(memGetInt(state + SlLayout.offset("DLSSGState.status")),
-                memGetInt(state + SlLayout.offset("DLSSGState.minWidthOrHeight")),
                 memGetInt(state + SlLayout.offset("DLSSGState.numFramesActuallyPresented")),
-                memGetInt(state + SlLayout.offset("DLSSGState.numFramesToGenerateMax")),
-                memGetLong(state + SlLayout.offset("DLSSGState.estimatedVRAMUsageInBytes")));
+                memGetInt(state + SlLayout.offset("DLSSGState.numFramesToGenerateMax")));
     }
 
     /** Frees what Frame Generation holds for the viewport, for a long time off. */

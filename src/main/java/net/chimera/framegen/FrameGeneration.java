@@ -192,7 +192,7 @@ public final class FrameGeneration {
             PointerBuffer deviceOut) {
         if (streamline != null && instanceUp) {
             int supported = streamline.supported(Streamline.FRAME_GENERATION, physical);
-            String noGeneration = supported == Streamline.OK ? null : unsupportedReason(supported, requirements());
+            String noGeneration = supported == Streamline.OK ? null : unsupportedReason(supported, driverRequired());
             if (noGeneration != null && !reflexAlone(physical)) {
                 leave(noGeneration, settings.reflex() == ReflexMode.OFF ? null : NO_REFLEX);
             } else {
@@ -276,8 +276,7 @@ public final class FrameGeneration {
             return;
         }
         applyReflex();
-        LOGGER.debug("[chimera] frame generation: Streamline {} runs on {}", StreamlineLibraries.VERSION,
-                requirements());
+        LOGGER.debug("[chimera] frame generation: Streamline {} runs", StreamlineLibraries.VERSION);
         if (generationUp) missing = active.missingGenerationFunctions();
         if (!missing.isEmpty()) {
             fail("starting Frame Generation", "Streamline has no " + missing + lastError());
@@ -288,21 +287,20 @@ public final class FrameGeneration {
         }
     }
 
-    private static Streamline.Requirements requirements() {
+    private static Streamline.Version driverRequired() {
         try {
-            return streamline.requirements(Streamline.FRAME_GENERATION);
+            return streamline.driverRequired(Streamline.FRAME_GENERATION);
         } catch (RuntimeException unknown) {
             return null;
         }
     }
 
     /** What Streamline's refusal means for the player. */
-    static String unsupportedReason(int result, Streamline.Requirements requirements) {
+    static String unsupportedReason(int result, Streamline.Version driver) {
         return switch (result) {
-            case DRIVER_OUT_OF_DATE -> requirements == null || requirements.driverRequired().major() == 0
+            case DRIVER_OUT_OF_DATE -> driver == null || driver.major() == 0
                     ? "Needs a newer NVIDIA driver."
-                    : "Needs NVIDIA driver " + requirements.driverRequired().major() + "."
-                            + requirements.driverRequired().minor() + " or newer.";
+                    : "Needs NVIDIA driver " + driver.major() + "." + driver.minor() + " or newer.";
             case OS_OUT_OF_DATE -> "Needs a newer Windows.";
             case HARDWARE_SCHEDULING_OFF -> "Needs Hardware-accelerated GPU Scheduling, in Windows' graphics settings.";
             case NO_SUPPORTED_ADAPTER, ADAPTER_NOT_SUPPORTED -> NEEDS_RTX_40;

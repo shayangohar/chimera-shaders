@@ -1,12 +1,10 @@
 sdk version 2000e0010fedc
 BaseStructure size 32
-BaseStructure.next 0
 BaseStructure.structType 8
 BaseStructure.structVersion 24
 Preferences size 144
 Preferences version 1
 Preferences guid 1ca10965bf8e432b8da16716d879fb14
-Preferences.showConsole 32
 Preferences.logLevel 36
 Preferences.pathsToPlugins 40
 Preferences.numPathsToPlugins 48
@@ -15,30 +13,13 @@ Preferences.logMessageCallback 80
 Preferences.flags 88
 Preferences.featuresToLoad 96
 Preferences.numFeaturesToLoad 104
-Preferences.applicationId 108
-Preferences.engine 112
 Preferences.engineVersion 120
 Preferences.projectId 128
 Preferences.renderAPI 136
 FeatureRequirements size 184
 FeatureRequirements version 2
 FeatureRequirements guid 66714097ac6d4bc689151e0f55a6b61f
-FeatureRequirements.flags 32
-FeatureRequirements.osVersionDetected 56
-FeatureRequirements.osVersionRequired 68
-FeatureRequirements.driverVersionDetected 80
 FeatureRequirements.driverVersionRequired 92
-FeatureRequirements.vkNumComputeQueuesRequired 104
-FeatureRequirements.vkNumGraphicsQueuesRequired 108
-FeatureRequirements.vkNumDeviceExtensions 112
-FeatureRequirements.vkDeviceExtensions 120
-FeatureRequirements.vkNumInstanceExtensions 128
-FeatureRequirements.vkInstanceExtensions 136
-FeatureRequirements.vkNumFeatures12 144
-FeatureRequirements.vkFeatures12 152
-FeatureRequirements.vkNumFeatures13 160
-FeatureRequirements.vkFeatures13 168
-FeatureRequirements.vkNumOpticalFlowQueuesRequired 176
 AdapterInfo size 56
 AdapterInfo version 1
 AdapterInfo guid 0677315fa74644929f42cb6142c9c3d4
@@ -48,9 +29,7 @@ AdapterInfo.vkPhysicalDevice 48
 Resource size 112
 Resource version 1
 Resource guid 3a9d70cf24184b72839113f8721c7261
-Resource.type 32
 Resource.native 40
-Resource.memory 48
 Resource.view 56
 Resource.state 64
 Resource.width 68
@@ -58,7 +37,6 @@ Resource.height 72
 Resource.nativeFormat 76
 Resource.mipLevels 80
 Resource.arrayLayers 84
-Resource.flags 96
 Resource.usage 100
 ResourceTag size 64
 ResourceTag version 1
@@ -70,7 +48,6 @@ ResourceTag.extent 48
 ViewportHandle size 40
 ViewportHandle version 1
 ViewportHandle guid 171b64359b3c4fc89994fbe52569aaa4
-ViewportHandle.value 32
 Constants size 456
 Constants version 2
 Constants guid dcd35ad74e4a4bada90ce0c49eb23afe
@@ -105,38 +82,14 @@ DLSSGOptions guid fac5f1cb2dfd4f36a1e63a9e865256c5
 DLSSGOptions.mode 32
 DLSSGOptions.numFramesToGenerate 36
 DLSSGOptions.flags 40
-DLSSGOptions.numBackBuffers 52
-DLSSGOptions.mvecDepthWidth 56
-DLSSGOptions.mvecDepthHeight 60
-DLSSGOptions.colorWidth 64
-DLSSGOptions.colorHeight 68
-DLSSGOptions.colorBufferFormat 72
-DLSSGOptions.mvecBufferFormat 76
-DLSSGOptions.depthBufferFormat 80
-DLSSGOptions.hudLessBufferFormat 84
-DLSSGOptions.uiBufferFormat 88
-DLSSGOptions.onErrorCallback 96
 DLSSGOptions.bReserved15 104
-DLSSGOptions.queueParallelismMode 108
-DLSSGOptions.enableUserInterfaceRecomposition 112
-DLSSGOptions.dynamicTargetFrameRate 116
 DLSSGState size 88
 DLSSGState version 4
 DLSSGState guid cc8ac8e1a17944f597fae74112f9bc61
-DLSSGState.estimatedVRAMUsageInBytes 32
 DLSSGState.status 40
-DLSSGState.minWidthOrHeight 44
 DLSSGState.numFramesActuallyPresented 48
 DLSSGState.numFramesToGenerateMax 52
-DLSSGState.bIsVsyncSupportAvailable 57
-DLSSGState.inputsProcessingCompletionFence 64
-DLSSGState.lastPresentInputsProcessingCompletionFenceValue 72
-DLSSGState.bIsDynamicMFGSupported 80
 ReflexOptions size 48
 ReflexOptions version 1
 ReflexOptions guid f03af81a6d0b4902a651c4965e215434
 ReflexOptions.mode 32
-ReflexOptions.frameLimitUs 36
-ReflexOptions.useMarkersToOptimize 40
-ReflexOptions.virtualKey 42
-ReflexOptions.idThread 44

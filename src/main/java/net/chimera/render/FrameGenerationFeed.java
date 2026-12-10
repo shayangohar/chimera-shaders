@@ -200,8 +200,7 @@ final class FrameGenerationFeed implements AutoCloseable {
 
     private static Streamline.Tag tag(int buffer, VulkanImage image, int usage) {
         return new Streamline.Tag(buffer, new Streamline.Image(image.getId(), image.getImageView(),
-                VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, image.format, image.width, image.height, usage),
-                image.width, image.height);
+                VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, image.format, image.width, image.height, usage));
     }
 
     /** The kernel, built once; null when it fails to build, which leaves Frame Generation without inputs. */

@@ -32,7 +32,7 @@ import static org.lwjgl.system.MemoryUtil.memUTF8;
 /** NGX initialised on one Vulkan device, and the DLSS support it reports. */
 public final class Ngx implements AutoCloseable {
     /** Chimera's NGX project, GUID-like as NGX asks of a custom engine. */
-    static final String PROJECT_ID = "6d1d8a3e-5b0c-4f7e-9a42-c4e1d7b0f35a";
+    public static final String PROJECT_ID = "6d1d8a3e-5b0c-4f7e-9a42-c4e1d7b0f35a";
     static final int FEATURE_SUPER_SAMPLING = 1;
     private static final int LOGGING_ON = 1;
 
@@ -73,15 +73,18 @@ public final class Ngx implements AutoCloseable {
     final VkDevice device;
     private final Application application;
     private final NgxParameters capabilities;
+    /** Whether this started NGX on the device, and so shuts it down. */
+    private final boolean owned;
     private boolean closed;
 
     private Ngx(NgxCore core, NgxParameters.Layout layout, VkDevice device, Application application,
-            NgxParameters capabilities) {
+            NgxParameters capabilities, boolean owned) {
         this.core = core;
         this.layout = layout;
         this.device = device;
         this.application = application;
         this.capabilities = capabilities;
+        this.owned = owned;
     }
 
     /** The instance extensions NGX needs for DLSS, asked before an instance exists. */
@@ -161,27 +164,53 @@ public final class Ngx implements AutoCloseable {
 
     /** Initialises NGX on {@code device}, created with the extensions NGX asked for. */
     public static Ngx init(NgxCore core, VkDevice device, Setup setup) {
+        return init(core, device, setup, false);
+    }
+
+    /**
+     * As {@link #init(NgxCore, VkDevice, Setup)}. With {@code shared}, this takes the NGX Streamline started on the
+     * device and leaves its shutdown to Streamline: NGX keeps one state per device. It starts its own where none runs.
+     */
+    public static Ngx init(NgxCore core, VkDevice device, Setup setup, boolean shared) {
         Application application = new Application(setup);
         boolean initialised = false;
         try (MemoryStack stack = MemoryStack.stackPush()) {
-            VkPhysicalDevice physical = device.getPhysicalDevice();
-            long getInstanceProcAddr = VK.getFunctionProvider().getFunctionAddress("vkGetInstanceProcAddr");
-            check("init", core.init(application.projectId, application.engineVersion, application.dataPath,
-                    physical.getInstance().address(), physical.address(), device.address(), getInstanceProcAddr,
-                    device.getCapabilities().vkGetDeviceProcAddr, application.featureInfo));
-            initialised = true;
+            if (!shared || !started(core)) {
+                VkPhysicalDevice physical = device.getPhysicalDevice();
+                long getInstanceProcAddr = VK.getFunctionProvider().getFunctionAddress("vkGetInstanceProcAddr");
+                check("init", core.init(application.projectId, application.engineVersion, application.dataPath,
+                        physical.getInstance().address(), physical.address(), device.address(),
+                        getInstanceProcAddr, device.getCapabilities().vkGetDeviceProcAddr,
+                        application.featureInfo));
+                initialised = true;
+            }
             // NGX allocates parameter maps only once initialised
             NgxParameters.Layout layout = NgxParameters.candidates().stream()
                     .filter(candidate -> NgxParameters.roundTrips(core, candidate)).findFirst()
                     .orElseThrow(() -> new IllegalStateException("no known vtable layout for NGX parameter maps"));
             PointerBuffer out = stack.callocPointer(1);
             check("capability parameters", core.capabilityParameters(memAddress(out)));
-            return new Ngx(core, layout, device, application, new NgxParameters(out.get(0), layout));
+            return new Ngx(core, layout, device, application, new NgxParameters(out.get(0), layout), initialised);
         } catch (RuntimeException failure) {
             if (initialised) core.shutdown(device.address());
             application.close();
             throw failure;
         }
+    }
+
+    /** Whether NGX already runs in this process, as its parameter maps exist only then. */
+    private static boolean started(NgxCore core) {
+        try (MemoryStack stack = MemoryStack.stackPush()) {
+            PointerBuffer out = stack.callocPointer(1);
+            if (!NgxCore.succeeded(core.allocateParameters(memAddress(out))) || out.get(0) == NULL) return false;
+            core.destroyParameters(out.get(0));
+            return true;
+        }
+    }
+
+    /** Whether closing this shuts NGX down on the device. */
+    public boolean owned() {
+        return owned;
     }
 
     public Support support() {
@@ -210,18 +239,18 @@ public final class Ngx implements AutoCloseable {
                 capabilities.getUnsigned("DLSS.Get.Dynamic.Max.Render.Height", optimalHeight));
     }
 
-    /** Shuts NGX down on this device, once; release every feature first. */
+    /** Shuts NGX down on this device, once, where this started it; release every feature first. */
     @Override
     public void close() {
         if (closed) return;
         closed = true;
         core.destroyParameters(capabilities.address());
-        core.shutdown(device.address());
+        if (owned) core.shutdown(device.address());
         application.close();
     }
 
     /** Whether RenderDoc's Vulkan layer is on; it wraps the handles NGX gets, so NGX's queries fail. */
-    static boolean renderDocLayer() {
+    public static boolean renderDocLayer() {
         return "1".equals(System.getenv("ENABLE_VULKAN_RENDERDOC_CAPTURE"));
     }
 

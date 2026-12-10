@@ -3,6 +3,7 @@
 package net.chimera.render;
 
 import net.chimera.dlss.Dlss;
+import net.chimera.framegen.FrameGeneration;
 import net.chimera.mixin.ChimeraRenderPassAccessor;
 import net.chimera.render.shader.PackGeometryContext;
 import net.chimera.shaderpack.PackConfig;
@@ -258,8 +259,9 @@ final class MainPassTargets {
     }
 
     void createOutputFramebuffer(int width, int height, PackRenderSize render) {
-        // VK_FORMAT_R8G8B8A8_UNORM
-        this.compositeFramebuffer = framebuffer(width, height, 37);
+        // VK_FORMAT_R8G8B8A8_UNORM; under Frame Generation a kernel zeroes its alpha for the interface mask
+        this.compositeFramebuffer = framebuffer(width, height, 37,
+                FrameGeneration.active() ? VK_IMAGE_USAGE_STORAGE_BIT : 0);
         // pack final renders here at the pack's size, in GL row order, with the output's formats
         this.packFinalFramebuffer = framebuffer(render.width(), render.height(), 37);
     }
@@ -288,10 +290,15 @@ final class MainPassTargets {
      * chain and screenshots copy.
      */
     static Framebuffer framebuffer(int width, int height, int colorFormat) {
+        return framebuffer(width, height, colorFormat, 0);
+    }
+
+    /** With {@code moreUsage} beyond a drawn, sampled and copied colour image's. */
+    static Framebuffer framebuffer(int width, int height, int colorFormat, int moreUsage) {
         VulkanImage color = VulkanImage.builder(width, height)
                 .setFormat(colorFormat)
                 .setUsage(VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT
-                        | VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT)
+                        | VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT | moreUsage)
                 .setLinearFiltering(true).setClamp(true).createVulkanImage();
         VulkanImage depth = VulkanImage.createDepthImage(Vulkan.getDefaultDepthFormat(), width, height,
                 MainDepthSnapshot.depthAttachmentUsage(), false, true);
@@ -399,6 +406,7 @@ final class MainPassTargets {
         if (this.compositeFramebuffer != null) this.compositeFramebuffer.cleanUp();
         if (this.packFinalFramebuffer != null) this.packFinalFramebuffer.cleanUp();
         pass.upscale.cleanUp();
+        pass.frameFeed.cleanUp();
         ChimeraRasterOrientation.unmark(this.hdrRenderPass);
         ChimeraRasterOrientation.unmark(this.hdrAuxRenderPass);
         ChimeraRasterOrientation.unmark(this.hdrAuxClearDepthRenderPass);

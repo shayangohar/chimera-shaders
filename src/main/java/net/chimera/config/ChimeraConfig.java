@@ -6,6 +6,8 @@ import net.chimera.ChimeraMod;
 import net.chimera.dlss.DlssMode;
 import net.chimera.dlss.DlssSettings;
 import net.chimera.dlss.Ngx;
+import net.chimera.framegen.FrameGenerationSettings;
+import net.chimera.framegen.ReflexMode;
 import net.neoforged.fml.loading.FMLPaths;
 
 import java.io.IOException;
@@ -33,6 +35,11 @@ public final class ChimeraConfig {
     private static final String DLSS_MIP_BIAS = "dlssMipBias";
     private static final String DLSS_PACK_TAA = "dlssPackTaa";
     private static final String DLSS_FULL_RES_POST = "dlssFullResPost";
+    private static final String FRAME_GENERATION = "frameGeneration";
+    private static final String FRAME_GENERATION_MULTIPLIER = "frameGenerationMultiplier";
+    private static final String REFLEX = "reflex";
+    private static final String FRAME_GENERATION_MOST = "frameGenerationMost";
+    private static final String FRAME_GENERATION_INTERFACE_MASK = "frameGenerationInterfaceMask";
     private static ChimeraConfig instance;
 
     private final Path file;
@@ -48,6 +55,11 @@ public final class ChimeraConfig {
     private volatile int dlssMipBias = DlssSettings.DEFAULT.mipBias();
     private volatile boolean dlssPackTaa = DlssSettings.DEFAULT.packTaa();
     private volatile boolean dlssFullResPost = DlssSettings.DEFAULT.fullResPost();
+    private volatile boolean frameGeneration = FrameGenerationSettings.DEFAULT.enabled();
+    private volatile int frameGenerationMultiplier = FrameGenerationSettings.DEFAULT.multiplier();
+    private volatile ReflexMode reflex = FrameGenerationSettings.DEFAULT.reflex();
+    private volatile int frameGenerationMost = FrameGenerationSettings.MIN_MULTIPLIER;
+    private volatile boolean frameGenerationInterfaceMask = true;
 
     private ChimeraConfig(Path file) {
         this.file = file;
@@ -84,6 +96,16 @@ public final class ChimeraConfig {
                     DlssSettings.MIP_BIAS_RANGE, config.dlssMipBias, file);
             config.dlssPackTaa = flag(properties, DLSS_PACK_TAA, config.dlssPackTaa, file);
             config.dlssFullResPost = flag(properties, DLSS_FULL_RES_POST, config.dlssFullResPost, file);
+            config.frameGeneration = flag(properties, FRAME_GENERATION, config.frameGeneration, file);
+            config.frameGenerationMultiplier = clamped(properties, FRAME_GENERATION_MULTIPLIER,
+                    FrameGenerationSettings.MIN_MULTIPLIER, FrameGenerationSettings.MAX_MULTIPLIER,
+                    config.frameGenerationMultiplier, file);
+            config.reflex = named(properties, REFLEX, config.reflex, file);
+            config.frameGenerationInterfaceMask = flag(properties, FRAME_GENERATION_INTERFACE_MASK,
+                    config.frameGenerationInterfaceMask, file);
+            config.frameGenerationMost = clamped(properties, FRAME_GENERATION_MOST,
+                    FrameGenerationSettings.MIN_MULTIPLIER, FrameGenerationSettings.MAX_MULTIPLIER,
+                    config.frameGenerationMost, file);
         }
         return config;
     }
@@ -208,6 +230,50 @@ public final class ChimeraConfig {
         save();
     }
 
+    public FrameGenerationSettings frameGeneration() {
+        return new FrameGenerationSettings(frameGeneration, frameGenerationMultiplier, reflex);
+    }
+
+    public synchronized void setFrameGeneration(boolean enabled) {
+        this.frameGeneration = enabled;
+        save();
+    }
+
+    /** The frames shown for each drawn one, held to FrameGenerationSettings' range. */
+    public synchronized void setFrameGenerationMultiplier(int multiplier) {
+        this.frameGenerationMultiplier = Math.clamp(multiplier, FrameGenerationSettings.MIN_MULTIPLIER,
+                FrameGenerationSettings.MAX_MULTIPLIER);
+        save();
+    }
+
+    /** Whether Frame Generation is told where the interface is; read each frame. */
+    public boolean frameGenerationInterfaceMask() {
+        return frameGenerationInterfaceMask;
+    }
+
+    public synchronized void setFrameGenerationInterfaceMask(boolean on) {
+        this.frameGenerationInterfaceMask = on;
+        save();
+    }
+
+    /** The most frames the GPU last said it shows for each drawn one; NVIDIA's least until it has said. */
+    public int frameGenerationMost() {
+        return frameGenerationMost;
+    }
+
+    /** Keeps what the GPU said, for a settings page opened before Streamline has started. */
+    public synchronized void rememberFrameGenerationMost(int most) {
+        int held = Math.clamp(most, FrameGenerationSettings.MIN_MULTIPLIER, FrameGenerationSettings.MAX_MULTIPLIER);
+        if (held == this.frameGenerationMost) return;
+        this.frameGenerationMost = held;
+        save();
+    }
+
+    public synchronized void setReflex(ReflexMode mode) {
+        this.reflex = mode == null ? FrameGenerationSettings.DEFAULT.reflex() : mode;
+        save();
+    }
+
     /** Writes the file through a temporary sibling; a failed write is logged, never thrown. */
     private void save() {
         Properties properties = new Properties();
@@ -223,6 +289,11 @@ public final class ChimeraConfig {
         properties.setProperty(DLSS_MIP_BIAS, Integer.toString(dlssMipBias));
         properties.setProperty(DLSS_PACK_TAA, Boolean.toString(dlssPackTaa));
         properties.setProperty(DLSS_FULL_RES_POST, Boolean.toString(dlssFullResPost));
+        properties.setProperty(FRAME_GENERATION, Boolean.toString(frameGeneration));
+        properties.setProperty(FRAME_GENERATION_MULTIPLIER, Integer.toString(frameGenerationMultiplier));
+        properties.setProperty(REFLEX, reflex.name());
+        properties.setProperty(FRAME_GENERATION_MOST, Integer.toString(frameGenerationMost));
+        properties.setProperty(FRAME_GENERATION_INTERFACE_MASK, Boolean.toString(frameGenerationInterfaceMask));
         try {
             Files.createDirectories(file.getParent());
             Path temporary = file.resolveSibling(file.getFileName() + ".tmp");

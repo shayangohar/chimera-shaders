@@ -17,6 +17,7 @@ bin/
 .settings/
 
 # Local development
+hs_err_pid*.log
 captures/
 scratch/
 logs/

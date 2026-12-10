@@ -4,6 +4,8 @@ package net.chimera.config;
 
 import net.chimera.dlss.DlssMode;
 import net.chimera.dlss.DlssSettings;
+import net.chimera.framegen.FrameGenerationSettings;
+import net.chimera.framegen.ReflexMode;
 import net.chimera.dlss.Ngx;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -77,6 +79,30 @@ final class SelectorConfigTest {
         assertEquals(ObjectMotion.ALL, odd.objectMotion(), "an unknown name reads the default");
         assertEquals(-DlssSettings.MIP_BIAS_RANGE, odd.mipBias(), "held to the slider");
         assertTrue(odd.packTaa(), "neither true nor false reads the default");
+    }
+
+    @Test
+    void frameGenerationRoundTrip(@TempDir Path root) throws IOException {
+        Path file = root.resolve("config").resolve("chimera.properties");
+        ChimeraConfig fresh = ChimeraConfig.load(file);
+        assertEquals(FrameGenerationSettings.DEFAULT, fresh.frameGeneration(), "off until picked");
+        fresh.setFrameGeneration(true);
+        fresh.setFrameGenerationMultiplier(4);
+        fresh.setReflex(ReflexMode.BOOST);
+        assertEquals(new FrameGenerationSettings(true, 4, ReflexMode.BOOST),
+                ChimeraConfig.load(file).frameGeneration());
+        fresh.setFrameGenerationMultiplier(40);
+        assertEquals(FrameGenerationSettings.MAX_MULTIPLIER, ChimeraConfig.load(file).frameGeneration().multiplier());
+        assertEquals(FrameGenerationSettings.MIN_MULTIPLIER, fresh.frameGenerationMost(), "until the GPU has said");
+        fresh.rememberFrameGenerationMost(6);
+        assertEquals(6, ChimeraConfig.load(file).frameGenerationMost(), "kept for the next session's settings");
+
+        Files.writeString(file, "frameGeneration=yes\nframeGenerationMultiplier=1\nreflex=FAST\n",
+                StandardCharsets.ISO_8859_1);
+        FrameGenerationSettings odd = ChimeraConfig.load(file).frameGeneration();
+        assertFalse(odd.enabled(), "neither true nor false reads the default");
+        assertEquals(FrameGenerationSettings.MIN_MULTIPLIER, odd.multiplier(), "held to the least");
+        assertEquals(ReflexMode.OFF, odd.reflex(), "an unknown name reads the default");
     }
 
     @Test

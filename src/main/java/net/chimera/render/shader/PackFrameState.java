@@ -650,6 +650,17 @@ final class PackFrameState {
         return dest.set(projection).mul(modelView);
     }
 
+    /** This frame's camera beside last frame's, both in the depth buffer's range. */
+    CameraPair cameraPair() {
+        Matrix4f previousRaster = new Matrix4f();
+        mapDepthToVulkanRange(previousProjection, previousRaster);
+        return new CameraPair(new Matrix4f(rasterProjection), new Matrix4f(modelView), previousRaster,
+                new Matrix4f(previousModelView), (float) (cameraOrigin.rawX - cameraOrigin.previousRawX),
+                (float) (cameraOrigin.rawY - cameraOrigin.previousRawY),
+                (float) (cameraOrigin.rawZ - cameraOrigin.previousRawZ), cameraOrigin.rawX, cameraOrigin.rawY,
+                cameraOrigin.rawZ, historyEpoch);
+    }
+
     Matrix4f projectionForTest() {
         return new Matrix4f(projection);
     }

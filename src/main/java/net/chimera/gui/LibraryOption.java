@@ -4,6 +4,8 @@ package net.chimera.gui;
 
 import net.chimera.dlss.Dlss;
 import net.chimera.dlss.DlssDownload;
+import net.chimera.dlss.LibraryDownload;
+import net.chimera.framegen.StreamlineDownload;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.Screen;
@@ -15,10 +17,24 @@ import net.vulkanmod.config.gui.widget.OptionWidget;
 import net.vulkanmod.config.option.Option;
 import net.vulkanmod.vulkan.util.ColorUtil;
 
-/** The Performance page's button that downloads NVIDIA's DLSS library once the player accepts NVIDIA's licence. */
-final class DlssLibraryOption extends Option<Boolean> {
-    DlssLibraryOption() {
-        super(Component.translatable("options.chimera.dlss.library"), unused -> { }, () -> false);
+import java.util.concurrent.Executor;
+import java.util.function.BiConsumer;
+
+/** A Performance page button that downloads NVIDIA's libraries once the player accepts NVIDIA's licence. */
+final class LibraryOption extends Option<Boolean> {
+    /** What a button downloads; {@code key} is the stem of its translation keys. */
+    record Source(String key, LibraryDownload download, BiConsumer<Executor, Runnable> start) {
+        static final Source DLSS = new Source("options.chimera.dlss.library", DlssDownload.DOWNLOAD,
+                DlssDownload::start);
+        static final Source FRAME_GENERATION = new Source("options.chimera.frameGeneration.library",
+                StreamlineDownload.DOWNLOAD, StreamlineDownload.DOWNLOAD::start);
+    }
+
+    private final Source source;
+
+    LibraryOption(Source source) {
+        super(Component.translatable(source.key()), unused -> { }, () -> false);
+        this.source = source;
         setTranslator(unused -> label());
         setTooltip(unused -> tooltip());
     }
@@ -28,46 +44,50 @@ final class DlssLibraryOption extends Option<Boolean> {
         return new Button(this);
     }
 
-    private static Component label() {
-        return switch (DlssDownload.state()) {
+    private Component label() {
+        return switch (source.download().state()) {
             // once done, the page rebuilds without this row
-            case READY, DONE -> Component.translatable("options.chimera.dlss.library.download");
-            case RUNNING -> Component.translatable("options.chimera.dlss.library.downloading", DlssDownload.percent());
-            case FAILED -> Component.translatable("options.chimera.dlss.library.retry");
+            case READY, DONE -> Component.translatable(source.key() + ".download");
+            case RUNNING -> Component.translatable(source.key() + ".downloading", source.download().percent());
+            case FAILED -> Component.translatable(source.key() + ".retry");
         };
     }
 
-    /** After a failure, also why and where the library goes by hand. */
-    private static Component tooltip() {
-        MutableComponent text = Component.translatable("options.chimera.dlss.library.tooltip");
-        if (DlssDownload.state() != DlssDownload.State.FAILED) return text;
-        return text.append("\n\n").append(Component.translatable("options.chimera.dlss.library.failed",
-                DlssDownload.failure(), Dlss.folder().toString()).withStyle(ChatFormatting.GOLD));
+    /** After a failure, also why and where the libraries go by hand. */
+    private Component tooltip() {
+        MutableComponent text = Component.translatable(source.key() + ".tooltip");
+        if (source.download().state() != LibraryDownload.State.FAILED) return text;
+        return text.append("\n\n").append(Component.translatable(source.key() + ".failed",
+                source.download().failure(), Dlss.folder().toString()).withStyle(ChatFormatting.GOLD));
     }
 
     /** Shows NVIDIA's licence; accepting starts the download and returns to the options. */
-    private static void open() {
+    private void open() {
         Minecraft minecraft = Minecraft.getInstance();
         Screen options = minecraft.screen;
-        minecraft.setScreen(new DlssLicenceScreen(accepted -> {
+        minecraft.setScreen(new LicenceScreen(source, accepted -> {
             minecraft.setScreen(options);
-            if (accepted) DlssDownload.start(minecraft, () -> rebuild(minecraft));
+            if (accepted) source.start().accept(minecraft, () -> rebuild(minecraft));
         }));
     }
 
-    /** Rebuilds an open options screen, so the page offers DLSS. */
+    /** Rebuilds an open options screen, so the page offers what the libraries run. */
     private static void rebuild(Minecraft minecraft) {
         if (minecraft.screen instanceof VOptionScreen screen) screen.resize(minecraft, screen.width, screen.height);
     }
 
-    private static final class Button extends OptionWidget<DlssLibraryOption> {
-        Button(DlssLibraryOption option) {
+    private static final class Button extends OptionWidget<LibraryOption> {
+        /** VulkanMod keeps a widget's option to itself. */
+        private final LibraryOption owner;
+
+        Button(LibraryOption option) {
             super(option, option.getName());
+            this.owner = option;
         }
 
         @Override
         public void renderWidget(double mouseX, double mouseY) {
-            this.active = DlssDownload.state() != DlssDownload.State.RUNNING;
+            this.active = this.owner.source.download().state() != LibraryDownload.State.RUNNING;
             super.renderWidget(mouseX, mouseY);
         }
 
@@ -87,13 +107,13 @@ final class DlssLibraryOption extends Option<Boolean> {
             // VulkanMod's text white and greyed-out grey
             int colour = this.active ? -1 : -6250336;
             // a line is 7 pixels tall plus its shadow
-            GuiRenderer.drawCenteredString(Minecraft.getInstance().font, label(),
+            GuiRenderer.drawCenteredString(Minecraft.getInstance().font, this.owner.label(),
                     this.controlX + this.controlWidth / 2, top + (box - 8) / 2, colour);
         }
 
         @Override
         public void onClick(double mouseX, double mouseY) {
-            open();
+            this.owner.open();
         }
 
         @Override

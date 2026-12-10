@@ -1,0 +1,95 @@
+sdk version 2000e0010fedc
+BaseStructure size 32
+BaseStructure.structType 8
+BaseStructure.structVersion 24
+Preferences size 144
+Preferences version 1
+Preferences guid 1ca10965bf8e432b8da16716d879fb14
+Preferences.logLevel 36
+Preferences.pathsToPlugins 40
+Preferences.numPathsToPlugins 48
+Preferences.pathToLogsAndData 56
+Preferences.logMessageCallback 80
+Preferences.flags 88
+Preferences.featuresToLoad 96
+Preferences.numFeaturesToLoad 104
+Preferences.engineVersion 120
+Preferences.projectId 128
+Preferences.renderAPI 136
+FeatureRequirements size 184
+FeatureRequirements version 2
+FeatureRequirements guid 66714097ac6d4bc689151e0f55a6b61f
+FeatureRequirements.driverVersionRequired 92
+AdapterInfo size 56
+AdapterInfo version 1
+AdapterInfo guid 0677315fa74644929f42cb6142c9c3d4
+AdapterInfo.deviceLUID 32
+AdapterInfo.deviceLUIDSizeInBytes 40
+AdapterInfo.vkPhysicalDevice 48
+Resource size 112
+Resource version 1
+Resource guid 3a9d70cf24184b72839113f8721c7261
+Resource.native 40
+Resource.view 56
+Resource.state 64
+Resource.width 68
+Resource.height 72
+Resource.nativeFormat 76
+Resource.mipLevels 80
+Resource.arrayLayers 84
+Resource.usage 100
+ResourceTag size 64
+ResourceTag version 1
+ResourceTag guid 4c6a5aadb445496c87ff1af3845be653
+ResourceTag.resource 32
+ResourceTag.type 40
+ResourceTag.lifecycle 44
+ResourceTag.extent 48
+ViewportHandle size 40
+ViewportHandle version 1
+ViewportHandle guid 171b64359b3c4fc89994fbe52569aaa4
+Constants size 456
+Constants version 2
+Constants guid dcd35ad74e4a4bada90ce0c49eb23afe
+Constants.cameraViewToClip 32
+Constants.clipToCameraView 96
+Constants.clipToLensClip 160
+Constants.clipToPrevClip 224
+Constants.prevClipToClip 288
+Constants.jitterOffset 352
+Constants.mvecScale 360
+Constants.cameraPinholeOffset 368
+Constants.cameraPos 376
+Constants.cameraUp 388
+Constants.cameraRight 400
+Constants.cameraFwd 412
+Constants.cameraNear 424
+Constants.cameraFar 428
+Constants.cameraFOV 432
+Constants.cameraAspectRatio 436
+Constants.motionVectorsInvalidValue 440
+Constants.depthInverted 444
+Constants.cameraMotionIncluded 445
+Constants.motionVectors3D 446
+Constants.reset 447
+Constants.orthographicProjection 448
+Constants.motionVectorsDilated 449
+Constants.motionVectorsJittered 450
+Constants.minRelativeLinearDepthObjectSeparation 452
+DLSSGOptions size 120
+DLSSGOptions version 5
+DLSSGOptions guid fac5f1cb2dfd4f36a1e63a9e865256c5
+DLSSGOptions.mode 32
+DLSSGOptions.numFramesToGenerate 36
+DLSSGOptions.flags 40
+DLSSGOptions.bReserved15 104
+DLSSGState size 88
+DLSSGState version 4
+DLSSGState guid cc8ac8e1a17944f597fae74112f9bc61
+DLSSGState.status 40
+DLSSGState.numFramesActuallyPresented 48
+DLSSGState.numFramesToGenerateMax 52
+ReflexOptions size 48
+ReflexOptions version 1
+ReflexOptions guid f03af81a6d0b4902a651c4965e215434
+ReflexOptions.mode 32

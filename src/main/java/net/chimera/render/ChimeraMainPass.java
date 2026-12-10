@@ -71,6 +71,7 @@ public final class ChimeraMainPass implements MainPass {
     final MaterialMapRuntime materials = new MaterialMapRuntime();
     final PackFamilyWindows windows = new PackFamilyWindows(this);
     final PackFinalUpscale upscale = new PackFinalUpscale(this);
+    final FrameGenerationFeed frameFeed = new FrameGenerationFeed(this);
 
     static final Logger LOGGER = LoggerFactory.getLogger("chimera");
 
@@ -420,6 +421,7 @@ public final class ChimeraMainPass implements MainPass {
         this.currentFramebuffer = this.targets.compositeFramebuffer;
         this.levelPhase = false;
         this.pendingDepthClear = false;
+        this.frameFeed.beginFrame();
 
         if (this.earlyOutputPass) {
             trace("beginOutput", "outputColor",
@@ -448,6 +450,7 @@ public final class ChimeraMainPass implements MainPass {
             VulkanImage outputColor = this.targets.compositeFramebuffer.getColorAttachment();
             trace("presentRead", "outputColor", outputColor, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
             outputColor.transitionImageLayout(stack, commandBuffer, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+            this.frameFeed.finish(stack, commandBuffer, outputColor);
             if (this.packNeedsHdrDepth) {
                 depth.transitionHdrDepthForSampling(stack, commandBuffer);
             }
@@ -554,6 +557,12 @@ public final class ChimeraMainPass implements MainPass {
             LOGGER.warn("[chimera] pack depth graph: fallback=IDENTITY (pre-hand depth conversion failed)");
         }
         this.rebindMainTarget();
+    }
+
+    /** Whether the pack runs without hand pipelines; the hand vanilla then draws has no depth or motion. */
+    boolean packLacksHand() {
+        return this.session.packPostChainActive && this.session.packTargetResourcesReady
+                && (this.pipelines.hand == null || this.pipelines.handWater == null);
     }
 
     /** Whether the pack draws the hand: only in a live pack frame with both hand programs installed. */
@@ -732,6 +741,7 @@ public final class ChimeraMainPass implements MainPass {
         this.materials.materialMapOwner = null;
         targets.cleanUpFramebuffersAndPasses();
         this.upscale.close();
+        this.frameFeed.close();
         cleanUpPipelines();
         ChimeraTerrainPipelines.cleanUp();
         if (this.packSource != null) this.packSource.close();

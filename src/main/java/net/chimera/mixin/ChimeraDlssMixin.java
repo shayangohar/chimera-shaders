@@ -3,6 +3,7 @@
 package net.chimera.mixin;
 
 import net.chimera.dlss.Dlss;
+import net.chimera.framegen.FrameGeneration;
 import net.vulkanmod.vulkan.Vulkan;
 import org.lwjgl.PointerBuffer;
 import org.lwjgl.system.MemoryStack;
@@ -16,7 +17,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 
-/** DLSS's hooks into VulkanMod's start and end: NGX's instance extensions, and NGX's shutdown. */
+/** DLSS's hooks into VulkanMod's start and end: NGX's instance extensions, and NGX's and Streamline's shutdown. */
 @Mixin(value = Vulkan.class, remap = false)
 public abstract class ChimeraDlssMixin {
     /** Adds NGX's instance extensions; new names live on createInstance's stack frame, which outlasts the call. */
@@ -46,10 +47,14 @@ public abstract class ChimeraDlssMixin {
         return withNgx.flip();
     }
 
-    /** Shuts NGX down after the last frame ops have released every DLSS instance, while the device still lives. */
+    /**
+     * Shuts NGX down after the last frame ops have released every DLSS instance, then Streamline, whose swapchain
+     * is gone by now, while the device still lives.
+     */
     @Inject(method = "cleanUp", at = @At(value = "INVOKE",
             target = "Lnet/vulkanmod/vulkan/device/DeviceManager;destroy()V"), require = 1)
     private static void chimera$shutDownNgx(CallbackInfo info) {
         Dlss.shutdown();
+        FrameGeneration.shutdown();
     }
 }

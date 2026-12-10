@@ -7,6 +7,9 @@ import net.chimera.ChimeraMod;
 import net.chimera.config.ChimeraConfig;
 import net.chimera.dlss.Dlss;
 import net.chimera.dlss.Ngx;
+import net.chimera.framegen.FrameGeneration;
+import net.chimera.framegen.FrameGenerationSettings;
+import net.chimera.framegen.ReflexMode;
 import net.chimera.render.shader.ChimeraEntityBridge;
 import net.chimera.render.shader.ChimeraSkyBridge;
 import net.chimera.render.shader.ChimeraTerrainPipelines;
@@ -188,6 +191,13 @@ public final class ChimeraRenderer {
         return failures.isEmpty() ? status : status + "\nFailures this load:\n" + String.join("\n", failures);
     }
 
+    /** Frame Generation's line while it is on, else Reflex's while that is; null with both off. */
+    private static String frameGenerationLine(boolean pack) {
+        FrameGenerationSettings settings = FrameGeneration.settings();
+        if (settings.enabled()) return "[Chimera] Frame Generation: " + FrameGeneration.status(pack);
+        return settings.reflex() == ReflexMode.OFF ? null : "[Chimera] Reflex: " + FrameGeneration.reflexStatus();
+    }
+
     /** F3's lines below the system information, as Iris's MixinDebugScreenOverlay. */
     public static List<String> debugLines() {
         List<String> lines = new ArrayList<>(List.of("",
@@ -195,6 +205,8 @@ public final class ChimeraRenderer {
         Path pack = selectedPackPath();
         if (pack == null) {
             lines.add("[Chimera] Shaders are disabled");
+            String generation = frameGenerationLine(false);
+            if (generation != null) lines.add(generation);
             return lines;
         }
         String name = PackSessionLifecycle.packLabel(pack);
@@ -203,6 +215,8 @@ public final class ChimeraRenderer {
         if (loaded != null && !loaded.path().equals(pack)) loaded = null;
         if (loaded != null) lines.add("[Chimera] " + loaded.options().profileInfo());
         lines.addAll(dlssDebugLines(loaded));
+        String generation = frameGenerationLine(loaded != null);
+        if (generation != null) lines.add(generation);
         lines.add("[Chimera] Color space: " + ChimeraConfig.get().colorSpace().name());
         return lines;
     }
@@ -365,8 +379,27 @@ public final class ChimeraRenderer {
         return active;
     }
 
+    /** The world and the hand are drawn and the interface isn't yet: Frame Generation takes its inputs. */
+    public static void afterLevel() {
+        if (chimeraPass != null && segmentsActive()) chimeraPass.frameFeed.capture();
+    }
+
+    /** The camera's overlays are drawn, and the interface proper follows. */
+    public static void afterCameraOverlays() {
+        if (chimeraPass != null && segmentsActive()) chimeraPass.frameFeed.afterOverlays();
+    }
+
+    public static void afterScreenBlur() {
+        if (chimeraPass != null && segmentsActive()) chimeraPass.frameFeed.afterBlur();
+    }
+
     public static ChimeraMainPass getMainPass() {
         return chimeraPass;
+    }
+
+    /** Whether the running pack has no hand pipelines, so vanilla draws the hand over its finished frame. */
+    public static boolean packLacksHand() {
+        return chimeraPass != null && chimeraPass.packLacksHand();
     }
 
     /** The pack's render size; viewWidth and viewHeight report it, as Iris reports its main target's. */

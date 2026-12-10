@@ -3,6 +3,7 @@
 package net.chimera.mixin;
 
 import net.chimera.dlss.Dlss;
+import net.chimera.framegen.FrameGeneration;
 import net.chimera.render.ChimeraDevice;
 import net.chimera.render.DeviceFeatureChain;
 import net.chimera.shaderpack.PackDevice;
@@ -10,7 +11,9 @@ import net.vulkanmod.vulkan.device.Device;
 import net.vulkanmod.vulkan.device.DeviceManager;
 import org.lwjgl.PointerBuffer;
 import org.lwjgl.system.MemoryStack;
+import org.lwjgl.vulkan.VkAllocationCallbacks;
 import org.lwjgl.vulkan.VkDeviceCreateInfo;
+import org.lwjgl.vulkan.VkPhysicalDevice;
 import org.lwjgl.vulkan.VkPhysicalDeviceFeatures;
 import org.lwjgl.vulkan.VkPhysicalDeviceFeatures2;
 import org.lwjgl.vulkan.VkPhysicalDeviceVulkan11Features;
@@ -139,21 +142,22 @@ public abstract class ChimeraDeviceFeaturesMixin {
 
     /**
      * Chains the offered Vulkan 1.2 features, buffer device address for NGX, and dynamic rendering after the
-     * host's own structs. New structs live on the caller's stack frame, which outlasts vkCreateDevice.
+     * host's own structs, then makes the device, through Streamline where Frame Generation runs. New structs live
+     * on the caller's stack frame, which outlasts vkCreateDevice.
      */
-    @ModifyArg(
+    @Redirect(
             method = "createLogicalDevice",
             at = @At(value = "INVOKE", target =
                     "Lorg/lwjgl/vulkan/VK10;vkCreateDevice(Lorg/lwjgl/vulkan/VkPhysicalDevice;"
                             + "Lorg/lwjgl/vulkan/VkDeviceCreateInfo;Lorg/lwjgl/vulkan/VkAllocationCallbacks;"
                             + "Lorg/lwjgl/PointerBuffer;)I"),
-            index = 1,
             require = 1
     )
-    private static VkDeviceCreateInfo chimera$chainPackFeatures(VkDeviceCreateInfo info) {
+    private static int chimera$createDevice(VkPhysicalDevice physical, VkDeviceCreateInfo info,
+            VkAllocationCallbacks allocator, PointerBuffer device) {
         DeviceFeatureChain.apply(info, MemoryStack.stackGet(), chimera$offered, ChimeraDevice.dynamicRendering(),
                 Dlss.deviceReady() && chimera$offersBufferDeviceAddress);
-        return info;
+        return FrameGeneration.createDevice(physical, info, device);
     }
 
     /**

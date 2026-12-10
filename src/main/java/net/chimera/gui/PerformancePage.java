@@ -9,6 +9,10 @@ import net.chimera.dlss.DlssDownload;
 import net.chimera.dlss.DlssGpu;
 import net.chimera.dlss.DlssMode;
 import net.chimera.dlss.Ngx;
+import net.chimera.framegen.FrameGeneration;
+import net.chimera.framegen.FrameGenerationSettings;
+import net.chimera.framegen.ReflexMode;
+import net.chimera.framegen.StreamlineDownload;
 import net.chimera.render.ChimeraRenderer;
 import net.chimera.shaderpack.DlssPackOverrides;
 import net.minecraft.ChatFormatting;
@@ -25,12 +29,39 @@ import net.vulkanmod.config.option.RangeOption;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.stream.IntStream;
 
-/** Chimera's Performance page: the upscaling method, NVIDIA's library while it's missing, and DLSS's settings. */
+/** Chimera's Performance page: upscaling and DLSS, Frame Generation, and NVIDIA's libraries while they're missing. */
 final class PerformancePage {
-    /** The method picked on {@code pickedOn} before Apply. */
-    private static Upscaling picked;
-    private static Screen pickedOn;
+    /** A choice made on one screen before Apply; any other screen shows the saved value. */
+    private static final class Draft<T> {
+        private T value;
+        private Screen on;
+
+        T get(T saved) {
+            return value != null && on == Minecraft.getInstance().screen ? value : saved;
+        }
+
+        /**
+         * Rebuilds the open screen around {@code next} before the next frame, as a window resize does, once: the
+         * rebuild's restored draft calls back here. Queued, as Undo calls this while it walks the pages.
+         */
+        void set(T next, T saved) {
+            if (next.equals(get(saved))) return;
+            value = next;
+            on = Minecraft.getInstance().screen;
+            rebuild(on);
+        }
+
+        void clear() {
+            value = null;
+            on = null;
+        }
+    }
+
+    private static final Draft<Upscaling> METHOD = new Draft<>();
+    /** Frame Generation's draft, which Reflex's row follows. */
+    private static final Draft<Boolean> GENERATING = new Draft<>();
 
     private PerformancePage() {}
 
@@ -46,14 +77,15 @@ final class PerformancePage {
         method.setTranslator(next -> Component.translatable("options.chimera.upscaling." + key(next)));
         method.setTooltip(next -> methodTooltip(next, blocked));
         method.setActivationFn(() -> blocked == null);
-        method.setOnChange(() -> pick(method.getNewValue()));
+        method.setOnChange(() -> METHOD.set(method.getNewValue(), config.upscaling()));
 
         List<OptionBlock> blocks = new ArrayList<>();
-        Option<?>[] first = DlssDownload.offered() ? new Option<?>[]{method, new DlssLibraryOption()}
-                : new Option<?>[]{method};
+        Option<?>[] first = DlssDownload.offered()
+                ? new Option<?>[]{method, new LibraryOption(LibraryOption.Source.DLSS)} : new Option<?>[]{method};
         blocks.add(new OptionBlock("", first));
         Upscaling shown = blocked == null ? shown(config.upscaling()) : Upscaling.OFF;
         if (shown == Upscaling.DLSS) blocks.add(dlssBlock(config, method));
+        blocks.add(frameGenerationBlock(config));
         String name = Component.translatable("options.chimera.page.performance").getString();
         return new OptionPage(name, blocks.toArray(OptionBlock[]::new));
     }
@@ -77,31 +109,139 @@ final class PerformancePage {
         return new OptionBlock(title, new Option<?>[]{mode, model, sharpness});
     }
 
-    /** Runs the applied settings. */
-    static void apply() {
-        picked = null;
-        pickedOn = null;
-        Dlss.configure(ChimeraConfig.get().dlss());
+    /** The multiplier goes as far as the GPU has said it generates, which it says once Frame Generation has run. */
+    private static OptionBlock frameGenerationBlock(ChimeraConfig config) {
+        String reason = FrameGeneration.unavailable();
+        int most = most(FrameGeneration.maxMultiplierKnown(), FrameGeneration.maxMultiplier(),
+                config.frameGenerationMost(), config.frameGeneration());
+        Integer[] choices = IntStream.concat(IntStream.of(0),
+                IntStream.rangeClosed(FrameGenerationSettings.MIN_MULTIPLIER, most)).boxed().toArray(Integer[]::new);
+        CyclingOption<Integer> frames = new LockableCyclingOption<>(
+                Component.translatable("options.chimera.frameGeneration"), choices,
+                multiplier -> setFrames(config, multiplier), () -> frames(config.frameGeneration(), most));
+        frames.setTranslator(PerformancePage::framesText);
+        frames.setTooltip(next -> framesTooltip(next, reason));
+        // a setting left on where Frame Generation can't run still turns off
+        frames.setActivationFn(() -> reason == null || config.frameGeneration().enabled());
+        frames.setOnChange(() -> GENERATING.set(frames.getNewValue() != 0, config.frameGeneration().enabled()));
+        String title = Component.translatable("options.chimera.frameGeneration").getString();
+        if (StreamlineDownload.offered()) {
+            return new OptionBlock(title, new Option<?>[]{frames,
+                    new LibraryOption(LibraryOption.Source.FRAME_GENERATION)});
+        }
+        boolean generating = reason == null && GENERATING.get(config.frameGeneration().enabled());
+        return new OptionBlock(title, new Option<?>[]{frames, reflexOption(config, generating)});
     }
 
-    /**
-     * Rebuilds the open screen around {@code method} before the next frame, as a window resize does, once: the
-     * rebuild's restored draft calls back here. Queued, as Undo calls this while it walks the pages.
-     */
-    private static void pick(Upscaling method) {
+    /** Reflex's mode, a setting of its own; beside Frame Generation, which holds it on, Off isn't offered. */
+    private static CyclingOption<ReflexMode> reflexOption(ChimeraConfig config, boolean generating) {
+        String reason = FrameGeneration.reflexUnavailable();
+        ReflexMode[] choices = generating ? new ReflexMode[]{ReflexMode.ON, ReflexMode.BOOST} : ReflexMode.values();
+        CyclingOption<ReflexMode> reflex = new LockableCyclingOption<>(
+                Component.translatable("options.chimera.reflex"), choices, config::setReflex,
+                () -> reflex(config.frameGeneration().reflex(), generating));
+        reflex.setTranslator(next -> Component.translatable("options.chimera.reflex." + key(next)));
+        reflex.setTooltip(next -> reflexTooltip(next, reason, generating));
+        // a mode left on where Reflex can't run still turns off
+        reflex.setActivationFn(() -> reason == null
+                || !generating && config.frameGeneration().reflex() != ReflexMode.OFF);
+        return reflex;
+    }
+
+    /** Reflex's mode as the page shows it: the saved one, and on at least beside Frame Generation. */
+    static ReflexMode reflex(ReflexMode saved, boolean generating) {
+        return generating && saved == ReflexMode.OFF ? ReflexMode.ON : saved;
+    }
+
+    private static Component reflexTooltip(ReflexMode mode, String reason, boolean generating) {
+        MutableComponent text = Component.translatable("options.chimera.reflex.tooltip");
+        Component state = reflexState(mode, reason, generating);
+        if (state != null) text.append("\n\n").append(state.copy().withStyle(ChatFormatting.GOLD));
+        return text;
+    }
+
+    private static Component reflexState(ReflexMode mode, String reason, boolean generating) {
+        if (reason != null) return Component.literal(reason);
+        if (mode == ReflexMode.OFF) {
+            String turnedOff = FrameGeneration.turnedOff();
+            return turnedOff == null ? null : Component.literal(turnedOff);
+        }
+        if (!FrameGeneration.active()) return Component.translatable("options.chimera.reflex.restart");
+        return generating ? Component.translatable("options.chimera.reflex.held") : null;
+    }
+
+    /** The most frames on offer: the GPU's count, else the larger of its remembered count and the saved multiplier. */
+    static int most(boolean known, int reported, int remembered, FrameGenerationSettings saved) {
+        return known ? reported : Math.max(remembered, saved.multiplier());
+    }
+
+    /** The saved multiplier as the page shows it: what is saved, running or not, and no more than the most. */
+    static int frames(FrameGenerationSettings saved, int most) {
+        return saved.enabled() ? Math.min(saved.multiplier(), most) : 0;
+    }
+
+    private static void setFrames(ChimeraConfig config, int multiplier) {
+        config.setFrameGeneration(multiplier != 0);
+        if (multiplier != 0) config.setFrameGenerationMultiplier(multiplier);
+    }
+
+    private static Component framesText(int multiplier) {
+        return multiplier == 0 ? Component.translatable("options.off") : Component.literal(multiplier + "x");
+    }
+
+    /** Says why Frame Generation can't run, or what stands between the setting and generated frames. */
+    private static Component framesTooltip(int multiplier, String reason) {
+        MutableComponent text = Component.translatable("options.chimera.frameGeneration.tooltip");
+        Component state = framesState(multiplier, reason);
+        if (state != null) text.append("\n\n").append(state.copy().withStyle(ChatFormatting.GOLD));
+        return text;
+    }
+
+    private static Component framesState(int multiplier, String reason) {
+        if (reason != null) return Component.literal(reason);
+        if (multiplier == 0) {
+            String turnedOff = FrameGeneration.turnedOff();
+            return turnedOff == null ? null : Component.literal(turnedOff);
+        }
+        if (!FrameGeneration.active()) {
+            // a GPU that has never said what it makes says so once Streamline starts
+            boolean unknown = ChimeraConfig.get().frameGenerationMost() <= FrameGenerationSettings.MIN_MULTIPLIER;
+            return Component.translatable("options.chimera.frameGeneration.restart" + (unknown ? ".more" : ""));
+        }
+        if (Minecraft.getInstance().options.enableVsync().get()) {
+            return Component.translatable("options.chimera.frameGeneration.vsync");
+        }
+        if (ChimeraRenderer.loadedPack() == null) return Component.translatable("options.chimera.frameGeneration.pack");
+        if (ChimeraRenderer.packLacksHand()) return Component.translatable("options.chimera.frameGeneration.hand");
+        return null;
+    }
+
+    /** Runs the applied settings. */
+    static void apply() {
+        METHOD.clear();
+        GENERATING.clear();
+        Dlss.configure(ChimeraConfig.get().dlss());
+        FrameGeneration.configure(ChimeraConfig.get().frameGeneration());
         Minecraft minecraft = Minecraft.getInstance();
-        Screen screen = minecraft.screen;
-        if (method == shown(ChimeraConfig.get().upscaling())) return;
-        picked = method;
-        pickedOn = screen;
+        if (ChimeraConfig.get().frameGeneration().enabled() && minecraft.options.enableVsync().get()) {
+            // nothing generates beside VSync; VsyncLock keeps it off from here
+            minecraft.options.enableVsync().set(false);
+            minecraft.options.save();
+            rebuild(minecraft.screen);
+        }
+    }
+
+    /** Rebuilds {@code screen} before the next frame, as a window resize does, if it is still open. */
+    private static void rebuild(Screen screen) {
+        Minecraft minecraft = Minecraft.getInstance();
         minecraft.tell(() -> {
-            if (minecraft.screen == screen) screen.resize(minecraft, screen.width, screen.height);
+            if (screen != null && minecraft.screen == screen) screen.resize(minecraft, screen.width, screen.height);
         });
     }
 
     /** The method picked on this screen before Apply, else the saved one. */
     static Upscaling shown(Upscaling saved) {
-        return picked != null && pickedOn == Minecraft.getInstance().screen ? picked : saved;
+        return METHOD.get(saved);
     }
 
     /** Why no upscaling method can run, or null when DLSS can. */

@@ -119,14 +119,12 @@ final class FrameGenerationFeed implements AutoCloseable {
     }
 
     /**
-     * Once the camera's overlays are drawn and before the rest of the interface: the frame is copied for
-     * Streamline again, with them, and its alpha zeroed, for the interface to leave its opacity in. A frame whose
-     * interface is hidden never comes here, and has no mask. Ends the open render pass and binds the output again.
+     * The camera's overlays are drawn: the frame is copied for Streamline again, with them, and its alpha zeroed
+     * for the interface to leave its opacity in. Ends the open render pass and binds the output again.
      */
     void afterOverlays() {
         if (!captured || cleared || maskFailed || !ChimeraConfig.get().frameGenerationInterfaceMask()) return;
         VulkanImage frame = pass.targets.compositeFramebuffer.getColorAttachment();
-        if (!FrameGenerationMask.fits(frame) || !Renderer.isRecording()) return;
         VkCommandBuffer command = Renderer.getCommandBuffer();
         Renderer.getInstance().endRenderPass(command);
         try (MemoryStack stack = MemoryStack.stackPush()) {

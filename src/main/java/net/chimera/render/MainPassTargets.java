@@ -3,6 +3,7 @@
 package net.chimera.render;
 
 import net.chimera.dlss.Dlss;
+import net.chimera.framegen.FrameGeneration;
 import net.chimera.mixin.ChimeraRenderPassAccessor;
 import net.chimera.render.shader.PackGeometryContext;
 import net.chimera.shaderpack.PackConfig;
@@ -258,8 +259,9 @@ final class MainPassTargets {
     }
 
     void createOutputFramebuffer(int width, int height, PackRenderSize render) {
-        // VK_FORMAT_R8G8B8A8_UNORM; a kernel zeroes its alpha for Frame Generation's interface mask
-        this.compositeFramebuffer = framebuffer(width, height, 37, VK_IMAGE_USAGE_STORAGE_BIT);
+        // VK_FORMAT_R8G8B8A8_UNORM; under Frame Generation a kernel zeroes its alpha for the interface mask
+        this.compositeFramebuffer = framebuffer(width, height, 37,
+                FrameGeneration.active() ? VK_IMAGE_USAGE_STORAGE_BIT : 0);
         // pack final renders here at the pack's size, in GL row order, with the output's formats
         this.packFinalFramebuffer = framebuffer(render.width(), render.height(), 37);
     }

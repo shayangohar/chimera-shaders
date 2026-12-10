@@ -2,10 +2,7 @@
 
 package net.chimera.framegen;
 
-/**
- * The player's Frame Generation settings: the frames shown for each one drawn, and Reflex's mode, which also runs
- * without Frame Generation.
- */
+/** The player's Frame Generation settings, and Reflex's mode, which also runs alone. */
 public record FrameGenerationSettings(boolean enabled, int multiplier, ReflexMode reflex) {
     /** One generated frame for each drawn one, NVIDIA's least; the driver says how many more a GPU makes. */
     public static final int MIN_MULTIPLIER = 2;
@@ -21,7 +18,7 @@ public record FrameGenerationSettings(boolean enabled, int multiplier, ReflexMod
     }
 
     /** Reflex as it runs: the player's mode, and on at least with Frame Generation, which needs it. */
-    public ReflexMode reflexInUse() {
+    ReflexMode reflexInUse() {
         return enabled && reflex == ReflexMode.OFF ? ReflexMode.ON : reflex;
     }
 

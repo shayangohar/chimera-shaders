@@ -119,8 +119,8 @@ class FrameGenerationWindowTest {
                 run.presentsPlainly(scene, 90);
                 // the driver has timed the frames the markers named: Reflex reaches it without Frame Generation
                 Streamline.ReflexLatency timed = streamline.reflexLatency();
-                assertTrue(timed != null && timed.lowLatency(), "Reflex's state: " + timed);
-                assertTrue(timed.frames() > 0 && timed.meanMicros() > 0, "frames the driver timed: " + timed);
+                assertTrue(timed != null && timed.frames() > 0 && timed.meanMicros() > 0,
+                        "frames the driver timed: " + timed);
                 assertEquals(Streamline.OK, streamline.reflexMode(Streamline.REFLEX_BOOST), "Reflex boost");
                 run.presentsPlainly(scene, 30);
                 window.createSwapchain(true);

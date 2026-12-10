@@ -86,11 +86,8 @@ public final class FrameGeneration {
     private static final GenerationSwapchain SWAPCHAIN = new GenerationSwapchain();
     /** Why Streamline, once tried this session, gave up, for the player; else null. */
     private static String unavailable;
-    /** What stood in the way when last asked, with Streamline not running; null for nothing. */
-    private static String blocked;
-    /** As {@link #unavailable} and {@link #blocked}, for Reflex, which runs on more GPUs. */
+    /** As {@link #unavailable}, for Reflex, which runs on more GPUs. */
     private static String reflexDown;
-    private static String reflexBlocked;
     /** Whether this device's GPU generates frames; Reflex alone runs where it doesn't. */
     private static boolean generationUp;
     /** For the player, once the start guard has turned the setting off this session. */
@@ -119,9 +116,8 @@ public final class FrameGeneration {
         settings = ChimeraConfig.get().frameGeneration();
         if (!settings.wantsStreamline()) return;
         Path folder = Dlss.folder();
-        blocked = platformBlock();
+        String blocked = platformBlock();
         if (blocked == null && !StreamlineLibraries.ready(folder)) blocked = NEEDS_LIBRARIES;
-        reflexBlocked = blocked;
         if (blocked != null) {
             // nothing was tried: the page asks again, as the libraries may arrive this session
             LOGGER.warn("[chimera] Streamline not started: {}", blocked);
@@ -393,7 +389,6 @@ public final class FrameGeneration {
 
     /** The interface's mask for the frame whose inputs went earlier; throws when Streamline won't take it. */
     public static void interfaceMask(VkCommandBuffer command, Streamline.Tag mask) {
-        if (!deviceUp) return;
         int result = frames.tagLate(command.address(), mask);
         if (result != Streamline.OK) throw new IllegalStateException(Streamline.result(result) + lastError());
     }
@@ -496,9 +491,9 @@ public final class FrameGeneration {
         }
     }
 
-    /** Reflex as it runs: Frame Generation holds it on only where frames can generate. */
+    /** Reflex as it runs: Frame Generation holds it on only while frames can generate. */
     private static ReflexMode reflexMode() {
-        return generationUp ? settings.reflexInUse() : settings.reflex();
+        return generationUp && !failed ? settings.reflexInUse() : settings.reflex();
     }
 
     /** The player's settings as they stand. */
@@ -513,8 +508,7 @@ public final class FrameGeneration {
      */
     public static String unavailable() {
         if (unavailable != null || streamline != null) return unavailable;
-        blocked = block();
-        return blocked;
+        return block();
     }
 
     private static String block() {
@@ -538,8 +532,7 @@ public final class FrameGeneration {
     /** As {@link #unavailable}, for Reflex, which needs no RTX 40. */
     public static String reflexUnavailable() {
         if (reflexDown != null || streamline != null) return reflexDown;
-        reflexBlocked = reflexBlock();
-        return reflexBlocked;
+        return reflexBlock();
     }
 
     private static String reflexBlock() {
@@ -551,9 +544,9 @@ public final class FrameGeneration {
 
     /** Reflex's state in a word or two, for F3, while it is on without Frame Generation. */
     public static String reflexStatus() {
-        if (reflexDown != null) return "off";
-        if (deviceUp) return (reflexMode() == ReflexMode.BOOST ? "boost" : "on") + latency();
-        return reflexBlocked != null ? "off" : "restart to turn on";
+        if (reflexUnavailable() != null) return "off";
+        if (!deviceUp) return "restart to turn on";
+        return (reflexMode() == ReflexMode.BOOST ? "boost" : "on") + latency();
     }
 
     /**
@@ -576,8 +569,8 @@ public final class FrameGeneration {
         String reflex = reflexMode() == ReflexMode.BOOST ? "boost" : "on";
         if (running()) return multiplier() + "x, Reflex " + reflex + latency();
         if (failed) return "failed";
-        if (unavailable != null) return "off";
-        if (!deviceUp) return blocked != null ? "off" : "restart to turn on";
+        if (unavailable() != null) return "off";
+        if (!deviceUp) return "restart to turn on";
         if (tooSmall) return "waiting, the window is too small";
         if (vsync()) return "waiting, VSync is on";
         return pack ? "waiting" : "waiting for a shader pack";
@@ -619,7 +612,10 @@ public final class FrameGeneration {
         failed = true;
         unavailable = FAILED;
         LOGGER.warn("[chimera] Frame Generation off until restart: {} failed: {}", step, detail);
-        if (deviceUp) Renderer.scheduleSwapChainUpdate();
+        if (!deviceUp) return;
+        // Reflex falls back to the player's own mode
+        applyReflex();
+        Renderer.scheduleSwapChainUpdate();
     }
 
     private static String lastError() {

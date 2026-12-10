@@ -52,7 +52,6 @@
   "options.chimera.frameGeneration.vsync": "Frame Generation waits while VSync is on.",
   "options.chimera.frameGeneration.pack": "Frame Generation runs with a shader pack.",
   "options.chimera.frameGeneration.hand": "This shader pack has no hand program running, so a held item may smear in generated frames.",
-  "options.chimera.frameGeneration.more": "RTX 50 series cards offer more frames here once frames have generated.",
   "options.chimera.frameGeneration.interfaceMask": "Interface Mask",
   "options.chimera.frameGeneration.interfaceMask.tooltip": "Tells Frame Generation where the HUD is, so it stays steady in generated frames. Turn it off if a mod's HUD looks wrong.",
   "options.chimera.frameGeneration.library": "Streamline Libraries",

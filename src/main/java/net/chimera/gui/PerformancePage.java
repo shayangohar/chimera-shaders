@@ -179,7 +179,7 @@ final class PerformancePage {
      * in an earlier session, or the saved multiplier.
      */
     static int most(boolean known, int reported, int remembered, FrameGenerationSettings saved) {
-        return known ? reported : Math.max(reported, Math.max(remembered, saved.multiplier()));
+        return known ? reported : Math.max(remembered, saved.multiplier());
     }
 
     /** The saved multiplier as the page shows it: what is saved, running or not, and no more than the most. */
@@ -220,8 +220,7 @@ final class PerformancePage {
         }
         if (ChimeraRenderer.loadedPack() == null) return Component.translatable("options.chimera.frameGeneration.pack");
         if (ChimeraRenderer.packLacksHand()) return Component.translatable("options.chimera.frameGeneration.hand");
-        return FrameGeneration.maxMultiplierKnown() ? null
-                : Component.translatable("options.chimera.frameGeneration.more");
+        return null;
     }
 
     /** Runs the applied settings. */

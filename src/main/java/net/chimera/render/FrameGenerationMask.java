@@ -14,7 +14,6 @@ import static org.lwjgl.vulkan.VK10.VK_ACCESS_SHADER_READ_BIT;
 import static org.lwjgl.vulkan.VK10.VK_ACCESS_SHADER_WRITE_BIT;
 import static org.lwjgl.vulkan.VK10.VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
 import static org.lwjgl.vulkan.VK10.VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
-import static org.lwjgl.vulkan.VK10.VK_FORMAT_R8G8B8A8_UNORM;
 import static org.lwjgl.vulkan.VK10.VK_FORMAT_R16_SFLOAT;
 import static org.lwjgl.vulkan.VK10.VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
 import static org.lwjgl.vulkan.VK10.VK_IMAGE_LAYOUT_GENERAL;
@@ -65,11 +64,6 @@ final class FrameGenerationMask implements AutoCloseable {
     private ComputeKernel read;
     private VulkanImage mask;
 
-    /** Whether the kernels can work on {@code frame}, whose format they name. */
-    static boolean fits(VulkanImage frame) {
-        return frame.format == VK_FORMAT_R8G8B8A8_UNORM;
-    }
-
     /**
      * Copies {@code frame} into {@code before} and zeroes the frame's alpha, outside any render pass; the frame
      * ends as a colour attachment and the copy sampled.
@@ -79,6 +73,10 @@ final class FrameGenerationMask implements AutoCloseable {
             clear = ComputeKernel.create("chimera_frame_before_interface.csh", CLEAR,
                     new int[] {VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE}, 0);
         }
+        // all that can throw comes first: a frame left in GENERAL can't be bound again
+        ComputeKernel.FrameSlot slot = clear.currentFrame();
+        clear.writeImage(slot, 0, frame.getImageView(), 0L, VK_IMAGE_LAYOUT_GENERAL);
+        clear.writeImage(slot, 1, before.getImageView(), 0L, VK_IMAGE_LAYOUT_GENERAL);
         // VulkanMod's transitionImageLayout has no case for GENERAL and throws
         VulkanImage.transitionLayout(stack, command, frame, frame.getCurrentLayout(), VK_IMAGE_LAYOUT_GENERAL,
                 VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT,
@@ -86,9 +84,6 @@ final class FrameGenerationMask implements AutoCloseable {
         VulkanImage.transitionLayout(stack, command, before, before.getCurrentLayout(), VK_IMAGE_LAYOUT_GENERAL,
                 VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_ACCESS_SHADER_READ_BIT,
                 VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_ACCESS_SHADER_WRITE_BIT);
-        ComputeKernel.FrameSlot slot = clear.currentFrame();
-        clear.writeImage(slot, 0, frame.getImageView(), 0L, VK_IMAGE_LAYOUT_GENERAL);
-        clear.writeImage(slot, 1, before.getImageView(), 0L, VK_IMAGE_LAYOUT_GENERAL);
         dispatch(stack, command, clear, slot, frame.width, frame.height);
         VulkanImage.transitionLayout(stack, command, frame, VK_IMAGE_LAYOUT_GENERAL,
                 VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
@@ -110,12 +105,12 @@ final class FrameGenerationMask implements AutoCloseable {
             if (mask != null) mask.free();
             mask = made;
         }
-        VulkanImage.transitionLayout(stack, command, mask, mask.getCurrentLayout(), VK_IMAGE_LAYOUT_GENERAL,
-                VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_ACCESS_SHADER_READ_BIT,
-                VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_ACCESS_SHADER_WRITE_BIT);
         ComputeKernel.FrameSlot slot = read.currentFrame();
         read.writeImage(slot, 0, frame.getImageView(), sampler, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
         read.writeImage(slot, 1, mask.getImageView(), 0L, VK_IMAGE_LAYOUT_GENERAL);
+        VulkanImage.transitionLayout(stack, command, mask, mask.getCurrentLayout(), VK_IMAGE_LAYOUT_GENERAL,
+                VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_ACCESS_SHADER_READ_BIT,
+                VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_ACCESS_SHADER_WRITE_BIT);
         dispatch(stack, command, read, slot, frame.width, frame.height);
         sampled(stack, command, mask);
         return mask;

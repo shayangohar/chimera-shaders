@@ -22,6 +22,7 @@ class GenerationFramesTest {
         int optionsResult = Streamline.OK;
         int inputsResult = Streamline.OK;
         int status;
+        int most = 5;
 
         @Override
         public long frameToken(int index) {
@@ -62,7 +63,7 @@ class GenerationFramesTest {
         @Override
         public Streamline.GenerationState generationState() {
             calls.add("state");
-            return new Streamline.GenerationState(status, 100, 2, 5, 0);
+            return new Streamline.GenerationState(status, 100, 2, most, 0);
         }
 
         List<String> taken() {
@@ -102,6 +103,16 @@ class GenerationFramesTest {
         streamline.taken();
         worldFrame(frames, 3);
         assertTrue(streamline.calls.contains("on 3"), "the first frame asks for three: " + streamline.calls);
+    }
+
+    @Test
+    void aStateWithoutACountLeavesTheMostUnknown() {
+        Recorded streamline = new Recorded();
+        streamline.most = 0;
+        GenerationFrames frames = new GenerationFrames(streamline);
+        frames.learnMax();
+        assertFalse(frames.maxKnown());
+        assertEquals(1, frames.maxGenerated());
     }
 
     /** The interface's mask, made once the frame is drawn, goes only with a frame whose inputs went. */

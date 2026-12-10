@@ -138,17 +138,12 @@ final class StreamlineWindow implements AutoCloseable {
     int supported;
 
     StreamlineWindow(String name, Path logs) {
-        this(name, logs, List::of, physical -> List.of());
+        this(name, logs, true);
     }
 
     /** With the first swapchain made as the game makes it with Frame Generation off, or on. */
     StreamlineWindow(String name, Path logs, boolean generation) {
         this(name, logs, List::of, physical -> List.of(), generation);
-    }
-
-    StreamlineWindow(String name, Path logs, Supplier<List<String>> ngxInstanceExtensions,
-            Function<VkPhysicalDevice, List<String>> ngxDeviceExtensions) {
-        this(name, logs, ngxInstanceExtensions, ngxDeviceExtensions, true);
     }
 
     /** With the extensions NGX asks for, asked once Streamline is up, as the game asks. */

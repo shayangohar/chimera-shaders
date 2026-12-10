@@ -123,8 +123,7 @@ final class GenerationFrames {
         if (generating == 0) return 0;
         Streamline.GenerationState state = calls.generationState();
         if (state == null) return 0;
-        maxGenerated = Math.max(1, state.maxFramesToGenerate());
-        maxKnown = true;
+        learn(state);
         shown = Math.max(1, state.framesPresented());
         return state.status();
     }
@@ -162,8 +161,13 @@ final class GenerationFrames {
     /** Asks Streamline how many frames this GPU generates, which it knows once its plugin is on the device. */
     void learnMax() {
         Streamline.GenerationState state = calls.generationState();
-        if (state == null) return;
-        maxGenerated = Math.max(1, state.maxFramesToGenerate());
+        if (state != null) learn(state);
+    }
+
+    /** A state without a count says nothing of the GPU. */
+    private void learn(Streamline.GenerationState state) {
+        if (state.maxFramesToGenerate() <= 0) return;
+        maxGenerated = state.maxFramesToGenerate();
         maxKnown = true;
     }
 }

@@ -95,6 +95,7 @@ class FrameGenerationWindowTest {
             assertEquals(Streamline.OK, streamline.supported(Streamline.REFLEX, window.gpu.physical()),
                     "Reflex on this GPU");
             assertEquals(List.of(), streamline.missingReflexFunctions());
+            assertTrue(window.frames.maxKnown(), "Streamline says what the GPU generates before any frame does");
             Run run = new Run(window);
             try (Scene scene = new Scene(window, window.width, window.height, null)) {
                 run.presentsPlainly(scene, 90);

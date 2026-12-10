@@ -58,10 +58,12 @@ final class PerformancePageTest {
     @Test
     void aSavedMultiplierStaysOnOfferUntilTheGpuHasSpoken() {
         FrameGenerationSettings four = new FrameGenerationSettings(true, 4, ReflexMode.ON);
-        assertEquals(4, PerformancePage.most(false, 2, four));
-        assertEquals(2, PerformancePage.most(true, 2, four), "the GPU makes one frame");
-        assertEquals(6, PerformancePage.most(true, 6, four));
-        assertEquals(2, PerformancePage.most(false, 2, new FrameGenerationSettings(false, 2, ReflexMode.ON)));
+        assertEquals(4, PerformancePage.most(false, 2, 2, four));
+        assertEquals(2, PerformancePage.most(true, 2, 6, four), "the GPU makes one frame");
+        assertEquals(6, PerformancePage.most(true, 6, 2, four));
+        FrameGenerationSettings off = new FrameGenerationSettings(false, 2, ReflexMode.ON);
+        assertEquals(2, PerformancePage.most(false, 2, 2, off));
+        assertEquals(6, PerformancePage.most(false, 2, 6, off), "what the GPU said in an earlier session");
     }
 
     /** The Advanced page shows the mip bias offset in levels. */

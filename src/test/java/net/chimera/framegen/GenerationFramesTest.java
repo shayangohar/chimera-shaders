@@ -89,6 +89,21 @@ class GenerationFramesTest {
         frames.afterPresent();
     }
 
+    /** Streamline knows what the GPU makes before a frame has generated, so the first one asks for all of them. */
+    @Test
+    void theMostFramesAreKnownBeforeAnyGenerate() {
+        Recorded streamline = new Recorded();
+        GenerationFrames frames = new GenerationFrames(streamline);
+        assertFalse(frames.maxKnown());
+        assertEquals(1, frames.maxGenerated());
+        frames.learnMax();
+        assertTrue(frames.maxKnown());
+        assertEquals(5, frames.maxGenerated());
+        streamline.taken();
+        worldFrame(frames, 3);
+        assertTrue(streamline.calls.contains("on 3"), "the first frame asks for three: " + streamline.calls);
+    }
+
     @Test
     void aFrameRunsInReflexsOrder() {
         Recorded streamline = new Recorded();

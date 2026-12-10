@@ -96,7 +96,7 @@ final class PerformancePage {
     private static OptionBlock frameGenerationBlock(ChimeraConfig config) {
         String reason = FrameGeneration.unavailable();
         int most = most(FrameGeneration.maxMultiplierKnown(), FrameGeneration.maxMultiplier(),
-                config.frameGeneration());
+                config.frameGenerationMost(), config.frameGeneration());
         Integer[] choices = IntStream.concat(IntStream.of(0),
                 IntStream.rangeClosed(FrameGenerationSettings.MIN_MULTIPLIER, most)).boxed().toArray(Integer[]::new);
         CyclingOption<Integer> frames = new LockableCyclingOption<>(
@@ -175,11 +175,11 @@ final class PerformancePage {
     }
 
     /**
-     * The most frames the page offers: what the GPU has said it makes, and until it has, the saved multiplier,
-     * which a session that knew the GPU wrote.
+     * The most frames the page offers: what the GPU says it makes, and before Streamline has started, what it said
+     * in an earlier session, or the saved multiplier.
      */
-    static int most(boolean known, int reported, FrameGenerationSettings saved) {
-        return known ? reported : Math.max(reported, saved.multiplier());
+    static int most(boolean known, int reported, int remembered, FrameGenerationSettings saved) {
+        return known ? reported : Math.max(reported, Math.max(remembered, saved.multiplier()));
     }
 
     /** The saved multiplier as the page shows it: what is saved, running or not, and no more than the most. */
@@ -210,7 +210,11 @@ final class PerformancePage {
             String turnedOff = FrameGeneration.turnedOff();
             return turnedOff == null ? null : Component.literal(turnedOff);
         }
-        if (!FrameGeneration.active()) return Component.translatable("options.chimera.frameGeneration.restart");
+        if (!FrameGeneration.active()) {
+            // a GPU that has never said what it makes says so once Streamline starts
+            boolean unknown = ChimeraConfig.get().frameGenerationMost() <= FrameGenerationSettings.MIN_MULTIPLIER;
+            return Component.translatable("options.chimera.frameGeneration.restart" + (unknown ? ".more" : ""));
+        }
         if (Minecraft.getInstance().options.enableVsync().get()) {
             return Component.translatable("options.chimera.frameGeneration.vsync");
         }

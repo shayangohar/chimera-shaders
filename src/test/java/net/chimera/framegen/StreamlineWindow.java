@@ -226,6 +226,8 @@ final class StreamlineWindow implements AutoCloseable {
             ok(vkCreateSemaphore(gpu.device(), semaphore, null, handle));
             rendered = handle.get(0);
         }
+        // as the game asks once its device is up
+        frames.learnMax();
         createSwapchain(generation);
     }
 

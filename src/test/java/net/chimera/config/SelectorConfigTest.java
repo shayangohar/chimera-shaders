@@ -93,6 +93,9 @@ final class SelectorConfigTest {
                 ChimeraConfig.load(file).frameGeneration());
         fresh.setFrameGenerationMultiplier(40);
         assertEquals(FrameGenerationSettings.MAX_MULTIPLIER, ChimeraConfig.load(file).frameGeneration().multiplier());
+        assertEquals(FrameGenerationSettings.MIN_MULTIPLIER, fresh.frameGenerationMost(), "until the GPU has said");
+        fresh.rememberFrameGenerationMost(6);
+        assertEquals(6, ChimeraConfig.load(file).frameGenerationMost(), "kept for the next session's settings");
 
         Files.writeString(file, "frameGeneration=yes\nframeGenerationMultiplier=1\nreflex=FAST\n",
                 StandardCharsets.ISO_8859_1);

@@ -287,7 +287,13 @@ public final class FrameGeneration {
         LOGGER.debug("[chimera] frame generation: Streamline {} runs on {}", StreamlineLibraries.VERSION,
                 requirements());
         if (generationUp) missing = active.missingGenerationFunctions();
-        if (!missing.isEmpty()) fail("starting Frame Generation", "Streamline has no " + missing + lastError());
+        if (!missing.isEmpty()) {
+            fail("starting Frame Generation", "Streamline has no " + missing + lastError());
+        } else if (generationUp) {
+            // known from here, so the settings offer every multiplier before a frame has generated
+            frames.learnMax();
+            if (frames.maxKnown()) ChimeraConfig.get().rememberFrameGenerationMost(frames.maxGenerated() + 1);
+        }
     }
 
     private static Streamline.Requirements requirements() {

@@ -38,6 +38,7 @@ public final class ChimeraConfig {
     private static final String FRAME_GENERATION = "frameGeneration";
     private static final String FRAME_GENERATION_MULTIPLIER = "frameGenerationMultiplier";
     private static final String REFLEX = "reflex";
+    private static final String FRAME_GENERATION_MOST = "frameGenerationMost";
     private static ChimeraConfig instance;
 
     private final Path file;
@@ -56,6 +57,7 @@ public final class ChimeraConfig {
     private volatile boolean frameGeneration = FrameGenerationSettings.DEFAULT.enabled();
     private volatile int frameGenerationMultiplier = FrameGenerationSettings.DEFAULT.multiplier();
     private volatile ReflexMode reflex = FrameGenerationSettings.DEFAULT.reflex();
+    private volatile int frameGenerationMost = FrameGenerationSettings.MIN_MULTIPLIER;
 
     private ChimeraConfig(Path file) {
         this.file = file;
@@ -97,6 +99,9 @@ public final class ChimeraConfig {
                     FrameGenerationSettings.MIN_MULTIPLIER, FrameGenerationSettings.MAX_MULTIPLIER,
                     config.frameGenerationMultiplier, file);
             config.reflex = named(properties, REFLEX, config.reflex, file);
+            config.frameGenerationMost = clamped(properties, FRAME_GENERATION_MOST,
+                    FrameGenerationSettings.MIN_MULTIPLIER, FrameGenerationSettings.MAX_MULTIPLIER,
+                    config.frameGenerationMost, file);
         }
         return config;
     }
@@ -237,6 +242,19 @@ public final class ChimeraConfig {
         save();
     }
 
+    /** The most frames the GPU last said it shows for each drawn one; NVIDIA's least until it has said. */
+    public int frameGenerationMost() {
+        return frameGenerationMost;
+    }
+
+    /** Keeps what the GPU said, for a settings page opened before Streamline has started. */
+    public synchronized void rememberFrameGenerationMost(int most) {
+        int held = Math.clamp(most, FrameGenerationSettings.MIN_MULTIPLIER, FrameGenerationSettings.MAX_MULTIPLIER);
+        if (held == this.frameGenerationMost) return;
+        this.frameGenerationMost = held;
+        save();
+    }
+
     public synchronized void setReflex(ReflexMode mode) {
         this.reflex = mode == null ? FrameGenerationSettings.DEFAULT.reflex() : mode;
         save();
@@ -260,6 +278,7 @@ public final class ChimeraConfig {
         properties.setProperty(FRAME_GENERATION, Boolean.toString(frameGeneration));
         properties.setProperty(FRAME_GENERATION_MULTIPLIER, Integer.toString(frameGenerationMultiplier));
         properties.setProperty(REFLEX, reflex.name());
+        properties.setProperty(FRAME_GENERATION_MOST, Integer.toString(frameGenerationMost));
         try {
             Files.createDirectories(file.getParent());
             Path temporary = file.resolveSibling(file.getFileName() + ".tmp");

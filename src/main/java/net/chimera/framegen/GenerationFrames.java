@@ -153,4 +153,12 @@ final class GenerationFrames {
     boolean maxKnown() {
         return maxKnown;
     }
+
+    /** Asks Streamline how many frames this GPU generates, which it knows once its plugin is on the device. */
+    void learnMax() {
+        Streamline.GenerationState state = calls.generationState();
+        if (state == null) return;
+        maxGenerated = Math.max(1, state.maxFramesToGenerate());
+        maxKnown = true;
+    }
 }

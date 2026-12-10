@@ -100,6 +100,7 @@ public final class FrameGeneration {
     private static boolean generated;
     /** Presents in a row with a bad status. */
     private static int badStatus;
+    private static final PresentRate RATE = new PresentRate();
     /** Whether Streamline found the window too small to generate for; a new swapchain may fit. */
     private static boolean tooSmall;
 
@@ -413,6 +414,7 @@ public final class FrameGeneration {
         guard.follow(risky());
         int result = streamline.present(queue.address(), presentInfo.address());
         int status = frames.afterPresent();
+        RATE.present(frames.shown(), System.nanoTime());
         followStatus(status);
         boolean shown = result == VK_SUCCESS || result == KHRSwapchain.VK_SUBOPTIMAL_KHR;
         if (shown) presented = true;
@@ -545,10 +547,15 @@ public final class FrameGeneration {
         return reflexMode() == ReflexMode.BOOST ? "boost" : "on";
     }
 
+    /** The frames shown a second and, of those, the ones the game drew; nothing until a second is counted. */
+    private static String rates() {
+        return RATE.shown() == 0 ? "" : RATE.shown() + " fps (" + RATE.drawn() + " drawn), ";
+    }
+
     /** Frame Generation's state in a few words, for F3, while the setting is on; {@code pack} for a loaded one. */
     public static String status(boolean pack) {
         String reflex = reflexMode() == ReflexMode.BOOST ? "boost" : "on";
-        if (running()) return multiplier() + "x, Reflex " + reflex;
+        if (running()) return multiplier() + "x, " + rates() + "Reflex " + reflex;
         if (failed) return "failed";
         if (unavailable() != null) return "off";
         if (!deviceUp) return "restart to turn on";

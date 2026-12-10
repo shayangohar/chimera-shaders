@@ -59,9 +59,9 @@ class FrameGenerationTest {
         Streamline.Version none = new Streamline.Version(0, 0, 0);
         Streamline.Requirements requirements = new Streamline.Requirements(0, none, none, none,
                 new Streamline.Version(572, 16, 0));
-        assertEquals("Frame Generation needs NVIDIA driver 572.16 or newer.",
+        assertEquals("Needs NVIDIA driver 572.16 or newer.",
                 FrameGeneration.unsupportedReason(2, requirements));
-        assertEquals("Frame Generation needs a newer NVIDIA driver.", FrameGeneration.unsupportedReason(2, null));
+        assertEquals("Needs a newer NVIDIA driver.", FrameGeneration.unsupportedReason(2, null));
         assertTrue(FrameGeneration.unsupportedReason(4, requirements).contains("GPU Scheduling"));
         assertEquals(FrameGeneration.NEEDS_RTX_40, FrameGeneration.unsupportedReason(6, requirements));
         assertEquals(FrameGeneration.NEEDS_RTX_40, FrameGeneration.unsupportedReason(7, requirements));

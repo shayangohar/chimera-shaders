@@ -50,12 +50,11 @@ import static org.lwjgl.vulkan.VK10.VK_SUCCESS;
  */
 public final class FrameGeneration {
     private static final Logger LOGGER = LoggerFactory.getLogger("chimera");
-    static final String NEEDS_RTX_40 = "Frame Generation needs an NVIDIA RTX 40 series or newer graphics card.";
-    static final String NEEDS_LIBRARIES = "Frame Generation and Reflex need NVIDIA's Streamline libraries.";
-    private static final String NEEDS_NVIDIA = "Reflex needs an NVIDIA graphics card.";
-    private static final String NO_REFLEX = "Reflex can't run on this graphics card or driver.";
-    private static final String FAILED = "Frame Generation failed and is off until restart.";
-    private static final String REFLEX_FAILED = "Reflex failed and is off until restart.";
+    static final String NEEDS_RTX_40 = "Needs an NVIDIA RTX 40 series card or newer.";
+    static final String NEEDS_LIBRARIES = "Needs NVIDIA's Streamline libraries.";
+    private static final String NEEDS_NVIDIA = "Needs an NVIDIA graphics card.";
+    private static final String NO_REFLEX = "Can't run on this graphics card or driver.";
+    private static final String FAILED = "Failed. Off until restart.";
     /** sl::Result values that rule a machine out. */
     private static final int DRIVER_OUT_OF_DATE = 2;
     private static final int OS_OUT_OF_DATE = 3;
@@ -126,9 +125,8 @@ public final class FrameGeneration {
             ChimeraConfig.get().setFrameGeneration(false);
             ChimeraConfig.get().setReflex(ReflexMode.OFF);
             settings = ChimeraConfig.get().frameGeneration();
-            turnedOff = "Frame Generation and Reflex were turned off: the game closed unexpectedly while they"
-                    + " were starting.";
-            LOGGER.warn("[chimera] {}", turnedOff);
+            turnedOff = "Turned off: the game closed unexpectedly while it started.";
+            LOGGER.warn("[chimera] Frame Generation and Reflex turned off: the game closed while they started");
             return;
         }
         try {
@@ -139,7 +137,7 @@ public final class FrameGeneration {
         } catch (RuntimeException failure) {
             failed = true;
             unavailable = FAILED;
-            reflexDown = REFLEX_FAILED;
+            reflexDown = FAILED;
             LOGGER.warn("[chimera] Frame Generation and Reflex off until restart: Streamline won't start: {}",
                     failure.toString());
             guard.follow(false);
@@ -148,10 +146,8 @@ public final class FrameGeneration {
 
     /** Why Streamline can't load in this process at all, for the player; null when it can. */
     private static String platformBlock() {
-        if (Platform.get() != Platform.WINDOWS) return "Frame Generation and Reflex need Windows.";
-        if (Ngx.renderDocLayer()) {
-            return "Frame Generation and Reflex can't run while RenderDoc's Vulkan layer is on.";
-        }
+        if (Platform.get() != Platform.WINDOWS) return "Needs Windows.";
+        if (Ngx.renderDocLayer()) return "Can't run with RenderDoc's Vulkan layer on.";
         return null;
     }
 
@@ -276,7 +272,7 @@ public final class FrameGeneration {
         List<String> missing = active.missingReflexFunctions();
         if (!missing.isEmpty()) {
             // Frame Generation needs Reflex, so both are off
-            reflexDown = REFLEX_FAILED;
+            reflexDown = FAILED;
             fail("starting Reflex", "Streamline has no " + missing + lastError());
             return;
         }
@@ -305,14 +301,13 @@ public final class FrameGeneration {
     static String unsupportedReason(int result, Streamline.Requirements requirements) {
         return switch (result) {
             case DRIVER_OUT_OF_DATE -> requirements == null || requirements.driverRequired().major() == 0
-                    ? "Frame Generation needs a newer NVIDIA driver."
-                    : "Frame Generation needs NVIDIA driver " + requirements.driverRequired().major() + "."
+                    ? "Needs a newer NVIDIA driver."
+                    : "Needs NVIDIA driver " + requirements.driverRequired().major() + "."
                             + requirements.driverRequired().minor() + " or newer.";
-            case OS_OUT_OF_DATE -> "Frame Generation needs a newer version of Windows.";
-            case HARDWARE_SCHEDULING_OFF -> "Frame Generation needs Hardware-accelerated GPU Scheduling, in Windows'"
-                    + " graphics settings.";
+            case OS_OUT_OF_DATE -> "Needs a newer Windows.";
+            case HARDWARE_SCHEDULING_OFF -> "Needs Hardware-accelerated GPU Scheduling, in Windows' graphics settings.";
             case NO_SUPPORTED_ADAPTER, ADAPTER_NOT_SUPPORTED -> NEEDS_RTX_40;
-            default -> "Frame Generation can't run here: Streamline says " + Streamline.result(result) + ".";
+            default -> "Can't run here: Streamline says " + Streamline.result(result) + ".";
         };
     }
 
@@ -543,25 +538,24 @@ public final class FrameGeneration {
     /** Reflex's state in a word or two, for F3, while it is on without Frame Generation. */
     public static String reflexStatus() {
         if (reflexUnavailable() != null) return "off";
-        if (!deviceUp) return "restart to turn on";
+        if (!deviceUp) return "restart needed";
         return reflexMode() == ReflexMode.BOOST ? "boost" : "on";
     }
 
     /** The frames shown a second and, of those, the ones the game drew; nothing until a second is counted. */
     private static String rates() {
-        return RATE.shown() == 0 ? "" : RATE.shown() + " fps (" + RATE.drawn() + " drawn), ";
+        return RATE.shown() == 0 ? "" : ", " + RATE.shown() + " fps (" + RATE.drawn() + ")";
     }
 
     /** Frame Generation's state in a few words, for F3, while the setting is on; {@code pack} for a loaded one. */
     public static String status(boolean pack) {
-        String reflex = reflexMode() == ReflexMode.BOOST ? "boost" : "on";
-        if (running()) return multiplier() + "x, " + rates() + "Reflex " + reflex;
+        if (running()) return multiplier() + "x" + rates();
         if (failed) return "failed";
         if (unavailable() != null) return "off";
-        if (!deviceUp) return "restart to turn on";
-        if (tooSmall) return "waiting, the window is too small";
-        if (vsync()) return "waiting, VSync is on";
-        return pack ? "waiting" : "waiting for a shader pack";
+        if (!deviceUp) return "restart needed";
+        if (tooSmall) return "window too small";
+        if (vsync()) return "VSync on";
+        return pack ? "idle" : "no shader pack";
     }
 
     /** The frames shown for each drawn one now; one while no frames generate. */
@@ -623,7 +617,7 @@ public final class FrameGeneration {
     private static void abandon(String step, String detail) {
         failed = true;
         unavailable = FAILED;
-        reflexDown = REFLEX_FAILED;
+        reflexDown = FAILED;
         LOGGER.warn("[chimera] Frame Generation and Reflex off until restart: {} failed: {}{}", step, detail,
                 lastError());
         close();

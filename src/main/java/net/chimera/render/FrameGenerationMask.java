@@ -63,10 +63,16 @@ final class FrameGenerationMask implements AutoCloseable {
     private ComputeKernel clear;
     private ComputeKernel read;
     private VulkanImage mask;
+    /** Whether this frame's descriptors are written; a set already bound can't be written again. */
+    private boolean written;
+
+    void beginFrame() {
+        written = false;
+    }
 
     /**
      * Copies {@code frame} into {@code before} and zeroes the frame's alpha, outside any render pass; the frame
-     * ends as a colour attachment and the copy sampled.
+     * ends as a colour attachment and the copy sampled. More than once a frame, for the same two images.
      */
     void clear(MemoryStack stack, VkCommandBuffer command, VulkanImage frame, VulkanImage before) {
         if (clear == null) {
@@ -75,8 +81,11 @@ final class FrameGenerationMask implements AutoCloseable {
         }
         // all that can throw comes first: a frame left in GENERAL can't be bound again
         ComputeKernel.FrameSlot slot = clear.currentFrame();
-        clear.writeImage(slot, 0, frame.getImageView(), 0L, VK_IMAGE_LAYOUT_GENERAL);
-        clear.writeImage(slot, 1, before.getImageView(), 0L, VK_IMAGE_LAYOUT_GENERAL);
+        if (!written) {
+            clear.writeImage(slot, 0, frame.getImageView(), 0L, VK_IMAGE_LAYOUT_GENERAL);
+            clear.writeImage(slot, 1, before.getImageView(), 0L, VK_IMAGE_LAYOUT_GENERAL);
+            written = true;
+        }
         // VulkanMod's transitionImageLayout has no case for GENERAL and throws
         VulkanImage.transitionLayout(stack, command, frame, frame.getCurrentLayout(), VK_IMAGE_LAYOUT_GENERAL,
                 VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT,

@@ -91,9 +91,8 @@ final class FrameGenerationFeed implements AutoCloseable {
 
     /**
      * Takes the frame's inputs once the world, the hand and the world's own effects are drawn and before the
-     * interface is. A paused game and a frame under a screen give none, so no frames generate there: a screen
-     * blurs and dims the world it covers, which the frame taken here wouldn't show. Ends the open render pass and
-     * binds the output again.
+     * interface is, screen or none. A paused game gives none, as nothing in it moves. Ends the open render pass
+     * and binds the output again.
      */
     void capture() {
         if (!FrameGeneration.wantsInputs() || !worldShown()) return;
@@ -116,20 +115,40 @@ final class FrameGenerationFeed implements AutoCloseable {
     void beginFrame() {
         captured = false;
         cleared = false;
+        mask.beginFrame();
+    }
+
+    /** The camera's overlays are drawn, which the mask takes as part of the frame under the interface. */
+    void afterOverlays() {
+        if (masked()) retake();
+    }
+
+    /** A screen has blurred the frame under it, mask or none. */
+    void afterBlur() {
+        retake();
+    }
+
+    private boolean masked() {
+        return !maskFailed && ChimeraConfig.get().frameGenerationInterfaceMask();
     }
 
     /**
-     * The camera's overlays are drawn: the frame is copied for Streamline again, with them, and its alpha zeroed
-     * for the interface to leave its opacity in. Ends the open render pass and binds the output again.
+     * Copies the frame for Streamline again, as it now stands under the interface, where this frame's inputs
+     * went; for the mask its alpha is zeroed too, for the interface to leave its opacity in. Ends the open render
+     * pass and binds the output again.
      */
-    void afterOverlays() {
-        if (!captured || cleared || maskFailed || !ChimeraConfig.get().frameGenerationInterfaceMask()) return;
+    private void retake() {
+        if (!captured) return;
         VulkanImage frame = pass.targets.compositeFramebuffer.getColorAttachment();
         VkCommandBuffer command = Renderer.getCommandBuffer();
         Renderer.getInstance().endRenderPass(command);
         try (MemoryStack stack = MemoryStack.stackPush()) {
-            mask.clear(stack, command, frame, colour);
-            cleared = true;
+            if (masked()) {
+                mask.clear(stack, command, frame, colour);
+                cleared = true;
+            } else {
+                copy(stack, command, frame);
+            }
         } catch (RuntimeException failure) {
             maskFailed(failure);
         } finally {
@@ -156,7 +175,7 @@ final class FrameGenerationFeed implements AutoCloseable {
     private boolean worldShown() {
         Minecraft minecraft = Minecraft.getInstance();
         return pass.targets.hdrFramebuffer != null && pass.targets.compositeFramebuffer != null
-                && minecraft.screen == null && minecraft.getOverlay() == null && !minecraft.isPaused();
+                && minecraft.getOverlay() == null && !minecraft.isPaused();
     }
 
     /**

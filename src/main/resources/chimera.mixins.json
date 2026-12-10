@@ -12,6 +12,7 @@
     "ChimeraFrameGenerationPresentMixin",
     "ChimeraFrameGenerationWindowMixin",
     "ChimeraFrameGenerationGuiMixin",
+    "ChimeraFrameGenerationScreenMixin",
     "ChimeraVOptionScreenMixin",
     "ChimeraVulkanOptionsMixin",
     "ChimeraVideoSettingsScreenMixin",

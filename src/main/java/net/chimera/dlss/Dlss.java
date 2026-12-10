@@ -5,6 +5,7 @@ package net.chimera.dlss;
 import net.chimera.ChimeraMod;
 import net.chimera.config.ChimeraConfig;
 import net.chimera.config.ObjectMotion;
+import net.chimera.framegen.FrameGeneration;
 import net.chimera.render.ChimeraDevice;
 import net.neoforged.fml.loading.FMLPaths;
 import net.vulkanmod.vulkan.Renderer;
@@ -226,9 +227,9 @@ public final class Dlss {
         return running ? settings.sharpness() / 100.0F : 0.0F;
     }
 
-    /** What a pack loaded now writes its own motion for; nothing while DLSS doesn't run. */
+    /** What a pack loaded now writes its own motion for; nothing while neither DLSS nor Frame Generation runs. */
     public static ObjectMotion objectMotion() {
-        return on() ? settings.objectMotion() : ObjectMotion.OFF;
+        return on() || FrameGeneration.usesMotion() ? settings.objectMotion() : ObjectMotion.OFF;
     }
 
     /** Whether the pack's passes after its TAA run at window size, after DLSS. */

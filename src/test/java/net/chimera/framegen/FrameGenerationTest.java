@@ -53,11 +53,7 @@ class FrameGenerationTest {
     }
 
     @Test
-    void theMultiplierStaysWithinWhatTheGpuMakes() {
-        FrameGenerationSettings four = new FrameGenerationSettings(true, 4, ReflexMode.ON);
-        assertEquals(3, four.generatedFrames(5));
-        assertEquals(1, four.generatedFrames(1), "a GPU that makes one frame makes one");
-        assertEquals(1, four.generatedFrames(0), "an unknown limit is NVIDIA's least");
+    void theMultiplierStaysWithinStreamlinesRange() {
         assertEquals(6, new FrameGenerationSettings(true, 9, ReflexMode.ON).multiplier());
         assertEquals(2, new FrameGenerationSettings(true, 0, ReflexMode.ON).multiplier());
     }

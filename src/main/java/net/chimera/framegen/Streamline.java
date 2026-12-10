@@ -38,7 +38,7 @@ import static org.lwjgl.system.libffi.LibFFI.ffi_type_uint64;
  * NVIDIA's Streamline, loaded from a folder of its libraries and used with its manual hooking: the host calls
  * Streamline's versions of the few Vulkan functions it intercepts, and the plain ones everywhere else.
  */
-public final class Streamline implements AutoCloseable {
+public final class Streamline implements AutoCloseable, GenerationFrames.Calls {
     /** sl::Feature. */
     public static final int REFLEX = 3;
     public static final int PCL = 4;
@@ -322,6 +322,7 @@ public final class Streamline implements AutoCloseable {
     }
 
     /** The token for frame {@code index}, which every per-frame call takes; NULL when Streamline gives none. */
+    @Override
     public long frameToken(int index) {
         memPutInt(frameIndex, index);
         memPutAddress(tokenOut, NULL);
@@ -330,6 +331,7 @@ public final class Streamline implements AutoCloseable {
     }
 
     /** Waits for the moment Reflex wants the frame's simulation to start. */
+    @Override
     public int reflexSleep(long token) {
         return POINTER.call(feature(REFLEX, "slReflexSleep"), token);
     }
@@ -360,11 +362,13 @@ public final class Streamline implements AutoCloseable {
         }
     }
 
+    @Override
     public int marker(int marker, long token) {
         return NUMBER_POINTER.call(feature(PCL, "slPCLSetMarker"), marker, token);
     }
 
     /** The frame's camera, once a frame. */
+    @Override
     public int setConstants(long token, Constants frame) {
         CONSTANTS.init(constants);
         matrix("Constants.cameraViewToClip", frame.viewToClip());
@@ -416,6 +420,7 @@ public final class Streamline implements AutoCloseable {
      * Names the frame's inputs. Each stays as it is until the frame is presented; a tag with no image withdraws
      * its buffer. {@code command} is the frame's command buffer.
      */
+    @Override
     public int tag(long token, long command, List<Tag> tags) {
         try (MemoryStack stack = MemoryStack.stackPush()) {
             long array = memAddress(stack.calloc(8, TAG.size() * tags.size()));
@@ -453,6 +458,7 @@ public final class Streamline implements AutoCloseable {
     }
 
     /** Turns Frame Generation on or off, from the presenting thread; it takes effect at the next present. */
+    @Override
     public int generation(int mode, int framesToGenerate) {
         OPTIONS.init(options);
         memPutInt(options + SlLayout.offset("DLSSGOptions.mode"), mode);
@@ -462,6 +468,7 @@ public final class Streamline implements AutoCloseable {
     }
 
     /** Frame Generation's state since the last ask, or null when Streamline won't say. */
+    @Override
     public GenerationState generationState() {
         STATE.init(state);
         int result = THREE_POINTERS.call(feature(FRAME_GENERATION, "slDLSSGGetState"), viewport, state, NULL);

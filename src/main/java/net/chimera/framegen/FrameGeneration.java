@@ -71,8 +71,6 @@ public final class FrameGeneration {
     /** One frame's camera and the images Frame Generation reads, each left as it is until the frame is shown. */
     public record Inputs(Streamline.Constants constants, List<Streamline.Tag> tags) {}
 
-    private enum Stage { IDLE, SIMULATING, RENDERING }
-
     private static FrameGenerationSettings settings = FrameGenerationSettings.DEFAULT;
     private static boolean started;
     /** Streamline from its start until it shuts down or is given up. */
@@ -85,17 +83,8 @@ public final class FrameGeneration {
     /** For the player; null while Frame Generation can run. */
     private static String unavailable;
     private static boolean failed;
-    /** The most frames this GPU generates for each drawn one. */
-    private static int maxGenerated = 1;
-    private static int frame;
-    private static long token;
-    private static Stage stage = Stage.IDLE;
-    /** Whether this frame's inputs reached Streamline. */
-    private static boolean inputs;
-    /** The frames generated for each drawn one now; none while off. */
-    private static int generating;
-    /** The frames Streamline showed for the last drawn one. */
-    private static int shown = 1;
+    /** The game's frames through Streamline, while the device is its. */
+    private static GenerationFrames frames;
     private static boolean reachedFrame;
 
     private FrameGeneration() {}
@@ -228,6 +217,8 @@ public final class FrameGeneration {
         }
         long device = deviceOut.get(deviceOut.position());
         Streamline active = streamline;
+        GenerationFrames game = new GenerationFrames(active);
+        frames = game;
         calls = new GenerationSwapchain.Calls() {
             @Override
             public int create(long info, long swapchainOut) {
@@ -241,10 +232,7 @@ public final class FrameGeneration {
 
             @Override
             public int setLoaded(boolean loaded) {
-                // options reach only a loaded plugin, and a plugin loads with generation off
-                if (!loaded && generating > 0) active.generation(Streamline.GENERATION_OFF, 1);
-                generating = 0;
-                shown = 1;
+                game.stop();
                 return active.setLoaded(Streamline.FRAME_GENERATION, loaded);
             }
         };
@@ -320,99 +308,64 @@ public final class FrameGeneration {
 
     /** The start of the game's frame: Reflex's wait, then the simulation. */
     public static void frameStart() {
-        if (deviceUp) beginFrame();
-    }
-
-    private static void beginFrame() {
-        token = streamline.frameToken(++frame);
-        inputs = false;
-        stage = Stage.IDLE;
-        if (token == NULL) return;
-        streamline.reflexSleep(token);
-        streamline.marker(Streamline.MARKER_SIMULATION_START, token);
-        stage = Stage.SIMULATING;
+        if (deviceUp) frames.start();
     }
 
     /** The game's ticks are done and its drawing starts. */
     public static void renderStart() {
-        if (!deviceUp || stage != Stage.SIMULATING) return;
-        streamline.marker(Streamline.MARKER_SIMULATION_END, token);
-        streamline.marker(Streamline.MARKER_RENDER_SUBMIT_START, token);
-        stage = Stage.RENDERING;
+        if (deviceUp) frames.renderStart();
     }
 
     /** Whether this frame's inputs would be used: the plugin owns the swapchain and none came yet. */
     public static boolean wantsInputs() {
-        return deviceUp && SWAPCHAIN.loaded() && settings.enabled() && !failed && !inputs
-                && stage == Stage.RENDERING;
+        return deviceUp && SWAPCHAIN.loaded() && settings.enabled() && !failed && frames.wantsInputs();
     }
 
     /** Hands Streamline this frame's camera and images, once, while {@code command} records the frame. */
     public static void inputs(VkCommandBuffer command, Inputs frameInputs) {
         if (!wantsInputs()) return;
-        int result = streamline.setConstants(token, frameInputs.constants());
-        if (result == Streamline.OK) result = streamline.tag(token, command.address(), frameInputs.tags());
-        if (result != Streamline.OK) {
-            fail("the frame's inputs", Streamline.result(result) + lastError());
-            return;
-        }
-        inputs = true;
+        int result = frames.inputs(command.address(), frameInputs.constants(), frameInputs.tags());
+        if (result != Streamline.OK) fail("the frame's inputs", Streamline.result(result) + lastError());
+    }
+
+    /** The frame's inputs couldn't be made: Frame Generation is off until restart. */
+    public static void inputsFailed(RuntimeException failure) {
+        LOGGER.debug("[chimera] frame generation: inputs failed", failure);
+        fail("the frame's inputs", failure.toString());
+    }
+
+    /** Whether Frame Generation reads the world's motion, so the world should write it. */
+    public static boolean usesMotion() {
+        return deviceUp && settings.enabled() && !failed;
     }
 
     /** VulkanMod's vkQueuePresentKHR, with Reflex's markers around it; frames generate only with inputs. */
     public static int present(VkQueue queue, VkPresentInfoKHR presentInfo) {
         if (!deviceUp) return KHRSwapchain.vkQueuePresentKHR(queue, presentInfo);
-        // a present outside the game's loop still gets a frame of its own
-        if (stage == Stage.IDLE) beginFrame();
-        renderStart();
-        follow();
-        if (token != NULL) {
-            streamline.marker(Streamline.MARKER_RENDER_SUBMIT_END, token);
-            streamline.marker(Streamline.MARKER_PRESENT_START, token);
+        boolean wanted = SWAPCHAIN.loaded() && settings.enabled() && !failed && !vsync();
+        int before = frames.generating();
+        int options = frames.beforePresent(wanted ? settings.multiplier() - 1 : 0);
+        if (options != Streamline.OK) {
+            fail("the Frame Generation options", Streamline.result(options) + lastError());
+        } else if (before == 0 && frames.generating() > 0) {
+            LOGGER.debug("[chimera] frame generation: {}x, Reflex {}", frames.generating() + 1,
+                    settings.reflexInUse());
         }
         int result = streamline.present(queue.address(), presentInfo.address());
-        if (token != NULL) streamline.marker(Streamline.MARKER_PRESENT_END, token);
-        stage = Stage.IDLE;
-        if (result == VK_SUCCESS) afterPresent();
+        int status = frames.afterPresent();
+        if (status != 0) fail("Frame Generation", status(status));
+        if (result == VK_SUCCESS && !reachedFrame) {
+            reachedFrame = true;
+            finishStart(Dlss.folder());
+            if (wanted) LOGGER.info("[chimera] Frame Generation on: {}x, Reflex {}", settings.multiplier(),
+                    settings.reflexInUse());
+        }
         return result;
-    }
-
-    /** Turns generation on for a frame with inputs and off for one without, such as a menu's. */
-    private static void follow() {
-        if (!SWAPCHAIN.loaded()) return;
-        int wanted = settings.enabled() && !failed && inputs && !vsync() ? settings.generatedFrames(maxGenerated)
-                : 0;
-        if (wanted == generating) return;
-        int result = streamline.generation(wanted > 0 ? Streamline.GENERATION_ON : Streamline.GENERATION_OFF,
-                Math.max(1, wanted));
-        if (result != Streamline.OK) {
-            fail("the Frame Generation options", Streamline.result(result) + lastError());
-            return;
-        }
-        if (generating == 0) {
-            LOGGER.info("[chimera] Frame Generation on: {}x, Reflex {}", wanted + 1, settings.reflexInUse());
-        } else if (wanted == 0) {
-            LOGGER.debug("[chimera] frame generation: paused");
-        }
-        generating = wanted;
     }
 
     private static boolean vsync() {
         SwapChain host = Vulkan.getSwapChain();
         return host != null && host.isVsync();
-    }
-
-    private static void afterPresent() {
-        if (!reachedFrame) {
-            reachedFrame = true;
-            finishStart(Dlss.folder());
-        }
-        if (generating == 0 || !SWAPCHAIN.loaded()) return;
-        Streamline.GenerationState state = streamline.generationState();
-        if (state == null) return;
-        maxGenerated = Math.max(1, state.maxFramesToGenerate());
-        shown = Math.max(1, state.framesPresented());
-        if (state.status() != 0) fail("Frame Generation", status(state.status()));
     }
 
     /** sl::DLSSGStatus in words. */
@@ -471,12 +424,12 @@ public final class FrameGeneration {
 
     /** The frames shown for each drawn one now; one while no frames generate. */
     public static int multiplier() {
-        return generating > 0 ? shown : 1;
+        return frames == null ? 1 : frames.shown();
     }
 
     /** The most frames this GPU shows for each drawn one, once Streamline has said; else NVIDIA's least. */
     public static int maxMultiplier() {
-        return maxGenerated + 1;
+        return frames == null ? FrameGenerationSettings.MIN_MULTIPLIER : frames.maxGenerated() + 1;
     }
 
     /** Whether the game presents through Streamline. */
@@ -486,7 +439,7 @@ public final class FrameGeneration {
 
     /** Whether frames generate now. */
     public static boolean running() {
-        return generating > 0;
+        return frames != null && frames.generating() > 0;
     }
 
     /** Whether Frame Generation failed this session, which keeps it off until restart. */
@@ -533,8 +486,7 @@ public final class FrameGeneration {
         streamline = null;
         instanceUp = false;
         deviceUp = false;
-        generating = 0;
-        stage = Stage.IDLE;
+        frames = null;
         if (closing == null) return;
         try {
             closing.close();

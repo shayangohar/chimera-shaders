@@ -8,6 +8,7 @@ import net.chimera.dlss.DlssFeature;
 import net.chimera.dlss.DlssJitter;
 import net.chimera.dlss.DlssUpscale;
 import net.chimera.dlss.Ngx;
+import net.chimera.framegen.FrameGeneration;
 import net.chimera.render.shader.ChimeraEntityBridge;
 import net.chimera.render.shader.PackUniformProvider;
 import net.chimera.shaderpack.GeometryOutputPlan;
@@ -50,6 +51,8 @@ final class PackFinalUpscale {
     private final DlssJitterGate jitterGate = new DlssJitterGate();
     /** World frames begun this session. */
     private long worldFrame;
+    /** The world frame whose motion the motion image holds. */
+    private long motionFrame = -1;
     /** This frame's jitter in render pixels, which the world's draws took; zero when DLSS won't upscale it. */
     private float jitterX;
     private float jitterY;
@@ -148,7 +151,10 @@ final class PackFinalUpscale {
             source.transitionImageLayout(stack, command, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
             VulkanImage depth = pass.depth.sampledHdrDepth(stack, command);
             CameraMotion camera = cameraMotion();
-            if (camera != null) camera.record(stack, command, depth, this.objectMotion, this.motion);
+            if (camera != null) {
+                camera.record(stack, command, depth, this.objectMotion, this.motion);
+                this.motionFrame = this.worldFrame;
+            }
             DlssFeature.Image colour = colour(source);
             DlssFeature.Image depthView = new DlssFeature.Image(depth.getSampledImageView(), depth.getId(),
                     depth.format, depth.width, depth.height, VK_IMAGE_ASPECT_DEPTH_BIT);
@@ -167,6 +173,37 @@ final class PackFinalUpscale {
             Dlss.fail("the upscale", failure);
             return source;
         }
+    }
+
+    /**
+     * This frame's motion for {@code depth}, the world's sampled depth: what DLSS took when it upscaled this frame,
+     * else recorded now, outside any render pass. Null where the motion pass doesn't build.
+     */
+    VulkanImage frameMotion(MemoryStack stack, VkCommandBuffer command, VulkanImage depth) {
+        if (this.motionFrame == this.worldFrame && this.motion != null && this.motion.width == depth.width
+                && this.motion.height == depth.height) {
+            return this.motion;
+        }
+        CameraMotion camera = cameraMotion();
+        if (camera == null) return null;
+        prepareMotion(stack, command, depth.width, depth.height);
+        camera.record(stack, command, depth, this.objectMotion, this.motion);
+        this.motionFrame = this.worldFrame;
+        return this.motion;
+    }
+
+    /** World frames begun this session; a gap in what a consumer saw means frames it missed. */
+    long worldFrame() {
+        return this.worldFrame;
+    }
+
+    /** This frame's jitter in render pixels and GL's rows; zero when DLSS won't upscale it. */
+    float jitterX() {
+        return this.jitterX;
+    }
+
+    float jitterY() {
+        return this.jitterY;
     }
 
     /** {@code upscaled} sharpened, or as it is; a failure stops sharpening, never DLSS. */
@@ -237,6 +274,11 @@ final class PackFinalUpscale {
             if (this.output != null) this.output.free();
             this.output = made;
         }
+        prepareMotion(stack, command, renderWidth, renderHeight);
+    }
+
+    /** The motion image and things' own motion at the render size. */
+    private void prepareMotion(MemoryStack stack, VkCommandBuffer command, int renderWidth, int renderHeight) {
         if (this.motion == null || this.motion.width != renderWidth || this.motion.height != renderHeight) {
             VulkanImage made = VulkanImage.builder(renderWidth, renderHeight).setFormat(VK_FORMAT_R16G16_SFLOAT)
                     .setUsage(VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT)
@@ -255,7 +297,7 @@ final class PackFinalUpscale {
 
     /** Sizes and zeroes things' own motion before the world draws, outside any render pass, so no old tag stands. */
     void beginLevel(VkCommandBuffer command, int width, int height) {
-        if (!Dlss.on() && !ChimeraEntityBridge.drawsMotion()) return;
+        if (!Dlss.on() && !ChimeraEntityBridge.drawsMotion() && !FrameGeneration.usesMotion()) return;
         try (MemoryStack stack = MemoryStack.stackPush()) {
             sizeObjectMotion(width, height);
             clear(stack, command, this.objectMotion);
@@ -307,6 +349,7 @@ final class PackFinalUpscale {
         this.motion = null;
         this.objectMotion = null;
         this.sharpened = null;
+        this.motionFrame = -1;
     }
 
     /** Also retires the motion pass, which outlives resizes and pack reloads; for the final teardown. */

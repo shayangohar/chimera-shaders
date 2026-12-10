@@ -102,6 +102,11 @@ public final class PackUniformProvider {
         return INSTANCE.frameState.cameraStep();
     }
 
+    /** This frame's world camera beside last frame's. */
+    public static CameraPair cameraPair() {
+        return INSTANCE.frameState.cameraPair();
+    }
+
     /** Shared with the shadow matrix builder. */
     public static Vector3f currentSunLightVector() {
         return INSTANCE.frameState.sunLightVector();

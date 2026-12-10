@@ -23,14 +23,11 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
-import java.util.ArrayList;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
-import static org.lwjgl.system.MemoryUtil.NULL;
 import static org.lwjgl.vulkan.KHRSwapchain.VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
 import static org.lwjgl.vulkan.VK10.*;
 
@@ -126,67 +123,59 @@ class FrameGenerationWindowTest {
         assertEquals(Streamline.OK, streamline.reflexMode(Streamline.REFLEX_LOW_LATENCY), "Reflex options");
     }
 
-    /** A game's frames through one window, numbered on across swapchains and settings. */
+    /** A game's frames through one window, run by the class that runs them in the game. */
     private static final class Run {
         private final StreamlineWindow window;
-        private final Streamline streamline;
-        private int frame;
+        private final GenerationFrames frames;
         private boolean focused = true;
 
         Run(StreamlineWindow window) {
             this.window = window;
-            this.streamline = window.streamline;
+            this.frames = new GenerationFrames(window.streamline);
         }
 
         /** Runs {@code count} frames with Frame Generation on, and checks most came with {@code generated} more. */
         void generates(Scene scene, int count, int generated) throws InterruptedException {
-            List<Streamline.GenerationState> states = new ArrayList<>();
-            int warmUp = frame + 4;
-            for (int end = frame + count; frame < end; frame++) {
-                if (frame == warmUp) ok("options", streamline.generation(Streamline.GENERATION_ON, generated));
-                frame(scene, frame < warmUp);
-                if (frame > warmUp) {
-                    Streamline.GenerationState state = streamline.generationState();
-                    assertNotNull(state, "no Frame Generation state");
-                    states.add(state);
-                }
+            int full = 0;
+            int status = 0;
+            for (int frame = 0; frame < count; frame++) {
+                status = frame(scene, frame == 0, generated);
+                if (frames.shown() == generated + 1) full++;
             }
-            ok("options off", streamline.generation(Streamline.GENERATION_OFF, 1));
+            // as the game does ahead of a new swapchain
+            frames.stop();
             // Frame Generation runs only in the focused window, which a person at the desk can take away
             assumeTrue(focused, "the test window lost the focus");
-            Streamline.GenerationState last = states.get(states.size() - 1);
-            assertEquals(0, last.status(), "Frame Generation status, last of " + states.size() + ": " + last);
-            long full = states.stream().filter(state -> state.framesPresented() == generated + 1).count();
-            System.out.println("Frame Generation: " + full + " of " + states.size() + " frames came with "
-                    + generated + " generated; last " + last);
-            assertTrue(full > states.size() / 2, "frames with " + generated + " generated: " + full + " of "
-                    + states.size() + ", last " + last);
+            System.out.println("Frame Generation: " + full + " of " + count + " frames came with " + generated
+                    + " generated");
+            assertEquals(0, status, "Frame Generation status after " + count + " frames");
+            assertTrue(full > count / 2, "frames with " + generated + " generated: " + full + " of " + count);
         }
 
         /** Runs {@code count} frames with the plugin unloaded: Streamline still takes every call, and presents. */
         void presentsPlainly(Scene scene, int count) throws InterruptedException {
-            for (int end = frame + count; frame < end; frame++) frame(scene, true);
+            frames.pluginChanged();
+            for (int frame = 0; frame < count; frame++) frame(scene, true, 0);
         }
 
-        /** One frame as the game runs it: the wait, the markers, the camera, the draw, the inputs, the present. */
-        private void frame(Scene scene, boolean reset) throws InterruptedException {
-            long token = streamline.frameToken(frame);
-            assertTrue(token != NULL, "no frame token");
-            ok("sleep", streamline.reflexSleep(token));
-            ok("simulation start", streamline.marker(Streamline.MARKER_SIMULATION_START, token));
+        /**
+         * One frame as the game runs it: the wait, the ticks, the draw, the inputs, the present. With
+         * {@code generated} zero the plugin is unloaded, and the game then hands over no inputs.
+         */
+        private int frame(Scene scene, boolean reset, int generated) throws InterruptedException {
+            frames.start();
             Thread.sleep(FRAME_MILLIS);
-            ok("simulation end", streamline.marker(Streamline.MARKER_SIMULATION_END, token));
-            ok("constants", streamline.setConstants(token, scene.constants(reset)));
-            ok("render start", streamline.marker(Streamline.MARKER_RENDER_SUBMIT_START, token));
+            frames.renderStart();
             VkCommandBuffer command = window.beginFrame();
-            scene.draw(command, frame);
-            ok("tags", streamline.tag(token, command.address(), scene.tags()));
+            scene.draw(command);
+            if (generated > 0) {
+                ok("inputs", frames.inputs(command.address(), scene.constants(reset), scene.tags()));
+            }
             window.submit();
-            ok("render end", streamline.marker(Streamline.MARKER_RENDER_SUBMIT_END, token));
-            ok("present start", streamline.marker(Streamline.MARKER_PRESENT_START, token));
+            ok("options", frames.beforePresent(generated));
             assertEquals(VK_SUCCESS, window.present(), "present");
-            ok("present end", streamline.marker(Streamline.MARKER_PRESENT_END, token));
             focused &= window.focused();
+            return frames.afterPresent();
         }
     }
 
@@ -213,6 +202,7 @@ class FrameGenerationWindowTest {
         /** The frame at window size: DLSS's output, or the colour itself. */
         private final GpuImage shown;
         private boolean prepared;
+        private int drawn;
 
         Scene(StreamlineWindow window, int width, int height, DlssFeature dlss) {
             this.window = window;
@@ -228,7 +218,8 @@ class FrameGenerationWindowTest {
         }
 
         /** The frame before any interface, copied onto the acquired swapchain image. */
-        void draw(VkCommandBuffer command, int frame) {
+        void draw(VkCommandBuffer command) {
+            int frame = drawn++;
             try (MemoryStack stack = MemoryStack.stackPush()) {
                 boolean first = !prepared;
                 if (first) prepare(stack, command);
@@ -340,12 +331,11 @@ class FrameGenerationWindowTest {
                     image.width, image.height);
         }
 
-        /** A still camera looking down -z, its clip space as Streamline reads images: y down the rows, z in 0..1. */
+        /** A still camera looking down -z, as the game hands it over: GL's projection with depth on 0 to 1. */
         Streamline.Constants constants(boolean reset) {
             float fov = (float) Math.toRadians(70);
             float aspect = (float) window.width / window.height;
-            Matrix4f projection = new Matrix4f().set(1, 0, 0, 0, 0, -1, 0, 0, 0, 0, 0.5F, 0, 0, 0, 0.5F, 1)
-                    .mul(new Matrix4f().perspective(fov, aspect, 0.05F, 1024.0F));
+            Matrix4f projection = new Matrix4f().perspective(fov, aspect, 0.05F, 1024.0F, true);
             float[] identity = new Matrix4f().get(new float[16]);
             return new Streamline.Constants(projection.get(new float[16]),
                     new Matrix4f(projection).invert().get(new float[16]), identity, identity, 0, 0,

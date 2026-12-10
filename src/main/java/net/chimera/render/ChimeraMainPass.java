@@ -71,6 +71,7 @@ public final class ChimeraMainPass implements MainPass {
     final MaterialMapRuntime materials = new MaterialMapRuntime();
     final PackFamilyWindows windows = new PackFamilyWindows(this);
     final PackFinalUpscale upscale = new PackFinalUpscale(this);
+    final FrameGenerationFeed frameFeed = new FrameGenerationFeed(this);
 
     static final Logger LOGGER = LoggerFactory.getLogger("chimera");
 
@@ -732,6 +733,7 @@ public final class ChimeraMainPass implements MainPass {
         this.materials.materialMapOwner = null;
         targets.cleanUpFramebuffersAndPasses();
         this.upscale.close();
+        this.frameFeed.close();
         cleanUpPipelines();
         ChimeraTerrainPipelines.cleanUp();
         if (this.packSource != null) this.packSource.close();

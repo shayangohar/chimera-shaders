@@ -17,11 +17,6 @@ public record FrameGenerationSettings(boolean enabled, int multiplier, ReflexMod
         multiplier = Math.clamp(multiplier, MIN_MULTIPLIER, MAX_MULTIPLIER);
     }
 
-    /** The frames generated for each drawn one, held to what the GPU makes. */
-    int generatedFrames(int max) {
-        return Math.clamp(multiplier - 1, 1, Math.max(1, max));
-    }
-
     /** Reflex as it runs: Frame Generation needs it on. */
     ReflexMode reflexInUse() {
         return enabled && reflex == ReflexMode.OFF ? ReflexMode.ON : reflex;

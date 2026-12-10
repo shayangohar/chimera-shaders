@@ -365,6 +365,11 @@ public final class ChimeraRenderer {
         return active;
     }
 
+    /** The world and the hand are drawn and the interface isn't yet: Frame Generation takes its inputs. */
+    public static void afterLevel() {
+        if (chimeraPass != null && segmentsActive()) chimeraPass.frameFeed.capture();
+    }
+
     public static ChimeraMainPass getMainPass() {
         return chimeraPass;
     }

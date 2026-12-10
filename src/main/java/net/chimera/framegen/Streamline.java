@@ -122,6 +122,9 @@ public final class Streamline implements AutoCloseable, GenerationFrames.Calls {
     private static final SlLayout.Struct OPTIONS = SlLayout.struct("DLSSGOptions");
     private static final SlLayout.Struct STATE = SlLayout.struct("DLSSGState");
     private static final SlLayout.Struct REFLEX_OPTIONS = SlLayout.struct("ReflexOptions");
+    private static final SlLayout.Struct REFLEX_STATE = SlLayout.struct("ReflexState");
+    private static final SlLayout.Struct REFLEX_REPORT = SlLayout.struct("ReflexReport");
+    private static final SlLayout.Struct REFLEX_REPORT_2 = SlLayout.struct("ReflexReport2");
     /** sl::Result::eErrorFeatureMissing, as Streamline answers for a plugin that isn't running. */
     public static final int FEATURE_MISSING = 31;
     /** sl::Boolean::eInvalid, the header's value for a reserved option. */
@@ -158,6 +161,12 @@ public final class Streamline implements AutoCloseable, GenerationFrames.Calls {
     public record GenerationState(int status, int minSize, int framesPresented, int maxFramesToGenerate,
             long memoryBytes) {}
 
+    /**
+     * What the driver timed of the frames Reflex's markers named: how many of its last 64 it has timed, and their
+     * mean time from the simulation's start to the GPU's last work, in microseconds.
+     */
+    public record ReflexLatency(boolean lowLatency, int frames, long meanMicros) {}
+
     public final Path folder;
     private final SharedLibrary library;
     private final Map<String, Long> functions = new ConcurrentHashMap<>();
@@ -169,6 +178,7 @@ public final class Streamline implements AutoCloseable, GenerationFrames.Calls {
     private final long options;
     private final long state;
     private final long reflexOptions;
+    private final long reflexState;
     private final long tokenOut;
     private final long frameIndex;
     private boolean initialised;
@@ -182,6 +192,7 @@ public final class Streamline implements AutoCloseable, GenerationFrames.Calls {
         this.options = own(OPTIONS.size());
         this.state = own(STATE.size());
         this.reflexOptions = own(REFLEX_OPTIONS.size());
+        this.reflexState = own(REFLEX_STATE.size());
         this.tokenOut = own(Long.BYTES);
         this.frameIndex = own(Integer.BYTES);
     }
@@ -478,6 +489,35 @@ public final class Streamline implements AutoCloseable, GenerationFrames.Calls {
                 memGetInt(state + SlLayout.offset("DLSSGState.numFramesActuallyPresented")),
                 memGetInt(state + SlLayout.offset("DLSSGState.numFramesToGenerateMax")),
                 memGetLong(state + SlLayout.offset("DLSSGState.estimatedVRAMUsageInBytes")));
+    }
+
+    /** slReflexGetState, read down to one figure; null when Reflex's plugin isn't running or won't say. */
+    public ReflexLatency reflexLatency() {
+        long get = feature(REFLEX, "slReflexGetState");
+        if (get == NULL) return null;
+        // the layout file gives the array's length beside its offset
+        int count = SlLayout.offset("ReflexState.frameReportCount");
+        long reports = reflexState + SlLayout.offset("ReflexState.frameReport");
+        long reports2 = reflexState + SlLayout.offset("ReflexState.frameReport2");
+        // every struct in the state carries its own header, as the C++ constructor writes them
+        REFLEX_STATE.init(reflexState);
+        for (int index = 0; index < count; index++) {
+            REFLEX_REPORT.init(reports + (long) index * REFLEX_REPORT.size());
+            REFLEX_REPORT_2.init(reports2 + (long) index * REFLEX_REPORT_2.size());
+        }
+        if (POINTER.call(get, reflexState) != OK) return null;
+        int timed = 0;
+        long total = 0;
+        for (int index = 0; index < count; index++) {
+            long report = reports + (long) index * REFLEX_REPORT.size();
+            long start = memGetLong(report + SlLayout.offset("ReflexReport.simStartTime"));
+            long end = memGetLong(report + SlLayout.offset("ReflexReport.gpuRenderEndTime"));
+            if (start == 0 || end <= start) continue;
+            timed++;
+            total += end - start;
+        }
+        boolean lowLatency = memGetByte(reflexState + SlLayout.offset("ReflexState.lowLatencyAvailable")) != 0;
+        return new ReflexLatency(lowLatency, timed, timed == 0 ? 0 : total / timed);
     }
 
     /** Frees what Frame Generation holds for the viewport, for a long time off. */

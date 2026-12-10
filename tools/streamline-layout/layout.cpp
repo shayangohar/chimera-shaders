@@ -87,5 +87,12 @@ int main() {
     STRUCT(ReflexOptions)
     FIELD(ReflexOptions, mode) FIELD(ReflexOptions, frameLimitUs) FIELD(ReflexOptions, useMarkersToOptimize)
     FIELD(ReflexOptions, virtualKey) FIELD(ReflexOptions, idThread)
+    STRUCT(ReflexReport)
+    FIELD(ReflexReport, frameID) FIELD(ReflexReport, simStartTime) FIELD(ReflexReport, gpuRenderEndTime)
+    STRUCT(ReflexReport2)
+    STRUCT(ReflexState)
+    FIELD(ReflexState, lowLatencyAvailable) FIELD(ReflexState, latencyReportAvailable)
+    FIELD(ReflexState, frameReport) FIELD(ReflexState, frameReport2)
+    printf("ReflexState.frameReportCount %d\n", sl::kReflexFrameReportCount);
     return 0;
 }

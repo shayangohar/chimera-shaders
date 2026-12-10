@@ -140,3 +140,20 @@ ReflexOptions.frameLimitUs 36
 ReflexOptions.useMarkersToOptimize 40
 ReflexOptions.virtualKey 42
 ReflexOptions.idThread 44
+ReflexReport size 152
+ReflexReport version 1
+ReflexReport guid 0d569b37a1c84453be4d40f4de57952b
+ReflexReport.frameID 32
+ReflexReport.simStartTime 48
+ReflexReport.gpuRenderEndTime 136
+ReflexReport2 size 48
+ReflexReport2 version 1
+ReflexReport2 guid 68bb06325e1c402b899db49f633c56c2
+ReflexState size 12848
+ReflexState version 2
+ReflexState guid f0bb5985daf94728b2fdae80a2bd7989
+ReflexState.lowLatencyAvailable 32
+ReflexState.latencyReportAvailable 33
+ReflexState.frameReport 40
+ReflexState.frameReport2 9776
+ReflexState.frameReportCount 64

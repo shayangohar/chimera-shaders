@@ -121,7 +121,6 @@ void main() {
 
     flw_distance = fogDistance(flw_vertexPos.xyz, flw_cameraPos, flw_fogShape);
 
+    // the matrices are the game's under VulkanMod, whose depth already runs from 0 to 1
     gl_Position = flw_viewProjection * flw_vertexPos;
-    // the matrices are the game's, with depth from -1 to 1; Vulkan's runs from 0 to 1
-    gl_Position.z = (gl_Position.z + gl_Position.w) * 0.5;
 }

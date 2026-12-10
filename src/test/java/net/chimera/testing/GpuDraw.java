@@ -96,11 +96,11 @@ public final class GpuDraw implements AutoCloseable {
         }
     }
 
-    /** Begins the pass with the colour image cleared to an opaque colour and nothing in front of anything. */
-    public void begin(MemoryStack stack, VkCommandBuffer command, float red, float green, float blue) {
+    /** Begins the pass with the colour image cleared to an opaque colour, lying at {@code depth}; 1 is farthest. */
+    public void begin(MemoryStack stack, VkCommandBuffer command, float red, float green, float blue, float depth) {
         VkClearValue.Buffer clear = VkClearValue.calloc(2, stack);
         clear.get(0).color().float32(stack.floats(red, green, blue, 1));
-        clear.get(1).depthStencil().depth(1);
+        clear.get(1).depthStencil().depth(depth);
         vkCmdBeginRenderPass(command, VkRenderPassBeginInfo.calloc(stack).sType$Default().renderPass(renderPass)
                 .framebuffer(framebuffer).renderArea(area -> area.extent().set(width, height))
                 .pClearValues(clear), VK_SUBPASS_CONTENTS_INLINE);

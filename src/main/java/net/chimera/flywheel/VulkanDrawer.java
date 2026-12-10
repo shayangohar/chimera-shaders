@@ -5,20 +5,24 @@
 package net.chimera.flywheel;
 
 import com.mojang.blaze3d.systems.RenderSystem;
+import com.mojang.blaze3d.vertex.VertexFormat;
 import dev.engine_room.flywheel.api.backend.Engine;
 import dev.engine_room.flywheel.api.material.Material;
 import dev.engine_room.flywheel.api.material.Transparency;
-import java.util.Arrays;
+import java.util.ArrayList;
 import java.util.List;
-import java.util.function.IntSupplier;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.GameRenderer;
 import net.minecraft.client.renderer.texture.AbstractTexture;
 import net.vulkanmod.gl.GlTexture;
 import net.vulkanmod.vulkan.Renderer;
+import net.vulkanmod.vulkan.VRenderSystem;
 import net.vulkanmod.vulkan.texture.VTextureSelector;
 import net.vulkanmod.vulkan.texture.VulkanImage;
+import org.lwjgl.opengl.GL11;
+import org.lwjgl.opengl.GL13;
 import org.lwjgl.system.MemoryStack;
+import org.lwjgl.system.MemoryUtil;
 import org.lwjgl.vulkan.VK10;
 import org.lwjgl.vulkan.VkCommandBuffer;
 
@@ -32,26 +36,28 @@ final class VulkanDrawer implements FlywheelEngine.Drawer {
     private final GameUniforms uniforms = new GameUniforms(block);
     /** Empty light data until moving structures bring their own; shared by every frame slot. */
     private final GrownBuffer noLight = new GrownBuffer();
-    private final IntSupplier ticks;
-    private SlotData[] slots = new SlotData[0];
-
-    /** {@code ticks} counts client ticks for the shaders' clocks. */
-    VulkanDrawer(IntSupplier ticks) {
-        this.ticks = ticks;
-    }
+    /** The size of an empty light table: its first node, holding no sections. */
+    private static final int NO_LIGHT_BYTES = 2 * Integer.BYTES;
+    private final List<SlotData<GrownBuffer>> slots = new ArrayList<>();
 
     @Override
     public void draw(FlywheelEngine.Frame frame) {
-        if (frame.draws().isEmpty()) return;
         if (FlywheelBackend.packLoaded()) {
             // a pack arrived without reloading the level: step aside until Flywheel has chosen again
             FlywheelBackend.reloadLevel(false);
             return;
         }
-        uniforms.write(frame.context(), frame.renderOrigin(), ticks.getAsInt());
-        SlotData slot = slot(Renderer.getCurrentFrame());
+        // every frame, so the next one's "previous frame" values are this one's
+        uniforms.write(frame.context(), frame.renderOrigin());
+        if (frame.draws().isEmpty()) return;
+        SlotData<GrownBuffer> slot = slot(Renderer.getCurrentFrame());
         slot.sync(block, frame.instancers(), frame.embeddings());
-        noLight.ensure(2 * Integer.BYTES);
+        // an empty table: the buffer's memory may have been used before
+        if (noLight.ensure(NO_LIGHT_BYTES)) MemoryUtil.memSet(noLight.address(), 0, NO_LIGHT_BYTES);
+        // whatever drew last may have left strips, lines or another unit behind
+        VRenderSystem.setPrimitiveTopology(VertexFormat.Mode.TRIANGLES);
+        VRenderSystem.setPolygonModeGL(GL11.GL_FILL);
+        RenderSystem.activeTexture(GL13.GL_TEXTURE0);
 
         GameRenderer game = Minecraft.getInstance().gameRenderer;
         game.overlayTexture().setupOverlayColor();
@@ -60,10 +66,8 @@ final class VulkanDrawer implements FlywheelEngine.Drawer {
         VTextureSelector.bindTexture(Programs.LIGHT_UNIT, image(RenderSystem.getShaderTexture(2)));
         try (MemoryStack stack = MemoryStack.stackPush()) {
             VkCommandBuffer commands = Renderer.getCommandBuffer();
-            VK10.vkCmdBindVertexBuffers(commands, 0, stack.longs(((GrownBuffer) slot.vertices).buffer().getId()),
-                    stack.longs(0));
-            VK10.vkCmdBindIndexBuffer(commands, ((GrownBuffer) slot.indices).buffer().getId(), 0,
-                    VK10.VK_INDEX_TYPE_UINT32);
+            VK10.vkCmdBindVertexBuffers(commands, 0, stack.longs(slot.vertices.buffer().getId()), stack.longs(0));
+            VK10.vkCmdBindIndexBuffer(commands, slot.indices.buffer().getId(), 0, VK10.VK_INDEX_TYPE_UINT32);
             // as Flywheel orders them: everything else first, then what asked for order-independent blending
             record(commands, slot, frame.draws(), false);
             record(commands, slot, frame.draws(), true);
@@ -74,7 +78,8 @@ final class VulkanDrawer implements FlywheelEngine.Drawer {
         }
     }
 
-    private void record(VkCommandBuffer commands, SlotData slot, List<InstancedDraw> draws, boolean unordered) {
+    private void record(VkCommandBuffer commands, SlotData<GrownBuffer> slot, List<InstancedDraw> draws,
+                        boolean unordered) {
         Renderer renderer = Renderer.getInstance();
         for (InstancedDraw draw : draws) {
             Material material = draw.material;
@@ -102,13 +107,12 @@ final class VulkanDrawer implements FlywheelEngine.Drawer {
         return image == null ? VTextureSelector.getWhiteTexture() : image;
     }
 
-    private SlotData slot(int frame) {
-        if (frame >= slots.length) slots = Arrays.copyOf(slots, frame + 1);
-        if (slots[frame] == null) {
-            slots[frame] = new SlotData(new GrownBuffer(), new GrownBuffer(), new GrownBuffer(), new GrownBuffer(),
-                    new GrownBuffer());
+    private SlotData<GrownBuffer> slot(int frame) {
+        while (slots.size() <= frame) {
+            slots.add(new SlotData<>(new GrownBuffer(), new GrownBuffer(), new GrownBuffer(), new GrownBuffer(),
+                    new GrownBuffer()));
         }
-        return slots[frame];
+        return slots.get(frame);
     }
 
     @Override
@@ -117,12 +121,9 @@ final class VulkanDrawer implements FlywheelEngine.Drawer {
 
     @Override
     public void delete() {
-        for (SlotData slot : slots) {
-            if (slot == null) continue;
-            for (SlotData.Buffer buffer : List.of(slot.uniforms, slot.instances, slot.embeddings, slot.vertices,
-                    slot.indices)) {
-                ((GrownBuffer) buffer).free();
-            }
+        for (SlotData<GrownBuffer> slot : slots) {
+            List.of(slot.uniforms, slot.instances, slot.embeddings, slot.vertices, slot.indices)
+                    .forEach(GrownBuffer::free);
         }
         noLight.free();
         block.free();

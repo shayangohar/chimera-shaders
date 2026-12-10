@@ -10,8 +10,6 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.packs.resources.ResourceManagerReloadListener;
-import net.neoforged.neoforge.client.event.ClientTickEvent;
-import net.neoforged.neoforge.common.NeoForge;
 
 /**
  * Chimera's Flywheel backend, {@code chimera:instancing}: Create's moving parts drawn as instances on Vulkan. Only
@@ -25,8 +23,6 @@ public final class FlywheelBackend {
      */
     private static final int PRIORITY = 900;
     private static volatile boolean demoted;
-    /** Client ticks while the game runs, the clock of the shaders' animations; the level renderer counts the same. */
-    private static int ticks;
 
     private FlywheelBackend() {
     }
@@ -34,13 +30,10 @@ public final class FlywheelBackend {
     /** Offers the backend to Flywheel, which chooses it while {@link #supported} holds. */
     public static void register() {
         SimpleBackend.builder()
-                .engineFactory(level -> new FlywheelEngine(new VulkanDrawer(() -> ticks), FlywheelBackend::demote))
+                .engineFactory(level -> new FlywheelEngine(new VulkanDrawer(), FlywheelBackend::demote))
                 .priority(PRIORITY)
                 .supported(FlywheelBackend::supported)
                 .register(ResourceLocation.fromNamespaceAndPath(ChimeraMod.MOD_ID, "instancing"));
-        NeoForge.EVENT_BUS.addListener(ClientTickEvent.Post.class, event -> {
-            if (!Minecraft.getInstance().isPaused()) ticks++;
-        });
     }
 
     /** Pipelines hold shaders read from the game's resources, so a reload of those drops them. */

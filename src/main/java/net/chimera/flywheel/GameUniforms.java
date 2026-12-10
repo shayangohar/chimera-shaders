@@ -41,9 +41,6 @@ final class GameUniforms {
     private final Matrix4f view = new Matrix4f();
     private final Matrix4f projection = new Matrix4f();
     private final Matrix4f viewProjection = new Matrix4f();
-    private final Matrix4f viewPrev = new Matrix4f();
-    private final Matrix4f projectionPrev = new Matrix4f();
-    private final Matrix4f viewProjectionPrev = new Matrix4f();
     private final Matrix4f inverse = new Matrix4f();
     private final Vector3f cameraPos = new Vector3f();
     private final Vector3f cameraLook = new Vector3f();
@@ -55,10 +52,9 @@ final class GameUniforms {
         this.block = block;
     }
 
-    /** {@code ticks} counts the client's ticks, as the level renderer does. */
-    void write(RenderContext context, Vec3i renderOrigin, int ticks) {
+    void write(RenderContext context, Vec3i renderOrigin) {
         camera(context, renderOrigin);
-        time(context.partialTick(), ticks);
+        time(context.partialTick(), context.renderer().getTicks());
         fog();
         options(Minecraft.getInstance().options);
         player(context.partialTick());
@@ -97,7 +93,8 @@ final class GameUniforms {
         block.set(FlwUniform.ASPECT_RATIO, (float) window.getWidth() / window.getHeight());
         // the game's own line width
         block.set(FlwUniform.DEFAULT_LINE_WIDTH, Math.max(2.5F, window.getWidth() / 1920.0F * 2.5F));
-        block.set(FlwUniform.VIEW_DISTANCE, Minecraft.getInstance().gameRenderer.getDepthFar());
+        // the game's far plane; VulkanMod's own is infinite
+        block.set(FlwUniform.VIEW_DISTANCE, Minecraft.getInstance().gameRenderer.getRenderDistance() * 4.0F);
         if (camera.isInitialized()) {
             inside(camera.getEntity().level(), camera.getBlockPosition(), position, FlwUniform.CAMERA_IN_FLUID,
                     FlwUniform.CAMERA_IN_BLOCK);
@@ -106,9 +103,9 @@ final class GameUniforms {
 
     /** What is current becomes what the next frame calls previous. */
     private void previous() {
-        block.set(FlwUniform.VIEW_PREV, viewPrev.set(view));
-        block.set(FlwUniform.PROJECTION_PREV, projectionPrev.set(projection));
-        block.set(FlwUniform.VIEW_PROJECTION_PREV, viewProjectionPrev.set(viewProjection));
+        block.set(FlwUniform.VIEW_PREV, view);
+        block.set(FlwUniform.PROJECTION_PREV, projection);
+        block.set(FlwUniform.VIEW_PROJECTION_PREV, viewProjection);
         block.set(FlwUniform.CAMERA_POS_PREV, cameraPos.x, cameraPos.y, cameraPos.z, 0);
         block.set(FlwUniform.CAMERA_LOOK_PREV, cameraLook.x, cameraLook.y, cameraLook.z, 0);
         block.set(FlwUniform.CAMERA_ROT_PREV, cameraPitch, cameraYaw);

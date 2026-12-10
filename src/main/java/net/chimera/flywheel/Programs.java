@@ -55,10 +55,10 @@ final class Programs {
     record Program(GraphicsPipeline pipeline, UBO uniforms, UBO instances, UBO embeddings, UBO lightLut,
                    UBO lightSections) {
         /** VulkanMod binds these whole; the uniform block alone is written by nobody but its slot. */
-        void attach(SlotData slot, GrownBuffer noLight) {
-            uniforms.setUniformBuffer(((GrownBuffer) slot.uniforms).buffer());
-            instances.setUniformBuffer(((GrownBuffer) slot.instances).buffer());
-            embeddings.setUniformBuffer(((GrownBuffer) slot.embeddings).buffer());
+        void attach(SlotData<GrownBuffer> slot, GrownBuffer noLight) {
+            uniforms.setUniformBuffer(slot.uniforms.buffer());
+            instances.setUniformBuffer(slot.instances.buffer());
+            embeddings.setUniformBuffer(slot.embeddings.buffer());
             lightLut.setUniformBuffer(noLight.buffer());
             lightSections.setUniformBuffer(noLight.buffer());
         }
@@ -66,12 +66,7 @@ final class Programs {
 
     /** @throws IllegalStateException when a shader is missing or does not compile */
     static Program get(ProgramKey key) {
-        Program program = PROGRAMS.get(key);
-        if (program == null) {
-            program = build(key);
-            PROGRAMS.put(key, program);
-        }
-        return program;
+        return PROGRAMS.computeIfAbsent(key, Programs::build);
     }
 
     /** Drops every pipeline; the next draw builds its own again from the shaders then loaded. */
@@ -104,10 +99,18 @@ final class Programs {
         }
         Pipeline.Builder builder = new Pipeline.Builder(DefaultVertexFormat.NEW_ENTITY, name);
         builder.setUniforms(List.of(uniforms, drawValues, instances, embeddings, lightLut, lightSections), images);
-        builder.setSPIRVs(compile(name + ".vert", assembly.vertex(key), Shaderc.shaderc_glsl_vertex_shader),
-                compile(name + ".frag", assembly.fragment(key), Shaderc.shaderc_glsl_fragment_shader));
-        return new Program(builder.createGraphicsPipeline(), uniforms, instances, embeddings, lightLut,
-                lightSections);
+        SPIRVUtils.SPIRV vertex = compile(name + ".vert", assembly.vertex(key), Shaderc.shaderc_glsl_vertex_shader);
+        SPIRVUtils.SPIRV fragment = null;
+        try {
+            fragment = compile(name + ".frag", assembly.fragment(key), Shaderc.shaderc_glsl_fragment_shader);
+            builder.setSPIRVs(vertex, fragment);
+            return new Program(builder.createGraphicsPipeline(), uniforms, instances, embeddings, lightLut,
+                    lightSections);
+        } finally {
+            // the pipeline keeps its modules, not the code they were made from
+            vertex.free();
+            if (fragment != null) fragment.free();
+        }
     }
 
     /** A storage buffer bound whole from whatever buffer is attached at the draw. */

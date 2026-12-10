@@ -9,12 +9,12 @@ import org.lwjgl.system.MemoryUtil;
  * the GPU reads for one frame must not change under it: each slot keeps its own buffers and catches up when its
  * turn comes round.
  */
-final class SlotData {
-    final Buffer uniforms;
-    final Buffer instances;
-    final Buffer embeddings;
-    final Buffer vertices;
-    final Buffer indices;
+final class SlotData<B extends SlotData.Buffer> {
+    final B uniforms;
+    final B instances;
+    final B embeddings;
+    final B vertices;
+    final B indices;
     /** The frame this slot last copied instances in. */
     private long syncedAt;
     private long meshVersion = -1;
@@ -27,7 +27,7 @@ final class SlotData {
         long address();
     }
 
-    SlotData(Buffer uniforms, Buffer instances, Buffer embeddings, Buffer vertices, Buffer indices) {
+    SlotData(B uniforms, B instances, B embeddings, B vertices, B indices) {
         this.uniforms = uniforms;
         this.instances = instances;
         this.embeddings = embeddings;

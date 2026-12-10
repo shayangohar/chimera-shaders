@@ -61,12 +61,12 @@ final class SlotDataTest {
     }
 
     /** A slot whose buffers never need replacing in these tests. */
-    private SlotData slot() {
+    private SlotData<Memory> slot() {
         return slot(1 << 16);
     }
 
-    private SlotData slot(long room) {
-        return new SlotData(new Memory(room), new Memory(room), new Memory(room), new Memory(room),
+    private SlotData<Memory> slot(long room) {
+        return new SlotData<>(new Memory(room), new Memory(room), new Memory(room), new Memory(room),
                 new Memory(room));
     }
 
@@ -80,7 +80,7 @@ final class SlotDataTest {
         return instancers.instancer(Fixtures.key(type, Fixtures.model(Fixtures.mesh(100 * (bias + 1), 4)), bias));
     }
 
-    private void frame(SlotData slot) {
+    private void frame(SlotData<Memory> slot) {
         embeddings.flush();
         instancers.prepare();
         slot.sync(block, instancers, embeddings);
@@ -101,10 +101,10 @@ final class SlotDataTest {
         Dot one = dot(first, 1);
         dot(first, 2);
         Dot three = dot(second, 3);
-        SlotData even = slot();
-        SlotData odd = slot();
-        Memory evens = (Memory) even.instances;
-        Memory odds = (Memory) odd.instances;
+        SlotData<Memory> even = slot();
+        SlotData<Memory> odd = slot();
+        Memory evens = even.instances;
+        Memory odds = odd.instances;
 
         frame(even);
         assertEquals(0, first.base);
@@ -130,10 +130,10 @@ final class SlotDataTest {
         frame(even);
         assertEquals(10, evens.word(0));
 
-        SlotData late = slot();
+        SlotData<Memory> late = slot();
         frame(late);
-        assertEquals(10, ((Memory) late.instances).word(0), "a slot first used now has all of it");
-        assertEquals(30, ((Memory) late.instances).word(second.base));
+        assertEquals(10, late.instances.word(0), "a slot first used now has all of it");
+        assertEquals(30, late.instances.word(second.base));
     }
 
     @Test
@@ -142,7 +142,7 @@ final class SlotDataTest {
         PackedInstancer<Dot> second = instancer(1);
         dot(first, 1);
         dot(second, 3);
-        SlotData slot = slot();
+        SlotData<Memory> slot = slot();
         frame(slot);
         int before = second.base;
 
@@ -150,16 +150,16 @@ final class SlotDataTest {
         frame(slot);
         assertEquals(first.capacityWords(), second.base);
         assertTrue(second.base > before, "the first instancer grew past its span");
-        assertEquals(3, ((Memory) slot.instances).word(second.base), "unchanged, but it moved");
-        assertEquals(139, ((Memory) slot.instances).word(40));
+        assertEquals(3, slot.instances.word(second.base), "unchanged, but it moved");
+        assertEquals(139, slot.instances.word(40));
     }
 
     @Test
     void anInstanceMadeAfterTheFrameWasPreparedWaitsForTheNext() {
         PackedInstancer<Dot> dots = instancer(0);
         dot(dots, 1);
-        SlotData slot = slot();
-        Memory copied = (Memory) slot.instances;
+        SlotData<Memory> slot = slot();
+        Memory copied = slot.instances;
         embeddings.flush();
         instancers.prepare();
         dot(dots, 2);
@@ -177,19 +177,19 @@ final class SlotDataTest {
         PackedInstancer<Dot> second = instancer(1);
         dot(first, 1);
         dot(second, 3);
-        SlotData roomy = slot();
-        SlotData tight = slot(0);
+        SlotData<Memory> roomy = slot();
+        SlotData<Memory> tight = slot(0);
         frame(roomy);
         frame(tight);
 
         // the last instancer grows in place: no span moves, but the tight slot's buffer is outgrown
         for (int i = 0; i < 40; i++) dot(second, 100 + i);
-        ((Memory) roomy.instances).spoil(0);
+        roomy.instances.spoil(0);
         frame(roomy);
         frame(tight);
-        assertEquals(STALE, ((Memory) roomy.instances).word(0), "room to spare, so the first is left alone");
-        assertEquals(1, ((Memory) tight.instances).word(0), "a new buffer holds nothing until it is filled");
-        assertEquals(139, ((Memory) tight.instances).word(second.base + 40));
+        assertEquals(STALE, roomy.instances.word(0), "room to spare, so the first is left alone");
+        assertEquals(1, tight.instances.word(0), "a new buffer holds nothing until it is filled");
+        assertEquals(139, tight.instances.word(second.base + 40));
     }
 
     @Test
@@ -198,23 +198,23 @@ final class SlotDataTest {
         PackedInstancer<Dot> second = instancer(1);
         Dot gone = dot(first, 1);
         dot(second, 3);
-        SlotData slot = slot();
+        SlotData<Memory> slot = slot();
         frame(slot);
 
         gone.delete();
         first.compact();
         frame(slot);
         assertEquals(0, second.base);
-        assertEquals(3, ((Memory) slot.instances).word(0));
+        assertEquals(3, slot.instances.word(0));
         assertEquals(second.capacityWords(), instancers.instanceWords());
     }
 
     @Test
     void meshesAreCopiedWhenThePoolChanges() {
         dot(instancer(0), 1);
-        SlotData slot = slot();
-        Memory vertices = (Memory) slot.vertices;
-        Memory indices = (Memory) slot.indices;
+        SlotData<Memory> slot = slot();
+        Memory vertices = slot.vertices;
+        Memory indices = slot.indices;
         frame(slot);
         assertEquals(100F, MemoryUtil.memGetFloat(vertices.address()));
         assertEquals(3, indices.word(3));
@@ -241,7 +241,7 @@ final class SlotDataTest {
 
     @Test
     void uniformsAndEmbeddingsAreCopiedEveryFrame() {
-        SlotData slot = slot();
+        SlotData<Memory> slot = slot();
         Embedding ship = embeddings.create(Vec3i.ZERO, null);
         ship.transforms(new Matrix4f().translation(7, 0, 0), new Matrix3f());
         block.set(FlwUniform.PARTIAL_TICK, 0.25F);
@@ -259,7 +259,7 @@ final class SlotDataTest {
 
     @Test
     void anEmptyEngineStillFillsEveryBuffer() {
-        SlotData slot = slot(0);
+        SlotData<Memory> slot = slot(0);
         frame(slot);
         for (Memory memory : memories) assertTrue(memory.bytes > 0, "a descriptor needs a range");
     }

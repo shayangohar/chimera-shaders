@@ -247,7 +247,9 @@ final class FlywheelDrawTest {
         final Instancers instancers = new Instancers();
         final Embeddings embeddings = new Embeddings(instancers);
         final UniformBlock block = new UniformBlock();
-        private final SlotData slot = new SlotData(new Grown(VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT),
+        /** The depth the picture is cleared to; the far plane unless a test moves it. */
+        float backgroundDepth = 1;
+        private final SlotData<Grown> slot = new SlotData<>(new Grown(VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT),
                 new Grown(VK_BUFFER_USAGE_STORAGE_BUFFER_BIT), new Grown(VK_BUFFER_USAGE_STORAGE_BUFFER_BIT),
                 new Grown(VK_BUFFER_USAGE_VERTEX_BUFFER_BIT), new Grown(VK_BUFFER_USAGE_INDEX_BUFFER_BIT));
 
@@ -260,7 +262,8 @@ final class FlywheelDrawTest {
             // texel (3, 5), without alpha: the overlay colour shows instead of what is under it
             overlaid.putInt((5 * 16 + 3) * 4, OVERLAID << 8);
             overlay = texture(16, 16, overlaid);
-            Matrix4f view = new Matrix4f().ortho(-8, 8, -8, 8, -10, 10);
+            // depth from 0 to 1, as VulkanMod makes the game's matrices
+            Matrix4f view = new Matrix4f().ortho(-8, 8, -8, 8, -10, 10, true);
             block.set(FlwUniform.VIEW, new Matrix4f());
             block.set(FlwUniform.PROJECTION, view);
             block.set(FlwUniform.VIEW_PROJECTION, view);
@@ -362,10 +365,10 @@ final class FlywheelDrawTest {
                             MemoryUtil.memFree(fragment);
                         }
                     });
-            pipeline.descriptors.writeBuffer(Binding.UNIFORMS.ordinal(), ((Grown) slot.uniforms).buffer);
+            pipeline.descriptors.writeBuffer(Binding.UNIFORMS.ordinal(), slot.uniforms.buffer);
             pipeline.descriptors.writeBuffer(Binding.DRAW.ordinal(), drawUniforms, 16);
-            pipeline.descriptors.writeBuffer(Binding.INSTANCES.ordinal(), ((Grown) slot.instances).buffer);
-            pipeline.descriptors.writeBuffer(Binding.EMBEDDINGS.ordinal(), ((Grown) slot.embeddings).buffer);
+            pipeline.descriptors.writeBuffer(Binding.INSTANCES.ordinal(), slot.instances.buffer);
+            pipeline.descriptors.writeBuffer(Binding.EMBEDDINGS.ordinal(), slot.embeddings.buffer);
             pipeline.descriptors.writeBuffer(Binding.LIGHT_LUT.ordinal(), noLight);
             pipeline.descriptors.writeBuffer(Binding.LIGHT_SECTIONS.ordinal(), noLight);
             pipeline.descriptors.writeImage(Binding.DIFFUSE_TEXTURE.ordinal(), textures.get(draw.material.texture()),
@@ -385,11 +388,11 @@ final class FlywheelDrawTest {
             List<GpuDraw.Pipeline> used = draws.stream().map(this::pipeline).toList();
             try (MemoryStack stack = MemoryStack.stackPush()) {
                 VkCommandBuffer command = gpu.begin();
-                target.begin(stack, command, 0x40 / 255F, 0x40 / 255F, 0x40 / 255F);
+                target.begin(stack, command, 0x40 / 255F, 0x40 / 255F, 0x40 / 255F, backgroundDepth);
                 for (int i = 0; i < draws.size(); i++) {
                     InstancedDraw draw = draws.get(i);
                     draw.writeUniform(MemoryUtil.memAddress(drawUniforms.mapped) + i * 256L);
-                    used.get(i).draw(stack, command, ((Grown) slot.vertices).buffer, ((Grown) slot.indices).buffer,
+                    used.get(i).draw(stack, command, slot.vertices.buffer, slot.indices.buffer,
                             draw.mesh.mesh.indexCount(), draw.instancer.packedCount(), draw.mesh.firstIndex(),
                             draw.mesh.baseVertex(), i * 256);
                 }
@@ -522,6 +525,22 @@ final class FlywheelDrawTest {
             scene.render();
             assertColour(RED, scene.colourAt(2.5F, 2.5F), "drawn first and nearer: the later one fails the depth test");
             assertColour(RED, scene.colourAt(-3.5F, 2.5F), "drawn later and nearer");
+        }
+    }
+
+    @Test
+    void depthIsWrittenAsTheProjectionGivesIt() {
+        HeadlessVulkan.assumeEnabled();
+        try (Scene scene = new Scene()) {
+            Mesh unit = quad(1);
+            Material material = plain().build();
+            // the view runs from z 10 at depth 0 to z -10 at depth 1
+            scene.backgroundDepth = 0.5F;
+            scene.place(unit, material, null).at(2, 2, 5, RED);
+            scene.place(unit, material, null).at(-4, 2, -5, RED);
+            scene.render();
+            assertColour(RED, scene.colourAt(2.5F, 2.5F), "at depth 0.25, in front of the background");
+            assertColour(CLEAR, scene.colourAt(-3.5F, 2.5F), "at depth 0.75, behind it");
         }
     }
 

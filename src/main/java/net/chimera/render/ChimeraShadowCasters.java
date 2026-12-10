@@ -9,6 +9,7 @@ import com.mojang.blaze3d.vertex.VertexSorting;
 import net.chimera.mixin.ChimeraLevelRendererAccessor;
 import net.chimera.render.shader.ChimeraEntityBridge;
 import net.chimera.render.shader.FamilyBufferSource;
+import net.chimera.render.shader.InstancedPasses;
 import net.chimera.shaderpack.ShadowCasterDirectives;
 import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.Minecraft;
@@ -105,6 +106,7 @@ public final class ChimeraShadowCasters implements AutoCloseable {
             }
             buffers.endFamilyBatches();
             buffers.endBatch();
+            if (directives.anyBlockEntities()) InstancedPasses.drawShadowCasters();
         } finally {
             ChimeraEntityBridge.endShadowCasters();
             modelView.popMatrix();

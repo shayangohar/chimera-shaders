@@ -144,6 +144,24 @@ final class Fixtures {
         };
     }
 
+    /** A level with no light and no blocks. */
+    static final LightSections.Source DARK = new LightSections.Source() {
+        @Override
+        public int block(int x, int y, int z) {
+            return 0;
+        }
+
+        @Override
+        public int sky(int x, int y, int z) {
+            return 0;
+        }
+
+        @Override
+        public boolean solid(int x, int y, int z) {
+            return false;
+        }
+    };
+
     static Mesh mesh(int tag, int vertices) {
         return mesh(tag, vertices, vertices, COUNTING);
     }

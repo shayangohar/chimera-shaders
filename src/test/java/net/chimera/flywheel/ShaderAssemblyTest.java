@@ -4,6 +4,7 @@ package net.chimera.flywheel;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
@@ -126,7 +127,7 @@ final class ShaderAssemblyTest {
     }
 
     /** The instance layouts of Flywheel 1.0.6 and Create 6.0.10, by the shader each is drawn with. */
-    private static List<InstanceType<?>> shippedTypes() {
+    static List<InstanceType<?>> shippedTypes() {
         Layouts transformed = shared().matrix("pose", FloatRepr.FLOAT, 4);
         Layouts posed = shared().matrix("pose", FloatRepr.FLOAT, 4).matrix("normal", FloatRepr.FLOAT, 3);
         Layouts oriented = shared().vector("position", FloatRepr.FLOAT, 3).vector("pivot", FloatRepr.FLOAT, 3)
@@ -168,6 +169,72 @@ final class ShaderAssemblyTest {
                 .vector("scale", FloatRepr.FLOAT, 2).vector("offset", FloatRepr.FLOAT, 2);
     }
 
+    /** A pack's block-entity vertex stage, as Chimera converts one, with names Flywheel's code also uses. */
+    private static final String PACK_STAGE = """
+            #version 460
+            invariant gl_Position;
+            layout(binding = 0) uniform DynamicTransforms { mat4 ModelViewMat; };
+            layout(binding = 1) uniform Projection { mat4 ProjMat; };
+            layout(location = 0) in vec3 Position;
+            layout(location = 1) in vec4 Color;
+            layout(location = 2) in vec2 UV0;
+            layout(location = 3) in ivec2 UV1;
+            layout(location = 4) in ivec2 UV2;
+            layout(location = 5) in vec3 Normal;
+            layout(location = 6) in uvec4 EntityIds;
+            layout(location = 7) in vec2 MidTexCoord;
+            layout(location = 8) in vec4 ChimeraPackedTangent;
+            #define instance 2
+            #define light vec3(1.0)
+            #define flw_vertexPos nothing
+            layout(location = 0) out vec4 tint;
+            layout(location = 1) out vec2 uv;
+            void chimeraWrapped_main() { tint = Color * light.x * float(instance); }
+            #ifdef AN_OPTION_THAT_IS_OFF
+            void main() { tint = vec4(0.0); }
+            #else
+            void main() {
+                chimeraWrapped_main();
+                uv = UV0 + MidTexCoord + vec2(UV1 + UV2) + vec2(EntityIds.xy) + ChimeraPackedTangent.xy + Normal.xy;
+                gl_Position = ProjMat * ModelViewMat * vec4(Position, 1.0);
+            }
+            #endif
+            """;
+
+    private static void compiles(String name, String glsl) {
+        MemoryUtil.memFree(GlslCompiler.compile(name, glsl, Shaderc.shaderc_glsl_vertex_shader,
+                GlslCompiler::optimize));
+    }
+
+    @Test
+    void aPacksVertexStageDrawsInstances() {
+        for (String label : List.of("stand-in", "stand-in on a structure", "stand-in being broken")) {
+            String glsl = InstancedStages.around(PACK_STAGE, 2).get(label);
+            compiles(label, glsl);
+            assertTrue(glsl.startsWith("#version 460\n"), "the pack's version line stays first");
+            assertTrue(glsl.indexOf("_flw_unpackInstance") < glsl.indexOf("#define instance 2"),
+                    "Flywheel's code comes before the pack's macros can reach it");
+            assertFalse(glsl.contains(") in vec3 Position;"), "the pack's attributes are no longer inputs");
+            assertTrue(glsl.contains("void chimeraPackMain() {\n"), "the pack's main runs from Flywheel's");
+            assertEquals(1, glsl.split("void main\\(", -1).length - 1, "and only Flywheel's is left a main");
+            assertTrue(glsl.contains("void chimeraWrapped_main() {"), "an earlier wrapped main keeps its name");
+            assertTrue(glsl.contains("#define _CHIMERA_UNIFORMS 2\n") && glsl.contains("#define _CHIMERA_DRAW 3\n")
+                    && glsl.contains("#define _CHIMERA_LIGHT_SECTIONS 7\n"), "buffers follow the pack's bindings");
+            assertEquals(label.endsWith("structure"), glsl.contains("#define FLW_EMBEDDED\n"));
+            assertEquals(label.endsWith("broken"), glsl.contains("#define _FLW_CRUMBLING\n"));
+        }
+    }
+
+    @Test
+    void aStageOnAnotherLayoutIsRefused() {
+        String block = PACK_STAGE.replace("layout(location = 8) in vec4 ChimeraPackedTangent;\n", "");
+        assertTrue(assertThrows(IllegalStateException.class, () -> InstancedStages.around(block, 2)).getMessage()
+                .contains("8 of 9 inputs"));
+        assertTrue(assertThrows(IllegalStateException.class,
+                () -> InstancedStages.around(PACK_STAGE.replace("void main()", "void other()"), 2)).getMessage()
+                .contains("no main"));
+    }
+
     /**
      * Run with {@code -Pchimera.create.jar=<Create's jar>}, and {@code -Pchimera.sable.jar=<Sable's jar>} to lay
      * Sable's replacement light shaders over Flywheel's as the game would.
@@ -187,6 +254,8 @@ final class ShaderAssemblyTest {
         assertEquals(new TreeSet<>(instanceShaders), new TreeSet<>(types.stream().map(InstanceType::vertexShader)
                 .toList()), "a layout for every instance shader the jars ship");
         compileEvery(files, types);
+        InstancedStages.around(PACK_STAGE, 2).forEach(ShaderAssemblyTest::compiles);
+        assertEquals(types.size() + 3, InstancedStages.around(PACK_STAGE, 2).size(), "every shipped kind");
 
         String sable = System.getProperty("chimera.sable.jar", "");
         if (sable.isBlank()) return;

@@ -2,6 +2,8 @@
 
 package net.chimera.flywheel;
 
+import java.util.List;
+import java.util.function.Supplier;
 import org.lwjgl.system.MemoryUtil;
 
 /**
@@ -15,9 +17,18 @@ final class SlotData<B extends SlotData.Buffer> {
     final B embeddings;
     final B vertices;
     final B indices;
+    /** Each draw's values, {@link #DRAW_STEP} apart in the order the draws are listed. */
+    final B draws;
+    final B lightTable;
+    final B lightData;
+    /** The distance between two draws' values: a multiple of every device's uniform buffer offset alignment. */
+    static final int DRAW_STEP = 256;
+    /** Room after the listed draws' values for those of the breaking overlay's draws. */
+    static final int EXTRA_DRAWS = 32;
     /** The frame this slot last copied instances in. */
     private long syncedAt;
     private long meshVersion = -1;
+    private long lightVersion = -1;
 
     /** Mapped GPU memory that grows by being replaced. */
     interface Buffer {
@@ -27,22 +38,53 @@ final class SlotData<B extends SlotData.Buffer> {
         long address();
     }
 
-    SlotData(B uniforms, B instances, B embeddings, B vertices, B indices) {
-        this.uniforms = uniforms;
-        this.instances = instances;
-        this.embeddings = embeddings;
-        this.vertices = vertices;
-        this.indices = indices;
+    /** {@code buffers} makes each of the slot's buffers. */
+    SlotData(Supplier<B> buffers) {
+        this.uniforms = buffers.get();
+        this.instances = buffers.get();
+        this.embeddings = buffers.get();
+        this.vertices = buffers.get();
+        this.indices = buffers.get();
+        this.draws = buffers.get();
+        this.lightTable = buffers.get();
+        this.lightData = buffers.get();
+    }
+
+    List<B> buffers() {
+        return List.of(uniforms, instances, embeddings, vertices, indices, draws, lightTable, lightData);
     }
 
     /** Brings the slot up to the frame just prepared. No buffer is left empty, as a descriptor needs a range. */
-    void sync(UniformBlock block, Instancers instancers, Embeddings embeddingData) {
+    void sync(UniformBlock block, Instancers instancers, Embeddings embeddingData, LightSections light) {
         uniforms.ensure(FlwUniform.BYTES);
         MemoryUtil.memCopy(block.address(), uniforms.address(), FlwUniform.BYTES);
         syncInstances(instancers);
         embeddings.ensure(Math.max(Embeddings.MATRIX_BYTES, embeddingData.matrixBytes()));
         MemoryUtil.memCopy(embeddingData.matrices(), embeddings.address(), embeddingData.matrixBytes());
         syncMeshes(instancers.meshes);
+        List<InstancedDraw> listed = instancers.draws();
+        draws.ensure((long) (listed.size() + EXTRA_DRAWS) * DRAW_STEP);
+        for (int i = 0; i < listed.size(); i++) {
+            listed.get(i).writeUniform(drawAddress(i));
+        }
+        syncLight(light);
+    }
+
+    /** Where the values of the draw at {@code index} lie. */
+    long drawAddress(int index) {
+        return draws.address() + (long) index * DRAW_STEP;
+    }
+
+    private void syncLight(LightSections light) {
+        int[] table = light.table();
+        boolean replaced = lightTable.ensure((long) table.length * Integer.BYTES)
+                | lightData.ensure(Math.max(Integer.BYTES, light.dataBytes()));
+        if (!replaced && light.version() == lightVersion) return;
+        for (int i = 0; i < table.length; i++) {
+            MemoryUtil.memPutInt(lightTable.address() + (long) i * Integer.BYTES, table[i]);
+        }
+        MemoryUtil.memCopy(light.data(), lightData.address(), light.dataBytes());
+        lightVersion = light.version();
     }
 
     private void syncInstances(Instancers instancers) {

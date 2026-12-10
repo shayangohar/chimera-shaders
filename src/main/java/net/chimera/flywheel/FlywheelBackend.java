@@ -30,7 +30,8 @@ public final class FlywheelBackend {
     /** Offers the backend to Flywheel, which chooses it while {@link #supported} holds. */
     public static void register() {
         SimpleBackend.builder()
-                .engineFactory(level -> new FlywheelEngine(new VulkanDrawer(), FlywheelBackend::demote))
+                .engineFactory(level -> new FlywheelEngine(new VulkanDrawer(), LightSections.of(level),
+                        FlywheelBackend::demote))
                 .priority(PRIORITY)
                 .supported(FlywheelBackend::supported)
                 .register(ResourceLocation.fromNamespaceAndPath(ChimeraMod.MOD_ID, "instancing"));
@@ -43,10 +44,10 @@ public final class FlywheelBackend {
 
     /**
      * Flywheel asks on every level renderer reload. False leaves it to the backends below this one: off, unless
-     * VulkanMod's experimental one is enabled. Instances are not drawn under a shader pack yet.
+     * VulkanMod's experimental one is enabled.
      */
     static boolean supported() {
-        return ChimeraConfig.get().flywheelInstancing() && !demoted && !packLoaded();
+        return ChimeraConfig.get().flywheelInstancing() && !demoted;
     }
 
     static boolean packLoaded() {

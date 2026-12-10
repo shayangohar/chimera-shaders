@@ -385,6 +385,11 @@ public final class ChimeraMainPass implements MainPass {
                 ? outputs : null;
     }
 
+    /** A block-entity lane's program as other vertex stages draw it; null when the pack installed none. */
+    public LaneVariants laneVariants(ChimeraEntityBridge.Family lane) {
+        return pipelines.laneVariants.get(lane);
+    }
+
     /** Draws buffered family batches inside their lanes' pack windows (FamilyBufferSource). */
     public void drawFamilyBatches(List<RenderType> batches, Consumer<RenderType> draw,
                                   Consumer<RenderType> discard) {

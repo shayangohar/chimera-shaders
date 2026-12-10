@@ -41,7 +41,7 @@ final class FlywheelEngineTest {
         public void delete() {
             deleted = true;
         }
-    }, failures::add);
+    }, Fixtures.DARK, failures::add);
 
     @Test
     void aFrameCarriesTheLevelsDraws() {

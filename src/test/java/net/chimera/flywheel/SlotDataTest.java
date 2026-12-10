@@ -6,10 +6,12 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import java.util.ArrayList;
 import java.util.List;
 import net.chimera.flywheel.Fixtures.Dot;
 import net.chimera.flywheel.Fixtures.DotType;
+import net.minecraft.core.SectionPos;
 import net.minecraft.core.Vec3i;
 import org.joml.Matrix3f;
 import org.joml.Matrix4f;
@@ -28,6 +30,8 @@ final class SlotDataTest {
     private final DotType type = new DotType(4);
 
     /** Mapped memory with some room to start with, replaced by just enough when that runs out. */
+    private final LightSections light = new LightSections();
+
     private final class Memory implements SlotData.Buffer {
         private long address;
         private long bytes;
@@ -66,8 +70,7 @@ final class SlotDataTest {
     }
 
     private SlotData<Memory> slot(long room) {
-        return new SlotData<>(new Memory(room), new Memory(room), new Memory(room), new Memory(room),
-                new Memory(room));
+        return new SlotData<>(() -> new Memory(room));
     }
 
     private Dot dot(PackedInstancer<Dot> instancer, int value) {
@@ -83,7 +86,7 @@ final class SlotDataTest {
     private void frame(SlotData<Memory> slot) {
         embeddings.flush();
         instancers.prepare();
-        slot.sync(block, instancers, embeddings);
+        slot.sync(block, instancers, embeddings, light);
     }
 
     @AfterEach
@@ -92,6 +95,7 @@ final class SlotDataTest {
         block.free();
         embeddings.delete();
         instancers.delete();
+        light.delete();
     }
 
     @Test
@@ -164,7 +168,7 @@ final class SlotDataTest {
         instancers.prepare();
         dot(dots, 2);
         copied.spoil(1);
-        slot.sync(block, instancers, embeddings);
+        slot.sync(block, instancers, embeddings, light);
         assertEquals(1, dots.packedCount());
         assertEquals(STALE, copied.word(1), "not packed yet, so not copied and not drawn");
         frame(slot);
@@ -255,6 +259,40 @@ final class SlotDataTest {
         frame(slot);
         assertEquals(9F, MemoryUtil.memGetFloat(pose + 12 * 4));
         assertEquals(0.5F, MemoryUtil.memGetFloat(slot.uniforms.address() + FlwUniform.PARTIAL_TICK.offset()));
+    }
+
+    @Test
+    void eachDrawsValuesLieAStepApartInTheListedOrder() {
+        for (int bias = 0; bias < 3; bias++) {
+            PackedInstancer<Dot> instancer = instancer(bias);
+            for (int i = 0; i <= bias; i++) dot(instancer, i);
+        }
+        SlotData<Memory> slot = slot(0);
+        frame(slot);
+        List<InstancedDraw> listed = instancers.draws();
+        assertEquals(3, listed.size());
+        for (int i = 0; i < listed.size(); i++) {
+            int at = i * SlotData.DRAW_STEP / Integer.BYTES;
+            assertEquals(4 * i, slot.draws.word(at + 1), "draw " + i + " starts at its own mesh's vertices");
+            assertEquals(listed.get(i).instancer.base, slot.draws.word(at + 2), "draw " + i + ": its instances");
+        }
+        assertTrue(listed.get(2).instancer.base > listed.get(1).instancer.base, "each has instances of its own");
+    }
+
+    @Test
+    void lightIsCopiedAgainWheneverItChanges() {
+        SlotData<Memory> slot = slot();
+        frame(slot);
+        assertEquals(0, slot.lightTable.word(1), "no sections yet: an empty table");
+        light.request(new LongOpenHashSet(new long[] {SectionPos.asLong(3, 0, 0)}));
+        light.prepare(Fixtures.DARK);
+        frame(slot);
+        assertEquals(0, slot.lightTable.word(0), "the table's first layer starts at y 0");
+        assertEquals(1, slot.lightTable.word(1), "and holds one row");
+        light.request(new LongOpenHashSet(new long[] {SectionPos.asLong(3, 5, 0)}));
+        light.prepare(Fixtures.DARK);
+        frame(slot);
+        assertEquals(5, slot.lightTable.word(0), "the section moved up");
     }
 
     @Test

@@ -34,6 +34,11 @@ final class GrownBuffer implements SlotData.Buffer {
         @Override
         public void checkCapacity(int size) {
         }
+
+        /** VulkanMod binds a buffer that is not its own from the bytes it calls used. */
+        void at(int bytes) {
+            this.usedBytes = bytes;
+        }
     }
 
     @Override
@@ -48,7 +53,12 @@ final class GrownBuffer implements SlotData.Buffer {
 
     @Override
     public long address() {
-        return buffer.getPointer();
+        return buffer.getPointer() - buffer.getUsedBytes();
+    }
+
+    /** Where in the buffer VulkanMod points a descriptor bound from it next. */
+    void offset(int bytes) {
+        buffer.at(bytes);
     }
 
     /** The buffer as VulkanMod's descriptors and raw binds take it; null before the first {@link #ensure}. */

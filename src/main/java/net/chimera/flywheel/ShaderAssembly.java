@@ -4,6 +4,7 @@ package net.chimera.flywheel;
 
 import java.util.HashSet;
 import java.util.Set;
+import java.util.regex.Pattern;
 import net.minecraft.resources.ResourceLocation;
 
 /**
@@ -24,6 +25,13 @@ final class ShaderAssembly {
     private static final ResourceLocation API_FRAGMENT = internal("api.frag");
     private static final ResourceLocation MAIN_VERTEX = internal("main.vert");
     private static final ResourceLocation MAIN_FRAGMENT = internal("main.frag");
+    private static final ResourceLocation PACK_API_VERTEX = internal("pack_api.vert");
+    private static final ResourceLocation PACK_MAIN_VERTEX = internal("pack_main.vert");
+    /** The inputs of Chimera's entity vertex layout, as its converted vertex stages declare them. */
+    private static final Pattern ENTITY_INPUT = Pattern.compile("layout\\(location = \\d+\\) in \\w+ "
+            + "(?:Position|Color|UV0|UV1|UV2|Normal|EntityIds|MidTexCoord|ChimeraPackedTangent);");
+    private static final int ENTITY_INPUTS = 9;
+    private static final Pattern MAIN = Pattern.compile("\\bvoid\\s+main\\s*\\(");
     /** Flywheel's cutout that discards nothing; with it a program has no discard at all. */
     private static final ResourceLocation NO_CUTOUT = ResourceLocation.fromNamespaceAndPath("flywheel",
             "cutout/off.glsl");
@@ -40,20 +48,50 @@ final class ShaderAssembly {
 
     /** @throws IllegalStateException when a shader file is missing or includes itself */
     String vertex(ProgramKey key) {
-        StringBuilder glsl = header(key);
+        StringBuilder glsl = new StringBuilder("#version 460\n").append(defines(key, 0));
+        appendVertex(key, API_VERTEX, MAIN_VERTEX, glsl);
+        return glsl.toString();
+    }
+
+    /**
+     * A shader pack's block-entity vertex stage made to draw instances. Flywheel's vertex stage runs first and its
+     * results stand where the pack's stage read vertex attributes, so the pack's own code, and its fragment stage,
+     * run unchanged; Colorwheel calls this its fallback mode. Flywheel's code comes first in the file, out of reach
+     * of the pack's macros.
+     *
+     * @param packVertex   the pack program's vertex stage on Chimera's entity vertex layout, descriptors bound
+     * @param firstBinding the first descriptor binding the pack program leaves free; the six buffers follow it
+     * @throws IllegalStateException when the stage is not on the entity layout, or a shader file is missing
+     */
+    String packVertex(ProgramKey key, String packVertex, int firstBinding) {
+        int found = (int) ENTITY_INPUT.matcher(packVertex).results().count();
+        boolean main = MAIN.matcher(packVertex).find();
+        if (!packVertex.startsWith("#version") || found != ENTITY_INPUTS || !main) {
+            throw new IllegalStateException("not an entity-layout vertex stage: " + found + " of " + ENTITY_INPUTS
+                    + " inputs" + (main ? "" : ", no main"));
+        }
+        // every main, as a pack may keep one for each way its options can be set
+        String pack = MAIN.matcher(ENTITY_INPUT.matcher(packVertex).replaceAll(""))
+                .replaceAll("void chimeraPackMain(");
+        int versionEnd = pack.indexOf('\n') + 1;
+        StringBuilder glsl = new StringBuilder(pack.substring(0, versionEnd)).append(defines(key, firstBinding));
+        appendVertex(key, PACK_API_VERTEX, PACK_MAIN_VERTEX, glsl);
+        return glsl.append(pack, versionEnd, pack.length()).toString();
+    }
+
+    private void appendVertex(ProgramKey key, ResourceLocation api, ResourceLocation entry, StringBuilder glsl) {
         Set<ResourceLocation> done = new HashSet<>();
-        sources.append(API_VERTEX, done, glsl);
+        sources.append(api, done, glsl);
         glsl.append(InstanceGlsl.struct(key.instance().layout())).append('\n');
         sources.append(key.instance().vertexShader(), done, glsl);
         sources.append(key.materialVertex(), done, glsl);
         glsl.append(InstanceGlsl.unpack(key.instance().layout())).append('\n');
-        sources.append(MAIN_VERTEX, done, glsl);
-        return glsl.toString();
+        sources.append(entry, done, glsl);
     }
 
     /** @throws IllegalStateException when a shader file is missing or includes itself */
     String fragment(ProgramKey key) {
-        StringBuilder glsl = header(key);
+        StringBuilder glsl = new StringBuilder("#version 460\n").append(defines(key, 0));
         if (!key.cutout().equals(NO_CUTOUT)) glsl.append("#define _FLW_USE_DISCARD\n");
         Set<ResourceLocation> done = new HashSet<>();
         sources.append(API_FRAGMENT, done, glsl);
@@ -65,15 +103,17 @@ final class ShaderAssembly {
         return glsl.toString();
     }
 
-    private static StringBuilder header(ProgramKey key) {
-        StringBuilder glsl = new StringBuilder("#version 460\n");
+    /** What follows the version line; a binding is its ordinal counted from {@code firstBinding}. */
+    private static StringBuilder defines(ProgramKey key, int firstBinding) {
+        StringBuilder glsl = new StringBuilder();
         if (key.context() == ProgramKey.Context.EMBEDDED) glsl.append("#define FLW_EMBEDDED\n");
         if (key.context() == ProgramKey.Context.CRUMBLING) glsl.append("#define _FLW_CRUMBLING\n");
         // light on moving structures is smoothed the way chunk meshing smooths it, Flywheel's default
         glsl.append("#define _FLW_LIGHT_SMOOTHNESS 2\n");
         for (Binding binding : Binding.values()) {
-            glsl.append("#define _CHIMERA_").append(binding).append(' ').append(binding.ordinal()).append('\n');
+            glsl.append("#define _CHIMERA_").append(binding).append(' ').append(firstBinding + binding.ordinal())
+                    .append('\n');
         }
-        return glsl.append('\n').append(FlwUniform.glsl(Binding.UNIFORMS.ordinal())).append('\n');
+        return glsl.append('\n').append(FlwUniform.glsl(firstBinding + Binding.UNIFORMS.ordinal())).append('\n');
     }
 }

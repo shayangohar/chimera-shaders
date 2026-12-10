@@ -26,6 +26,8 @@ final class FlywheelEngine implements Engine {
 
     final Instancers instancers = new Instancers();
     final Embeddings embeddings = new Embeddings(instancers);
+    final LightSections light = new LightSections();
+    private final LightSections.Source lightSource;
     private final Drawer drawer;
     private final Consumer<RuntimeException> onFailure;
     private boolean failed;
@@ -34,7 +36,7 @@ final class FlywheelEngine implements Engine {
 
     /** What a frame draws, read on the render thread while it draws. */
     record Frame(RenderContext context, Vec3i renderOrigin, List<InstancedDraw> draws, Instancers instancers,
-                 Embeddings embeddings) {
+                 Embeddings embeddings, LightSections light) {
     }
 
     /** Puts an engine's frames on screen. */
@@ -47,8 +49,12 @@ final class FlywheelEngine implements Engine {
         void delete();
     }
 
-    /** {@code onFailure} hears of the first draw that throws; the engine draws nothing after it. */
-    FlywheelEngine(Drawer drawer, Consumer<RuntimeException> onFailure) {
+    /**
+     * {@code lightSource} is the level's light, for moving structures; {@code onFailure} hears of the first draw
+     * that throws, and the engine draws nothing after it.
+     */
+    FlywheelEngine(Drawer drawer, LightSections.Source lightSource, Consumer<RuntimeException> onFailure) {
+        this.lightSource = lightSource;
         this.drawer = drawer;
         this.onFailure = onFailure;
     }
@@ -101,16 +107,19 @@ final class FlywheelEngine implements Engine {
 
     @Override
     public void lightSections(LongSet sections) {
+        light.request(sections);
     }
 
     @Override
     public void onLightUpdate(SectionPos section, LightLayer layer) {
+        light.updated(section.asLong());
     }
 
     @Override
     public void render(RenderContext context) {
         guarded(() -> {
             embeddings.flush();
+            light.prepare(lightSource);
             drawer.draw(frame(context, instancers.prepare()));
         });
     }
@@ -122,7 +131,7 @@ final class FlywheelEngine implements Engine {
     }
 
     private Frame frame(RenderContext context, List<InstancedDraw> draws) {
-        return new Frame(context, renderOrigin, draws, instancers, embeddings);
+        return new Frame(context, renderOrigin, draws, instancers, embeddings, light);
     }
 
     /** A failed draw must not take the frame down with it: Flywheel's own drawing takes over instead. */
@@ -141,5 +150,6 @@ final class FlywheelEngine implements Engine {
         drawer.delete();
         instancers.delete();
         embeddings.delete();
+        light.delete();
     }
 }

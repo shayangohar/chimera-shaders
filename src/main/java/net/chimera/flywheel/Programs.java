@@ -26,8 +26,6 @@ import net.vulkanmod.vulkan.shader.Pipeline;
 import net.vulkanmod.vulkan.shader.SPIRVUtils;
 import net.vulkanmod.vulkan.shader.descriptor.ImageDescriptor;
 import net.vulkanmod.vulkan.shader.descriptor.UBO;
-import net.vulkanmod.vulkan.shader.layout.AlignedStruct;
-import net.vulkanmod.vulkan.util.MappedBuffer;
 import org.lwjgl.system.MemoryUtil;
 import org.lwjgl.util.shaderc.Shaderc;
 
@@ -41,8 +39,6 @@ final class Programs {
     static final int OVERLAY_UNIT = 1;
     static final int LIGHT_UNIT = 2;
     static final int CRUMBLING_UNIT = 3;
-    /** The value of {@code _chimera_draw} for the draw being recorded; VulkanMod copies it out with each bind. */
-    static final MappedBuffer DRAW = new MappedBuffer(16);
 
     private static final int STAGES = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT;
     private static final Map<ProgramKey, Program> PROGRAMS = new HashMap<>();
@@ -51,17 +47,27 @@ final class Programs {
     private Programs() {
     }
 
-    /** A pipeline and the buffer descriptors a draw points at its frame slot's buffers. */
-    record Program(GraphicsPipeline pipeline, UBO uniforms, UBO instances, UBO embeddings, UBO lightLut,
-                   UBO lightSections) {
-        /** VulkanMod binds these whole; the uniform block alone is written by nobody but its slot. */
-        void attach(SlotData<GrownBuffer> slot, GrownBuffer noLight) {
-            uniforms.setUniformBuffer(slot.uniforms.buffer());
-            instances.setUniformBuffer(slot.instances.buffer());
-            embeddings.setUniformBuffer(slot.embeddings.buffer());
-            lightLut.setUniformBuffer(noLight.buffer());
-            lightSections.setUniformBuffer(noLight.buffer());
-        }
+    /** A pipeline and its buffer descriptors, in {@link Binding}'s order. */
+    record Program(GraphicsPipeline pipeline, List<UBO> buffers) {
+    }
+
+    /**
+     * Points a program's buffer descriptors, in {@link Binding}'s order, at a frame slot's buffers. VulkanMod binds
+     * them as they are and writes to none; the draw values are bound from where the slot's buffer was last set.
+     */
+    static void attach(List<UBO> buffers, SlotData<GrownBuffer> slot) {
+        buffers.get(Binding.UNIFORMS.ordinal()).setUniformBuffer(slot.uniforms.buffer());
+        buffers.get(Binding.DRAW.ordinal()).setUniformBuffer(slot.draws.buffer());
+        buffers.get(Binding.INSTANCES.ordinal()).setUniformBuffer(slot.instances.buffer());
+        buffers.get(Binding.EMBEDDINGS.ordinal()).setUniformBuffer(slot.embeddings.buffer());
+        buffers.get(Binding.LIGHT_LUT.ordinal()).setUniformBuffer(slot.lightTable.buffer());
+        buffers.get(Binding.LIGHT_SECTIONS.ordinal()).setUniformBuffer(slot.lightData.buffer());
+    }
+
+    /** The shaders as the game's resources now hold them. */
+    static ShaderAssembly assembly() {
+        if (assembly == null) assembly = new ShaderAssembly(new ShaderSources(Programs::read));
+        return assembly;
     }
 
     /** @throws IllegalStateException when a shader is missing or does not compile */
@@ -77,19 +83,12 @@ final class Programs {
     }
 
     private static Program build(ProgramKey key) {
-        if (assembly == null) assembly = new ShaderAssembly(new ShaderSources(Programs::read));
         String name = "chimera_flywheel/" + key.instance().vertexShader().getPath() + "/"
                 + key.materialFragment().getPath() + "/" + key.context();
-        UBO uniforms = new UBO(Binding.UNIFORMS.ordinal(), STAGES, FlwUniform.BYTES, null);
-        AlignedStruct.Builder draw = new AlignedStruct.Builder();
-        // an ivec4, which VulkanMod lays out and copies as it does a vec4
-        draw.addUniformInfo("vec4", "_chimera_draw");
-        UBO drawValues = draw.buildUBO(Binding.DRAW.ordinal(), STAGES);
-        drawValues.getUniforms().get(0).setSupplier(() -> DRAW);
-        UBO instances = storage(Binding.INSTANCES);
-        UBO embeddings = storage(Binding.EMBEDDINGS);
-        UBO lightLut = storage(Binding.LIGHT_LUT);
-        UBO lightSections = storage(Binding.LIGHT_SECTIONS);
+        List<UBO> buffers = List.of(new UBO(Binding.UNIFORMS.ordinal(), STAGES, FlwUniform.BYTES, null),
+                new UBO(Binding.DRAW.ordinal(), STAGES, InstancedDraw.UNIFORM_BYTES, null),
+                storage(Binding.INSTANCES), storage(Binding.EMBEDDINGS), storage(Binding.LIGHT_LUT),
+                storage(Binding.LIGHT_SECTIONS));
         List<ImageDescriptor> images = new ArrayList<>(List.of(
                 sampler(Binding.DIFFUSE_TEXTURE, "flw_diffuseTex", DIFFUSE_UNIT),
                 sampler(Binding.OVERLAY_TEXTURE, "flw_overlayTex", OVERLAY_UNIT),
@@ -98,14 +97,13 @@ final class Programs {
             images.add(sampler(Binding.CRUMBLING_TEXTURE, "_flw_crumblingTex", CRUMBLING_UNIT));
         }
         Pipeline.Builder builder = new Pipeline.Builder(DefaultVertexFormat.NEW_ENTITY, name);
-        builder.setUniforms(List.of(uniforms, drawValues, instances, embeddings, lightLut, lightSections), images);
-        SPIRVUtils.SPIRV vertex = compile(name + ".vert", assembly.vertex(key), Shaderc.shaderc_glsl_vertex_shader);
+        builder.setUniforms(buffers, images);
+        SPIRVUtils.SPIRV vertex = compile(name + ".vert", assembly().vertex(key), Shaderc.shaderc_glsl_vertex_shader);
         SPIRVUtils.SPIRV fragment = null;
         try {
-            fragment = compile(name + ".frag", assembly.fragment(key), Shaderc.shaderc_glsl_fragment_shader);
+            fragment = compile(name + ".frag", assembly().fragment(key), Shaderc.shaderc_glsl_fragment_shader);
             builder.setSPIRVs(vertex, fragment);
-            return new Program(builder.createGraphicsPipeline(), uniforms, instances, embeddings, lightLut,
-                    lightSections);
+            return new Program(builder.createGraphicsPipeline(), buffers);
         } finally {
             // the pipeline keeps its modules, not the code they were made from
             vertex.free();
@@ -128,7 +126,7 @@ final class Programs {
     }
 
     /** {@code namespace:path} is the resource {@code namespace:flywheel/path}, as Flywheel lays its shaders out. */
-    private static String read(ResourceLocation shader) throws IOException {
+    static String read(ResourceLocation shader) throws IOException {
         Optional<Resource> resource = Minecraft.getInstance().getResourceManager().getResource(
                 ResourceLocation.fromNamespaceAndPath(shader.getNamespace(), "flywheel/" + shader.getPath()));
         if (resource.isEmpty()) return null;

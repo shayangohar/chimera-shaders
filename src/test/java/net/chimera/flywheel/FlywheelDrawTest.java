@@ -22,6 +22,7 @@ import dev.engine_room.flywheel.api.vertex.MutableVertexList;
 import dev.engine_room.flywheel.lib.material.SimpleCutoutShader;
 import dev.engine_room.flywheel.lib.material.SimpleFogShader;
 import dev.engine_room.flywheel.lib.material.SimpleLightShader;
+import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import dev.engine_room.flywheel.lib.material.SimpleMaterial;
 import dev.engine_room.flywheel.lib.material.SimpleMaterialShaders;
 import java.nio.ByteBuffer;
@@ -35,6 +36,7 @@ import net.chimera.testing.GpuDraw;
 import net.chimera.testing.GpuImage;
 import net.chimera.testing.HeadlessVulkan;
 import net.chimera.testing.HostBuffer;
+import net.minecraft.core.SectionPos;
 import net.minecraft.core.Vec3i;
 import net.minecraft.resources.ResourceLocation;
 import org.joml.Matrix3f;
@@ -212,8 +214,6 @@ final class FlywheelDrawTest {
         private final Map<ResourceLocation, GpuImage> textures = new HashMap<>();
         private final GpuImage lightmap = texture(16, 16, lightmap());
         private final GpuImage overlay;
-        private final HostBuffer noLight = host(16, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
-        private final HostBuffer drawUniforms = host(64 * 256, VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT);
         private final HostBuffer pixels = host(SIZE * SIZE * 4, VK_BUFFER_USAGE_TRANSFER_DST_BIT);
         private final Map<Object, GpuDraw.Pipeline> pipelines = new HashMap<>();
         private final Map<Object, Model> models = new HashMap<>();
@@ -243,15 +243,26 @@ final class FlywheelDrawTest {
                         """)
                 .put("flywheel:cutout/off.glsl", "bool flw_discardPredicate(vec4 color) { return false; }\n")
                 .put("test:cutout/half.glsl", "bool flw_discardPredicate(vec4 color) { return color.a < 0.5; }\n")
-                .put("test:light/none.glsl", "void flw_shaderLight() {}\n")));
+                .put("test:light/none.glsl", "void flw_shaderLight() {}\n")
+                // half a texel on, to the middle of the lightmap's texel for a whole light level
+                .put("test:light/lookup.glsl", """
+                        void flw_shaderLight() {
+                            FlwLightAo light;
+                            if (flw_light(flw_vertexPos.xyz, flw_vertexNormal, light)) {
+                                flw_fragLight = light.light + 0.5 / 16.0;
+                                flw_fragColor.rgb *= light.ao;
+                            } else {
+                                flw_fragColor.rgb = vec3(0.0);
+                            }
+                        }
+                        """)));
         final Instancers instancers = new Instancers();
         final Embeddings embeddings = new Embeddings(instancers);
         final UniformBlock block = new UniformBlock();
         /** The depth the picture is cleared to; the far plane unless a test moves it. */
         float backgroundDepth = 1;
-        private final SlotData<Grown> slot = new SlotData<>(new Grown(VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT),
-                new Grown(VK_BUFFER_USAGE_STORAGE_BUFFER_BIT), new Grown(VK_BUFFER_USAGE_STORAGE_BUFFER_BIT),
-                new Grown(VK_BUFFER_USAGE_VERTEX_BUFFER_BIT), new Grown(VK_BUFFER_USAGE_INDEX_BUFFER_BIT));
+        final LightSections light = new LightSections();
+        private final SlotData<Grown> slot = new SlotData<>(Grown::new);
 
         Scene() {
             textures.put(WHITE_TEXTURE, texture(1, 1, texels(1, WHITE, 255)));
@@ -272,17 +283,14 @@ final class FlywheelDrawTest {
 
         /** A drawing buffer of a frame slot: replaced by a larger one when it is outgrown. */
         private final class Grown implements SlotData.Buffer {
-            private final int usage;
             HostBuffer buffer;
-
-            Grown(int usage) {
-                this.usage = usage;
-            }
 
             @Override
             public boolean ensure(long bytes) {
                 if (buffer != null && buffer.mapped.capacity() >= bytes) return false;
-                buffer = host(bytes, usage);
+                // any of a slot's buffers, as the game's are
+                buffer = host(bytes, VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT | VK_BUFFER_USAGE_STORAGE_BUFFER_BIT
+                        | VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_INDEX_BUFFER_BIT);
                 return true;
             }
 
@@ -366,11 +374,11 @@ final class FlywheelDrawTest {
                         }
                     });
             pipeline.descriptors.writeBuffer(Binding.UNIFORMS.ordinal(), slot.uniforms.buffer);
-            pipeline.descriptors.writeBuffer(Binding.DRAW.ordinal(), drawUniforms, 16);
+            pipeline.descriptors.writeBuffer(Binding.DRAW.ordinal(), slot.draws.buffer, InstancedDraw.UNIFORM_BYTES);
             pipeline.descriptors.writeBuffer(Binding.INSTANCES.ordinal(), slot.instances.buffer);
             pipeline.descriptors.writeBuffer(Binding.EMBEDDINGS.ordinal(), slot.embeddings.buffer);
-            pipeline.descriptors.writeBuffer(Binding.LIGHT_LUT.ordinal(), noLight);
-            pipeline.descriptors.writeBuffer(Binding.LIGHT_SECTIONS.ordinal(), noLight);
+            pipeline.descriptors.writeBuffer(Binding.LIGHT_LUT.ordinal(), slot.lightTable.buffer);
+            pipeline.descriptors.writeBuffer(Binding.LIGHT_SECTIONS.ordinal(), slot.lightData.buffer);
             pipeline.descriptors.writeImage(Binding.DIFFUSE_TEXTURE.ordinal(), textures.get(draw.material.texture()),
                     VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
             pipeline.descriptors.writeImage(Binding.OVERLAY_TEXTURE.ordinal(), overlay,
@@ -384,17 +392,16 @@ final class FlywheelDrawTest {
         void render() {
             embeddings.flush();
             List<InstancedDraw> draws = instancers.prepare();
-            slot.sync(block, instancers, embeddings);
+            slot.sync(block, instancers, embeddings, light);
             List<GpuDraw.Pipeline> used = draws.stream().map(this::pipeline).toList();
             try (MemoryStack stack = MemoryStack.stackPush()) {
                 VkCommandBuffer command = gpu.begin();
                 target.begin(stack, command, 0x40 / 255F, 0x40 / 255F, 0x40 / 255F, backgroundDepth);
                 for (int i = 0; i < draws.size(); i++) {
                     InstancedDraw draw = draws.get(i);
-                    draw.writeUniform(MemoryUtil.memAddress(drawUniforms.mapped) + i * 256L);
                     used.get(i).draw(stack, command, slot.vertices.buffer, slot.indices.buffer,
                             draw.mesh.mesh.indexCount(), draw.instancer.packedCount(), draw.mesh.firstIndex(),
-                            draw.mesh.baseVertex(), i * 256);
+                            draw.mesh.baseVertex(), i * SlotData.DRAW_STEP);
                 }
                 target.end(command);
                 vkCmdCopyImageToBuffer(command, target.colour.image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
@@ -413,6 +420,7 @@ final class FlywheelDrawTest {
 
         @Override
         public void close() {
+            light.delete();
             block.free();
             embeddings.delete();
             instancers.delete();
@@ -525,6 +533,42 @@ final class FlywheelDrawTest {
             scene.render();
             assertColour(RED, scene.colourAt(2.5F, 2.5F), "drawn first and nearer: the later one fails the depth test");
             assertColour(RED, scene.colourAt(-3.5F, 2.5F), "drawn later and nearer");
+        }
+    }
+
+    @Test
+    void lightIsLookedUpInTheSectionAVertexLiesIn() {
+        HeadlessVulkan.assumeEnabled();
+        try (Scene scene = new Scene()) {
+            // east of x 0 the level is lit 12 by blocks and 3 by the sky, west of it 2 and 9
+            scene.light.request(new LongOpenHashSet(new long[] {SectionPos.asLong(0, 0, 0),
+                    SectionPos.asLong(-1, 0, 0)}));
+            scene.light.prepare(new LightSections.Source() {
+                @Override
+                public int block(int x, int y, int z) {
+                    return x >= 0 ? 12 : 2;
+                }
+
+                @Override
+                public int sky(int x, int y, int z) {
+                    return x >= 0 ? 3 : 9;
+                }
+
+                @Override
+                public boolean solid(int x, int y, int z) {
+                    return false;
+                }
+            });
+            Mesh unit = quad(1);
+            Material looked = plain().useLight(true)
+                    .light(new SimpleLightShader(ResourceLocation.parse("test:light/lookup.glsl"))).build();
+            scene.place(unit, looked, null).at(4, 2, 1, WHITE);
+            scene.place(unit, looked, null).at(-6, 2, 1, WHITE);
+            scene.place(unit, looked, null).at(4, -6, 1, WHITE);
+            scene.render();
+            assertColour(0xC030FF, scene.colourAt(4.5F, 2.5F), "the eastern section's light");
+            assertColour(0x2090FF, scene.colourAt(-5.5F, 2.5F), "the western section's light");
+            assertColour(0x000000, scene.colourAt(4.5F, -5.5F), "below both: no section, so the lookup says so");
         }
     }
 

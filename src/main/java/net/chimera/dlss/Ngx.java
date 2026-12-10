@@ -32,7 +32,7 @@ import static org.lwjgl.system.MemoryUtil.memUTF8;
 /** NGX initialised on one Vulkan device, and the DLSS support it reports. */
 public final class Ngx implements AutoCloseable {
     /** Chimera's NGX project, GUID-like as NGX asks of a custom engine. */
-    static final String PROJECT_ID = "6d1d8a3e-5b0c-4f7e-9a42-c4e1d7b0f35a";
+    public static final String PROJECT_ID = "6d1d8a3e-5b0c-4f7e-9a42-c4e1d7b0f35a";
     static final int FEATURE_SUPER_SAMPLING = 1;
     private static final int LOGGING_ON = 1;
 
@@ -221,7 +221,7 @@ public final class Ngx implements AutoCloseable {
     }
 
     /** Whether RenderDoc's Vulkan layer is on; it wraps the handles NGX gets, so NGX's queries fail. */
-    static boolean renderDocLayer() {
+    public static boolean renderDocLayer() {
         return "1".equals(System.getenv("ENABLE_VULKAN_RENDERDOC_CAPTURE"));
     }
 

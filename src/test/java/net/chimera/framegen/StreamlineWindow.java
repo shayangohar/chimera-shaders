@@ -92,12 +92,15 @@ final class StreamlineWindow implements AutoCloseable {
     private final long acquired;
     private final long rendered;
     private long swapchain;
+    private final GenerationSwapchain plugin = new GenerationSwapchain();
     final List<Long> images = new ArrayList<>();
     int format;
     int width;
     int height;
     /** The acquired swapchain image. */
     int image;
+    /** The sl::Result of asking, before the device existed, whether Frame Generation runs on its GPU. */
+    int supported;
 
     StreamlineWindow(String name, Path logs) {
         this(name, logs, List::of, physical -> List.of());
@@ -146,6 +149,8 @@ final class StreamlineWindow implements AutoCloseable {
 
                     @Override
                     public int createDevice(VkPhysicalDevice physical, VkDeviceCreateInfo create, PointerBuffer out) {
+                        // the game asks before it lets Streamline make the device
+                        supported = streamline.supported(Streamline.FRAME_GENERATION, physical.address());
                         // the feature chain Chimera puts on VulkanMod's device, which Streamline adds its own to
                         try (MemoryStack stack = MemoryStack.stackPush()) {
                             VkPhysicalDeviceDynamicRenderingFeaturesKHR dynamic =
@@ -175,35 +180,34 @@ final class StreamlineWindow implements AutoCloseable {
             ok(vkCreateSemaphore(gpu.device(), semaphore, null, handle));
             rendered = handle.get(0);
         }
-        createSwapchain(false);
+        createSwapchain(true);
     }
 
     /**
-     * Makes the swapchain once the device idles. With {@code fromOld} the old one is handed to the new and destroyed
-     * after it, as VulkanMod's resize does; otherwise it is destroyed first.
+     * Makes the swapchain as VulkanMod does once the device idles: the new one from the old, then the old one
+     * destroyed, all through the class that loads and unloads the Frame Generation plugin in the game.
      */
-    void createSwapchain(boolean fromOld) {
-        createSwapchain(fromOld, () -> {});
-    }
-
-    /**
-     * Destroys the swapchain, runs {@code between}, and makes a new one: the only order in which a plugin that
-     * makes swapchains may load or unload, since its swapchain must end while it still runs.
-     */
-    void createSwapchain(Runnable between) {
-        createSwapchain(false, between);
-    }
-
-    private void createSwapchain(boolean fromOld, Runnable between) {
-        try (MemoryStack stack = MemoryStack.stackPush()) {
-            ok(streamline.deviceWaitIdle(gpu.device().address()));
-            long old = swapchain;
-            if (old != NULL && !fromOld) {
-                streamline.destroySwapchain(gpu.device().address(), old);
-                old = NULL;
-                swapchain = NULL;
+    void createSwapchain(boolean generation) {
+        long device = gpu.device().address();
+        GenerationSwapchain.Calls calls = new GenerationSwapchain.Calls() {
+            @Override
+            public int create(long createInfo, long swapchainOut) {
+                return streamline.createSwapchain(device, createInfo, swapchainOut);
             }
-            between.run();
+
+            @Override
+            public void destroy(long old) {
+                streamline.destroySwapchain(device, old);
+            }
+
+            @Override
+            public int setLoaded(boolean loaded) {
+                return streamline.setLoaded(Streamline.FRAME_GENERATION, loaded);
+            }
+        };
+        try (MemoryStack stack = MemoryStack.stackPush()) {
+            ok(streamline.deviceWaitIdle(device));
+            long old = swapchain;
             VkSurfaceCapabilitiesKHR capabilities = VkSurfaceCapabilitiesKHR.calloc(stack);
             ok(vkGetPhysicalDeviceSurfaceCapabilitiesKHR(gpu.physical(), surface, capabilities));
             IntBuffer count = stack.mallocInt(1);
@@ -220,7 +224,7 @@ final class StreamlineWindow implements AutoCloseable {
             width = capabilities.currentExtent().width();
             height = capabilities.currentExtent().height();
             LongBuffer handle = stack.mallocLong(1);
-            ok(streamline.createSwapchain(gpu.device().address(), VkSwapchainCreateInfoKHR.calloc(stack)
+            ok(plugin.create(calls, VkSwapchainCreateInfoKHR.calloc(stack)
                     .sType$Default().surface(surface).minImageCount(Math.max(3, capabilities.minImageCount()))
                     .imageFormat(format).imageColorSpace(VK_COLOR_SPACE_SRGB_NONLINEAR_KHR)
                     .imageExtent(extent -> extent.set(width, height)).imageArrayLayers(1)
@@ -228,8 +232,8 @@ final class StreamlineWindow implements AutoCloseable {
                             | VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_SAMPLED_BIT)
                     .imageSharingMode(VK_SHARING_MODE_EXCLUSIVE).preTransform(capabilities.currentTransform())
                     .compositeAlpha(VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR).presentMode(VK_PRESENT_MODE_IMMEDIATE_KHR)
-                    .clipped(true).oldSwapchain(old).address(), memAddress(handle)));
-            if (old != NULL) streamline.destroySwapchain(gpu.device().address(), old);
+                    .clipped(true).oldSwapchain(old), memAddress(handle), generation));
+            if (old != NULL) plugin.destroy(calls, old);
             swapchain = handle.get(0);
             ok(streamline.swapchainImages(gpu.device().address(), swapchain, memAddress(count), NULL));
             LongBuffer handles = stack.mallocLong(count.get(0));

@@ -7,6 +7,9 @@
   "client": [
     "RendererInitMixin",
     "SwapChainMixin",
+    "ChimeraFrameGenerationMixin",
+    "ChimeraFrameGenerationSwapChainMixin",
+    "ChimeraFrameGenerationPresentMixin",
     "ChimeraVOptionScreenMixin",
     "ChimeraVulkanOptionsMixin",
     "ChimeraVideoSettingsScreenMixin",
@@ -24,6 +27,7 @@
     "ChimeraVoidPlaneMixin",
     "ChimeraSunriseColorMixin",
     "ChimeraMinecraftMixin",
+    "ChimeraFramePacingMixin",
     "VTextureSelectorMixin",
     "WorldRendererMixin",
     "ChimeraDrawBuffersMixin",

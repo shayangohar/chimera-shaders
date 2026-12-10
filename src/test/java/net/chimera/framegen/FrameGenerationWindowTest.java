@@ -60,7 +60,6 @@ class FrameGenerationWindowTest {
     void generationFollowsTheSwapchainAndTheSetting(@TempDir Path logs) throws IOException, InterruptedException {
         try (StreamlineWindow window = new StreamlineWindow("Chimera Frame Generation test", logs)) {
             assumeSupported(window);
-            Streamline streamline = window.streamline;
             Run run = new Run(window);
             try (Scene scene = new Scene(window, window.width, window.height, null)) {
                 run.generates(scene, 90, 1);
@@ -70,9 +69,9 @@ class FrameGenerationWindowTest {
                 // three generated frames for each drawn one
                 run.generates(scene, 90, 3);
                 // the setting off: the plugin unloads between its swapchain's end and a plain one's making
-                window.createSwapchain(() -> ok("unload", streamline.setLoaded(Streamline.FRAME_GENERATION, false)));
+                window.createSwapchain(false);
                 run.presentsPlainly(scene, 30);
-                window.createSwapchain(() -> ok("load", streamline.setLoaded(Streamline.FRAME_GENERATION, true)));
+                window.createSwapchain(true);
                 run.generates(scene, 90, 1);
             }
         } finally {
@@ -122,9 +121,8 @@ class FrameGenerationWindowTest {
 
     private static void assumeSupported(StreamlineWindow window) {
         Streamline streamline = window.streamline;
-        int supported = streamline.supported(Streamline.FRAME_GENERATION, window.gpu.physical().address());
-        assumeTrue(supported == Streamline.OK, "Frame Generation can't run here: " + Streamline.result(supported)
-                + ", " + streamline.requirements(Streamline.FRAME_GENERATION));
+        assumeTrue(window.supported == Streamline.OK, "Frame Generation can't run here: "
+                + Streamline.result(window.supported) + ", " + streamline.requirements(Streamline.FRAME_GENERATION));
         assertEquals(Streamline.OK, streamline.reflexMode(Streamline.REFLEX_LOW_LATENCY), "Reflex options");
     }
 

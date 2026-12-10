@@ -1,0 +1,568 @@
+// SPDX-License-Identifier: LGPL-3.0-only
+
+package net.chimera.flywheel;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.lwjgl.vulkan.VK10.*;
+
+import dev.engine_room.flywheel.api.instance.Instance;
+import dev.engine_room.flywheel.api.instance.InstanceHandle;
+import dev.engine_room.flywheel.api.instance.InstanceType;
+import dev.engine_room.flywheel.api.instance.InstanceWriter;
+import dev.engine_room.flywheel.api.layout.FloatRepr;
+import dev.engine_room.flywheel.api.layout.IntegerRepr;
+import dev.engine_room.flywheel.api.layout.Layout;
+import dev.engine_room.flywheel.api.material.CardinalLightingMode;
+import dev.engine_room.flywheel.api.material.Material;
+import dev.engine_room.flywheel.api.material.Transparency;
+import dev.engine_room.flywheel.api.model.IndexSequence;
+import dev.engine_room.flywheel.api.model.Mesh;
+import dev.engine_room.flywheel.api.model.Model;
+import dev.engine_room.flywheel.api.vertex.MutableVertexList;
+import dev.engine_room.flywheel.lib.material.SimpleCutoutShader;
+import dev.engine_room.flywheel.lib.material.SimpleFogShader;
+import dev.engine_room.flywheel.lib.material.SimpleLightShader;
+import dev.engine_room.flywheel.lib.material.SimpleMaterial;
+import dev.engine_room.flywheel.lib.material.SimpleMaterialShaders;
+import java.nio.ByteBuffer;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import net.chimera.flywheel.ShaderAssembly.Binding;
+import net.chimera.render.shader.GlslCompiler;
+import net.chimera.testing.GpuDraw;
+import net.chimera.testing.GpuImage;
+import net.chimera.testing.HeadlessVulkan;
+import net.chimera.testing.HostBuffer;
+import net.minecraft.core.Vec3i;
+import net.minecraft.resources.ResourceLocation;
+import org.joml.Matrix3f;
+import org.joml.Matrix4f;
+import org.joml.Vector4f;
+import org.joml.Vector4fc;
+import org.junit.jupiter.api.Test;
+import org.lwjgl.system.MemoryStack;
+import org.lwjgl.system.MemoryUtil;
+import org.lwjgl.util.shaderc.Shaderc;
+import org.lwjgl.vulkan.VkCommandBuffer;
+
+/**
+ * Instances drawn through the assembled shaders land where their data says and look as their material says. The
+ * view is 16 blocks square, 4 pixels a block, seen along -z with y up. Needs {@code -Pchimera.gpu=true}.
+ */
+final class FlywheelDrawTest {
+    private static final int SIZE = 64;
+    private static final int CLEAR = 0x404040;
+    private static final int RED = 0xFF0000;
+    private static final int GREEN = 0x00FF00;
+    private static final int BLUE = 0x0000FF;
+    private static final int YELLOW = 0xFFFF00;
+    private static final int WHITE = 0xFFFFFF;
+    /** The colour of every lightmap texel, and the one overlay texel that replaces what is under it. */
+    private static final int LIT = 0x8040FF;
+    private static final int OVERLAID = 0x2060A0;
+    private static final ResourceLocation WHITE_TEXTURE = ResourceLocation.parse("test:white");
+    /** Opaque on its left half and clear on its right. */
+    private static final ResourceLocation HALF_TEXTURE = ResourceLocation.parse("test:half");
+    private static final Layout LAYOUT = new Layouts().matrix("pose", FloatRepr.FLOAT, 4)
+            .vector("color", FloatRepr.NORMALIZED_UNSIGNED_BYTE, 4).vector("light", IntegerRepr.SHORT, 2)
+            .vector("overlay", IntegerRepr.SHORT, 2).build();
+    private static final PlacedType TYPE = new PlacedType();
+    /** Two triangles a quad, corner after corner. */
+    private static final IndexSequence QUADS = (address, count) -> {
+        int[] corners = {0, 1, 2, 0, 2, 3};
+        for (int i = 0; i < count; i++) MemoryUtil.memPutInt(address + i * 4L, i / 6 * 4 + corners[i % 6]);
+    };
+
+    /** An instance with a pose, a colour, a light and an overlay coordinate, as Flywheel's own have. */
+    private static final class Placed implements Instance {
+        private final InstanceHandle handle;
+        final Matrix4f pose = new Matrix4f();
+        int colour = WHITE;
+        int alpha = 255;
+        int light;
+        int overlayU;
+        int overlayV;
+
+        Placed(InstanceHandle handle) {
+            this.handle = handle;
+        }
+
+        @Override
+        public InstanceType<?> type() {
+            return TYPE;
+        }
+
+        @Override
+        public InstanceHandle handle() {
+            return handle;
+        }
+
+        Placed at(float x, float y, float z, int colour) {
+            pose.translation(x, y, z);
+            this.colour = colour;
+            setChanged();
+            return this;
+        }
+    }
+
+    private static final class PlacedType implements InstanceType<Placed> {
+        @Override
+        public Placed create(InstanceHandle handle) {
+            return new Placed(handle);
+        }
+
+        @Override
+        public Layout layout() {
+            return LAYOUT;
+        }
+
+        @Override
+        public InstanceWriter<Placed> writer() {
+            return (address, placed) -> {
+                placed.pose.getToAddress(address);
+                MemoryUtil.memPutByte(address + 64, (byte) (placed.colour >> 16));
+                MemoryUtil.memPutByte(address + 65, (byte) (placed.colour >> 8));
+                MemoryUtil.memPutByte(address + 66, (byte) placed.colour);
+                MemoryUtil.memPutByte(address + 67, (byte) placed.alpha);
+                MemoryUtil.memPutShort(address + 68, (short) placed.light);
+                MemoryUtil.memPutShort(address + 70, (short) placed.light);
+                MemoryUtil.memPutShort(address + 72, (short) placed.overlayU);
+                MemoryUtil.memPutShort(address + 74, (short) placed.overlayV);
+            };
+        }
+
+        @Override
+        public ResourceLocation vertexShader() {
+            return ResourceLocation.parse("test:instance/placed.vert");
+        }
+
+        @Override
+        public ResourceLocation cullShader() {
+            return vertexShader();
+        }
+    }
+
+    /** A white quad facing +z from the origin to (width, 1), its texture stretched across it once. */
+    private static Mesh quad(float width) {
+        return new Mesh() {
+            @Override
+            public int vertexCount() {
+                return 4;
+            }
+
+            @Override
+            public void write(MutableVertexList list) {
+                float[][] corners = {{0, 0}, {1, 0}, {1, 1}, {0, 1}};
+                for (int i = 0; i < 4; i++) {
+                    list.x(i, corners[i][0] * width);
+                    list.y(i, corners[i][1]);
+                    list.z(i, 0);
+                    list.r(i, 1);
+                    list.g(i, 1);
+                    list.b(i, 1);
+                    list.a(i, 1);
+                    list.u(i, corners[i][0]);
+                    list.v(i, corners[i][1]);
+                    list.overlay(i, 0);
+                    list.light(i, 0);
+                    list.normalX(i, 0);
+                    list.normalY(i, 0);
+                    list.normalZ(i, 1);
+                }
+            }
+
+            @Override
+            public IndexSequence indexSequence() {
+                return QUADS;
+            }
+
+            @Override
+            public int indexCount() {
+                return 6;
+            }
+
+            @Override
+            public Vector4fc boundingSphere() {
+                return new Vector4f(0, 0, 0, width);
+            }
+        };
+    }
+
+    /** A material whose shaders do nothing: no fog, no cutout, no shading, the white texture. */
+    private static SimpleMaterial.Builder plain() {
+        return SimpleMaterial.builder()
+                .shaders(new SimpleMaterialShaders(ResourceLocation.parse("test:material/plain.vert"),
+                        ResourceLocation.parse("test:material/plain.frag")))
+                .fog(new SimpleFogShader(ResourceLocation.parse("test:fog/none.glsl")))
+                .cutout(new SimpleCutoutShader(ResourceLocation.parse("flywheel:cutout/off.glsl")))
+                .light(new SimpleLightShader(ResourceLocation.parse("test:light/none.glsl")))
+                .texture(WHITE_TEXTURE).useLight(false).useOverlay(false)
+                .cardinalLightingMode(CardinalLightingMode.OFF);
+    }
+
+    /** One frame slot of an engine's data on a real device, drawn the way the game's drawer will. */
+    private static final class Scene implements AutoCloseable {
+        private final HeadlessVulkan.Device gpu = new HeadlessVulkan.Device("Chimera Flywheel draw test",
+                VK_QUEUE_GRAPHICS_BIT);
+        private final GpuDraw target = new GpuDraw(gpu, SIZE, SIZE);
+        private final List<Runnable> closers = new ArrayList<>();
+        private final Map<ResourceLocation, GpuImage> textures = new HashMap<>();
+        private final GpuImage lightmap = texture(16, 16, texels(256, LIT, 255));
+        private final GpuImage overlay;
+        private final HostBuffer noLight = host(16, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
+        private final HostBuffer drawUniforms = host(64 * 256, VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT);
+        private final HostBuffer pixels = host(SIZE * SIZE * 4, VK_BUFFER_USAGE_TRANSFER_DST_BIT);
+        private final Map<Object, GpuDraw.Pipeline> pipelines = new HashMap<>();
+        private final Map<Object, Model> models = new HashMap<>();
+        private final ShaderAssembly assembly = new ShaderAssembly(new ShaderSources(new ModShaders()
+                .put("test:instance/placed.vert", """
+                        void flw_instanceVertex(in FlwInstance i) {
+                            flw_vertexPos = i.pose * flw_vertexPos;
+                            flw_vertexNormal = mat3(i.pose) * flw_vertexNormal;
+                            flw_vertexColor *= i.color;
+                            flw_vertexOverlay = i.overlay;
+                            flw_vertexLight = max(vec2(i.light) / 256.0, flw_vertexLight);
+                        }
+                        """)
+                .put("test:material/plain.vert", "void flw_materialVertex() {}\n")
+                .put("test:material/plain.frag", "void flw_materialFragment() {}\n")
+                .put("test:fog/none.glsl", "vec4 flw_fogFilter(vec4 color) { return color; }\n")
+                // Flywheel's linear fog
+                .put("test:fog/linear.glsl", """
+                        vec4 flw_fogFilter(vec4 color) {
+                            if (flw_distance <= flw_fogRange.x) return color;
+                            float fog = flw_distance < flw_fogRange.y
+                                    ? smoothstep(flw_fogRange.x, flw_fogRange.y, flw_distance) : 1.0;
+                            return vec4(mix(color.rgb, flw_fogColor.rgb, fog * flw_fogColor.a), color.a);
+                        }
+                        """)
+                .put("flywheel:cutout/off.glsl", "bool flw_discardPredicate(vec4 color) { return false; }\n")
+                .put("test:cutout/half.glsl", "bool flw_discardPredicate(vec4 color) { return color.a < 0.5; }\n")
+                .put("test:light/none.glsl", "void flw_shaderLight() {}\n")));
+        final Instancers instancers = new Instancers();
+        final Embeddings embeddings = new Embeddings(instancers);
+        final UniformBlock block = new UniformBlock();
+        private final SlotData slot = new SlotData(new Grown(VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT),
+                new Grown(VK_BUFFER_USAGE_STORAGE_BUFFER_BIT), new Grown(VK_BUFFER_USAGE_STORAGE_BUFFER_BIT),
+                new Grown(VK_BUFFER_USAGE_VERTEX_BUFFER_BIT), new Grown(VK_BUFFER_USAGE_INDEX_BUFFER_BIT));
+
+        Scene() {
+            textures.put(WHITE_TEXTURE, texture(1, 1, texels(1, WHITE, 255)));
+            ByteBuffer half = texels(2, WHITE, 255);
+            half.put(7, (byte) 0);
+            textures.put(HALF_TEXTURE, texture(2, 1, half));
+            ByteBuffer overlaid = texels(256, WHITE, 255);
+            // texel (3, 5), without alpha: the overlay colour shows instead of what is under it
+            overlaid.putInt((5 * 16 + 3) * 4, OVERLAID << 8);
+            overlay = texture(16, 16, overlaid);
+            Matrix4f view = new Matrix4f().ortho(-8, 8, -8, 8, -10, 10);
+            block.set(FlwUniform.VIEW, new Matrix4f());
+            block.set(FlwUniform.PROJECTION, view);
+            block.set(FlwUniform.VIEW_PROJECTION, view);
+            block.set(FlwUniform.FOG_RANGE, 1000, 2000);
+        }
+
+        /** A drawing buffer of a frame slot: replaced by a larger one when it is outgrown. */
+        private final class Grown implements SlotData.Buffer {
+            private final int usage;
+            HostBuffer buffer;
+
+            Grown(int usage) {
+                this.usage = usage;
+            }
+
+            @Override
+            public boolean ensure(long bytes) {
+                if (buffer != null && buffer.mapped.capacity() >= bytes) return false;
+                buffer = host(bytes, usage);
+                return true;
+            }
+
+            @Override
+            public long address() {
+                return MemoryUtil.memAddress(buffer.mapped);
+            }
+        }
+
+        private HostBuffer host(long bytes, int usage) {
+            HostBuffer buffer = new HostBuffer(gpu, bytes, usage);
+            MemoryUtil.memSet(buffer.mapped, 0);
+            closers.add(buffer::close);
+            return buffer;
+        }
+
+        /** {@code count} RGBA texels of one colour. */
+        private static ByteBuffer texels(int count, int rgb, int alpha) {
+            ByteBuffer texels = ByteBuffer.allocate(count * 4);
+            for (int i = 0; i < count; i++) texels.putInt(i * 4, rgb << 8 | alpha);
+            return texels;
+        }
+
+        private GpuImage texture(int width, int height, ByteBuffer texels) {
+            GpuImage image = new GpuImage(gpu, VK_FORMAT_R8G8B8A8_UNORM, width, height,
+                    VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT, VK_IMAGE_ASPECT_COLOR_BIT,
+                    VK_IMAGE_ASPECT_COLOR_BIT);
+            closers.add(image::close);
+            HostBuffer staging = host(texels.capacity(), VK_BUFFER_USAGE_TRANSFER_SRC_BIT);
+            staging.mapped.put(0, texels, 0, texels.capacity());
+            try (MemoryStack stack = MemoryStack.stackPush()) {
+                VkCommandBuffer command = gpu.begin();
+                image.transition(stack, command, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
+                vkCmdCopyBufferToImage(command, staging.buffer, image.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                        image.region(stack));
+                image.transition(stack, command, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                        VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+                gpu.submitAndWait(stack);
+            }
+            return image;
+        }
+
+        /** A new instance of the mesh; instances of one mesh and material in one place share an instancer. */
+        Placed place(Mesh mesh, Material material, Embedding embedding) {
+            Model model = models.computeIfAbsent(List.of(mesh, material),
+                    key -> Fixtures.model(new Model.ConfiguredMesh(material, mesh)));
+            return instancers.instancer(new InstancerKey<>(embedding, TYPE, model, 0)).createInstance();
+        }
+
+        /** The pipeline for a draw, with this frame's buffers and the draw's texture in its descriptor set. */
+        private GpuDraw.Pipeline pipeline(InstancedDraw draw) {
+            ProgramKey program = draw.program();
+            boolean blend = draw.material.transparency() == Transparency.TRANSLUCENT;
+            GpuDraw.Pipeline pipeline = pipelines.computeIfAbsent(List.of(program, blend, draw.material.texture()),
+                    key -> {
+                        ByteBuffer vertex = GlslCompiler.compile(program + ".vert", assembly.vertex(program),
+                                Shaderc.shaderc_glsl_vertex_shader, GlslCompiler::optimize);
+                        ByteBuffer fragment = GlslCompiler.compile(program + ".frag", assembly.fragment(program),
+                                Shaderc.shaderc_glsl_fragment_shader, GlslCompiler::optimize);
+                        try {
+                            return target.pipeline(vertex, fragment, MeshPool.VERTEX_BYTES, new int[]{
+                                    VK_FORMAT_R32G32B32_SFLOAT, VK_FORMAT_R8G8B8A8_UNORM, VK_FORMAT_R32G32_SFLOAT,
+                                    VK_FORMAT_R16G16_SINT, VK_FORMAT_R16G16_SINT, VK_FORMAT_R8G8B8A8_SNORM},
+                                    new int[]{0, 12, 16, 24, 28, 32}, blend,
+                                    VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC,
+                                    VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
+                                    VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
+                                    VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
+                                    VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
+                                    VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER);
+                        } finally {
+                            MemoryUtil.memFree(vertex);
+                            MemoryUtil.memFree(fragment);
+                        }
+                    });
+            pipeline.descriptors.writeBuffer(Binding.UNIFORMS.ordinal(), ((Grown) slot.uniforms).buffer);
+            pipeline.descriptors.writeBuffer(Binding.DRAW.ordinal(), drawUniforms, 16);
+            pipeline.descriptors.writeBuffer(Binding.INSTANCES.ordinal(), ((Grown) slot.instances).buffer);
+            pipeline.descriptors.writeBuffer(Binding.EMBEDDINGS.ordinal(), ((Grown) slot.embeddings).buffer);
+            pipeline.descriptors.writeBuffer(Binding.LIGHT_LUT.ordinal(), noLight);
+            pipeline.descriptors.writeBuffer(Binding.LIGHT_SECTIONS.ordinal(), noLight);
+            pipeline.descriptors.writeImage(Binding.DIFFUSE_TEXTURE.ordinal(), textures.get(draw.material.texture()),
+                    VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+            pipeline.descriptors.writeImage(Binding.OVERLAY_TEXTURE.ordinal(), overlay,
+                    VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+            pipeline.descriptors.writeImage(Binding.LIGHT_TEXTURE.ordinal(), lightmap,
+                    VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+            return pipeline;
+        }
+
+        /** Prepares and draws a frame as the engine and its drawer do, then reads the picture back. */
+        void render() {
+            embeddings.flush();
+            List<InstancedDraw> draws = instancers.prepare();
+            slot.sync(block, instancers, embeddings);
+            List<GpuDraw.Pipeline> used = draws.stream().map(this::pipeline).toList();
+            try (MemoryStack stack = MemoryStack.stackPush()) {
+                VkCommandBuffer command = gpu.begin();
+                target.begin(stack, command, 0x40 / 255F, 0x40 / 255F, 0x40 / 255F);
+                for (int i = 0; i < draws.size(); i++) {
+                    InstancedDraw draw = draws.get(i);
+                    draw.writeUniform(MemoryUtil.memAddress(drawUniforms.mapped) + i * 256L);
+                    used.get(i).draw(stack, command, ((Grown) slot.vertices).buffer, ((Grown) slot.indices).buffer,
+                            draw.mesh.mesh.indexCount(), draw.instancer.instanceCount(), draw.mesh.firstIndex(),
+                            draw.mesh.baseVertex(), i * 256);
+                }
+                target.end(command);
+                vkCmdCopyImageToBuffer(command, target.colour.image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                        pixels.buffer, target.colour.region(stack));
+                HostBuffer.hostReads(stack, command);
+                gpu.submitAndWait(stack);
+            }
+        }
+
+        /** The colour drawn at a point of the level, as 0xRRGGBB. */
+        int colourAt(float x, float y) {
+            int at = ((int) ((8 - y) * SIZE / 16) * SIZE + (int) ((x + 8) * SIZE / 16)) * 4;
+            return (pixels.mapped.get(at) & 0xFF) << 16 | (pixels.mapped.get(at + 1) & 0xFF) << 8
+                    | pixels.mapped.get(at + 2) & 0xFF;
+        }
+
+        @Override
+        public void close() {
+            block.free();
+            embeddings.delete();
+            instancers.delete();
+            target.close();
+            closers.forEach(Runnable::run);
+            gpu.close();
+        }
+    }
+
+    private static void assertColour(int expected, int actual, String what) {
+        for (int shift = 0; shift <= 16; shift += 8) {
+            int difference = Math.abs((expected >> shift & 0xFF) - (actual >> shift & 0xFF));
+            if (difference > 2) assertEquals(Integer.toHexString(expected), Integer.toHexString(actual), what);
+        }
+    }
+
+    @Test
+    void instancesLandWhereTheirPosesPutThem() {
+        HeadlessVulkan.assumeEnabled();
+        try (Scene scene = new Scene()) {
+            Mesh unit = quad(1);
+            Material material = plain().build();
+            scene.place(unit, material, null).at(-6, 2, 0, RED);
+            scene.place(unit, material, null).at(3, -5, 0, GREEN);
+            scene.render();
+            assertColour(RED, scene.colourAt(-5.5F, 2.5F), "the first instance");
+            assertColour(GREEN, scene.colourAt(3.5F, -4.5F), "the second instance");
+            assertColour(CLEAR, scene.colourAt(0.5F, 0.5F), "nothing at the mesh's own place");
+            assertColour(CLEAR, scene.colourAt(-4.5F, 2.5F), "the quad is one block wide");
+        }
+    }
+
+    @Test
+    void instancersAndMeshesShareTheirBuffers() {
+        HeadlessVulkan.assumeEnabled();
+        try (Scene scene = new Scene()) {
+            Material material = plain().build();
+            Mesh unit = quad(1);
+            Mesh wide = quad(3);
+            scene.place(unit, material, null).at(-6, 2, 0, RED);
+            scene.place(wide, material, null).at(0, 0, 0, BLUE);
+            scene.place(wide, material, null).at(0, 3, 0, YELLOW);
+            scene.render();
+            assertColour(RED, scene.colourAt(-5.5F, 2.5F), "the first instancer");
+            assertColour(CLEAR, scene.colourAt(-3.5F, 2.5F), "its mesh is the narrow one");
+            assertColour(BLUE, scene.colourAt(2.5F, 0.5F), "the second instancer draws the wide mesh");
+            assertColour(YELLOW, scene.colourAt(2.5F, 3.5F), "and reads its own instances");
+        }
+    }
+
+    @Test
+    void anEmbeddingMovesItsInstances() {
+        HeadlessVulkan.assumeEnabled();
+        try (Scene scene = new Scene()) {
+            Material material = plain().build();
+            Mesh unit = quad(1);
+            Embedding ship = scene.embeddings.create(Vec3i.ZERO, null);
+            // a quarter turn about z, then 4 up: the block at (2..3, 0..1) lands at (-1..0, 6..7)
+            ship.transforms(new Matrix4f().translation(0, 4, 0).rotateZ((float) Math.PI / 2),
+                    new Matrix3f().rotateZ((float) Math.PI / 2));
+            scene.place(unit, material, ship).at(2, 0, 0, GREEN);
+            scene.place(unit, material, null).at(2, 0, 0, RED);
+            // a normal matrix that sends the quad's +z normal to (0.6, 0.48, 0.64), which chunk shading makes 0.744
+            Embedding ramp = scene.embeddings.create(Vec3i.ZERO, null);
+            ramp.transforms(new Matrix4f().translation(4, -4, 0), new Matrix3f().setColumn(2, 0.6F, 0.48F, 0.64F));
+            Material shaded = plain().cardinalLightingMode(CardinalLightingMode.CHUNK).build();
+            scene.place(unit, shaded, ramp).at(0, 0, 0, WHITE);
+            scene.render();
+            assertColour(GREEN, scene.colourAt(-0.5F, 6.5F), "turned and lifted with its embedding");
+            assertColour(RED, scene.colourAt(2.5F, 0.5F), "the same model in the level stays put");
+            assertColour(0xBEBEBE, scene.colourAt(4.5F, -3.5F), "shaded by the embedding's normal matrix");
+        }
+    }
+
+    @Test
+    void aCutoutDiscardsAndATranslucentMaterialBlends() {
+        HeadlessVulkan.assumeEnabled();
+        try (Scene scene = new Scene()) {
+            Mesh wide = quad(4);
+            Material cutout = plain().texture(HALF_TEXTURE)
+                    .cutout(new SimpleCutoutShader(ResourceLocation.parse("test:cutout/half.glsl"))).build();
+            Material glass = plain().transparency(Transparency.TRANSLUCENT).build();
+            scene.place(wide, cutout, null).at(-6, 2, 0, RED);
+            Placed pane = scene.place(wide, glass, null).at(0, -4, 0, WHITE);
+            pane.alpha = 128;
+            scene.render();
+            assertColour(RED, scene.colourAt(-5.5F, 2.5F), "the opaque half of the texture");
+            assertColour(CLEAR, scene.colourAt(-2.5F, 2.5F), "the clear half is discarded");
+            assertColour(0xA0A0A0, scene.colourAt(1.5F, -3.5F), "half white over the clear colour");
+        }
+    }
+
+    @Test
+    void lightOverlayAndShadingFollowEachDrawsMaterial() {
+        HeadlessVulkan.assumeEnabled();
+        try (Scene scene = new Scene()) {
+            Mesh unit = quad(1);
+            Placed lit = scene.place(unit, plain().useLight(true).build(), null).at(-6, 2, 0, WHITE);
+            lit.light = 8 * 16 + 8;
+            Placed overlaid = scene.place(unit, plain().useOverlay(true).build(), null).at(0, 2, 0, WHITE);
+            overlaid.overlayU = 3;
+            overlaid.overlayV = 5;
+            scene.place(unit, plain().cardinalLightingMode(CardinalLightingMode.CHUNK).build(), null)
+                    .at(4, 2, 0, WHITE);
+            scene.place(unit, plain().build(), null).at(-6, -2, 0, WHITE);
+            scene.render();
+            assertColour(LIT, scene.colourAt(-5.5F, 2.5F), "multiplied by the lightmap");
+            assertColour(OVERLAID, scene.colourAt(0.5F, 2.5F), "replaced by the overlay texel");
+            assertColour(0xCCCCCC, scene.colourAt(4.5F, 2.5F), "a face towards +z in chunk shading is 0.8 bright");
+            assertColour(WHITE, scene.colourAt(-5.5F, -1.5F), "a material that asks for none of it");
+        }
+    }
+
+    @Test
+    void theNearerInstanceHidesTheFarther() {
+        HeadlessVulkan.assumeEnabled();
+        try (Scene scene = new Scene()) {
+            Mesh unit = quad(1);
+            Material material = plain().build();
+            scene.place(unit, material, null).at(2, 2, 1, RED);
+            scene.place(unit, material, null).at(2, 2, -1, BLUE);
+            scene.place(unit, material, null).at(-4, 2, -1, BLUE);
+            scene.place(unit, material, null).at(-4, 2, 1, RED);
+            scene.render();
+            assertColour(RED, scene.colourAt(2.5F, 2.5F), "drawn first and nearer: the later one fails the depth test");
+            assertColour(RED, scene.colourAt(-3.5F, 2.5F), "drawn later and nearer");
+        }
+    }
+
+    @Test
+    void fogReadsTheUniformBlock() {
+        HeadlessVulkan.assumeEnabled();
+        try (Scene scene = new Scene()) {
+            Mesh unit = quad(1);
+            Material foggy = plain().fog(new SimpleFogShader(ResourceLocation.parse("test:fog/linear.glsl"))).build();
+            scene.block.set(FlwUniform.FOG_RANGE, 2, 4);
+            scene.block.set(FlwUniform.FOG_COLOR, 0, 0, 1, 1);
+            scene.place(unit, foggy, null).at(0, 0, 0, RED);
+            scene.place(unit, foggy, null).at(-6, 2, 0, RED);
+            scene.render();
+            assertColour(RED, scene.colourAt(0.5F, 0.5F), "inside the fog's start");
+            assertColour(BLUE, scene.colourAt(-5.5F, 2.5F), "past the fog's end");
+        }
+    }
+
+    @Test
+    void aLaterFrameDrawsWhatChanged() {
+        HeadlessVulkan.assumeEnabled();
+        try (Scene scene = new Scene()) {
+            Mesh unit = quad(1);
+            Material material = plain().build();
+            Placed first = scene.place(unit, material, null).at(-6, 2, 0, RED);
+            Placed second = scene.place(unit, material, null).at(3, -5, 0, GREEN);
+            scene.render();
+            first.delete();
+            second.at(5, 5, 0, GREEN);
+            for (int i = 0; i < 40; i++) scene.place(unit, material, null).at(-7 + i % 8, -7, 0, YELLOW);
+            scene.instancers.drawn().forEach(PackedInstancer::compact);
+            scene.render();
+            assertColour(CLEAR, scene.colourAt(-5.5F, 2.5F), "the deleted instance");
+            assertColour(CLEAR, scene.colourAt(3.5F, -4.5F), "where the moved one was");
+            assertColour(GREEN, scene.colourAt(5.5F, 5.5F), "where it is now");
+            assertColour(YELLOW, scene.colourAt(0.5F, -6.5F), "an instance added after the buffer was full");
+        }
+    }
+}

@@ -80,8 +80,6 @@ final class StreamlineWindow implements AutoCloseable {
     static final String PROJECT_ID = "6d1d8a3e-5b0c-4f7e-9a42-c4e1d7b0f35a";
     private static final int WIDTH = 1280;
     private static final int HEIGHT = 720;
-    private static final SharedLibrary USER = apiCreateLibrary("user32");
-    private static final SharedLibrary KERNEL = apiCreateLibrary("kernel32");
     private static final NativeCall POINTER = NativeCall.returningPointer();
     private static final NativeCall NUMBER = NativeCall.returningInt();
     private static final NativeCall BOOLEAN_OF_POINTER = NativeCall.returningInt(ffi_type_pointer);
@@ -367,7 +365,7 @@ final class StreamlineWindow implements AutoCloseable {
         gpu.close();
         glfwDestroyWindow(window);
         glfwTerminate();
-        if (before != NULL) BOOLEAN_OF_POINTER.call(USER.getFunctionAddress("SetForegroundWindow"), before);
+        if (before != NULL) BOOLEAN_OF_POINTER.call(Win32.USER.getFunctionAddress("SetForegroundWindow"), before);
     }
 
     /**
@@ -375,14 +373,14 @@ final class StreamlineWindow implements AutoCloseable {
      * there. Windows lets a background process do so only while it shares the foreground thread's input.
      */
     private static long takeFocus(long target) {
-        long foreground = POINTER.callWord(USER.getFunctionAddress("GetForegroundWindow"));
-        int owner = WINDOW_THREAD.call(USER.getFunctionAddress("GetWindowThreadProcessId"), foreground, NULL);
-        int self = NUMBER.call(KERNEL.getFunctionAddress("GetCurrentThreadId"));
-        long attach = USER.getFunctionAddress("AttachThreadInput");
+        long foreground = POINTER.callWord(Win32.USER.getFunctionAddress("GetForegroundWindow"));
+        int owner = WINDOW_THREAD.call(Win32.USER.getFunctionAddress("GetWindowThreadProcessId"), foreground, NULL);
+        int self = NUMBER.call(Win32.KERNEL.getFunctionAddress("GetCurrentThreadId"));
+        long attach = Win32.USER.getFunctionAddress("AttachThreadInput");
         if (foreground != NULL && owner != self) ATTACH.call(attach, owner, self, 1);
         try {
-            BOOLEAN_OF_POINTER.call(USER.getFunctionAddress("BringWindowToTop"), target);
-            BOOLEAN_OF_POINTER.call(USER.getFunctionAddress("SetForegroundWindow"), target);
+            BOOLEAN_OF_POINTER.call(Win32.USER.getFunctionAddress("BringWindowToTop"), target);
+            BOOLEAN_OF_POINTER.call(Win32.USER.getFunctionAddress("SetForegroundWindow"), target);
         } finally {
             if (foreground != NULL && owner != self) ATTACH.call(attach, owner, self, 0);
         }
@@ -391,6 +389,12 @@ final class StreamlineWindow implements AutoCloseable {
 
     /** Whether this window has the focus; a person at the desk can take it away. */
     boolean focused() {
-        return POINTER.callWord(USER.getFunctionAddress("GetForegroundWindow")) == hwnd;
+        return POINTER.callWord(Win32.USER.getFunctionAddress("GetForegroundWindow")) == hwnd;
+    }
+
+    /** Loaded on first use, so the class loads, and its tests skip, where Windows' libraries aren't. */
+    private static final class Win32 {
+        static final SharedLibrary USER = apiCreateLibrary("user32");
+        static final SharedLibrary KERNEL = apiCreateLibrary("kernel32");
     }
 }

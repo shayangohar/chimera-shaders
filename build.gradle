@@ -18,6 +18,13 @@ repositories {
             includeGroup 'maven.modrinth'
         }
     }
+    maven {
+        name = 'Create'
+        url = 'https://maven.createmod.net'
+        content {
+            includeGroup 'dev.engine-room.flywheel'
+        }
+    }
 }
 
 neoForge {
@@ -58,6 +65,14 @@ dependencies {
     // the Frame Generation test opens a window
     testImplementation "org.lwjgl:lwjgl-glfw:3.3.3"
     testRuntimeOnly "org.lwjgl:lwjgl-glfw:3.3.3:$lwjglNatives"
+
+    // Flywheel's API and library classes; Create bundles the mod, Chimera only compiles against it
+    compileOnly("dev.engine-room.flywheel:flywheel-neoforge-api-1.21.1:${project.flywheel_version}") {
+        transitive = false
+    }
+    testImplementation("dev.engine-room.flywheel:flywheel-neoforge-api-1.21.1:${project.flywheel_version}") {
+        transitive = false
+    }
 
     testImplementation platform('org.junit:junit-bom:5.13.4')
     testImplementation 'org.junit.jupiter:junit-jupiter'

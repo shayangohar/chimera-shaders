@@ -558,6 +558,12 @@ public final class ChimeraMainPass implements MainPass {
     }
 
     /** Whether the pack draws the hand: only in a live pack frame with both hand programs installed. */
+    /** Whether the pack runs without hand pipelines; the hand vanilla then draws has no depth or motion. */
+    boolean packLacksHand() {
+        return this.session.packPostChainActive && this.session.packTargetResourcesReady
+                && (this.pipelines.hand == null || this.pipelines.handWater == null);
+    }
+
     public boolean hasPackHandSchedule() {
         return this.levelPhase && this.session.packPostChainActive && this.session.packTargetResourcesReady
                 && this.pipelines.hand != null && this.pipelines.handWater != null;

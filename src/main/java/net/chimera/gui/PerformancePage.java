@@ -215,6 +215,7 @@ final class PerformancePage {
             return Component.translatable("options.chimera.frameGeneration.vsync");
         }
         if (ChimeraRenderer.loadedPack() == null) return Component.translatable("options.chimera.frameGeneration.pack");
+        if (ChimeraRenderer.packLacksHand()) return Component.translatable("options.chimera.frameGeneration.hand");
         return FrameGeneration.maxMultiplierKnown() ? null
                 : Component.translatable("options.chimera.frameGeneration.more");
     }

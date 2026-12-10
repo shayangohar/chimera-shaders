@@ -50,6 +50,7 @@
   "options.chimera.frameGeneration.restart": "Restart the game to turn Frame Generation on.",
   "options.chimera.frameGeneration.vsync": "Frame Generation waits while VSync is on.",
   "options.chimera.frameGeneration.pack": "Frame Generation runs with a shader pack.",
+  "options.chimera.frameGeneration.hand": "This shader pack has no hand program running, so a held item may smear in generated frames.",
   "options.chimera.frameGeneration.more": "RTX 50 series cards offer more frames here once frames have generated.",
   "options.chimera.frameGeneration.library": "Streamline Libraries",
   "options.chimera.frameGeneration.library.tooltip": "Downloads NVIDIA's libraries for Frame Generation and Reflex (5 MB). The game then needs a restart.",

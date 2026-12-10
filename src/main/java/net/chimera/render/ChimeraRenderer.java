@@ -386,6 +386,11 @@ public final class ChimeraRenderer {
         return chimeraPass;
     }
 
+    /** Whether the running pack has no hand pipelines, so vanilla draws the hand over its finished frame. */
+    public static boolean packLacksHand() {
+        return chimeraPass != null && chimeraPass.packLacksHand();
+    }
+
     /** The pack's render size; viewWidth and viewHeight report it, as Iris reports its main target's. */
     public static PackRenderSize packRenderSize() {
         if (chimeraPass != null) return chimeraPass.targets.renderSize();

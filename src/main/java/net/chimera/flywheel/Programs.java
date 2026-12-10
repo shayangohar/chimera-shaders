@@ -18,6 +18,7 @@ import java.util.Optional;
 import net.chimera.flywheel.ShaderAssembly.Binding;
 import net.chimera.render.PackStorageBufferDescriptor;
 import net.chimera.render.shader.GlslCompiler;
+import net.chimera.shaderpack.PackWorkers;
 import net.minecraft.client.Minecraft;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.packs.resources.Resource;
@@ -28,6 +29,8 @@ import net.vulkanmod.vulkan.shader.descriptor.ImageDescriptor;
 import net.vulkanmod.vulkan.shader.descriptor.UBO;
 import org.lwjgl.system.MemoryUtil;
 import org.lwjgl.util.shaderc.Shaderc;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /**
  * The pipelines that draw instances when no shader pack is loaded, built on first use and kept across level
@@ -41,6 +44,7 @@ final class Programs {
     static final int CRUMBLING_UNIT = 3;
 
     private static final int STAGES = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT;
+    private static final Logger LOGGER = LoggerFactory.getLogger("chimera");
     private static final Map<ProgramKey, Program> PROGRAMS = new HashMap<>();
     private static ShaderAssembly assembly;
 
@@ -83,6 +87,7 @@ final class Programs {
     }
 
     private static Program build(ProgramKey key) {
+        long start = System.nanoTime();
         String name = "chimera_flywheel/" + key.instance().vertexShader().getPath() + "/"
                 + key.materialFragment().getPath() + "/" + key.context();
         List<UBO> buffers = List.of(new UBO(Binding.UNIFORMS.ordinal(), STAGES, FlwUniform.BYTES, null),
@@ -98,17 +103,23 @@ final class Programs {
         }
         Pipeline.Builder builder = new Pipeline.Builder(DefaultVertexFormat.NEW_ENTITY, name);
         builder.setUniforms(buffers, images);
-        SPIRVUtils.SPIRV vertex = compile(name + ".vert", assembly().vertex(key), Shaderc.shaderc_glsl_vertex_shader);
-        SPIRVUtils.SPIRV fragment = null;
+        // the two stages compile side by side, each a good part of a frame
+        List<SPIRVUtils.SPIRV> stages = PackWorkers.map(List.of(
+                new Stage(name + ".vert", assembly().vertex(key), Shaderc.shaderc_glsl_vertex_shader),
+                new Stage(name + ".frag", assembly().fragment(key), Shaderc.shaderc_glsl_fragment_shader)),
+                Programs::compile);
         try {
-            fragment = compile(name + ".frag", assembly().fragment(key), Shaderc.shaderc_glsl_fragment_shader);
-            builder.setSPIRVs(vertex, fragment);
-            return new Program(builder.createGraphicsPipeline(), buffers);
+            builder.setSPIRVs(stages.get(0), stages.get(1));
+            Program program = new Program(builder.createGraphicsPipeline(), buffers);
+            LOGGER.debug("[chimera] flywheel: built {} in {} ms", name, (System.nanoTime() - start) / 1_000_000);
+            return program;
         } finally {
             // the pipeline keeps its modules, not the code they were made from
-            vertex.free();
-            if (fragment != null) fragment.free();
+            stages.forEach(SPIRVUtils.SPIRV::free);
         }
+    }
+
+    private record Stage(String name, String glsl, int kind) {
     }
 
     /** A storage buffer bound whole from whatever buffer is attached at the draw. */
@@ -120,8 +131,8 @@ final class Programs {
         return new ImageDescriptor(binding.ordinal(), "sampler2D", name, unit);
     }
 
-    private static SPIRVUtils.SPIRV compile(String name, String glsl, int kind) {
-        ByteBuffer code = GlslCompiler.compile(name, glsl, kind, GlslCompiler::optimize);
+    private static SPIRVUtils.SPIRV compile(Stage stage) {
+        ByteBuffer code = GlslCompiler.compile(stage.name, stage.glsl, stage.kind, GlslCompiler::optimize);
         return SPIRVUtils.SPIRV.ownedBuffer(code, () -> MemoryUtil.memFree(code));
     }
 

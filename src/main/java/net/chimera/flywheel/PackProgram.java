@@ -17,6 +17,8 @@ import net.chimera.shaderpack.PackPipelines;
 import net.minecraft.resources.ResourceLocation;
 import net.vulkanmod.vulkan.device.DeviceManager;
 import net.vulkanmod.vulkan.shader.descriptor.UBO;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /**
  * A shader pack's block-entity program built for one kind of instance: the pack's program with Flywheel's vertex
@@ -25,6 +27,7 @@ import net.vulkanmod.vulkan.shader.descriptor.UBO;
  * @param buffers the descriptors of the instanced stage's buffers, in {@link Binding}'s order
  */
 record PackProgram(PackPipelines.PackEntity entity, List<UBO> buffers) {
+    private static final Logger LOGGER = LoggerFactory.getLogger("chimera");
     /** The buffers the instanced stage adds after the pack program's own descriptors, {@link Binding}'s first. */
     private static final int BUFFERS = Binding.LIGHT_SECTIONS.ordinal() + 1;
 
@@ -37,7 +40,10 @@ record PackProgram(PackPipelines.PackEntity entity, List<UBO> buffers) {
 
     /** @throws IllegalStateException when the program does not build around the instanced stage */
     static PackProgram build(LaneVariants.Builder lane, ProgramKey key) {
+        long start = System.nanoTime();
         PackPipelines.PackEntity entity = lane.build(new Stage(key));
+        LOGGER.debug("[chimera] flywheel: built the pack's program for {} {} in {} ms", key.instance().vertexShader(),
+                key.context(), (System.nanoTime() - start) / 1_000_000);
         if (entity == null) {
             throw new IllegalStateException("the pack's buffers did not attach for " + key.instance().vertexShader());
         }

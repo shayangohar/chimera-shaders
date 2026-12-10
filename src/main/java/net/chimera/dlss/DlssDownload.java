@@ -122,7 +122,12 @@ public final class DlssDownload {
     /** Writes {@code body} through {@link #PART}, moved to {@code target} only at {@code size} bytes and hash. */
     static void save(InputStream body, Path target, long size, String sha256, LongConsumer progress)
             throws IOException {
-        Path part = target.resolveSibling(PART);
+        save(body, target, target.resolveSibling(PART), size, sha256, progress);
+    }
+
+    /** Writes {@code body} through {@code part}, moved to {@code target} only at {@code size} bytes and hash. */
+    public static void save(InputStream body, Path target, Path part, long size, String sha256,
+            LongConsumer progress) throws IOException {
         MessageDigest digest = sha256();
         long total = 0;
         try {

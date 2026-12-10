@@ -9,6 +9,10 @@ import net.chimera.dlss.DlssDownload;
 import net.chimera.dlss.DlssGpu;
 import net.chimera.dlss.DlssMode;
 import net.chimera.dlss.Ngx;
+import net.chimera.framegen.FrameGeneration;
+import net.chimera.framegen.FrameGenerationSettings;
+import net.chimera.framegen.ReflexMode;
+import net.chimera.framegen.StreamlineDownload;
 import net.chimera.render.ChimeraRenderer;
 import net.chimera.shaderpack.DlssPackOverrides;
 import net.minecraft.ChatFormatting;
@@ -25,8 +29,12 @@ import net.vulkanmod.config.option.RangeOption;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.stream.IntStream;
 
-/** Chimera's Performance page: the upscaling method, NVIDIA's library while it's missing, and DLSS's settings. */
+/**
+ * Chimera's Performance page: the upscaling method and DLSS's settings, Frame Generation's, and NVIDIA's libraries
+ * while they're missing.
+ */
 final class PerformancePage {
     /** The method picked on {@code pickedOn} before Apply. */
     private static Upscaling picked;
@@ -49,11 +57,12 @@ final class PerformancePage {
         method.setOnChange(() -> pick(method.getNewValue()));
 
         List<OptionBlock> blocks = new ArrayList<>();
-        Option<?>[] first = DlssDownload.offered() ? new Option<?>[]{method, new DlssLibraryOption()}
-                : new Option<?>[]{method};
+        Option<?>[] first = DlssDownload.offered()
+                ? new Option<?>[]{method, new LibraryOption(LibraryOption.Source.DLSS)} : new Option<?>[]{method};
         blocks.add(new OptionBlock("", first));
         Upscaling shown = blocked == null ? shown(config.upscaling()) : Upscaling.OFF;
         if (shown == Upscaling.DLSS) blocks.add(dlssBlock(config, method));
+        blocks.add(frameGenerationBlock(config));
         String name = Component.translatable("options.chimera.page.performance").getString();
         return new OptionPage(name, blocks.toArray(OptionBlock[]::new));
     }
@@ -77,11 +86,75 @@ final class PerformancePage {
         return new OptionBlock(title, new Option<?>[]{mode, model, sharpness});
     }
 
+    /**
+     * Frame Generation's multiplier, Reflex's mode, and NVIDIA's libraries while they're missing. The multiplier
+     * goes as far as the GPU has said it generates, which it says once Frame Generation has run.
+     */
+    private static OptionBlock frameGenerationBlock(ChimeraConfig config) {
+        String reason = FrameGeneration.unavailable();
+        int most = FrameGeneration.maxMultiplier();
+        Integer[] choices = IntStream.concat(IntStream.of(0),
+                IntStream.rangeClosed(FrameGenerationSettings.MIN_MULTIPLIER, most)).boxed().toArray(Integer[]::new);
+        CyclingOption<Integer> frames = new LockableCyclingOption<>(
+                Component.translatable("options.chimera.frameGeneration"), choices,
+                multiplier -> setFrames(config, multiplier), () -> frames(config.frameGeneration(), most, reason));
+        frames.setTranslator(PerformancePage::framesText);
+        frames.setTooltip(next -> framesTooltip(next, reason));
+        frames.setActivationFn(() -> reason == null);
+        CyclingOption<ReflexMode> reflex = new LockableCyclingOption<>(
+                Component.translatable("options.chimera.reflex"), new ReflexMode[]{ReflexMode.ON, ReflexMode.BOOST},
+                config::setReflex,
+                () -> config.frameGeneration().reflex() == ReflexMode.BOOST ? ReflexMode.BOOST : ReflexMode.ON);
+        reflex.setTranslator(next -> Component.translatable("options.chimera.reflex." + key(next)));
+        reflex.setTooltip(next -> Component.translatable("options.chimera.reflex.tooltip"));
+        reflex.setActivationFn(() -> reason == null);
+        String title = Component.translatable("options.chimera.frameGeneration").getString();
+        if (StreamlineDownload.offered()) {
+            return new OptionBlock(title, new Option<?>[]{frames,
+                    new LibraryOption(LibraryOption.Source.FRAME_GENERATION)});
+        }
+        return new OptionBlock(title, new Option<?>[]{frames, reflex});
+    }
+
+    /** The saved multiplier as the page shows it: off where Frame Generation can't run, and no more than the most. */
+    static int frames(FrameGenerationSettings saved, int most, String reason) {
+        return reason != null || !saved.enabled() ? 0 : Math.min(saved.multiplier(), most);
+    }
+
+    private static void setFrames(ChimeraConfig config, int multiplier) {
+        config.setFrameGeneration(multiplier != 0);
+        if (multiplier != 0) config.setFrameGenerationMultiplier(multiplier);
+    }
+
+    private static Component framesText(int multiplier) {
+        return multiplier == 0 ? Component.translatable("options.off") : Component.literal(multiplier + "x");
+    }
+
+    /** Says why Frame Generation can't run, or what stands between the setting and generated frames. */
+    private static Component framesTooltip(int multiplier, String reason) {
+        MutableComponent text = Component.translatable("options.chimera.frameGeneration.tooltip");
+        Component state = framesState(multiplier, reason);
+        if (state != null) text.append("\n\n").append(state.copy().withStyle(ChatFormatting.GOLD));
+        return text;
+    }
+
+    private static Component framesState(int multiplier, String reason) {
+        if (reason != null) return Component.literal(reason);
+        if (multiplier == 0) return null;
+        if (!FrameGeneration.active()) return Component.translatable("options.chimera.frameGeneration.restart");
+        if (Minecraft.getInstance().options.enableVsync().get()) {
+            return Component.translatable("options.chimera.frameGeneration.vsync");
+        }
+        return FrameGeneration.maxMultiplier() > FrameGenerationSettings.MIN_MULTIPLIER ? null
+                : Component.translatable("options.chimera.frameGeneration.more");
+    }
+
     /** Runs the applied settings. */
     static void apply() {
         picked = null;
         pickedOn = null;
         Dlss.configure(ChimeraConfig.get().dlss());
+        FrameGeneration.configure(ChimeraConfig.get().frameGeneration());
     }
 
     /**

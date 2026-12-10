@@ -8,6 +8,8 @@ import net.chimera.config.ObjectMotion;
 import net.chimera.config.Upscaling;
 import net.chimera.dlss.DlssMode;
 import net.chimera.dlss.Ngx;
+import net.chimera.framegen.FrameGenerationSettings;
+import net.chimera.framegen.ReflexMode;
 import net.chimera.shaderpack.DlssPackOverrides;
 import org.junit.jupiter.api.Test;
 
@@ -29,6 +31,16 @@ final class PerformancePageTest {
         assertEquals(DlssMode.AUTO, DlssMode.values()[0]);
         assertEquals(List.of(Ngx.Preset.AUTO, Ngx.Preset.K, Ngx.Preset.M, Ngx.Preset.L),
                 List.of(Ngx.Preset.values()));
+    }
+
+    /** The page shows Frame Generation off where it can't run, and never more frames than the GPU makes. */
+    @Test
+    void theFrameMultiplierShowsWhatCanRun() {
+        FrameGenerationSettings four = new FrameGenerationSettings(true, 4, ReflexMode.ON);
+        assertEquals(4, PerformancePage.frames(four, 6, null));
+        assertEquals(2, PerformancePage.frames(four, 2, null), "a GPU that makes one frame");
+        assertEquals(0, PerformancePage.frames(four, 6, "Frame Generation needs Windows."));
+        assertEquals(0, PerformancePage.frames(new FrameGenerationSettings(false, 4, ReflexMode.ON), 6, null));
     }
 
     /** The Advanced page shows the mip bias offset in levels. */

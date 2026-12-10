@@ -7,6 +7,7 @@ import net.chimera.ChimeraMod;
 import net.chimera.config.ChimeraConfig;
 import net.chimera.dlss.Dlss;
 import net.chimera.dlss.Ngx;
+import net.chimera.framegen.FrameGeneration;
 import net.chimera.render.shader.ChimeraEntityBridge;
 import net.chimera.render.shader.ChimeraSkyBridge;
 import net.chimera.render.shader.ChimeraTerrainPipelines;
@@ -203,6 +204,7 @@ public final class ChimeraRenderer {
         if (loaded != null && !loaded.path().equals(pack)) loaded = null;
         if (loaded != null) lines.add("[Chimera] " + loaded.options().profileInfo());
         lines.addAll(dlssDebugLines(loaded));
+        if (FrameGeneration.settings().enabled()) lines.add("[Chimera] Frame Generation: " + FrameGeneration.status());
         lines.add("[Chimera] Color space: " + ChimeraConfig.get().colorSpace().name());
         return lines;
     }

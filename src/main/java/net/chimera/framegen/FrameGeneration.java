@@ -422,6 +422,15 @@ public final class FrameGeneration {
         return settings().enabled() && streamline == null && !failed && unavailable() == null;
     }
 
+    /** Frame Generation's state in a few words, for F3, while the setting is on. */
+    public static String status() {
+        String reflex = settings.reflexInUse() == ReflexMode.BOOST ? "boost" : "on";
+        if (running()) return multiplier() + "x, Reflex " + reflex;
+        if (failed) return "failed";
+        if (deviceUp) return vsync() ? "waiting, VSync is on" : "waiting";
+        return unavailable != null ? "off" : "restart to turn on";
+    }
+
     /** The frames shown for each drawn one now; one while no frames generate. */
     public static int multiplier() {
         return frames == null ? 1 : frames.shown();

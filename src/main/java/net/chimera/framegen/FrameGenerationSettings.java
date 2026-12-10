@@ -17,8 +17,9 @@ public record FrameGenerationSettings(boolean enabled, int multiplier, ReflexMod
         multiplier = Math.clamp(multiplier, MIN_MULTIPLIER, MAX_MULTIPLIER);
     }
 
-    /** Reflex as it runs: Frame Generation needs it on. */
+    /** Reflex as it runs: on with Frame Generation, which needs it, and off without. */
     ReflexMode reflexInUse() {
-        return enabled && reflex == ReflexMode.OFF ? ReflexMode.ON : reflex;
+        if (!enabled) return ReflexMode.OFF;
+        return reflex == ReflexMode.OFF ? ReflexMode.ON : reflex;
     }
 }

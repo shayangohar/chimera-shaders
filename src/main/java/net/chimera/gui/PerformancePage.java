@@ -97,10 +97,11 @@ final class PerformancePage {
                 IntStream.rangeClosed(FrameGenerationSettings.MIN_MULTIPLIER, most)).boxed().toArray(Integer[]::new);
         CyclingOption<Integer> frames = new LockableCyclingOption<>(
                 Component.translatable("options.chimera.frameGeneration"), choices,
-                multiplier -> setFrames(config, multiplier), () -> frames(config.frameGeneration(), most, reason));
+                multiplier -> setFrames(config, multiplier), () -> frames(config.frameGeneration(), most));
         frames.setTranslator(PerformancePage::framesText);
         frames.setTooltip(next -> framesTooltip(next, reason));
-        frames.setActivationFn(() -> reason == null);
+        // a setting left on where Frame Generation can't run still turns off
+        frames.setActivationFn(() -> reason == null || config.frameGeneration().enabled());
         CyclingOption<ReflexMode> reflex = new LockableCyclingOption<>(
                 Component.translatable("options.chimera.reflex"), new ReflexMode[]{ReflexMode.ON, ReflexMode.BOOST},
                 config::setReflex,
@@ -116,9 +117,9 @@ final class PerformancePage {
         return new OptionBlock(title, new Option<?>[]{frames, reflex});
     }
 
-    /** The saved multiplier as the page shows it: off where Frame Generation can't run, and no more than the most. */
-    static int frames(FrameGenerationSettings saved, int most, String reason) {
-        return reason != null || !saved.enabled() ? 0 : Math.min(saved.multiplier(), most);
+    /** The saved multiplier as the page shows it: what is saved, running or not, and no more than the most. */
+    static int frames(FrameGenerationSettings saved, int most) {
+        return saved.enabled() ? Math.min(saved.multiplier(), most) : 0;
     }
 
     private static void setFrames(ChimeraConfig config, int multiplier) {
@@ -140,13 +141,16 @@ final class PerformancePage {
 
     private static Component framesState(int multiplier, String reason) {
         if (reason != null) return Component.literal(reason);
-        if (multiplier == 0) return null;
+        if (multiplier == 0) {
+            String turnedOff = FrameGeneration.turnedOff();
+            return turnedOff == null ? null : Component.literal(turnedOff);
+        }
         if (!FrameGeneration.active()) return Component.translatable("options.chimera.frameGeneration.restart");
         if (Minecraft.getInstance().options.enableVsync().get()) {
             return Component.translatable("options.chimera.frameGeneration.vsync");
         }
         if (ChimeraRenderer.loadedPack() == null) return Component.translatable("options.chimera.frameGeneration.pack");
-        return FrameGeneration.maxMultiplier() > FrameGenerationSettings.MIN_MULTIPLIER ? null
+        return FrameGeneration.maxMultiplierKnown() ? null
                 : Component.translatable("options.chimera.frameGeneration.more");
     }
 

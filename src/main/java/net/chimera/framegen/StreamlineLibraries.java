@@ -7,13 +7,17 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.BasicFileAttributes;
 import java.security.DigestInputStream;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.HexFormat;
 import java.util.List;
 
-/** The NVIDIA libraries Frame Generation loads, as Streamline SDK 2.14.16 ships them. */
+/**
+ * The NVIDIA libraries Frame Generation loads, as Streamline SDK 2.14.16 ships them. Reflex needs none of its
+ * own: it runs through the driver's VK_NV_low_latency2.
+ */
 public final class StreamlineLibraries {
     public static final String VERSION = "2.14.16";
 
@@ -37,18 +41,47 @@ public final class StreamlineLibraries {
                     "5698c38e722318681f215c9fe68e45b9bedd51378acc699d8eee26e961e57770", true, 61_120_315, 167_273),
             new Library("nvngx_dlssg.dll", 7_506_544,
                     "8d59d49b36410dd6b62fef2503a5871d347415bd85d943fa0848563a95dd50c7", false, 54_977_042,
-                    3_740_014),
-            new Library("NvLowLatencyVk.dll", 57_840,
-                    "2a77dc3e1c724b7eea5755be0ae7423752e79a2459fae72181a9f00e3507e5d6", false, 693_023, 28_693));
+                    3_740_014));
+
+    private static String checked;
+    private static boolean checkedReady;
 
     private StreamlineLibraries() {}
 
-    /** Whether {@code folder} holds every library, Streamline's own unchanged. */
-    public static boolean ready(Path folder) {
+    /**
+     * Whether {@code folder} holds every library: Streamline's own unchanged, and the rest at least no stub, since
+     * a cut-short copy would start Streamline only for its plugin to fail.
+     */
+    public static synchronized boolean ready(Path folder) {
+        String state = state(folder);
+        if (state == null) return false;
+        // hashed once for each state of the files, as a settings page asks at every rebuild
+        if (!state.equals(checked)) {
+            checkedReady = hashesMatch(folder);
+            checked = state;
+        }
+        return checkedReady;
+    }
+
+    /** The files' sizes and ages; null when one is missing or a stub. */
+    private static String state(Path folder) {
+        StringBuilder state = new StringBuilder(folder.toString());
         for (Library library : ALL) {
             Path file = folder.resolve(library.name());
-            if (!Files.isRegularFile(file)) return false;
-            if (library.exact() && !library.sha256().equals(sha256(file))) return false;
+            try {
+                BasicFileAttributes attributes = Files.readAttributes(file, BasicFileAttributes.class);
+                if (!attributes.isRegularFile() || attributes.size() < library.size() / 2) return null;
+                state.append('|').append(attributes.size()).append(':').append(attributes.lastModifiedTime());
+            } catch (IOException missing) {
+                return null;
+            }
+        }
+        return state.toString();
+    }
+
+    private static boolean hashesMatch(Path folder) {
+        for (Library library : ALL) {
+            if (library.exact() && !library.sha256().equals(sha256(folder.resolve(library.name())))) return false;
         }
         return true;
     }

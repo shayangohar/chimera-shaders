@@ -68,6 +68,9 @@ class FrameGenerationWindowTest {
                 run.generates(scene, 90, 1);
                 // three generated frames for each drawn one
                 run.generates(scene, 90, 3);
+                // a menu: frames without inputs, where generation pauses, then the world again
+                run.presentsPlainly(scene, 30);
+                run.generates(scene, 60, 1);
                 // the setting off: the plugin unloads between its swapchain's end and a plain one's making
                 window.createSwapchain(false);
                 run.presentsPlainly(scene, 30);
@@ -78,6 +81,43 @@ class FrameGenerationWindowTest {
             keepLog(logs, "streamline-swapchain-window-test.log");
         }
         assertNoErrors("streamline-swapchain-window-test.log");
+    }
+
+    /**
+     * What the window itself does to frames that generate: a dragged resize, which has happened before the game
+     * hears of it, then a fullscreen change and a return, which the game stops generation for first, then a
+     * minimise. Each ends in a new swapchain, as VulkanMod makes one.
+     */
+    @Test
+    void generationSurvivesTheWindowChanging(@TempDir Path logs) throws IOException, InterruptedException {
+        try (StreamlineWindow window = new StreamlineWindow("Chimera Frame Generation test", logs)) {
+            assumeSupported(window);
+            Run run = new Run(window);
+            try (Scene scene = new Scene(window, window.width, window.height, null)) {
+                run.generates(scene, 90, 1);
+            }
+            window.resize(window.width * 3 / 4, window.height * 3 / 4);
+            window.createSwapchain(true);
+            try (Scene scene = new Scene(window, window.width, window.height, null)) {
+                run.generates(scene, 90, 1);
+            }
+            for (boolean fullscreen : new boolean[]{true, false}) {
+                window.stopGeneration();
+                window.fullscreen(fullscreen);
+                window.createSwapchain(true);
+                try (Scene scene = new Scene(window, window.width, window.height, null)) {
+                    run.generates(scene, 90, 1);
+                }
+            }
+            window.minimise();
+            window.createSwapchain(true);
+            try (Scene scene = new Scene(window, window.width, window.height, null)) {
+                run.generates(scene, 90, 1);
+            }
+        } finally {
+            keepLog(logs, "streamline-changes-window-test.log");
+        }
+        assertNoErrors("streamline-changes-window-test.log");
     }
 
     /**
@@ -162,14 +202,17 @@ class FrameGenerationWindowTest {
             assertTrue(full > count / 2, "frames with " + generated + " generated: " + full + " of " + count);
         }
 
-        /** Runs {@code count} frames with the plugin unloaded: Streamline still takes every call, and presents. */
+        /** Runs {@code count} frames without inputs, as a menu's or an unloaded plugin's: nothing generates. */
         void presentsPlainly(Scene scene, int count) throws InterruptedException {
-            for (int frame = 0; frame < count; frame++) frame(scene, true, 0);
+            for (int frame = 0; frame < count; frame++) {
+                frame(scene, true, 0);
+                assertEquals(1, frames.shown(), "a frame without inputs comes alone");
+            }
         }
 
         /**
          * One frame as the game runs it: the wait, the ticks, the draw, the inputs, the present. With
-         * {@code generated} zero the plugin is unloaded, and the game then hands over no inputs.
+         * {@code generated} zero the game hands over no inputs, as under a menu or with the plugin unloaded.
          */
         private int frame(Scene scene, boolean reset, int generated) throws InterruptedException {
             frames.start();

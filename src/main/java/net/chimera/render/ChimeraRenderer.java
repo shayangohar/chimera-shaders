@@ -189,6 +189,10 @@ public final class ChimeraRenderer {
         return failures.isEmpty() ? status : status + "\nFailures this load:\n" + String.join("\n", failures);
     }
 
+    private static String frameGenerationLine(boolean pack) {
+        return "[Chimera] Frame Generation: " + FrameGeneration.status(pack);
+    }
+
     /** F3's lines below the system information, as Iris's MixinDebugScreenOverlay. */
     public static List<String> debugLines() {
         List<String> lines = new ArrayList<>(List.of("",
@@ -196,6 +200,7 @@ public final class ChimeraRenderer {
         Path pack = selectedPackPath();
         if (pack == null) {
             lines.add("[Chimera] Shaders are disabled");
+            if (FrameGeneration.settings().enabled()) lines.add(frameGenerationLine(false));
             return lines;
         }
         String name = PackSessionLifecycle.packLabel(pack);
@@ -204,7 +209,7 @@ public final class ChimeraRenderer {
         if (loaded != null && !loaded.path().equals(pack)) loaded = null;
         if (loaded != null) lines.add("[Chimera] " + loaded.options().profileInfo());
         lines.addAll(dlssDebugLines(loaded));
-        if (FrameGeneration.settings().enabled()) lines.add("[Chimera] Frame Generation: " + FrameGeneration.status());
+        if (FrameGeneration.settings().enabled()) lines.add(frameGenerationLine(loaded != null));
         lines.add("[Chimera] Color space: " + ChimeraConfig.get().colorSpace().name());
         return lines;
     }

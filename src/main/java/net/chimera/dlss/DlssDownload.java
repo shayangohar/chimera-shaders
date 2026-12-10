@@ -14,6 +14,7 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.nio.file.FileSystemException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
@@ -32,6 +33,8 @@ public final class DlssDownload {
     static final URI LIBRARY = URI.create("https://raw.githubusercontent.com/NVIDIA/DLSS/v" + VERSION
             + "/lib/Windows_x86_64/rel/nvngx_dlss.dll");
     public static final URI LICENCE = URI.create("https://github.com/NVIDIA/DLSS/blob/v" + VERSION + "/LICENSE.txt");
+    /** How long a download may go without a byte. */
+    public static final Duration STALL = Duration.ofSeconds(30);
     static final long SIZE = 58_956_912L;
     static final String SHA_256 = "d00b5b0ab29c3ca101b70c3a5ecb3a01b7ef33766a3383a28a18623083e6123e";
     static final String FILE = "nvngx_dlss.dll";
@@ -96,6 +99,8 @@ public final class DlssDownload {
     private static void fail(Exception failed) {
         if (failed instanceof ConnectException) {
             failure = "can't reach GitHub";
+        } else if (failed instanceof FileSystemException) {
+            failure = "can't write to the folder";
         } else {
             failure = failed.getMessage() == null ? failed.getClass().getSimpleName() : failed.getMessage();
         }
@@ -112,9 +117,16 @@ public final class DlssDownload {
                 .connectTimeout(Duration.ofSeconds(20)).build()) {
             HttpRequest request = HttpRequest.newBuilder(from).timeout(Duration.ofSeconds(30)).build();
             HttpResponse<InputStream> response = client.send(request, HttpResponse.BodyHandlers.ofInputStream());
-            try (InputStream body = response.body()) {
-                if (response.statusCode() != 200) throw new IOException("HTTP " + response.statusCode());
-                save(body, target, size, sha256, progress);
+            try (StallWatch watch = new StallWatch(STALL)) {
+                try (InputStream body = response.body()) {
+                    if (response.statusCode() != 200) throw new IOException("HTTP " + response.statusCode());
+                    save(body, target, size, sha256, received -> {
+                        watch.progress();
+                        progress.accept(received);
+                    });
+                } catch (IOException cut) {
+                    throw watch.stalled() ? new IOException("the download stalled") : cut;
+                }
             }
         }
     }

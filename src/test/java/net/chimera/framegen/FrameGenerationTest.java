@@ -8,26 +8,50 @@ import org.junit.jupiter.api.io.TempDir;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.FileTime;
+import java.util.Arrays;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 class FrameGenerationTest {
     @Test
-    void aStartThatNeverReachedAFrameIsNotRepeated(@TempDir Path folder) {
-        assertTrue(FrameGeneration.beginStart(folder), "a first start goes ahead");
-        assertTrue(Files.exists(folder.resolve(FrameGeneration.STARTING)));
-        assertFalse(FrameGeneration.beginStart(folder), "the mark is still there: the last start crashed");
-        assertTrue(FrameGeneration.beginStart(folder), "having stood down once, the next start tries again");
+    void aStartThatDiedBeforeItsFirstPresentIsNotRepeated(@TempDir Path folder) {
+        assertTrue(new StartGuard(folder).begin(), "a first start goes ahead");
+        assertTrue(Files.exists(folder.resolve(StartGuard.MARK)));
+        assertFalse(new StartGuard(folder).begin(), "the mark is still there: the last start crashed");
+        assertFalse(Files.exists(folder.resolve(StartGuard.MARK)), "a start that stood down leaves no mark");
+        assertTrue(new StartGuard(folder).begin(), "having stood down once, the next start tries again");
+    }
+
+    /** The mark is there only where a crash would be Streamline's, so a crash in a menu turns nothing off. */
+    @Test
+    void theMarkIsHeldOnlyThroughStreamlinesOwnStretches(@TempDir Path folder) {
+        Path mark = folder.resolve(StartGuard.MARK);
+        StartGuard guard = new StartGuard(folder);
+        assertTrue(guard.begin());
+        // the first present went through
+        guard.follow(false);
+        assertFalse(Files.exists(mark));
+        // frames are asked for, for the first time
+        guard.follow(true);
+        assertTrue(Files.exists(mark));
+        guard.follow(true);
+        assertTrue(guard.held());
+        // one showed
+        guard.follow(false);
+        assertFalse(Files.exists(mark));
+        assertTrue(new StartGuard(folder).begin(), "the session after a clean one goes ahead");
     }
 
     @Test
-    void aStartThatReachedAFrameLeavesNoMark(@TempDir Path folder) {
-        assertTrue(FrameGeneration.beginStart(folder));
-        FrameGeneration.finishStart(folder);
-        assertFalse(Files.exists(folder.resolve(FrameGeneration.STARTING)));
-        assertTrue(FrameGeneration.beginStart(folder));
+    void aCrashIsStreamlinesBeforeItsFirstPresentAndItsFirstGeneratedFrame() {
+        assertTrue(FrameGeneration.risky(false, false, false), "Streamline hasn't presented yet");
+        assertFalse(FrameGeneration.risky(true, false, false), "in a menu, or with VSync on");
+        assertTrue(FrameGeneration.risky(true, true, false), "frames asked for, none shown yet");
+        assertFalse(FrameGeneration.risky(true, true, true), "frames generate");
     }
 
     @Test
@@ -62,7 +86,8 @@ class FrameGenerationTest {
     void frameGenerationKeepsReflexOn() {
         assertEquals(ReflexMode.ON, new FrameGenerationSettings(true, 2, ReflexMode.OFF).reflexInUse());
         assertEquals(ReflexMode.BOOST, new FrameGenerationSettings(true, 2, ReflexMode.BOOST).reflexInUse());
-        assertEquals(ReflexMode.OFF, new FrameGenerationSettings(false, 2, ReflexMode.OFF).reflexInUse());
+        assertEquals(ReflexMode.OFF, new FrameGenerationSettings(false, 2, ReflexMode.BOOST).reflexInUse(),
+                "Reflex runs with Frame Generation");
         assertEquals(ReflexMode.ON, new FrameGenerationSettings(false, 2, null).reflex());
     }
 
@@ -73,6 +98,31 @@ class FrameGenerationTest {
             Files.writeString(folder.resolve(library.name()), "not NVIDIA's");
         }
         assertFalse(StreamlineLibraries.ready(folder), "Streamline's own files must be this version's");
+    }
+
+    /** NVIDIA's real libraries are ready, until one is cut short or changed; asked often, hashed once a state. */
+    @Test
+    void theRealLibrariesAreReadyUntilOneChanges(@TempDir Path folder) throws IOException {
+        String real = System.getProperty("chimera.streamline.dir", "");
+        assumeTrue(!real.isEmpty(), "runs with -Pchimera.streamline.dir=<folder of Streamline's libraries>");
+        for (StreamlineLibraries.Library library : StreamlineLibraries.ALL) {
+            Files.copy(Path.of(real, library.name()), folder.resolve(library.name()));
+        }
+        assertTrue(StreamlineLibraries.ready(folder));
+        assertTrue(StreamlineLibraries.ready(folder), "asked again, as a page rebuild asks");
+        // NVIDIA's own library may be a newer one, but not a stub
+        Path generation = folder.resolve("nvngx_dlssg.dll");
+        byte[] whole = Files.readAllBytes(generation);
+        Files.write(generation, Arrays.copyOf(whole, 1024));
+        assertFalse(StreamlineLibraries.ready(folder), "a library cut short");
+        Files.write(generation, whole);
+        assertTrue(StreamlineLibraries.ready(folder));
+        Path interposer = folder.resolve("sl.interposer.dll");
+        byte[] changed = Files.readAllBytes(interposer);
+        changed[changed.length - 1] ^= 1;
+        Files.write(interposer, changed);
+        Files.setLastModifiedTime(interposer, FileTime.fromMillis(System.currentTimeMillis() + 5_000));
+        assertFalse(StreamlineLibraries.ready(folder), "Streamline's own files must be unchanged");
     }
 
     @Test

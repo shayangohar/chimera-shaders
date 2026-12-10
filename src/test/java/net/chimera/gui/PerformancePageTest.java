@@ -33,14 +33,16 @@ final class PerformancePageTest {
                 List.of(Ngx.Preset.values()));
     }
 
-    /** The page shows Frame Generation off where it can't run, and never more frames than the GPU makes. */
+    /**
+     * The page shows the saved setting even where Frame Generation can't run, so a setting left on can be seen and
+     * turned off, and never more frames than the GPU makes.
+     */
     @Test
-    void theFrameMultiplierShowsWhatCanRun() {
+    void theFrameMultiplierShowsWhatIsSaved() {
         FrameGenerationSettings four = new FrameGenerationSettings(true, 4, ReflexMode.ON);
-        assertEquals(4, PerformancePage.frames(four, 6, null));
-        assertEquals(2, PerformancePage.frames(four, 2, null), "a GPU that makes one frame");
-        assertEquals(0, PerformancePage.frames(four, 6, "Frame Generation needs Windows."));
-        assertEquals(0, PerformancePage.frames(new FrameGenerationSettings(false, 4, ReflexMode.ON), 6, null));
+        assertEquals(4, PerformancePage.frames(four, 6));
+        assertEquals(2, PerformancePage.frames(four, 2), "a GPU that makes one frame");
+        assertEquals(0, PerformancePage.frames(new FrameGenerationSettings(false, 4, ReflexMode.ON), 6));
     }
 
     /** The Advanced page shows the mip bias offset in levels. */

@@ -170,7 +170,7 @@ class StreamlineDownloadTest {
             assertEquals(64, library.sha256().length(), library.name());
             total += library.packed();
         }
-        assertEquals(5_083_513, total, "what the player downloads");
+        assertEquals(5_054_820, total, "what the player downloads");
         assertTrue(StreamlineDownload.ARCHIVE.toString().endsWith("/v2.14.16/streamline-sdk-v2.14.16.zip"));
     }
 }

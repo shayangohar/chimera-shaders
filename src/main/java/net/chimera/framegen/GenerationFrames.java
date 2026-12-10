@@ -42,6 +42,7 @@ final class GenerationFrames {
     private int shown = 1;
     /** The most frames the GPU generates for each drawn one, once Streamline has said. */
     private int maxGenerated = 1;
+    private boolean maxKnown;
 
     GenerationFrames(Calls calls) {
         this.calls = calls;
@@ -118,6 +119,7 @@ final class GenerationFrames {
         Streamline.GenerationState state = calls.generationState();
         if (state == null) return 0;
         maxGenerated = Math.max(1, state.maxFramesToGenerate());
+        maxKnown = true;
         shown = Math.max(1, state.framesPresented());
         return state.status();
     }
@@ -145,5 +147,10 @@ final class GenerationFrames {
 
     int maxGenerated() {
         return maxGenerated;
+    }
+
+    /** Whether Streamline has said how many frames it generates. */
+    boolean maxKnown() {
+        return maxKnown;
     }
 }

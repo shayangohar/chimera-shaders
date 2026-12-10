@@ -7,6 +7,7 @@ import net.chimera.testing.GpuImage;
 import net.chimera.testing.HeadlessVulkan;
 import org.lwjgl.PointerBuffer;
 import org.lwjgl.glfw.GLFWNativeWin32;
+import org.lwjgl.glfw.GLFWVidMode;
 import org.lwjgl.glfw.GLFWVulkan;
 import org.lwjgl.system.MemoryStack;
 import org.lwjgl.system.SharedLibrary;
@@ -40,13 +41,20 @@ import static net.chimera.testing.HeadlessVulkan.ok;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 import static org.lwjgl.glfw.GLFW.GLFW_CLIENT_API;
+import static org.lwjgl.glfw.GLFW.GLFW_DONT_CARE;
 import static org.lwjgl.glfw.GLFW.GLFW_FALSE;
 import static org.lwjgl.glfw.GLFW.GLFW_NO_API;
 import static org.lwjgl.glfw.GLFW.GLFW_RESIZABLE;
 import static org.lwjgl.glfw.GLFW.glfwCreateWindow;
 import static org.lwjgl.glfw.GLFW.glfwDestroyWindow;
+import static org.lwjgl.glfw.GLFW.glfwGetPrimaryMonitor;
+import static org.lwjgl.glfw.GLFW.glfwGetVideoMode;
+import static org.lwjgl.glfw.GLFW.glfwIconifyWindow;
 import static org.lwjgl.glfw.GLFW.glfwInit;
 import static org.lwjgl.glfw.GLFW.glfwPollEvents;
+import static org.lwjgl.glfw.GLFW.glfwRestoreWindow;
+import static org.lwjgl.glfw.GLFW.glfwSetWindowMonitor;
+import static org.lwjgl.glfw.GLFW.glfwSetWindowSize;
 import static org.lwjgl.glfw.GLFW.glfwTerminate;
 import static org.lwjgl.glfw.GLFW.glfwWindowHint;
 import static org.lwjgl.system.APIUtil.apiCreateLibrary;
@@ -93,6 +101,31 @@ final class StreamlineWindow implements AutoCloseable {
     private final long rendered;
     private long swapchain;
     private final GenerationSwapchain plugin = new GenerationSwapchain();
+    /** The swapchain calls as the game makes them. */
+    private final GenerationSwapchain.Calls calls = new GenerationSwapchain.Calls() {
+        @Override
+        public int create(long createInfo, long swapchainOut) {
+            return streamline.createSwapchain(gpu.device().address(), createInfo, swapchainOut);
+        }
+
+        @Override
+        public void destroy(long old) {
+            streamline.destroySwapchain(gpu.device().address(), old);
+        }
+
+        @Override
+        public void stop() {
+            if (frames.generating() == 0) return;
+            frames.stop();
+            ok(streamline.deviceWaitIdle(gpu.device().address()));
+        }
+
+        @Override
+        public int setLoaded(boolean loaded) {
+            if (!loaded) streamline.freeResources();
+            return streamline.setLoaded(Streamline.FRAME_GENERATION, loaded);
+        }
+    };
     /** The game's frames through this window, by the class that runs them in the game. */
     final GenerationFrames frames;
     final List<Long> images = new ArrayList<>();
@@ -192,30 +225,6 @@ final class StreamlineWindow implements AutoCloseable {
      */
     void createSwapchain(boolean generation) {
         long device = gpu.device().address();
-        GenerationSwapchain.Calls calls = new GenerationSwapchain.Calls() {
-            @Override
-            public int create(long createInfo, long swapchainOut) {
-                return streamline.createSwapchain(device, createInfo, swapchainOut);
-            }
-
-            @Override
-            public void destroy(long old) {
-                streamline.destroySwapchain(device, old);
-            }
-
-            @Override
-            public void stop() {
-                if (frames.generating() == 0) return;
-                frames.stop();
-                ok(streamline.deviceWaitIdle(device));
-            }
-
-            @Override
-            public int setLoaded(boolean loaded) {
-                if (!loaded) streamline.freeResources();
-                return streamline.setLoaded(Streamline.FRAME_GENERATION, loaded);
-            }
-        };
         try (MemoryStack stack = MemoryStack.stackPush()) {
             ok(streamline.deviceWaitIdle(device));
             long old = swapchain;
@@ -252,6 +261,48 @@ final class StreamlineWindow implements AutoCloseable {
                     memAddress(handles)));
             images.clear();
             for (int index = 0; index < count.get(0); index++) images.add(handles.get(index));
+        }
+    }
+
+    /** Stops generation and lets its frames go out, as the game does ahead of a fullscreen change. */
+    void stopGeneration() {
+        calls.stop();
+    }
+
+    /** Resizes the window itself, as a player's drag does: the swapchain is out of date from here. */
+    void resize(int toWidth, int toHeight) throws InterruptedException {
+        glfwSetWindowSize(window, toWidth, toHeight);
+        settle();
+    }
+
+    /** Takes the whole primary monitor at its own video mode, or returns to the window. */
+    void fullscreen(boolean on) throws InterruptedException {
+        if (on) {
+            long monitor = glfwGetPrimaryMonitor();
+            GLFWVidMode mode = glfwGetVideoMode(monitor);
+            assertTrue(mode != null, "no video mode");
+            glfwSetWindowMonitor(window, monitor, 0, 0, mode.width(), mode.height(), mode.refreshRate());
+        } else {
+            glfwSetWindowMonitor(window, NULL, 80, 80, WIDTH, HEIGHT, GLFW_DONT_CARE);
+        }
+        settle();
+    }
+
+    /** Minimises the window, where the game stops drawing, and brings it back to the front. */
+    void minimise() throws InterruptedException {
+        glfwIconifyWindow(window);
+        settle();
+        glfwRestoreWindow(window);
+        settle();
+        takeFocus(hwnd);
+        settle();
+    }
+
+    /** Lets the window system finish a change. */
+    private static void settle() throws InterruptedException {
+        for (int poll = 0; poll < 10; poll++) {
+            glfwPollEvents();
+            Thread.sleep(30);
         }
     }
 

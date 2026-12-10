@@ -31,10 +31,8 @@ import org.lwjgl.vulkan.VkWin32SurfaceCreateInfoKHR;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import java.io.IOException;
 import java.nio.IntBuffer;
 import java.nio.LongBuffer;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 
@@ -55,8 +53,6 @@ public final class FrameGeneration {
     static final String NEEDS_RTX_40 = "Frame Generation needs an NVIDIA RTX 40 series or newer graphics card.";
     static final String NEEDS_LIBRARIES = "Frame Generation needs NVIDIA's Streamline libraries.";
     private static final String FAILED = "Frame Generation failed and is off until restart.";
-    /** Marks a session that hasn't shown a generated frame yet, in the libraries' folder. */
-    static final String STARTING = "frame-generation.starting";
     /** sl::Result values that rule a machine out. */
     private static final int DRIVER_OUT_OF_DATE = 2;
     private static final int OS_OUT_OF_DATE = 3;
@@ -65,6 +61,8 @@ public final class FrameGeneration {
     private static final int ADAPTER_NOT_SUPPORTED = 7;
     /** sl::DLSSGStatus::eFailResolutionTooLow: no fault, the window is under Streamline's least size. */
     private static final int TOO_SMALL = 1;
+    /** Presents in a row a bad status may last before it counts as a failure, as one-offs do come. */
+    static final int STATUS_PATIENCE = 30;
     /** sl::DLSSGStatus bits. */
     private static final String[] STATUS = {"the window is too small", "Reflex isn't running",
             "the HDR format isn't supported", "the camera constants are invalid",
@@ -82,13 +80,21 @@ public final class FrameGeneration {
     private static boolean deviceUp;
     private static GenerationSwapchain.Calls calls;
     private static final GenerationSwapchain SWAPCHAIN = new GenerationSwapchain();
-    /** For the player; null while Frame Generation can run. */
+    /** Why Streamline, once tried this session, gave up, for the player; else null. */
     private static String unavailable;
+    /** What stood in the way when last asked, with Streamline not running; null for nothing. */
+    private static String blocked;
+    /** For the player, once the start guard has turned the setting off this session. */
+    private static String turnedOff;
     private static boolean failed;
     /** The game's frames through Streamline, while the device is its. */
     private static GenerationFrames frames;
-    /** Whether this session showed a generated frame, which ends the start's guard. */
+    private static StartGuard guard;
+    /** Whether Streamline has presented a frame, and a generated one, this session. */
+    private static boolean presented;
     private static boolean generated;
+    /** Presents in a row with a bad status. */
+    private static int badStatus;
     /** Whether Streamline found the window too small to generate for; a new swapchain may fit. */
     private static boolean tooSmall;
 
@@ -101,15 +107,20 @@ public final class FrameGeneration {
         settings = ChimeraConfig.get().frameGeneration();
         if (!settings.enabled()) return;
         Path folder = Dlss.folder();
-        unavailable = platformBlock();
-        if (unavailable == null && !StreamlineLibraries.ready(folder)) unavailable = NEEDS_LIBRARIES;
-        if (unavailable == null && !beginStart(folder)) {
+        blocked = platformBlock();
+        if (blocked == null && !StreamlineLibraries.ready(folder)) blocked = NEEDS_LIBRARIES;
+        if (blocked != null) {
+            // nothing was tried: the page asks again, as the libraries may arrive this session
+            LOGGER.warn("[chimera] Frame Generation off: {}", blocked);
+            return;
+        }
+        guard = new StartGuard(folder);
+        if (!guard.begin()) {
+            // the player may turn it on again; that start then has no mark against it
             ChimeraConfig.get().setFrameGeneration(false);
             settings = ChimeraConfig.get().frameGeneration();
-            unavailable = "Frame Generation was turned off: the game closed unexpectedly with it on last time.";
-        }
-        if (unavailable != null) {
-            LOGGER.warn("[chimera] Frame Generation off: {}", unavailable);
+            turnedOff = "Frame Generation was turned off: the game closed unexpectedly with it on last time.";
+            LOGGER.warn("[chimera] {}", turnedOff);
             return;
         }
         try {
@@ -122,7 +133,7 @@ public final class FrameGeneration {
             unavailable = FAILED;
             LOGGER.warn("[chimera] Frame Generation off until restart: Streamline won't start: {}",
                     failure.toString());
-            finishStart(folder);
+            guard.follow(false);
         }
     }
 
@@ -131,29 +142,6 @@ public final class FrameGeneration {
         if (Platform.get() != Platform.WINDOWS) return "Frame Generation needs Windows.";
         if (Ngx.renderDocLayer()) return "Frame Generation can't run while RenderDoc's Vulkan layer is on.";
         return null;
-    }
-
-    /**
-     * False when the last session left its mark, so ended, other than by closing, before it showed a generated
-     * frame; else leaves this session's mark.
-     */
-    static boolean beginStart(Path folder) {
-        Path mark = folder.resolve(STARTING);
-        try {
-            if (Files.deleteIfExists(mark)) return false;
-            Files.createFile(mark);
-        } catch (IOException unwritable) {
-            // without the mark a start that crashes repeats, as it would have before
-        }
-        return true;
-    }
-
-    static void finishStart(Path folder) {
-        try {
-            Files.deleteIfExists(folder.resolve(STARTING));
-        } catch (IOException held) {
-            // the next start then takes this one for a crash, and turns the setting off
-        }
     }
 
     /** VulkanMod's vkCreateInstance. */
@@ -379,19 +367,36 @@ public final class FrameGeneration {
             LOGGER.debug("[chimera] frame generation: {}x, Reflex {}", frames.generating() + 1,
                     settings.reflexInUse());
         }
+        guard.follow(risky());
         int result = streamline.present(queue.address(), presentInfo.address());
         int status = frames.afterPresent();
         if ((status & TOO_SMALL) != 0 && !tooSmall) {
             tooSmall = true;
             LOGGER.debug("[chimera] frame generation: the window is too small");
         }
-        if ((status & ~TOO_SMALL) != 0) fail("Frame Generation", status(status & ~TOO_SMALL));
-        if (result == VK_SUCCESS && status == 0 && frames.generating() > 0 && !generated) {
+        badStatus = (status & ~TOO_SMALL) == 0 ? 0 : badStatus + 1;
+        if (badStatus >= STATUS_PATIENCE) fail("Frame Generation", status(status & ~TOO_SMALL));
+        if (result == VK_SUCCESS) presented = true;
+        if (result == VK_SUCCESS && status == 0 && frames.shown() > 1 && !generated) {
             generated = true;
-            finishStart(Dlss.folder());
             LOGGER.info("[chimera] Frame Generation on: {}x, Reflex {}", frames.shown(), settings.reflexInUse());
         }
+        guard.follow(risky());
         return result;
+    }
+
+    private static boolean risky() {
+        return risky(presented, frames.generating() > 0, generated);
+    }
+
+    /** Whether a crash now would be Streamline's: before its first present, or its first generated frame. */
+    static boolean risky(boolean presented, boolean asked, boolean generated) {
+        return !presented || asked && !generated;
+    }
+
+    /** Ahead of a fullscreen change: generation stops and its frames go out before the window changes. */
+    public static void windowChanging() {
+        if (deviceUp) calls.stop();
     }
 
     private static boolean vsync() {
@@ -433,14 +438,27 @@ public final class FrameGeneration {
         return settings;
     }
 
-    /** Why Frame Generation can't run on this machine, for the player; null when it can, a restart away or not. */
+    /**
+     * Why Frame Generation can't run, for the player; null when it can, a restart away or not. Asked afresh while
+     * Streamline isn't running, as the libraries may have arrived since.
+     */
     public static String unavailable() {
         if (unavailable != null || streamline != null) return unavailable;
+        blocked = block();
+        return blocked;
+    }
+
+    private static String block() {
         String block = platformBlock();
         if (block != null) return block;
         DlssGpu gpu = Dlss.gpu();
         if (gpu == null || !gpu.fp8()) return NEEDS_RTX_40;
         return StreamlineLibraries.ready(Dlss.folder()) ? null : NEEDS_LIBRARIES;
+    }
+
+    /** That the start guard turned the setting off this session, for the player; else null. */
+    public static String turnedOff() {
+        return turnedOff;
     }
 
     /** Whether Frame Generation waits only for NVIDIA's libraries. */
@@ -453,14 +471,15 @@ public final class FrameGeneration {
         return settings().enabled() && streamline == null && !failed && unavailable() == null;
     }
 
-    /** Frame Generation's state in a few words, for F3, while the setting is on. */
-    public static String status() {
+    /** Frame Generation's state in a few words, for F3, while the setting is on; {@code pack} for a loaded one. */
+    public static String status(boolean pack) {
         String reflex = settings.reflexInUse() == ReflexMode.BOOST ? "boost" : "on";
         if (running()) return multiplier() + "x, Reflex " + reflex;
         if (failed) return "failed";
+        if (!deviceUp) return unavailable != null || blocked != null ? "off" : "restart to turn on";
         if (tooSmall) return "waiting, the window is too small";
-        if (deviceUp) return vsync() ? "waiting, VSync is on" : "waiting";
-        return unavailable != null ? "off" : "restart to turn on";
+        if (vsync()) return "waiting, VSync is on";
+        return pack ? "waiting" : "waiting for a shader pack";
     }
 
     /** The frames shown for each drawn one now; one while no frames generate. */
@@ -471,6 +490,11 @@ public final class FrameGeneration {
     /** The most frames this GPU shows for each drawn one, once Streamline has said; else NVIDIA's least. */
     public static int maxMultiplier() {
         return frames == null ? FrameGenerationSettings.MIN_MULTIPLIER : frames.maxGenerated() + 1;
+    }
+
+    /** Whether Streamline has said how many frames this GPU generates, which it does once frames generate. */
+    public static boolean maxMultiplierKnown() {
+        return frames != null && frames.maxKnown();
     }
 
     /** Whether the game presents through Streamline. */
@@ -534,6 +558,6 @@ public final class FrameGeneration {
         } catch (RuntimeException failure) {
             LOGGER.debug("[chimera] frame generation: Streamline's shutdown failed", failure);
         }
-        finishStart(closing.folder);
+        guard.follow(false);
     }
 }

@@ -4,6 +4,7 @@ package net.chimera.framegen;
 
 import net.chimera.dlss.Dlss;
 import net.chimera.dlss.DlssDownload;
+import net.chimera.dlss.StallWatch;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -14,6 +15,7 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.nio.file.FileSystemException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
@@ -32,8 +34,8 @@ public final class StreamlineDownload {
     private static final Logger LOGGER = LoggerFactory.getLogger("chimera");
     static final URI ARCHIVE = URI.create("https://github.com/NVIDIA-RTX/Streamline/releases/download/v"
             + StreamlineLibraries.VERSION + "/streamline-sdk-v" + StreamlineLibraries.VERSION + ".zip");
-    public static final URI LICENCE = URI.create("https://github.com/NVIDIA-RTX/Streamline/blob/v"
-            + StreamlineLibraries.VERSION + "/license.txt");
+    /** The RTX SDKs licence, which covers Frame Generation's own library; Streamline itself is MIT. */
+    public static final URI LICENCE = DlssDownload.LICENCE;
     private static final long TOTAL = StreamlineLibraries.ALL.stream().mapToLong(StreamlineLibraries.Library::size)
             .sum();
     /** HTTP's answer to a range it serves. */
@@ -64,9 +66,9 @@ public final class StreamlineDownload {
         return failure;
     }
 
-    /** Downloads the libraries unless a download runs or finished; then {@code done} runs on main. */
+    /** Downloads the libraries unless a download runs; then {@code done} runs on main. */
     public static synchronized void start(Executor main, Runnable done) {
-        if (state == DlssDownload.State.RUNNING || state == DlssDownload.State.DONE) return;
+        if (state == DlssDownload.State.RUNNING) return;
         state = DlssDownload.State.RUNNING;
         failure = null;
         RECEIVED.set(0);
@@ -100,6 +102,8 @@ public final class StreamlineDownload {
     private static void fail(Exception failed) {
         if (failed instanceof ConnectException) {
             failure = "can't reach GitHub";
+        } else if (failed instanceof FileSystemException) {
+            failure = "can't write to the folder";
         } else {
             failure = failed.getMessage() == null ? failed.getClass().getSimpleName() : failed.getMessage();
         }
@@ -122,13 +126,18 @@ public final class StreamlineDownload {
                     .header("Range", "bytes=" + library.offset() + "-" + (library.offset() + library.packed() - 1))
                     .build();
             HttpResponse<InputStream> response = client.send(request, HttpResponse.BodyHandlers.ofInputStream());
-            try (InputStream body = response.body()) {
+            try (InputStream body = response.body(); StallWatch watch = new StallWatch(DlssDownload.STALL)) {
                 if (response.statusCode() != PARTIAL_CONTENT) throw new IOException("HTTP " + response.statusCode());
                 Inflater inflater = new Inflater(true);
                 try (InputStream inflated = new InflaterInputStream(body, inflater)) {
                     Path target = folder.resolve(library.name());
                     DlssDownload.save(inflated, target, folder.resolve(library.name() + ".download"), library.size(),
-                            library.sha256(), progress);
+                            library.sha256(), received -> {
+                                watch.progress();
+                                progress.accept(received);
+                            });
+                } catch (IOException cut) {
+                    throw watch.stalled() ? new IOException("the download stalled") : cut;
                 } finally {
                     inflater.end();
                 }

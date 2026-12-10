@@ -20,12 +20,14 @@ import org.lwjgl.vulkan.VkImageMemoryBarrier;
 import org.lwjgl.vulkan.VkImageSubresourceRange;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 import static org.lwjgl.vulkan.KHRSwapchain.VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
@@ -50,6 +52,7 @@ class FrameGenerationWindowTest {
         } finally {
             keepLog(logs, "streamline-window-test.log");
         }
+        assertNoErrors("streamline-window-test.log");
     }
 
     /** What a resize, the setting and a menu do: a new swapchain, the plugin unloaded and loaded, more frames. */
@@ -74,9 +77,13 @@ class FrameGenerationWindowTest {
         } finally {
             keepLog(logs, "streamline-swapchain-window-test.log");
         }
+        assertNoErrors("streamline-swapchain-window-test.log");
     }
 
-    /** Chimera's own NGX upscales on the device Streamline started its NGX on, each frame, while frames generate. */
+    /**
+     * Chimera's own NGX upscales on the device Streamline started NGX on, each frame, while frames generate: turned
+     * on after frames already generate, as a player turns DLSS on, and off again without ending them.
+     */
     @Test
     void superResolutionRunsBesideFrameGeneration(@TempDir Path logs) throws IOException, InterruptedException {
         String folder = System.getProperty("chimera.dlss.dir", "");
@@ -86,8 +93,13 @@ class FrameGenerationWindowTest {
         try (StreamlineWindow window = new StreamlineWindow("Chimera Frame Generation test", logs,
                 () -> Ngx.instanceExtensions(core, setup), physical -> Ngx.deviceExtensions(core, physical, setup))) {
             assumeSupported(window);
-            Ngx ngx = Ngx.init(core, window.gpu.device(), setup);
+            Run run = new Run(window);
+            try (Scene scene = new Scene(window, window.width, window.height, null)) {
+                run.generates(scene, 60, 1);
+            }
+            Ngx ngx = Ngx.init(core, window.gpu.device(), setup, true);
             try {
+                assertFalse(ngx.owned(), "Streamline started NGX on the device, and shuts it down");
                 assertTrue(ngx.support().available(), "DLSS unavailable beside Streamline: " + ngx.support());
                 int renderWidth = window.width / 2;
                 int renderHeight = window.height / 2;
@@ -97,13 +109,12 @@ class FrameGenerationWindowTest {
                 try (MemoryStack stack = MemoryStack.stackPush()) {
                     window.gpu.submitAndWait(stack);
                 }
-                Run run = new Run(window);
                 try (Scene scene = new Scene(window, renderWidth, renderHeight, dlss)) {
                     run.generates(scene, FRAMES, 1);
                 } finally {
                     dlss.close();
                 }
-                // Chimera's NGX shuts down, as after a DLSS failure; Streamline's keeps generating
+                // Chimera's NGX closes, as after a DLSS failure; Streamline's features live on
                 ngx.close();
                 try (Scene scene = new Scene(window, window.width, window.height, null)) {
                     run.generates(scene, 90, 1);
@@ -114,6 +125,7 @@ class FrameGenerationWindowTest {
         } finally {
             keepLog(logs, "streamline-dlss-window-test.log");
         }
+        assertNoErrors("streamline-dlss-window-test.log");
     }
 
     private static void assumeSupported(StreamlineWindow window) {
@@ -174,6 +186,16 @@ class FrameGenerationWindowTest {
             focused &= window.focused();
             return frames.afterPresent();
         }
+    }
+
+    /** Streamline's own log of the run holds no error: its counters stay fine while its features fail. */
+    private static void assertNoErrors(String name) throws IOException {
+        Path log = Path.of("build", name);
+        if (!Files.exists(log)) return;
+        List<String> errors = Files.readAllLines(log, StandardCharsets.ISO_8859_1).stream()
+                .filter(line -> line.contains("][error]")).toList();
+        assertTrue(errors.isEmpty(), errors.size() + " errors in Streamline's log, first: "
+                + (errors.isEmpty() ? "" : errors.get(0)));
     }
 
     private static void keepLog(Path logs, String name) throws IOException {

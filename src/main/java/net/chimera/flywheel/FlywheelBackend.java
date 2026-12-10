@@ -2,14 +2,19 @@
 
 package net.chimera.flywheel;
 
+import dev.engine_room.flywheel.api.visualization.VisualizationManager;
 import dev.engine_room.flywheel.lib.backend.SimpleBackend;
 import net.chimera.ChimeraMod;
 import net.chimera.config.ChimeraConfig;
 import net.chimera.render.ChimeraRenderer;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.packs.resources.ResourceManagerReloadListener;
+import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.LevelAccessor;
+import net.minecraft.world.level.chunk.LevelChunk;
 
 /**
  * Chimera's Flywheel backend, {@code chimera:instancing}: Create's moving parts drawn as instances on Vulkan. Only
@@ -30,11 +35,37 @@ public final class FlywheelBackend {
     /** Offers the backend to Flywheel, which chooses it while {@link #supported} holds. */
     public static void register() {
         SimpleBackend.builder()
-                .engineFactory(level -> new FlywheelEngine(new VulkanDrawer(), LightSections.of(level),
-                        FlywheelBackend::demote))
+                .engineFactory(level -> {
+                    offerLoadedBlockEntities(level);
+                    return new FlywheelEngine(new VulkanDrawer(), LightSections.of(level), FlywheelBackend::demote);
+                })
                 .priority(PRIORITY)
                 .supported(FlywheelBackend::supported)
                 .register(ResourceLocation.fromNamespaceAndPath(ChimeraMod.MOD_ID, "instancing"));
+    }
+
+    /**
+     * Flywheel gives a block entity its visual when vanilla compiles the block's section, which VulkanMod does
+     * itself, and every level renderer reload starts a new engine with none; so each loaded block entity is offered
+     * again once the engine stands. Flywheel ignores one it already has or cannot draw; a Ponder scene adds its own.
+     */
+    private static void offerLoadedBlockEntities(LevelAccessor level) {
+        Minecraft minecraft = Minecraft.getInstance();
+        if (level != minecraft.level) return;
+        minecraft.tell(() -> {
+            VisualizationManager manager = VisualizationManager.get(level);
+            ClientLevel client = minecraft.level;
+            if (manager == null || client != level || minecraft.player == null) return;
+            ChunkPos centre = minecraft.player.chunkPosition();
+            // the client keeps chunks a few past the render distance
+            int radius = minecraft.options.getEffectiveRenderDistance() + 3;
+            for (int x = centre.x - radius; x <= centre.x + radius; x++) {
+                for (int z = centre.z - radius; z <= centre.z + radius; z++) {
+                    LevelChunk chunk = client.getChunkSource().getChunk(x, z, false);
+                    if (chunk != null) chunk.getBlockEntities().values().forEach(manager.blockEntities()::queueAdd);
+                }
+            }
+        });
     }
 
     /** Pipelines hold shaders read from the game's resources, so a reload of those drops them. */

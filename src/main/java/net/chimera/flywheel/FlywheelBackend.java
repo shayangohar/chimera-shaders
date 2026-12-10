@@ -5,9 +5,13 @@ package net.chimera.flywheel;
 import dev.engine_room.flywheel.lib.backend.SimpleBackend;
 import net.chimera.ChimeraMod;
 import net.chimera.config.ChimeraConfig;
+import net.chimera.render.ChimeraRenderer;
 import net.minecraft.client.Minecraft;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.packs.resources.ResourceManagerReloadListener;
+import net.neoforged.neoforge.client.event.ClientTickEvent;
+import net.neoforged.neoforge.common.NeoForge;
 
 /**
  * Chimera's Flywheel backend, {@code chimera:instancing}: Create's moving parts drawn as instances on Vulkan. Only
@@ -20,9 +24,9 @@ public final class FlywheelBackend {
      * VulkanMod, and comes before VulkanMod's own backend (750).
      */
     private static final int PRIORITY = 900;
-    /** Nothing draws an engine's frames yet, so the backend is never on offer. */
-    private static final boolean DRAWS = false;
     private static volatile boolean demoted;
+    /** Client ticks while the game runs, the clock of the shaders' animations; the level renderer counts the same. */
+    private static int ticks;
 
     private FlywheelBackend() {
     }
@@ -30,20 +34,30 @@ public final class FlywheelBackend {
     /** Offers the backend to Flywheel, which chooses it while {@link #supported} holds. */
     public static void register() {
         SimpleBackend.builder()
-                .engineFactory(level -> {
-                    throw new UnsupportedOperationException("chimera:instancing has no drawer");
-                })
+                .engineFactory(level -> new FlywheelEngine(new VulkanDrawer(() -> ticks), FlywheelBackend::demote))
                 .priority(PRIORITY)
                 .supported(FlywheelBackend::supported)
                 .register(ResourceLocation.fromNamespaceAndPath(ChimeraMod.MOD_ID, "instancing"));
+        NeoForge.EVENT_BUS.addListener(ClientTickEvent.Post.class, event -> {
+            if (!Minecraft.getInstance().isPaused()) ticks++;
+        });
+    }
+
+    /** Pipelines hold shaders read from the game's resources, so a reload of those drops them. */
+    public static ResourceManagerReloadListener reloadListener() {
+        return manager -> Programs.clear();
     }
 
     /**
      * Flywheel asks on every level renderer reload. False leaves it to the backends below this one: off, unless
-     * VulkanMod's experimental one is enabled.
+     * VulkanMod's experimental one is enabled. Instances are not drawn under a shader pack yet.
      */
     static boolean supported() {
-        return DRAWS && ChimeraConfig.get().flywheelInstancing() && !demoted;
+        return ChimeraConfig.get().flywheelInstancing() && !demoted && !packLoaded();
+    }
+
+    static boolean packLoaded() {
+        return ChimeraRenderer.loadedPack() != null;
     }
 
     /** Stops instancing after a failed draw, says so once, and hands Create's drawing back to Flywheel. */
@@ -62,7 +76,7 @@ public final class FlywheelBackend {
     }
 
     /** Reloads the level renderer before the next frame, which makes Flywheel choose its backend again. */
-    private static void reloadLevel(boolean tell) {
+    static void reloadLevel(boolean tell) {
         Minecraft minecraft = Minecraft.getInstance();
         minecraft.tell(() -> {
             if (minecraft.level == null) return;

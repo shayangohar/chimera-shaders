@@ -50,8 +50,10 @@ public final class ChimeraMod {
         PackTemporaryRoots.sweepInBackground();
         // Flywheel closes its backend registry when the first resource load begins
         if (FlywheelMod.installed()) FlywheelBackend.register();
-        modBus.addListener(RegisterClientReloadListenersEvent.class,
-                event -> event.registerReloadListener(ChimeraMaterialReloadListener.live()));
+        modBus.addListener(RegisterClientReloadListenersEvent.class, event -> {
+            event.registerReloadListener(ChimeraMaterialReloadListener.live());
+            if (FlywheelMod.installed()) event.registerReloadListener(FlywheelBackend.reloadListener());
+        });
         // the mod list's Config button opens the pack selector, as Iris's does
         container.registerExtensionPoint(IConfigScreenFactory.class, (mod, parent) -> new ShaderPackScreen(parent));
     }

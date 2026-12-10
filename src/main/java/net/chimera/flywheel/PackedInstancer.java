@@ -26,9 +26,11 @@ final class PackedInstancer<I extends Instance> implements Instancer<I>, Handle.
     private final ArrayList<Handle<I>> handles = new ArrayList<>();
     private final BitSet changed = new BitSet();
     private final BitSet removed = new BitSet();
+    /** Where the packed data starts in the instance buffer every instancer shares, in uints. */
+    int base = -1;
     private long data;
     private int capacity;
-    private long version;
+    private long packedAt;
 
     PackedInstancer(InstancerKey<I> key, Instancers owner) {
         this.key = key;
@@ -131,8 +133,8 @@ final class PackedInstancer<I extends Instance> implements Instancer<I>, Handle.
         }
     }
 
-    /** Packs the instances that changed since the last call. */
-    void pack() {
+    /** Packs the instances that changed since the last call, in frame {@code frame}. */
+    void pack(long frame) {
         synchronized (lock) {
             if (changed.isEmpty()) return;
             int count = instances.size();
@@ -142,7 +144,7 @@ final class PackedInstancer<I extends Instance> implements Instancer<I>, Handle.
             }
             changed.clear();
         }
-        version++;
+        packedAt = frame;
     }
 
     /** The packed instances, {@link #stride} apart; moves when the instancer grows. */
@@ -150,9 +152,14 @@ final class PackedInstancer<I extends Instance> implements Instancer<I>, Handle.
         return data;
     }
 
-    /** Changes whenever the packed data does. */
-    long version() {
-        return version;
+    /** The frame that last changed the packed data. */
+    long packedAt() {
+        return packedAt;
+    }
+
+    /** The uints the instancer has room for; its span of the shared instance buffer. */
+    int capacityWords() {
+        return capacity * (stride / 4);
     }
 
     /** Forgets every instance but keeps the memory; their handles go dead. */

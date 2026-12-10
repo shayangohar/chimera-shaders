@@ -5,6 +5,7 @@ package net.chimera.flywheel;
 
 import dev.engine_room.flywheel.api.material.Material;
 import java.util.Comparator;
+import org.lwjgl.system.MemoryUtil;
 
 /** One mesh of an instancer's model: a single draw call covers all the instances. */
 final class InstancedDraw {
@@ -29,6 +30,21 @@ final class InstancedDraw {
 
     boolean deleted() {
         return deleted;
+    }
+
+    /** The program that draws this, which differs inside an embedding. */
+    ProgramKey program() {
+        return ProgramKey.of(instancer.key.type(), material, instancer.key.embedding() == null
+                ? ProgramKey.Context.LEVEL : ProgramKey.Context.EMBEDDED);
+    }
+
+    /** Writes the four ints the shaders read as {@code _chimera_draw}. */
+    void writeUniform(long address) {
+        Embedding embedding = instancer.key.embedding();
+        MemoryUtil.memPutInt(address, MaterialBits.pack(material));
+        MemoryUtil.memPutInt(address + 4, mesh.baseVertex());
+        MemoryUtil.memPutInt(address + 8, instancer.base);
+        MemoryUtil.memPutInt(address + 12, embedding == null ? 0 : embedding.matrixIndex);
     }
 
     void delete(MeshPool meshes) {

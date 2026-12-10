@@ -34,9 +34,12 @@ final class PackedInstancerTest {
         return dot;
     }
 
-    private static int[] packed(PackedInstancer<Dot> instancer) {
+    private long frame;
+
+    /** The packed values after another frame. */
+    private int[] packed(PackedInstancer<Dot> instancer) {
         instancer.compact();
-        instancer.pack();
+        instancer.pack(++frame);
         int[] values = new int[instancer.instanceCount()];
         for (int i = 0; i < values.length; i++) {
             values[i] = MemoryUtil.memGetInt(instancer.data() + (long) i * instancer.stride);
@@ -50,15 +53,15 @@ final class PackedInstancerTest {
         Dot second = dot(dots, 2);
         dot(dots, 3);
         assertEquals("[1, 2, 3]", Arrays.toString(packed(dots)));
-        long version = dots.version();
+        assertEquals(1, dots.packedAt());
 
         second.value = 9;
         assertEquals("[1, 2, 3]", Arrays.toString(packed(dots)), "nobody said it changed");
-        assertEquals(version, dots.version(), "nothing was packed");
+        assertEquals(1, dots.packedAt(), "nothing was packed in the second frame");
 
         second.setChanged();
         assertEquals("[1, 9, 3]", Arrays.toString(packed(dots)));
-        assertTrue(dots.version() > version);
+        assertEquals(3, dots.packedAt());
     }
 
     @Test

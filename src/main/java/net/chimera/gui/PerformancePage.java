@@ -163,9 +163,7 @@ final class PerformancePage {
         if (on == generating(ChimeraConfig.get().frameGeneration().enabled())) return;
         pickedGenerating = on;
         pickedGeneratingOn = screen;
-        minecraft.tell(() -> {
-            if (minecraft.screen == screen) screen.resize(minecraft, screen.width, screen.height);
-        });
+        rebuild(screen);
     }
 
     /** Whether Frame Generation is picked on, on this screen before Apply, else as saved. */
@@ -231,6 +229,21 @@ final class PerformancePage {
         pickedGeneratingOn = null;
         Dlss.configure(ChimeraConfig.get().dlss());
         FrameGeneration.configure(ChimeraConfig.get().frameGeneration());
+        Minecraft minecraft = Minecraft.getInstance();
+        if (ChimeraConfig.get().frameGeneration().enabled() && minecraft.options.enableVsync().get()) {
+            // nothing generates beside VSync; VsyncLock keeps it off from here
+            minecraft.options.enableVsync().set(false);
+            minecraft.options.save();
+            rebuild(minecraft.screen);
+        }
+    }
+
+    /** Rebuilds {@code screen} before the next frame, as a window resize does, if it is still open. */
+    private static void rebuild(Screen screen) {
+        Minecraft minecraft = Minecraft.getInstance();
+        minecraft.tell(() -> {
+            if (screen != null && minecraft.screen == screen) screen.resize(minecraft, screen.width, screen.height);
+        });
     }
 
     /**
@@ -243,9 +256,7 @@ final class PerformancePage {
         if (method == shown(ChimeraConfig.get().upscaling())) return;
         picked = method;
         pickedOn = screen;
-        minecraft.tell(() -> {
-            if (minecraft.screen == screen) screen.resize(minecraft, screen.width, screen.height);
-        });
+        rebuild(screen);
     }
 
     /** The method picked on this screen before Apply, else the saved one. */

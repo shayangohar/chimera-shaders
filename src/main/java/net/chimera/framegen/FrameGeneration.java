@@ -119,7 +119,7 @@ public final class FrameGeneration {
             // the player may turn it on again; that start then has no mark against it
             ChimeraConfig.get().setFrameGeneration(false);
             settings = ChimeraConfig.get().frameGeneration();
-            turnedOff = "Frame Generation was turned off: the game closed unexpectedly with it on last time.";
+            turnedOff = "Frame Generation was turned off: the game closed unexpectedly while it was starting.";
             LOGGER.warn("[chimera] {}", turnedOff);
             return;
         }
@@ -370,19 +370,26 @@ public final class FrameGeneration {
         guard.follow(risky());
         int result = streamline.present(queue.address(), presentInfo.address());
         int status = frames.afterPresent();
-        if ((status & TOO_SMALL) != 0 && !tooSmall) {
-            tooSmall = true;
-            LOGGER.debug("[chimera] frame generation: the window is too small");
-        }
-        badStatus = (status & ~TOO_SMALL) == 0 ? 0 : badStatus + 1;
-        if (badStatus >= STATUS_PATIENCE) fail("Frame Generation", status(status & ~TOO_SMALL));
-        if (result == VK_SUCCESS) presented = true;
-        if (result == VK_SUCCESS && status == 0 && frames.shown() > 1 && !generated) {
+        followStatus(status);
+        boolean shown = result == VK_SUCCESS || result == KHRSwapchain.VK_SUBOPTIMAL_KHR;
+        if (shown) presented = true;
+        if (shown && status == 0 && frames.shown() > 1 && !generated) {
             generated = true;
             LOGGER.info("[chimera] Frame Generation on: {}x, Reflex {}", frames.shown(), settings.reflexInUse());
         }
         guard.follow(risky());
         return result;
+    }
+
+    /** Streamline's status after a present: a window too small pauses generation, a fault that lasts fails it. */
+    private static void followStatus(int status) {
+        if ((status & TOO_SMALL) != 0 && !tooSmall) {
+            tooSmall = true;
+            LOGGER.debug("[chimera] frame generation: the window is too small");
+        }
+        // a frame without generation has no status, and says nothing of the ones with
+        if (frames.generating() > 0) badStatus = (status & ~TOO_SMALL) == 0 ? 0 : badStatus + 1;
+        if (badStatus >= STATUS_PATIENCE) fail("Frame Generation", status(status & ~TOO_SMALL));
     }
 
     private static boolean risky() {

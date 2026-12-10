@@ -92,7 +92,8 @@ final class PerformancePage {
      */
     private static OptionBlock frameGenerationBlock(ChimeraConfig config) {
         String reason = FrameGeneration.unavailable();
-        int most = FrameGeneration.maxMultiplier();
+        int most = most(FrameGeneration.maxMultiplierKnown(), FrameGeneration.maxMultiplier(),
+                config.frameGeneration());
         Integer[] choices = IntStream.concat(IntStream.of(0),
                 IntStream.rangeClosed(FrameGenerationSettings.MIN_MULTIPLIER, most)).boxed().toArray(Integer[]::new);
         CyclingOption<Integer> frames = new LockableCyclingOption<>(
@@ -115,6 +116,14 @@ final class PerformancePage {
                     new LibraryOption(LibraryOption.Source.FRAME_GENERATION)});
         }
         return new OptionBlock(title, new Option<?>[]{frames, reflex});
+    }
+
+    /**
+     * The most frames the page offers: what the GPU has said it makes, and until it has, the saved multiplier,
+     * which a session that knew the GPU wrote.
+     */
+    static int most(boolean known, int reported, FrameGenerationSettings saved) {
+        return known ? reported : Math.max(reported, saved.multiplier());
     }
 
     /** The saved multiplier as the page shows it: what is saved, running or not, and no more than the most. */

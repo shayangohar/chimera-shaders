@@ -45,6 +45,16 @@ final class PerformancePageTest {
         assertEquals(0, PerformancePage.frames(new FrameGenerationSettings(false, 4, ReflexMode.ON), 6));
     }
 
+    /** Until the GPU has said what it makes, a saved 4x stays on offer, so Off and back on doesn't lose it. */
+    @Test
+    void aSavedMultiplierStaysOnOfferUntilTheGpuHasSpoken() {
+        FrameGenerationSettings four = new FrameGenerationSettings(true, 4, ReflexMode.ON);
+        assertEquals(4, PerformancePage.most(false, 2, four));
+        assertEquals(2, PerformancePage.most(true, 2, four), "the GPU makes one frame");
+        assertEquals(6, PerformancePage.most(true, 6, four));
+        assertEquals(2, PerformancePage.most(false, 2, new FrameGenerationSettings(false, 2, ReflexMode.ON)));
+    }
+
     /** The Advanced page shows the mip bias offset in levels. */
     @Test
     void theMipBiasOffsetReadsInLevels() {

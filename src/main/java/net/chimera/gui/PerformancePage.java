@@ -31,10 +31,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.stream.IntStream;
 
-/**
- * Chimera's Performance page: the upscaling method and DLSS's settings, Frame Generation's, and NVIDIA's libraries
- * while they're missing.
- */
+/** Chimera's Performance page: upscaling and DLSS, Frame Generation, and NVIDIA's libraries while they're missing. */
 final class PerformancePage {
     /** The method picked on {@code pickedOn} before Apply. */
     private static Upscaling picked;
@@ -89,10 +86,7 @@ final class PerformancePage {
         return new OptionBlock(title, new Option<?>[]{mode, model, sharpness});
     }
 
-    /**
-     * Frame Generation's multiplier, Reflex's mode, and NVIDIA's libraries while they're missing. The multiplier
-     * goes as far as the GPU has said it generates, which it says once Frame Generation has run.
-     */
+    /** The multiplier goes as far as the GPU has said it generates, which it says once Frame Generation has run. */
     private static OptionBlock frameGenerationBlock(ChimeraConfig config) {
         String reason = FrameGeneration.unavailable();
         int most = most(FrameGeneration.maxMultiplierKnown(), FrameGeneration.maxMultiplier(),
@@ -153,10 +147,7 @@ final class PerformancePage {
         return generating ? Component.translatable("options.chimera.reflex.held") : null;
     }
 
-    /**
-     * Rebuilds the open screen when Frame Generation's draft turns on or off, so Reflex's row follows it; as
-     * {@link #pick}.
-     */
+    /** As {@link #pick}, when Frame Generation's draft turns on or off, so Reflex's row follows it. */
     private static void pickGenerating(boolean on) {
         Minecraft minecraft = Minecraft.getInstance();
         Screen screen = minecraft.screen;
@@ -172,10 +163,7 @@ final class PerformancePage {
                 ? pickedGenerating : saved;
     }
 
-    /**
-     * The most frames the page offers: what the GPU says it makes, and before Streamline has started, what it said
-     * in an earlier session, or the saved multiplier.
-     */
+    /** The most frames on offer: the GPU's count, else the larger of its remembered count and the saved multiplier. */
     static int most(boolean known, int reported, int remembered, FrameGenerationSettings saved) {
         return known ? reported : Math.max(remembered, saved.multiplier());
     }

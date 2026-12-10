@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: LGPL-3.0-only
 //
-// Prints the sizes, versions, GUIDs and field offsets of the Streamline structs Chimera fills, as MSVC lays them
-// out. Chimera reads the output from src/main/resources/assets/chimera/streamline/layout.txt, so no offset is
-// copied by hand. Rerun it for a new Streamline SDK, from a Visual Studio x64 prompt:
+// Prints the sizes, versions, GUIDs and field offsets of the Streamline structs Chimera fills, as MSVC lays them out.
+// Rerun it for a new Streamline SDK, from a Visual Studio x64 prompt:
 //
 //   cl /nologo /std:c++17 /EHsc /I <sdk>\include /I <VulkanSDK>\Include layout.cpp
 //   layout.exe > ..\..\src\main\resources\assets\chimera\streamline\layout.txt

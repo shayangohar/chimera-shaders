@@ -18,10 +18,7 @@ import static org.lwjgl.system.MemoryUtil.memPutInt;
 import static org.lwjgl.system.MemoryUtil.memPutShort;
 import static org.lwjgl.system.MemoryUtil.memSet;
 
-/**
- * Streamline's struct layouts as MSVC compiles them, read from the file tools/streamline-layout prints, so no
- * offset is copied by hand.
- */
+/** Streamline's struct layouts as MSVC compiles them, read from the file tools/streamline-layout prints. */
 final class SlLayout {
     private static final String FILE = "/assets/chimera/streamline/layout.txt";
     private static final Map<String, String> VALUES = read();

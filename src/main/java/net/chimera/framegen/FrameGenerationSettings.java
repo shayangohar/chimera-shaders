@@ -8,7 +8,6 @@ public record FrameGenerationSettings(boolean enabled, int multiplier, ReflexMod
     public static final int MIN_MULTIPLIER = 2;
     /** Five generated frames, the most Streamline makes. */
     public static final int MAX_MULTIPLIER = 6;
-    /** Off until picked. */
     public static final FrameGenerationSettings DEFAULT = new FrameGenerationSettings(false, MIN_MULTIPLIER,
             ReflexMode.OFF);
 

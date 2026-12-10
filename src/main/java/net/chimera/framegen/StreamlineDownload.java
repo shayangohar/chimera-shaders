@@ -27,8 +27,7 @@ import java.util.zip.InflaterInputStream;
 
 /**
  * NVIDIA's Frame Generation libraries from the Streamline SDK's release on NVIDIA's GitHub, on the player's click.
- * Each is read out of the release's zip by its own byte range, a hundredth of the whole, and kept only at the
- * pinned size and SHA-256.
+ * Each is read out of the zip by its byte range, a hundredth of the whole, and kept only at its pinned size and hash.
  */
 public final class StreamlineDownload {
     private static final Logger LOGGER = LoggerFactory.getLogger("chimera");
@@ -38,7 +37,6 @@ public final class StreamlineDownload {
     public static final URI LICENCE = DlssDownload.LICENCE;
     private static final long TOTAL = StreamlineLibraries.ALL.stream().mapToLong(StreamlineLibraries.Library::size)
             .sum();
-    /** HTTP's answer to a range it serves. */
     private static final int PARTIAL_CONTENT = 206;
 
     private static final AtomicLong RECEIVED = new AtomicLong();
@@ -113,11 +111,7 @@ public final class StreamlineDownload {
         LOGGER.warn("[chimera] Streamline download failed: {}{}", failed, cause == null ? "" : " (" + cause + ")");
     }
 
-    /**
-     * Fetches {@code library}'s bytes of {@code archive}, following redirects, and inflates them into
-     * {@code folder}; the file lands only at its size and hash. A server that answers with the whole archive is
-     * refused.
-     */
+    /** Inflates {@code library}'s byte range of {@code archive} into {@code folder}; a whole archive is refused. */
     static void fetch(URI archive, StreamlineLibraries.Library library, Path folder, LongConsumer progress)
             throws IOException, InterruptedException {
         try (HttpClient client = HttpClient.newBuilder().followRedirects(HttpClient.Redirect.NORMAL)

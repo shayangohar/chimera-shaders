@@ -40,9 +40,8 @@ public abstract class GameRendererDepthMixin {
     }
 
     /**
-     * The frame as it stands between the world and the interface is what Frame Generation interpolates: after
-     * the glowing outlines and the spectator's effect, which draw once renderLevel returns, at the main target's
-     * bind for the interface.
+     * Frame Generation takes the frame between the world and the interface: at the main target's bind for the
+     * interface, after the glowing outlines and the spectator's effect, which draw once renderLevel returns.
      */
     @Inject(method = "render", at = @At(value = "INVOKE",
             target = "Lcom/mojang/blaze3d/pipeline/RenderTarget;bindWrite(Z)V"), require = 1)

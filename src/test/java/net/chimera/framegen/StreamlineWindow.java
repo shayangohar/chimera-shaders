@@ -72,9 +72,8 @@ import static org.lwjgl.vulkan.KHRSwapchain.VK_KHR_SWAPCHAIN_EXTENSION_NAME;
 import static org.lwjgl.vulkan.VK10.*;
 
 /**
- * A window with a device and swapchain made through Streamline, apart from Minecraft, for a test that runs with
- * {@code -Pchimera.gpu=true} and {@code -Pchimera.streamline.dir=<folder of Streamline's libraries>}; skips the
- * test otherwise. It shows on the desktop while the test runs.
+ * A window on the desktop with a device and swapchain made through Streamline, apart from Minecraft. Skips the test
+ * without {@code -Pchimera.gpu=true} and {@code -Pchimera.streamline.dir=<folder of Streamline's libraries>}.
  */
 final class StreamlineWindow implements AutoCloseable {
     /** Chimera's NGX project, as the game gives it. */

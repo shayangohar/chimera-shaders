@@ -72,10 +72,7 @@ final class GenerationFrames {
         return stage == Stage.RENDERING && !inputs;
     }
 
-    /**
-     * The frame's camera and images, once a frame, while {@code command} records it; the sl::Result. Streamline
-     * takes constants only once a frame.
-     */
+    /** The frame's camera and images while {@code command} records it, taken once a frame; the sl::Result. */
     int inputs(long command, Streamline.Constants constants, List<Streamline.Tag> tags) {
         if (!wantsInputs()) return Streamline.OK;
         int result = calls.setConstants(token, constants);
@@ -90,9 +87,8 @@ final class GenerationFrames {
     }
 
     /**
-     * Before the frame is presented: its last markers, and generation following {@code wanted}, the frames to
-     * generate for a frame with inputs. A present outside the game's loop gets a frame of its own. Returns the
-     * sl::Result of the options, the one call here whose failure matters.
+     * Before the present: the last markers, and {@code wanted} generated frames for a frame with inputs. A present
+     * outside the game's loop gets a frame of its own. Returns the options' sl::Result, the one failure that matters.
      */
     int beforePresent(int wanted) {
         if (stage == Stage.IDLE) start();
@@ -113,10 +109,7 @@ final class GenerationFrames {
         return result;
     }
 
-    /**
-     * After the present returned: the last marker, and Streamline's status while frames generate; zero is fine,
-     * and so is a state Streamline won't give.
-     */
+    /** After the present: the last marker, and Streamline's status while frames generate; zero if fine or unknown. */
     int afterPresent() {
         if (token != NULL) calls.marker(Streamline.MARKER_PRESENT_END, token);
         stage = Stage.IDLE;
@@ -129,9 +122,8 @@ final class GenerationFrames {
     }
 
     /**
-     * Switches generation off, where it is on, ahead of a swapchain's end or the plugin's unloading; the next
-     * frame with inputs switches it on again. Options reach only a loaded plugin, and only while frames generate
-     * is one loaded.
+     * Switches generation off ahead of a swapchain's end or the plugin's unloading; the next frame with inputs
+     * switches it on again. Options reach only a loaded plugin, and one is loaded only while frames generate.
      */
     void stop() {
         if (generating > 0) calls.generation(Streamline.GENERATION_OFF, 1);
@@ -139,7 +131,6 @@ final class GenerationFrames {
         shown = 1;
     }
 
-    /** The frames generated for each drawn one now; none while off. */
     int generating() {
         return generating;
     }

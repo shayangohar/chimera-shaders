@@ -168,10 +168,8 @@ public final class Ngx implements AutoCloseable {
     }
 
     /**
-     * As {@link #init(NgxCore, VkDevice, Setup)}. With {@code shared}, Streamline runs on the device and has
-     * started NGX there for its own features: NGX keeps one state for a device, so a shutdown here would end
-     * Streamline's features too. This then takes the NGX Streamline started and leaves its shutdown to
-     * Streamline; only where Streamline started none does it start its own.
+     * As {@link #init(NgxCore, VkDevice, Setup)}. With {@code shared}, this takes the NGX Streamline started on the
+     * device and leaves its shutdown to Streamline: NGX keeps one state per device. It starts its own where none runs.
      */
     public static Ngx init(NgxCore core, VkDevice device, Setup setup, boolean shared) {
         Application application = new Application(setup);

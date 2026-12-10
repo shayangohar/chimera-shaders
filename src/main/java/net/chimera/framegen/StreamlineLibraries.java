@@ -22,9 +22,8 @@ public final class StreamlineLibraries {
     public static final String VERSION = "2.14.16";
 
     /**
-     * One library in the SDK's bin/x64. {@code exact} ones are Streamline itself, which Chimera calls by this
-     * version's layouts, so only these very files load; the rest NGX and Reflex may load newer. The library sits
-     * deflated in the SDK's release zip, {@code packed} bytes from {@code offset}.
+     * One library in the SDK's bin/x64, deflated in the release zip as {@code packed} bytes from {@code offset}.
+     * {@code exact} marks Streamline itself, called by this version's layouts; the rest NGX and Reflex may load newer.
      */
     public record Library(String name, long size, String sha256, boolean exact, long offset, long packed) {}
 

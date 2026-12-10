@@ -195,10 +195,7 @@ public final class Streamline implements AutoCloseable, GenerationFrames.Calls {
         }
     }
 
-    /**
-     * slInit, before any Vulkan instance exists, for Frame Generation with Reflex and PCL on Vulkan. Streamline
-     * finds its plugins in {@link #folder} and logs to debug.log, and to sl.log in {@code logs} when given.
-     */
+    /** slInit, before any Vulkan instance exists; Streamline writes sl.log into {@code logs} when given. */
     public void init(String engineVersion, String projectId, boolean verbose, Path logs) {
         long preferences = own(PREFERENCES_STRUCT.size());
         PREFERENCES_STRUCT.init(preferences);
@@ -227,10 +224,7 @@ public final class Streamline implements AutoCloseable, GenerationFrames.Calls {
         initialised = true;
     }
 
-    /**
-     * The sl::Result of asking whether {@code feature} runs on {@code physical}. Streamline asks the plugin about
-     * the GPU only when it is given the GPU's LUID; without one it answers for the machine.
-     */
+    /** The sl::Result for {@code feature} on {@code physical}; without a LUID Streamline answers for the machine. */
     public int supported(int feature, VkPhysicalDevice physical) {
         try (MemoryStack stack = MemoryStack.stackPush()) {
             VkPhysicalDeviceIDProperties identity = VkPhysicalDeviceIDProperties.calloc(stack).sType$Default();
@@ -414,10 +408,7 @@ public final class Streamline implements AutoCloseable, GenerationFrames.Calls {
         memPutByte(constants + SlLayout.offset(field), value ? TRUE : FALSE);
     }
 
-    /**
-     * Names the frame's inputs. Each stays as it is until the frame is presented; a tag with no image withdraws
-     * its buffer. {@code command} is the frame's command buffer.
-     */
+    /** Names the frame's inputs, each left as it is until the present; a tag with no image withdraws its buffer. */
     @Override
     public int tag(long token, long command, List<Tag> tags) {
         try (MemoryStack stack = MemoryStack.stackPush()) {
@@ -502,10 +493,7 @@ public final class Streamline implements AutoCloseable, GenerationFrames.Calls {
         });
     }
 
-    /**
-     * A plugin's function, which Streamline hands out while the plugin runs; NULL for a plugin that didn't start
-     * on the device or was unloaded, remembered until a plugin loads or unloads.
-     */
+    /** A plugin's function, or NULL while the plugin isn't running; remembered until a plugin loads or unloads. */
     private long feature(int feature, String name) {
         Long known = pluginFunctions.get(name);
         if (known != null) return known;
@@ -519,10 +507,7 @@ public final class Streamline implements AutoCloseable, GenerationFrames.Calls {
         }
     }
 
-    /**
-     * The functions of Reflex's plugins that Streamline doesn't hand out, once the device is made: a plugin that
-     * fails to start there is gone, though Streamline called it supported before.
-     */
+    /** Reflex's functions Streamline won't hand out: a plugin it called supported may still fail on the device. */
     public List<String> missingReflexFunctions() {
         List<String> missing = new ArrayList<>();
         if (feature(REFLEX, "slReflexSleep") == NULL) missing.add("slReflexSleep");

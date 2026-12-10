@@ -8,8 +8,7 @@ import java.nio.file.Path;
 
 /**
  * A mark file held through the stretches where a crash would be Streamline's: from its start until its first
- * present, and from the first ask for generated frames until one shows. A session that finds the mark knows the
- * last one died in such a stretch, and stands down. Outside them a crash is someone else's, and leaves no mark.
+ * present, and from the first ask for generated frames until one shows. A session that finds the mark stands down.
  */
 final class StartGuard {
     static final String MARK = "frame-generation.starting";

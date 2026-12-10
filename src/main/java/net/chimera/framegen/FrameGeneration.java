@@ -44,9 +44,8 @@ import static org.lwjgl.vulkan.VK10.VK_INCOMPLETE;
 import static org.lwjgl.vulkan.VK10.VK_SUCCESS;
 
 /**
- * NVIDIA DLSS Frame Generation on VulkanMod's swapchain, through Streamline. Streamline starts before the Vulkan
- * instance, and only when the saved setting is on, so a game that never asks for Frame Generation never loads it.
- * Wherever Streamline can't run or fails, VulkanMod's own calls go through plainly.
+ * NVIDIA DLSS Frame Generation on VulkanMod's swapchain, through Streamline, which starts before the Vulkan
+ * instance and only when the saved setting is on. Where it can't run or fails, VulkanMod's own calls go through.
  */
 public final class FrameGeneration {
     private static final Logger LOGGER = LoggerFactory.getLogger("chimera");
@@ -489,7 +488,6 @@ public final class FrameGeneration {
         return generationUp && !failed ? settings.reflexInUse() : settings.reflex();
     }
 
-    /** The player's settings as they stand. */
     public static FrameGenerationSettings settings() {
         if (!started) settings = ChimeraConfig.get().frameGeneration();
         return settings;

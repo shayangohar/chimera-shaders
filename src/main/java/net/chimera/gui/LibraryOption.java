@@ -25,10 +25,7 @@ import java.util.function.Supplier;
 
 /** A Performance page button that downloads NVIDIA's libraries once the player accepts NVIDIA's licence. */
 final class LibraryOption extends Option<Boolean> {
-    /**
-     * What a button downloads: the stem of its translation keys, NVIDIA's licence page, the download's state and
-     * start, and the folder the libraries go in, by hand too.
-     */
+    /** What a button downloads; {@code key} is the stem of its translation keys. */
     record Source(String key, URI licence, Supplier<DlssDownload.State> state, IntSupplier percent,
             Supplier<String> failure, Supplier<Path> folder, BiConsumer<Executor, Runnable> start) {
         static final Source DLSS = new Source("options.chimera.dlss.library", DlssDownload.LICENCE,

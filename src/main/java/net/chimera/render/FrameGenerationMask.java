@@ -25,9 +25,8 @@ import static org.lwjgl.vulkan.VK10.VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT;
 import static org.lwjgl.vulkan.VK10.vkCmdDispatch;
 
 /**
- * Where the interface is, for Frame Generation, taken from the output's alpha. Once the camera's overlays are
- * drawn the frame is copied for Streamline again and its alpha zeroed; the interface then leaves its opacity
- * there, and at the frame's end that alpha is the mask.
+ * Frame Generation's interface mask, taken from the output's alpha: once the camera's overlays are drawn the
+ * frame's alpha is zeroed, the interface leaves its opacity there, and at the frame's end that alpha is the mask.
  */
 final class FrameGenerationMask implements AutoCloseable {
     static final String CLEAR = String.format(Locale.ROOT, """

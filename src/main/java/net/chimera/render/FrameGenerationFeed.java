@@ -90,9 +90,8 @@ final class FrameGenerationFeed implements AutoCloseable {
     }
 
     /**
-     * Takes the frame's inputs once the world, the hand and the world's own effects are drawn and before the
-     * interface is, screen or none. A paused game gives none, as nothing in it moves. Ends the open render pass
-     * and binds the output again.
+     * Takes the frame's inputs once the world, the hand and the world's own effects are drawn, before any interface;
+     * a paused game gives none. Ends the open render pass and binds the output again.
      */
     void capture() {
         if (!FrameGeneration.wantsInputs() || !worldShown()) return;
@@ -111,7 +110,6 @@ final class FrameGenerationFeed implements AutoCloseable {
         }
     }
 
-    /** A new frame: nothing of the last one's stands. */
     void beginFrame() {
         captured = false;
         cleared = false;
@@ -133,9 +131,8 @@ final class FrameGenerationFeed implements AutoCloseable {
     }
 
     /**
-     * Copies the frame for Streamline again, as it now stands under the interface, where this frame's inputs
-     * went; for the mask its alpha is zeroed too, for the interface to leave its opacity in. Ends the open render
-     * pass and binds the output again.
+     * Copies the frame for Streamline again where this frame's inputs went; for the mask its alpha is zeroed too,
+     * for the interface to leave its opacity in. Ends the open render pass and binds the output again.
      */
     private void retake() {
         if (!captured) return;

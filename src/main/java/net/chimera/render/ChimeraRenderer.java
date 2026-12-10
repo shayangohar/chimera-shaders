@@ -389,7 +389,6 @@ public final class ChimeraRenderer {
         if (chimeraPass != null && segmentsActive()) chimeraPass.frameFeed.afterOverlays();
     }
 
-    /** A screen has blurred the frame under it. */
     public static void afterScreenBlur() {
         if (chimeraPass != null && segmentsActive()) chimeraPass.frameFeed.afterBlur();
     }

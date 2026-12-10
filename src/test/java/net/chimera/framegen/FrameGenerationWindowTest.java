@@ -132,9 +132,8 @@ class FrameGenerationWindowTest {
     }
 
     /**
-     * What the window itself does to frames that generate: a dragged resize, which has happened before the game
-     * hears of it, then a fullscreen change and a return, which the game stops generation for first, then a
-     * minimise. Each ends in a new swapchain, as VulkanMod makes one.
+     * What the window does to frames that generate: a dragged resize, which the game hears of afterwards, a fullscreen
+     * change and return, which the game stops generation for first, then a minimise. Each ends in a new swapchain.
      */
     @Test
     void generationSurvivesTheWindowChanging(@TempDir Path logs) throws IOException, InterruptedException {

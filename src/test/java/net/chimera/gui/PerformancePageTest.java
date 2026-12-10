@@ -45,6 +45,15 @@ final class PerformancePageTest {
         assertEquals(0, PerformancePage.frames(new FrameGenerationSettings(false, 4, ReflexMode.ON), 6));
     }
 
+    /** Beside Frame Generation, which holds Reflex on, a saved Off shows as On; alone, Reflex shows as saved. */
+    @Test
+    void reflexShowsOnBesideFrameGeneration() {
+        assertEquals(ReflexMode.ON, PerformancePage.reflex(ReflexMode.OFF, true));
+        assertEquals(ReflexMode.BOOST, PerformancePage.reflex(ReflexMode.BOOST, true));
+        assertEquals(ReflexMode.OFF, PerformancePage.reflex(ReflexMode.OFF, false));
+        assertEquals(ReflexMode.ON, PerformancePage.reflex(ReflexMode.ON, false));
+    }
+
     /** Until the GPU has said what it makes, a saved 4x stays on offer, so Off and back on doesn't lose it. */
     @Test
     void aSavedMultiplierStaysOnOfferUntilTheGpuHasSpoken() {

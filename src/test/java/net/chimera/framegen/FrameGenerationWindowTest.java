@@ -84,6 +84,35 @@ class FrameGenerationWindowTest {
     }
 
     /**
+     * A game started with Reflex on and Frame Generation off: the plugin unloads before the first swapchain, Reflex
+     * runs alone, and Frame Generation then turns on and off again without a restart.
+     */
+    @Test
+    void reflexRunsAloneFromTheStart(@TempDir Path logs) throws IOException, InterruptedException {
+        try (StreamlineWindow window = new StreamlineWindow("Chimera Frame Generation test", logs, false)) {
+            assumeSupported(window);
+            Streamline streamline = window.streamline;
+            assertEquals(Streamline.OK, streamline.supported(Streamline.REFLEX, window.gpu.physical()),
+                    "Reflex on this GPU");
+            assertEquals(List.of(), streamline.missingReflexFunctions());
+            Run run = new Run(window);
+            try (Scene scene = new Scene(window, window.width, window.height, null)) {
+                run.presentsPlainly(scene, 90);
+                assertEquals(Streamline.OK, streamline.reflexMode(Streamline.REFLEX_BOOST), "Reflex boost");
+                run.presentsPlainly(scene, 30);
+                window.createSwapchain(true);
+                run.generates(scene, 90, 1);
+                window.createSwapchain(false);
+                assertEquals(Streamline.OK, streamline.reflexMode(Streamline.REFLEX_LOW_LATENCY));
+                run.presentsPlainly(scene, 30);
+            }
+        } finally {
+            keepLog(logs, "streamline-reflex-window-test.log");
+        }
+        assertNoErrors("streamline-reflex-window-test.log");
+    }
+
+    /**
      * What the window itself does to frames that generate: a dragged resize, which has happened before the game
      * hears of it, then a fullscreen change and a return, which the game stops generation for first, then a
      * minimise. Each ends in a new swapchain, as VulkanMod makes one.
@@ -126,20 +155,41 @@ class FrameGenerationWindowTest {
      */
     @Test
     void superResolutionRunsBesideFrameGeneration(@TempDir Path logs) throws IOException, InterruptedException {
+        superResolutionBeside(logs, true, "streamline-dlss-window-test.log");
+    }
+
+    /**
+     * The same in a game started with Frame Generation off, as with Reflex alone: the plugin unloads before
+     * Chimera's NGX starts, which must still find Streamline's, and Frame Generation then turns on beside DLSS.
+     */
+    @Test
+    void superResolutionRunsBesideFrameGenerationTurnedOnLater(@TempDir Path logs)
+            throws IOException, InterruptedException {
+        superResolutionBeside(logs, false, "streamline-dlss-later-window-test.log");
+    }
+
+    private static void superResolutionBeside(Path logs, boolean fromStart, String log)
+            throws IOException, InterruptedException {
         String folder = System.getProperty("chimera.dlss.dir", "");
         assumeTrue(!folder.isEmpty(), "DLSS runs with -Pchimera.dlss.dir=<folder holding nvngx_dlss.dll>");
         NgxCore core = NgxCore.load();
         Ngx.Setup setup = new Ngx.Setup("test", logs, List.of(Path.of(folder)));
         try (StreamlineWindow window = new StreamlineWindow("Chimera Frame Generation test", logs,
-                () -> Ngx.instanceExtensions(core, setup), physical -> Ngx.deviceExtensions(core, physical, setup))) {
+                () -> Ngx.instanceExtensions(core, setup), physical -> Ngx.deviceExtensions(core, physical, setup),
+                fromStart)) {
             assumeSupported(window);
             Run run = new Run(window);
             try (Scene scene = new Scene(window, window.width, window.height, null)) {
-                run.generates(scene, 60, 1);
+                if (fromStart) {
+                    run.generates(scene, 60, 1);
+                } else {
+                    run.presentsPlainly(scene, 30);
+                }
             }
             Ngx ngx = Ngx.init(core, window.gpu.device(), setup, true);
             try {
                 assertFalse(ngx.owned(), "Streamline started NGX on the device, and shuts it down");
+                if (!fromStart) window.createSwapchain(true);
                 assertTrue(ngx.support().available(), "DLSS unavailable beside Streamline: " + ngx.support());
                 int renderWidth = window.width / 2;
                 int renderHeight = window.height / 2;
@@ -163,9 +213,9 @@ class FrameGenerationWindowTest {
                 ngx.close();
             }
         } finally {
-            keepLog(logs, "streamline-dlss-window-test.log");
+            keepLog(logs, log);
         }
-        assertNoErrors("streamline-dlss-window-test.log");
+        assertNoErrors(log);
     }
 
     private static void assumeSupported(StreamlineWindow window) {

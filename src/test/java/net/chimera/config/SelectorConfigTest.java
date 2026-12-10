@@ -99,7 +99,7 @@ final class SelectorConfigTest {
         FrameGenerationSettings odd = ChimeraConfig.load(file).frameGeneration();
         assertFalse(odd.enabled(), "neither true nor false reads the default");
         assertEquals(FrameGenerationSettings.MIN_MULTIPLIER, odd.multiplier(), "held to the least");
-        assertEquals(ReflexMode.ON, odd.reflex(), "an unknown name reads the default");
+        assertEquals(ReflexMode.OFF, odd.reflex(), "an unknown name reads the default");
     }
 
     @Test

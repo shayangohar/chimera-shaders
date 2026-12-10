@@ -141,9 +141,19 @@ final class StreamlineWindow implements AutoCloseable {
         this(name, logs, List::of, physical -> List.of());
     }
 
-    /** With the extensions NGX asks for, asked once Streamline is up, as the game asks. */
+    /** With the first swapchain made as the game makes it with Frame Generation off, or on. */
+    StreamlineWindow(String name, Path logs, boolean generation) {
+        this(name, logs, List::of, physical -> List.of(), generation);
+    }
+
     StreamlineWindow(String name, Path logs, Supplier<List<String>> ngxInstanceExtensions,
             Function<VkPhysicalDevice, List<String>> ngxDeviceExtensions) {
+        this(name, logs, ngxInstanceExtensions, ngxDeviceExtensions, true);
+    }
+
+    /** With the extensions NGX asks for, asked once Streamline is up, as the game asks. */
+    StreamlineWindow(String name, Path logs, Supplier<List<String>> ngxInstanceExtensions,
+            Function<VkPhysicalDevice, List<String>> ngxDeviceExtensions, boolean generation) {
         HeadlessVulkan.assumeEnabled();
         String folder = System.getProperty("chimera.streamline.dir", "");
         assumeTrue(!folder.isEmpty(), "runs with -Pchimera.streamline.dir=<folder of Streamline's libraries>");
@@ -216,7 +226,7 @@ final class StreamlineWindow implements AutoCloseable {
             ok(vkCreateSemaphore(gpu.device(), semaphore, null, handle));
             rendered = handle.get(0);
         }
-        createSwapchain(true);
+        createSwapchain(generation);
     }
 
     /**

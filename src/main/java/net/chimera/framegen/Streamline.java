@@ -520,16 +520,22 @@ public final class Streamline implements AutoCloseable, GenerationFrames.Calls {
     }
 
     /**
-     * The plugins' functions Streamline doesn't hand out, once the device is made: a plugin that fails to start
-     * there is gone, though Streamline called it supported before.
+     * The functions of Reflex's plugins that Streamline doesn't hand out, once the device is made: a plugin that
+     * fails to start there is gone, though Streamline called it supported before.
      */
-    public List<String> missingFunctions() {
+    public List<String> missingReflexFunctions() {
         List<String> missing = new ArrayList<>();
-        if (feature(FRAME_GENERATION, "slDLSSGSetOptions") == NULL) missing.add("slDLSSGSetOptions");
-        if (feature(FRAME_GENERATION, "slDLSSGGetState") == NULL) missing.add("slDLSSGGetState");
         if (feature(REFLEX, "slReflexSleep") == NULL) missing.add("slReflexSleep");
         if (feature(REFLEX, "slReflexSetOptions") == NULL) missing.add("slReflexSetOptions");
         if (feature(PCL, "slPCLSetMarker") == NULL) missing.add("slPCLSetMarker");
+        return missing;
+    }
+
+    /** As {@link #missingReflexFunctions}, for the Frame Generation plugin. */
+    public List<String> missingGenerationFunctions() {
+        List<String> missing = new ArrayList<>();
+        if (feature(FRAME_GENERATION, "slDLSSGSetOptions") == NULL) missing.add("slDLSSGSetOptions");
+        if (feature(FRAME_GENERATION, "slDLSSGGetState") == NULL) missing.add("slDLSSGGetState");
         return missing;
     }
 

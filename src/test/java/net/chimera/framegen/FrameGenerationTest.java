@@ -83,12 +83,22 @@ class FrameGenerationTest {
     }
 
     @Test
-    void frameGenerationKeepsReflexOn() {
+    void reflexRunsAloneAndFrameGenerationHoldsItOn() {
         assertEquals(ReflexMode.ON, new FrameGenerationSettings(true, 2, ReflexMode.OFF).reflexInUse());
         assertEquals(ReflexMode.BOOST, new FrameGenerationSettings(true, 2, ReflexMode.BOOST).reflexInUse());
-        assertEquals(ReflexMode.OFF, new FrameGenerationSettings(false, 2, ReflexMode.BOOST).reflexInUse(),
-                "Reflex runs with Frame Generation");
-        assertEquals(ReflexMode.ON, new FrameGenerationSettings(false, 2, null).reflex());
+        assertEquals(ReflexMode.BOOST, new FrameGenerationSettings(false, 2, ReflexMode.BOOST).reflexInUse(),
+                "Reflex runs without Frame Generation");
+        assertEquals(ReflexMode.OFF, new FrameGenerationSettings(false, 2, ReflexMode.OFF).reflexInUse());
+        assertEquals(ReflexMode.OFF, new FrameGenerationSettings(false, 2, null).reflex(), "off until picked");
+    }
+
+    /** NVIDIA's libraries load for either setting, and for neither stay out of the game. */
+    @Test
+    void eitherSettingAsksForStreamline() {
+        assertFalse(FrameGenerationSettings.DEFAULT.wantsStreamline());
+        assertFalse(new FrameGenerationSettings(false, 4, ReflexMode.OFF).wantsStreamline());
+        assertTrue(new FrameGenerationSettings(false, 2, ReflexMode.ON).wantsStreamline());
+        assertTrue(new FrameGenerationSettings(true, 2, ReflexMode.OFF).wantsStreamline());
     }
 
     @Test

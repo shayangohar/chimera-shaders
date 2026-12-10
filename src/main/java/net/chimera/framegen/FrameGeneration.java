@@ -51,8 +51,11 @@ import static org.lwjgl.vulkan.VK10.VK_SUCCESS;
 public final class FrameGeneration {
     private static final Logger LOGGER = LoggerFactory.getLogger("chimera");
     static final String NEEDS_RTX_40 = "Frame Generation needs an NVIDIA RTX 40 series or newer graphics card.";
-    static final String NEEDS_LIBRARIES = "Frame Generation needs NVIDIA's Streamline libraries.";
+    static final String NEEDS_LIBRARIES = "Frame Generation and Reflex need NVIDIA's Streamline libraries.";
+    private static final String NEEDS_NVIDIA = "Reflex needs an NVIDIA graphics card.";
+    private static final String NO_REFLEX = "Reflex can't run on this graphics card or driver.";
     private static final String FAILED = "Frame Generation failed and is off until restart.";
+    private static final String REFLEX_FAILED = "Reflex failed and is off until restart.";
     /** sl::Result values that rule a machine out. */
     private static final int DRIVER_OUT_OF_DATE = 2;
     private static final int OS_OUT_OF_DATE = 3;
@@ -84,6 +87,11 @@ public final class FrameGeneration {
     private static String unavailable;
     /** What stood in the way when last asked, with Streamline not running; null for nothing. */
     private static String blocked;
+    /** As {@link #unavailable} and {@link #blocked}, for Reflex, which runs on more GPUs. */
+    private static String reflexDown;
+    private static String reflexBlocked;
+    /** Whether this device's GPU generates frames; Reflex alone runs where it doesn't. */
+    private static boolean generationUp;
     /** For the player, once the start guard has turned the setting off this session. */
     private static String turnedOff;
     private static boolean failed;
@@ -100,26 +108,29 @@ public final class FrameGeneration {
 
     private FrameGeneration() {}
 
-    /** Starts Streamline before VulkanMod makes its instance, when the saved setting asks for Frame Generation. */
+    /** Starts Streamline before VulkanMod makes its instance, when a saved setting asks for it. */
     public static void start() {
         if (started) return;
         started = true;
         settings = ChimeraConfig.get().frameGeneration();
-        if (!settings.enabled()) return;
+        if (!settings.wantsStreamline()) return;
         Path folder = Dlss.folder();
         blocked = platformBlock();
         if (blocked == null && !StreamlineLibraries.ready(folder)) blocked = NEEDS_LIBRARIES;
+        reflexBlocked = blocked;
         if (blocked != null) {
             // nothing was tried: the page asks again, as the libraries may arrive this session
-            LOGGER.warn("[chimera] Frame Generation off: {}", blocked);
+            LOGGER.warn("[chimera] Streamline not started: {}", blocked);
             return;
         }
         guard = new StartGuard(folder);
         if (!guard.begin()) {
             // the player may turn it on again; that start then has no mark against it
             ChimeraConfig.get().setFrameGeneration(false);
+            ChimeraConfig.get().setReflex(ReflexMode.OFF);
             settings = ChimeraConfig.get().frameGeneration();
-            turnedOff = "Frame Generation was turned off: the game closed unexpectedly while it was starting.";
+            turnedOff = "Frame Generation and Reflex were turned off: the game closed unexpectedly while they"
+                    + " were starting.";
             LOGGER.warn("[chimera] {}", turnedOff);
             return;
         }
@@ -131,7 +142,8 @@ public final class FrameGeneration {
         } catch (RuntimeException failure) {
             failed = true;
             unavailable = FAILED;
-            LOGGER.warn("[chimera] Frame Generation off until restart: Streamline won't start: {}",
+            reflexDown = REFLEX_FAILED;
+            LOGGER.warn("[chimera] Frame Generation and Reflex off until restart: Streamline won't start: {}",
                     failure.toString());
             guard.follow(false);
         }
@@ -139,8 +151,10 @@ public final class FrameGeneration {
 
     /** Why Streamline can't load in this process at all, for the player; null when it can. */
     private static String platformBlock() {
-        if (Platform.get() != Platform.WINDOWS) return "Frame Generation needs Windows.";
-        if (Ngx.renderDocLayer()) return "Frame Generation can't run while RenderDoc's Vulkan layer is on.";
+        if (Platform.get() != Platform.WINDOWS) return "Frame Generation and Reflex need Windows.";
+        if (Ngx.renderDocLayer()) {
+            return "Frame Generation and Reflex can't run while RenderDoc's Vulkan layer is on.";
+        }
         return null;
     }
 
@@ -186,10 +200,11 @@ public final class FrameGeneration {
             PointerBuffer deviceOut) {
         if (streamline != null && instanceUp) {
             int supported = streamline.supported(Streamline.FRAME_GENERATION, physical);
-            if (supported != Streamline.OK) {
-                leave(unsupportedReason(supported, requirements()));
+            String noGeneration = supported == Streamline.OK ? null : unsupportedReason(supported, requirements());
+            if (noGeneration != null && !reflexAlone(physical)) {
+                leave(noGeneration, settings.reflex() == ReflexMode.OFF ? null : NO_REFLEX);
             } else {
-                int result = createThroughStreamline(physical, createInfo, deviceOut);
+                int result = createThroughStreamline(physical, createInfo, deviceOut, noGeneration);
                 if (result == VK_SUCCESS) return result;
                 abandon("the device", "Vulkan result " + result);
             }
@@ -197,8 +212,14 @@ public final class FrameGeneration {
         return VK10.vkCreateDevice(physical, createInfo, null, deviceOut);
     }
 
+    /** Whether Streamline stays for Reflex on a GPU that generates no frames: asked for, and supported there. */
+    private static boolean reflexAlone(VkPhysicalDevice physical) {
+        return settings.reflex() != ReflexMode.OFF
+                && streamline.supported(Streamline.REFLEX, physical) == Streamline.OK;
+    }
+
     private static int createThroughStreamline(VkPhysicalDevice physical, VkDeviceCreateInfo createInfo,
-            PointerBuffer deviceOut) {
+            PointerBuffer deviceOut, String noGeneration) {
         try (MemoryStack stack = MemoryStack.stackPush()) {
             // Streamline's device creation reads the instance from what its own enumeration saw
             long instance = physical.getInstance().address();
@@ -236,22 +257,37 @@ public final class FrameGeneration {
 
             @Override
             public int setLoaded(boolean loaded) {
+                // a GPU that generates no frames has no plugin to load or unload
+                if (!generationUp) return Streamline.OK;
                 // unloaded for good: what generation kept through its pauses goes too
                 if (!loaded) active.freeResources();
                 return active.setLoaded(Streamline.FRAME_GENERATION, loaded);
             }
         };
         deviceUp = true;
-        // a plugin that failed to start on the device is gone, whatever Streamline said of the GPU before
-        List<String> missing = active.missingFunctions();
-        if (missing.isEmpty()) {
-            applyReflex();
-            LOGGER.debug("[chimera] frame generation: Streamline {} runs on {}", StreamlineLibraries.VERSION,
-                    requirements());
-        } else {
-            fail("starting NVIDIA's plugins", "Streamline has no " + missing + lastError());
+        generationUp = noGeneration == null;
+        if (!generationUp) {
+            unavailable = noGeneration;
+            if (settings.enabled()) LOGGER.warn("[chimera] Frame Generation off: {}", noGeneration);
         }
+        startPlugins(active);
         return VK_SUCCESS;
+    }
+
+    /** A plugin that failed to start on the device is gone, whatever Streamline said of the GPU before. */
+    private static void startPlugins(Streamline active) {
+        List<String> missing = active.missingReflexFunctions();
+        if (!missing.isEmpty()) {
+            // Frame Generation needs Reflex, so both are off
+            reflexDown = REFLEX_FAILED;
+            fail("starting Reflex", "Streamline has no " + missing + lastError());
+            return;
+        }
+        applyReflex();
+        LOGGER.debug("[chimera] frame generation: Streamline {} runs on {}", StreamlineLibraries.VERSION,
+                requirements());
+        if (generationUp) missing = active.missingGenerationFunctions();
+        if (!missing.isEmpty()) fail("starting Frame Generation", "Streamline has no " + missing + lastError());
     }
 
     private static Streamline.Requirements requirements() {
@@ -280,7 +316,7 @@ public final class FrameGeneration {
     /** VulkanMod's vkCreateSwapchainKHR, on an idle device. */
     public static int createSwapchain(VkDevice device, VkSwapchainCreateInfoKHR createInfo, LongBuffer out) {
         if (!deviceUp) return KHRSwapchain.vkCreateSwapchainKHR(device, createInfo, null, out);
-        boolean wanted = settings.enabled() && !failed;
+        boolean wanted = settings.enabled() && generationUp && !failed;
         tooSmall = false;
         int result = SWAPCHAIN.create(calls, createInfo, memAddress(out), wanted);
         if (wanted && !SWAPCHAIN.loaded()) fail("loading the plugin", lastError());
@@ -364,8 +400,7 @@ public final class FrameGeneration {
         if (options != Streamline.OK) {
             fail("the Frame Generation options", Streamline.result(options) + lastError());
         } else if (before == 0 && frames.generating() > 0) {
-            LOGGER.debug("[chimera] frame generation: {}x, Reflex {}", frames.generating() + 1,
-                    settings.reflexInUse());
+            LOGGER.debug("[chimera] frame generation: {}x, Reflex {}", frames.generating() + 1, reflexMode());
         }
         guard.follow(risky());
         int result = streamline.present(queue.address(), presentInfo.address());
@@ -375,7 +410,7 @@ public final class FrameGeneration {
         if (shown) presented = true;
         if (shown && status == 0 && frames.shown() > 1 && !generated) {
             generated = true;
-            LOGGER.info("[chimera] Frame Generation on: {}x, Reflex {}", frames.shown(), settings.reflexInUse());
+            LOGGER.info("[chimera] Frame Generation on: {}x, Reflex {}", frames.shown(), reflexMode());
         }
         guard.follow(risky());
         return result;
@@ -425,18 +460,28 @@ public final class FrameGeneration {
     /** Takes the Performance page's settings; Streamline itself starts and stops only with the game. */
     public static void configure(FrameGenerationSettings next) {
         FrameGenerationSettings previous = settings;
+        ReflexMode before = reflexMode();
         settings = next;
         if (!deviceUp) return;
-        if (next.reflexInUse() != previous.reflexInUse()) applyReflex();
+        if (reflexMode() != before) applyReflex();
         // the plugin loads and unloads with a new swapchain
         if (next.enabled() != previous.enabled()) Renderer.scheduleSwapChainUpdate();
     }
 
     private static void applyReflex() {
-        int result = streamline.reflexMode(settings.reflexInUse().value);
+        if (reflexDown != null) return;
+        ReflexMode mode = reflexMode();
+        int result = streamline.reflexMode(mode.value);
         if (result != Streamline.OK) {
             LOGGER.debug("[chimera] frame generation: Reflex options failed: {}", Streamline.result(result));
+        } else if (!settings.enabled()) {
+            LOGGER.info("[chimera] Reflex {}", mode);
         }
+    }
+
+    /** Reflex as it runs: Frame Generation holds it on only where frames can generate. */
+    private static ReflexMode reflexMode() {
+        return generationUp ? settings.reflexInUse() : settings.reflex();
     }
 
     /** The player's settings as they stand. */
@@ -470,20 +515,37 @@ public final class FrameGeneration {
 
     /** Whether Frame Generation waits only for NVIDIA's libraries. */
     public static boolean needsLibraries() {
-        return NEEDS_LIBRARIES.equals(unavailable());
+        return NEEDS_LIBRARIES.equals(unavailable()) || NEEDS_LIBRARIES.equals(reflexUnavailable());
     }
 
-    /** Whether the setting is on but Streamline, which starts only with the game, isn't running. */
-    public static boolean needsRestart() {
-        return settings().enabled() && streamline == null && !failed && unavailable() == null;
+    /** As {@link #unavailable}, for Reflex, which needs no RTX 40. */
+    public static String reflexUnavailable() {
+        if (reflexDown != null || streamline != null) return reflexDown;
+        reflexBlocked = reflexBlock();
+        return reflexBlocked;
+    }
+
+    private static String reflexBlock() {
+        String block = platformBlock();
+        if (block != null) return block;
+        if (Dlss.gpu() == null) return NEEDS_NVIDIA;
+        return StreamlineLibraries.ready(Dlss.folder()) ? null : NEEDS_LIBRARIES;
+    }
+
+    /** Reflex's state in a word or two, for F3, while it is on without Frame Generation. */
+    public static String reflexStatus() {
+        if (reflexDown != null) return "off";
+        if (deviceUp) return reflexMode() == ReflexMode.BOOST ? "boost" : "on";
+        return reflexBlocked != null ? "off" : "restart to turn on";
     }
 
     /** Frame Generation's state in a few words, for F3, while the setting is on; {@code pack} for a loaded one. */
     public static String status(boolean pack) {
-        String reflex = settings.reflexInUse() == ReflexMode.BOOST ? "boost" : "on";
+        String reflex = reflexMode() == ReflexMode.BOOST ? "boost" : "on";
         if (running()) return multiplier() + "x, Reflex " + reflex;
         if (failed) return "failed";
-        if (!deviceUp) return unavailable != null || blocked != null ? "off" : "restart to turn on";
+        if (unavailable != null) return "off";
+        if (!deviceUp) return blocked != null ? "off" : "restart to turn on";
         if (tooSmall) return "waiting, the window is too small";
         if (vsync()) return "waiting, VSync is on";
         return pack ? "waiting" : "waiting for a shader pack";
@@ -534,9 +596,10 @@ public final class FrameGeneration {
     }
 
     /** Streamline can't run on this machine: shut it down, and say why. */
-    private static void leave(String reason) {
+    private static void leave(String reason, String reflexReason) {
         unavailable = reason;
-        LOGGER.warn("[chimera] Frame Generation off: {}", reason);
+        reflexDown = reflexReason;
+        LOGGER.warn("[chimera] Streamline shut down: {}", reason);
         close();
     }
 
@@ -544,7 +607,9 @@ public final class FrameGeneration {
     private static void abandon(String step, String detail) {
         failed = true;
         unavailable = FAILED;
-        LOGGER.warn("[chimera] Frame Generation off until restart: {} failed: {}{}", step, detail, lastError());
+        reflexDown = REFLEX_FAILED;
+        LOGGER.warn("[chimera] Frame Generation and Reflex off until restart: {} failed: {}{}", step, detail,
+                lastError());
         close();
     }
 

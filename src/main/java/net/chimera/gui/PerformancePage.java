@@ -39,6 +39,9 @@ final class PerformancePage {
     /** The method picked on {@code pickedOn} before Apply. */
     private static Upscaling picked;
     private static Screen pickedOn;
+    /** Whether Frame Generation was picked on, or off, on {@code pickedGeneratingOn} before Apply. */
+    private static Boolean pickedGenerating;
+    private static Screen pickedGeneratingOn;
 
     private PerformancePage() {}
 
@@ -103,19 +106,72 @@ final class PerformancePage {
         frames.setTooltip(next -> framesTooltip(next, reason));
         // a setting left on where Frame Generation can't run still turns off
         frames.setActivationFn(() -> reason == null || config.frameGeneration().enabled());
-        CyclingOption<ReflexMode> reflex = new LockableCyclingOption<>(
-                Component.translatable("options.chimera.reflex"), new ReflexMode[]{ReflexMode.ON, ReflexMode.BOOST},
-                config::setReflex,
-                () -> config.frameGeneration().reflex() == ReflexMode.BOOST ? ReflexMode.BOOST : ReflexMode.ON);
-        reflex.setTranslator(next -> Component.translatable("options.chimera.reflex." + key(next)));
-        reflex.setTooltip(next -> Component.translatable("options.chimera.reflex.tooltip"));
-        reflex.setActivationFn(() -> reason == null);
+        frames.setOnChange(() -> pickGenerating(frames.getNewValue() != 0));
         String title = Component.translatable("options.chimera.frameGeneration").getString();
         if (StreamlineDownload.offered()) {
             return new OptionBlock(title, new Option<?>[]{frames,
                     new LibraryOption(LibraryOption.Source.FRAME_GENERATION)});
         }
-        return new OptionBlock(title, new Option<?>[]{frames, reflex});
+        boolean generating = reason == null && generating(config.frameGeneration().enabled());
+        return new OptionBlock(title, new Option<?>[]{frames, reflexOption(config, generating)});
+    }
+
+    /** Reflex's mode, a setting of its own; beside Frame Generation, which holds it on, Off isn't offered. */
+    private static CyclingOption<ReflexMode> reflexOption(ChimeraConfig config, boolean generating) {
+        String reason = FrameGeneration.reflexUnavailable();
+        ReflexMode[] choices = generating ? new ReflexMode[]{ReflexMode.ON, ReflexMode.BOOST} : ReflexMode.values();
+        CyclingOption<ReflexMode> reflex = new LockableCyclingOption<>(
+                Component.translatable("options.chimera.reflex"), choices, config::setReflex,
+                () -> reflex(config.frameGeneration().reflex(), generating));
+        reflex.setTranslator(next -> Component.translatable("options.chimera.reflex." + key(next)));
+        reflex.setTooltip(next -> reflexTooltip(next, reason, generating));
+        // a mode left on where Reflex can't run still turns off
+        reflex.setActivationFn(() -> reason == null
+                || !generating && config.frameGeneration().reflex() != ReflexMode.OFF);
+        return reflex;
+    }
+
+    /** Reflex's mode as the page shows it: the saved one, and on at least beside Frame Generation. */
+    static ReflexMode reflex(ReflexMode saved, boolean generating) {
+        return generating && saved == ReflexMode.OFF ? ReflexMode.ON : saved;
+    }
+
+    private static Component reflexTooltip(ReflexMode mode, String reason, boolean generating) {
+        MutableComponent text = Component.translatable("options.chimera.reflex.tooltip");
+        Component state = reflexState(mode, reason, generating);
+        if (state != null) text.append("\n\n").append(state.copy().withStyle(ChatFormatting.GOLD));
+        return text;
+    }
+
+    private static Component reflexState(ReflexMode mode, String reason, boolean generating) {
+        if (reason != null) return Component.literal(reason);
+        if (mode == ReflexMode.OFF) {
+            String turnedOff = FrameGeneration.turnedOff();
+            return turnedOff == null ? null : Component.literal(turnedOff);
+        }
+        if (!FrameGeneration.active()) return Component.translatable("options.chimera.reflex.restart");
+        return generating ? Component.translatable("options.chimera.reflex.held") : null;
+    }
+
+    /**
+     * Rebuilds the open screen when Frame Generation's draft turns on or off, so Reflex's row follows it; as
+     * {@link #pick}.
+     */
+    private static void pickGenerating(boolean on) {
+        Minecraft minecraft = Minecraft.getInstance();
+        Screen screen = minecraft.screen;
+        if (on == generating(ChimeraConfig.get().frameGeneration().enabled())) return;
+        pickedGenerating = on;
+        pickedGeneratingOn = screen;
+        minecraft.tell(() -> {
+            if (minecraft.screen == screen) screen.resize(minecraft, screen.width, screen.height);
+        });
+    }
+
+    /** Whether Frame Generation is picked on, on this screen before Apply, else as saved. */
+    static boolean generating(boolean saved) {
+        return pickedGenerating != null && pickedGeneratingOn == Minecraft.getInstance().screen
+                ? pickedGenerating : saved;
     }
 
     /**
@@ -167,6 +223,8 @@ final class PerformancePage {
     static void apply() {
         picked = null;
         pickedOn = null;
+        pickedGenerating = null;
+        pickedGeneratingOn = null;
         Dlss.configure(ChimeraConfig.get().dlss());
         FrameGeneration.configure(ChimeraConfig.get().frameGeneration());
     }

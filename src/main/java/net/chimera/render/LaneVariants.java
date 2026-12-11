@@ -17,7 +17,7 @@ import org.slf4j.LoggerFactory;
  */
 public final class LaneVariants {
     private static final Logger LOGGER = LoggerFactory.getLogger("chimera");
-    /** Builds the lane's program around a vertex stage; null when the pack's buffers do not attach to it. */
+    /** Builds the lane's program around a vertex stage; null when the program has nothing to build. */
     @FunctionalInterface
     public interface Builder {
         PackPipelines.PackEntity build(PackPipelines.VertexVariant variant);

@@ -51,7 +51,8 @@ record PackProgram(PackPipelines.PackEntity entity, List<UBO> buffers) {
         LOGGER.debug("[chimera] flywheel: built the pack's program for {} {} in {} ms", key.instance().vertexShader(),
                 key.context(), (System.nanoTime() - start) / 1_000_000);
         if (entity == null) {
-            throw new IllegalStateException("the pack's buffers did not attach for " + key.instance().vertexShader());
+            throw new IllegalStateException("the pack's program has nothing to build for "
+                    + key.instance().vertexShader());
         }
         // the stage's buffers have the highest bindings of all
         List<UBO> all = entity.pipeline().getBuffers().stream().sorted(Comparator.comparingInt(UBO::getBinding))

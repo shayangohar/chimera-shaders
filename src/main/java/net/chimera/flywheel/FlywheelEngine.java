@@ -31,7 +31,8 @@ final class FlywheelEngine implements Engine {
     private final Drawer drawer;
     private final Consumer<RuntimeException> onFailure;
     private boolean failed;
-    private final InstancerProvider levelProvider = new Embedding.Provider(instancers, null);
+    private final Context levelContext = new Context(new Embedding.Provider(instancers, null, false));
+    private final Context entityContext = new Context(new Embedding.Provider(instancers, null, true));
     private BlockPos renderOrigin = BlockPos.ZERO;
 
     /** What a frame draws, read on the render thread while it draws. */
@@ -59,24 +60,46 @@ final class FlywheelEngine implements Engine {
         this.onFailure = onFailure;
     }
 
+    /**
+     * Flywheel hands this to block entity, entity and effect visuals alike; {@link EntityVisualizers} gives entity
+     * visuals their own.
+     */
     @Override
     public VisualizationContext createVisualizationContext() {
-        return new VisualizationContext() {
-            @Override
-            public InstancerProvider instancerProvider() {
-                return levelProvider;
-            }
+        return levelContext;
+    }
 
-            @Override
-            public Vec3i renderOrigin() {
-                return renderOrigin;
-            }
+    /** The context an entity's visual draws through, given the one Flywheel offers it. */
+    static VisualizationContext forEntity(VisualizationContext context) {
+        return context instanceof Context own ? own.engine().entityContext : context;
+    }
 
-            @Override
-            public VisualEmbedding createEmbedding(Vec3i origin) {
-                return embeddings.create(origin, null);
-            }
-        };
+    /** Where visuals draw: the level, through instancers that are an entity's or not. */
+    private final class Context implements VisualizationContext {
+        private final InstancerProvider provider;
+
+        Context(InstancerProvider provider) {
+            this.provider = provider;
+        }
+
+        FlywheelEngine engine() {
+            return FlywheelEngine.this;
+        }
+
+        @Override
+        public InstancerProvider instancerProvider() {
+            return provider;
+        }
+
+        @Override
+        public Vec3i renderOrigin() {
+            return renderOrigin;
+        }
+
+        @Override
+        public VisualEmbedding createEmbedding(Vec3i origin) {
+            return embeddings.create(origin, null);
+        }
     }
 
     @Override

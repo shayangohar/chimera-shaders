@@ -32,8 +32,10 @@ public final class FlywheelBackend {
     /** Offers the backend to Flywheel, which chooses it while {@link #supported} holds. */
     public static void register() {
         SimpleBackend.builder()
-                .engineFactory(level -> new FlywheelEngine(new VulkanDrawer(), LightSections.of(level),
-                        FlywheelBackend::demote))
+                .engineFactory(level -> {
+                    EntityVisualizers.wrapAll();
+                    return new FlywheelEngine(new VulkanDrawer(), LightSections.of(level), FlywheelBackend::demote);
+                })
                 .priority(PRIORITY)
                 .supported(FlywheelBackend::supported)
                 .register(ResourceLocation.fromNamespaceAndPath(ChimeraMod.MOD_ID, "instancing"));

@@ -19,12 +19,16 @@ import org.lwjgl.system.MemoryUtil;
 /** Every mesh in use, packed into one block of vertices and one of indices. Render thread only. */
 final class MeshPool {
     /** Position, colour, texture, overlay, light and normal, as Flywheel's FullVertexView writes them. */
-    private static final int FLYWHEEL_BYTES = (int) FullVertexView.STRIDE;
+    static final int FLYWHEEL_BYTES = (int) FullVertexView.STRIDE;
     private static final int TEXTURE_OFFSET = 16;
-    /** Flywheel's vertex, then its quad's texture centre, which a shader pack reads as mc_midTexCoord. */
-    static final int VERTEX_BYTES = FLYWHEEL_BYTES + 2 * Float.BYTES;
+    private static final int BLOCK_OFFSET = FLYWHEEL_BYTES + 2 * Float.BYTES;
+    /**
+     * Flywheel's vertex, then what a shader pack reads beside it: the quad's texture centre (mc_midTexCoord), its
+     * block's id (mc_Entity) as two shorts, and Iris's at_midBlock bytes as two unsigned shorts.
+     */
+    static final int VERTEX_BYTES = BLOCK_OFFSET + 2 * Integer.BYTES;
     /** The layout pipelines read the pool's vertices with. */
-    static final VertexFormat FORMAT = withTextureCentre(DefaultVertexFormat.NEW_ENTITY);
+    static final VertexFormat FORMAT = withPackData(DefaultVertexFormat.NEW_ENTITY);
 
     private final Map<Mesh, Entry> entries = new LinkedHashMap<>();
     /** The most indices any mesh needs of each sequence, and where each sequence starts. */
@@ -35,9 +39,20 @@ final class MeshPool {
     private final Block indices = new Block();
     /** A mesh as Flywheel writes it, before {@link #widen}. */
     private final Block written = new Block();
+    private final BlockIds ids;
+    /** The ids the packed vertices carry. */
+    private Object idsVersion;
     private boolean verticesStale;
     private boolean indicesStale;
     private long version;
+
+    MeshPool() {
+        this(BlockIds.PACK);
+    }
+
+    MeshPool(BlockIds ids) {
+        this.ids = ids;
+    }
 
     /** A mesh's place in the pool, shared by every draw of it. */
     final class Entry {
@@ -86,8 +101,13 @@ final class MeshPool {
         verticesStale = true;
     }
 
-    /** Repacks after meshes came or went. */
+    /** Repacks after meshes came or went, or a pack's block ids changed. */
     void flush() {
+        Object current = ids.version();
+        if (current != idsVersion) {
+            idsVersion = current;
+            verticesStale = true;
+        }
         if (!verticesStale && !indicesStale) return;
         if (indicesStale) packIndices();
         if (verticesStale) packVertices();
@@ -113,16 +133,17 @@ final class MeshPool {
             view.vertexCount(count);
             entry.mesh.write(view);
             widen(written.address, vertices.address + (long) base * VERTEX_BYTES, count,
-                    entry.mesh.indexSequence() == QuadIndexSequence.INSTANCE);
+                    entry.mesh.indexSequence() == QuadIndexSequence.INSTANCE, BakedBlocks.of(entry.mesh), ids);
             base += count;
         }
     }
 
     /**
      * Copies {@code count} of Flywheel's vertices from {@code from} to {@code to}, each followed by its quad's
-     * texture centre; outside a mesh of {@code quads}, a vertex's own texture coordinate.
+     * texture centre (outside a mesh of {@code quads}, its own texture coordinate) and its block from {@code blocks},
+     * if any.
      */
-    static void widen(long from, long to, int count, boolean quads) {
+    static void widen(long from, long to, int count, boolean quads, BakedBlocks.Runs blocks, BlockIds ids) {
         int corners = quads ? 4 : 1;
         for (int first = 0; first < count; first += corners) {
             int last = Math.min(first + corners, count);
@@ -140,9 +161,36 @@ final class MeshPool {
                 MemoryUtil.memPutFloat(target + FLYWHEEL_BYTES + 4, v / (last - first));
             }
         }
+        writeBlocks(from, to, count, blocks, ids);
     }
 
-    private static VertexFormat withTextureCentre(VertexFormat flywheel) {
+    /** Each vertex's block id and at_midBlock: -1 and nothing without a block, as Iris gives an unknown one. */
+    private static void writeBlocks(long from, long to, int count, BakedBlocks.Runs blocks, BlockIds ids) {
+        int run = 0;
+        for (int vertex = 0; vertex < count; vertex++) {
+            while (blocks != null && run < blocks.ends().length && vertex >= blocks.ends()[run]) run++;
+            int block = blocks == null || run >= blocks.ends().length ? BakedBlocks.NONE : blocks.blocks()[run];
+            boolean none = block == BakedBlocks.NONE;
+            long target = to + (long) vertex * VERTEX_BYTES + BLOCK_OFFSET;
+            MemoryUtil.memPutShort(target, (short) (none ? -1 : ids.id(block)));
+            MemoryUtil.memPutShort(target + 2, (short) 0);
+            MemoryUtil.memPutInt(target + 4, none ? 0
+                    : midBlock(from + (long) vertex * FLYWHEEL_BYTES, blocks.centres(), run, ids.emission(block)));
+        }
+    }
+
+    /** Iris's at_midBlock: the way to the block's centre in 1/64 blocks, a signed byte each, then the emission. */
+    private static int midBlock(long position, float[] centres, int run, int emission) {
+        int packed = (emission & 0xFF) << 24;
+        for (int axis = 0; axis < 3; axis++) {
+            float offset = (centres[run * 3 + axis] - MemoryUtil.memGetFloat(position + axis * 4L)) * 64.0F;
+            int toCentre = Math.max(-128, Math.min(127, Math.round(offset)));
+            packed |= (toCentre & 0xFF) << (axis * 8);
+        }
+        return packed;
+    }
+
+    private static VertexFormat withPackData(VertexFormat flywheel) {
         VertexFormat.Builder builder = VertexFormat.builder();
         int elementBytes = 0;
         for (int index = 0; index < flywheel.getElements().size(); index++) {
@@ -151,15 +199,18 @@ final class MeshPool {
             elementBytes += element.byteSize();
         }
         builder.padding(flywheel.getVertexSize() - elementBytes);
-        return builder.add("ChimeraTextureCentre", textureCentre()).build();
+        // as texture coordinates, the elements VulkanMod's pipelines take beside the game's own
+        return builder.add("ChimeraTextureCentre", element(VertexFormatElement.Type.FLOAT))
+                .add("ChimeraBlock", element(VertexFormatElement.Type.SHORT))
+                .add("ChimeraMidBlock", element(VertexFormatElement.Type.USHORT))
+                .build();
     }
 
-    /** Two floats, as a texture coordinate, on the first element id nothing else has taken. */
-    private static VertexFormatElement textureCentre() {
+    /** Two of {@code type}, as a texture coordinate, on the first element id nothing else has taken. */
+    private static VertexFormatElement element(VertexFormatElement.Type type) {
         for (int id = 20; id < VertexFormatElement.MAX_COUNT; id++) {
             if (VertexFormatElement.byId(id) == null) {
-                return VertexFormatElement.register(id, 0, VertexFormatElement.Type.FLOAT,
-                        VertexFormatElement.Usage.UV, 2);
+                return VertexFormatElement.register(id, 0, type, VertexFormatElement.Usage.UV, 2);
             }
         }
         throw new IllegalStateException("every vertex element id is taken");

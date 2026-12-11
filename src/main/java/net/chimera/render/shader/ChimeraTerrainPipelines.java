@@ -193,6 +193,11 @@ public final class ChimeraTerrainPipelines {
         return materialResolver.resolve(state);
     }
 
+    /** The pack's block ids; another object once they change. */
+    public static Object blockIds() {
+        return materialResolver;
+    }
+
     /** The pack's {@code layer.*} render type (Iris's BlockRenderType), or null to keep the host's. */
     public static RenderType packRenderType(BlockState state) {
         PackMaterialResolver.Layer layer = materialResolver.layer(state);

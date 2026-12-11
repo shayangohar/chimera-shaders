@@ -15,7 +15,28 @@ import org.lwjgl.system.MemoryUtil;
 
 /** The pool packs each mesh once and tells its draws where it landed. */
 final class MeshPoolTest {
-    private final MeshPool pool = new MeshPool();
+    /** Block 7 is the pack's 42 and gives off light 3; the ids change when {@code version} does. */
+    private static final class Ids implements BlockIds {
+        Object version = new Object();
+
+        @Override
+        public int id(int block) {
+            return block == 7 ? 42 : -1;
+        }
+
+        @Override
+        public int emission(int block) {
+            return 3;
+        }
+
+        @Override
+        public Object version() {
+            return version;
+        }
+    }
+
+    private final Ids ids = new Ids();
+    private final MeshPool pool = new MeshPool(ids);
 
     @AfterEach
     void free() {
@@ -73,7 +94,7 @@ final class MeshPoolTest {
 
     @Test
     void eachVertexCarriesItsQuadsTextureCentre() {
-        int written = MeshPool.VERTEX_BYTES - 2 * Float.BYTES;
+        int written = MeshPool.FLYWHEEL_BYTES;
         float[] us = {0, 1, 1, 0, 0.5F};
         float[] vs = {0, 0, 2, 2, 0.25F};
         long from = MemoryUtil.nmemCalloc(us.length, written);
@@ -84,12 +105,12 @@ final class MeshPoolTest {
                 MemoryUtil.memPutFloat(from + (long) i * written + 16, us[i]);
                 MemoryUtil.memPutFloat(from + (long) i * written + 20, vs[i]);
             }
-            MeshPool.widen(from, to, us.length, true);
+            MeshPool.widen(from, to, us.length, true, null, ids);
             assertEquals(102, MemoryUtil.memGetFloat(to + 2L * MeshPool.VERTEX_BYTES), "the vertex itself is kept");
             assertEquals(0.5F, centre(to, 3, 0));
             assertEquals(1, centre(to, 3, 1));
             assertEquals(0.25F, centre(to, 4, 1), "a quad cut short is its own");
-            MeshPool.widen(from, to, us.length, false);
+            MeshPool.widen(from, to, us.length, false, null, ids);
             assertEquals(2, centre(to, 2, 1), "outside quads, a vertex's own");
         } finally {
             MemoryUtil.nmemFree(from);
@@ -99,8 +120,59 @@ final class MeshPoolTest {
     }
 
     private static float centre(long vertices, int vertex, int axis) {
-        return MemoryUtil.memGetFloat(vertices + (long) vertex * MeshPool.VERTEX_BYTES + MeshPool.VERTEX_BYTES
-                - 2 * Float.BYTES + axis * Float.BYTES);
+        return MemoryUtil.memGetFloat(vertices + (long) vertex * MeshPool.VERTEX_BYTES + MeshPool.FLYWHEEL_BYTES
+                + axis * Float.BYTES);
+    }
+
+    @Test
+    void eachVertexCarriesItsBlock() {
+        int written = MeshPool.FLYWHEEL_BYTES;
+        float[][] corners = {{0, 0, 0}, {1, 0, 0}, {1, 1, 1}, {0, 1, 0}, {5, 5, 5}};
+        long from = MemoryUtil.nmemCalloc(corners.length, written);
+        long to = MemoryUtil.nmemCalloc(corners.length, MeshPool.VERTEX_BYTES);
+        try {
+            for (int i = 0; i < corners.length; i++) {
+                for (int axis = 0; axis < 3; axis++) {
+                    MemoryUtil.memPutFloat(from + (long) i * written + axis * 4L, corners[i][axis]);
+                }
+            }
+            BakedBlocks.Runs runs = new BakedBlocks.Runs(new int[] {4, 5}, new int[] {7, BakedBlocks.NONE},
+                    new float[] {0.5F, 0.5F, 0.5F, 0, 0, 0});
+            MeshPool.widen(from, to, corners.length, true, runs, ids);
+            assertEquals(42, block(to, 0), "the pack's id");
+            assertEquals(0x03202020, midBlock(to, 0), "half a block to the centre on each axis, then the light");
+            assertEquals(0x032020E0, midBlock(to, 1), "the way back on x, in the first byte");
+            assertEquals(0x03E0E0E0, midBlock(to, 2));
+            assertEquals(-1, block(to, 4), "no block");
+            assertEquals(0, midBlock(to, 4));
+            MeshPool.widen(from, to, corners.length, true, null, ids);
+            assertEquals(-1, block(to, 0), "a mesh baked without blocks");
+        } finally {
+            MemoryUtil.nmemFree(from);
+            MemoryUtil.nmemFree(to);
+        }
+    }
+
+    private static int block(long vertices, int vertex) {
+        return MemoryUtil.memGetShort(vertices + (long) vertex * MeshPool.VERTEX_BYTES + MeshPool.FLYWHEEL_BYTES
+                + 2L * Float.BYTES);
+    }
+
+    private static int midBlock(long vertices, int vertex) {
+        return MemoryUtil.memGetInt(vertices + (long) vertex * MeshPool.VERTEX_BYTES + MeshPool.FLYWHEEL_BYTES
+                + 2L * Float.BYTES + Integer.BYTES);
+    }
+
+    @Test
+    void newBlockIdsRepackTheVertices() {
+        pool.acquire(Fixtures.mesh(100, 4));
+        pool.flush();
+        long version = pool.version();
+        pool.flush();
+        assertEquals(version, pool.version(), "nothing changed");
+        ids.version = new Object();
+        pool.flush();
+        assertTrue(pool.version() > version, "another pack's ids");
     }
 
     @Test

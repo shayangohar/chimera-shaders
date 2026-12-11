@@ -1,0 +1,16 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "package": "net.chimera.flywheel.mixin",
+  "plugin": "net.chimera.flywheel.BakingMixins",
+  "compatibilityLevel": "JAVA_21",
+  "mixins": [],
+  "client": [
+    "BakedModelBuffererMixin",
+    "MeshEmitterMixin",
+    "NeoforgeMeshEmitterMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

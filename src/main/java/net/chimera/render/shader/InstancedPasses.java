@@ -8,7 +8,7 @@ package net.chimera.render.shader;
 public final class InstancedPasses {
     /** Draws what its last opaque pass left for these passes. */
     public interface Drawer {
-        /** After the deferred passes, before translucent terrain. */
+        /** After translucent terrain. */
         void drawTranslucent();
 
         /**

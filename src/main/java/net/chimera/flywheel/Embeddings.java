@@ -85,11 +85,6 @@ final class Embeddings {
         return (long) flushed * MATRIX_BYTES;
     }
 
-    /** Whether any embedding is alive; a deleted one counts until the next flush. */
-    synchronized boolean any() {
-        return !live.isEmpty();
-    }
-
     synchronized void delete() {
         MemoryUtil.nmemFree(matrices);
         matrices = 0;

@@ -19,6 +19,7 @@ final class InstancedDraw {
     final MeshPool.Entry mesh;
     final Material material;
     final int meshIndex;
+    private final ProgramKey program;
     private boolean deleted;
 
     InstancedDraw(PackedInstancer<?> instancer, MeshPool.Entry mesh, Material material, int meshIndex) {
@@ -26,6 +27,8 @@ final class InstancedDraw {
         this.mesh = mesh;
         this.material = material;
         this.meshIndex = meshIndex;
+        this.program = ProgramKey.of(instancer.key.type(), material, instancer.key.embedding() == null
+                ? ProgramKey.Context.LEVEL : ProgramKey.Context.EMBEDDED);
     }
 
     boolean deleted() {
@@ -34,8 +37,7 @@ final class InstancedDraw {
 
     /** The program that draws this, which differs inside an embedding. */
     ProgramKey program() {
-        return ProgramKey.of(instancer.key.type(), material, instancer.key.embedding() == null
-                ? ProgramKey.Context.LEVEL : ProgramKey.Context.EMBEDDED);
+        return program;
     }
 
     static final int UNIFORM_BYTES = 4 * Integer.BYTES;

@@ -14,7 +14,7 @@ float flw_distance;
 
 uint flw_vertexId;
 
-// what a material's light shader writes; under a pack it runs here, per vertex (pack_main.vert)
+// what a material's light shader writes; here it runs per vertex (pack_main.vert)
 vec4 flw_fragColor;
 vec2 flw_fragLight;
 
@@ -38,5 +38,5 @@ uvec4 EntityIds;
 vec2 MidTexCoord;
 vec4 ChimeraPackedTangent;
 
-// the pack's own main
+// the pack's main, renamed; its code follows Flywheel's
 void chimeraPackMain();

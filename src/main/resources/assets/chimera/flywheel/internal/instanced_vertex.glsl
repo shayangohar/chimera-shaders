@@ -24,8 +24,7 @@ layout(std430, binding = _CHIMERA_EMBEDDINGS) readonly buffer _ChimeraEmbeddings
 };
 #endif
 
-// Flywheel's vertex stage up to where a vertex stands in the level: the mesh's vertex, through the instance's and
-// the material's shaders, and a moving structure's transform.
+// Flywheel's vertex stage, up to where the vertex stands in the level
 void _chimera_instancedVertex() {
     _flw_unpackMaterialProperties(uint(_chimera_draw.x), flw_material);
 

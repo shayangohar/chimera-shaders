@@ -67,10 +67,8 @@ public final class InstancedStages {
     }
 
     /**
-     * {@code boundVertex}, a pack program's vertex stage with {@code firstBinding} its first free descriptor
-     * binding, rebuilt around each kind of instance, by a label. The kinds are a made-up one in the level,
-     * on a moving structure and under the block-breaking overlay, and every shipped one on a moving structure
-     * when the Create jar is given.
+     * {@code boundVertex} rebuilt around each kind of instance, by label: the stand-in in every context and, with the
+     * Create jar, every shipped kind on a moving structure.
      *
      * @throws IllegalStateException when the stage is not one instances can be drawn with
      */

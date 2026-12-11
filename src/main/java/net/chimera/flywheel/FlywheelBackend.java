@@ -13,10 +13,7 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.packs.resources.ResourceManagerReloadListener;
 
-/**
- * Chimera's Flywheel backend, {@code chimera:instancing}: Create's moving parts drawn as instances on Vulkan. Only
- * loaded when Flywheel is installed.
- */
+/** Chimera's Flywheel backend, {@code chimera:instancing}; only loaded when Flywheel is installed. */
 public final class FlywheelBackend {
     /**
      * Flywheel starts from the backend its config names, by default the highest priority, and falls back only to
@@ -50,7 +47,7 @@ public final class FlywheelBackend {
 
     /**
      * Flywheel asks on every level renderer reload. False leaves it to the backends below this one: off, unless
-     * VulkanMod's experimental one is enabled.
+     * VulkanMod's own is turned on.
      */
     static boolean supported() {
         return ChimeraConfig.get().flywheelInstancing() && !demoted;

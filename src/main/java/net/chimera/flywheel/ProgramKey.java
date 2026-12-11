@@ -6,7 +6,7 @@ import dev.engine_room.flywheel.api.instance.InstanceType;
 import dev.engine_room.flywheel.api.material.Material;
 import net.minecraft.resources.ResourceLocation;
 
-/** Everything that decides a program's shader text: the instance type and the material's five shaders. */
+/** What decides a program's shader text, Flywheel's settings aside: the instance type, five shaders and context. */
 record ProgramKey(InstanceType<?> instance, ResourceLocation materialVertex, ResourceLocation materialFragment,
                   ResourceLocation fog, ResourceLocation cutout, ResourceLocation light, Context context) {
     /** Where the instances are drawn: in the level, in an embedding, or as the block-breaking overlay. */

@@ -139,7 +139,7 @@ final class VulkanDrawer implements FlywheelEngine.Drawer, InstancedPasses.Drawe
         if (later != null) laterPass(() -> drawCasters(calls(later.frame, later.cast), later.frame, later.slot));
     }
 
-    /** A pack without a caster program for block entities casts no shadow from instances. */
+    /** A pack with neither caster program casts no shadow from instances. */
     private void drawCasters(List<DrawCall> calls, FlywheelEngine.Frame frame, SlotData<GrownBuffer> slot) {
         drawPack(List.of(Family.SHADOW_BLOCK, Family.SHADOW_ENTITIES), calls, frame, null, slot);
     }
@@ -214,10 +214,7 @@ final class VulkanDrawer implements FlywheelEngine.Drawer, InstancedPasses.Drawe
         game.lightTexture().turnOffLightLayer();
     }
 
-    /**
-     * Records {@code call} with {@code pipeline}, whose buffers are {@code buffers}. A {@code pack}'s program
-     * samples the breaking overlay where the material's texture would be; Flywheel's own has a unit for it.
-     */
+    /** A {@code pack}'s program samples the breaking overlay as its texture; Flywheel's own has a unit for it. */
     private void record(SlotData<GrownBuffer> slot, DrawCall call, List<UBO> buffers, GraphicsPipeline pipeline,
                         boolean pack) {
         Programs.attach(buffers, slot);

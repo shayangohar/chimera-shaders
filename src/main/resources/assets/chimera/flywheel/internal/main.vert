@@ -28,7 +28,6 @@ void main() {
     flw_distance = fogDistance(flw_vertexPos.xyz, flw_cameraPos, flw_fogShape);
 
     gl_Position = flw_viewProjection * flw_vertexPos;
-    // as VulkanMod's own draws see the game's projection (VRenderSystem.applyProjectionMatrix), so instances meet
-    // terrain's depth
+    // VulkanMod's remap of the game's projection (VRenderSystem.applyProjectionMatrix), so instances meet terrain
     gl_Position.z = (gl_Position.z + gl_Position.w) * 0.5;
 }

@@ -51,7 +51,7 @@ final class FlywheelEngine implements Engine {
     }
 
     /**
-     * {@code lightSource} is the level's light, for moving structures; {@code onFailure} hears of the first draw
+     * {@code lightSource} is the level's light, for the shaders' lookups; {@code onFailure} hears of the first draw
      * that throws, and the engine draws nothing after it.
      */
     FlywheelEngine(Drawer drawer, LightSections.Source lightSource, Consumer<RuntimeException> onFailure) {

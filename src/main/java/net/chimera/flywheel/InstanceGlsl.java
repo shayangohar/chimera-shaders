@@ -15,10 +15,7 @@ import dev.engine_room.flywheel.api.layout.ValueRepr;
 import dev.engine_room.flywheel.api.layout.VectorElementType;
 import java.util.StringJoiner;
 
-/**
- * The GLSL an instance layout turns into: the {@code FlwInstance} struct its shader reads, and the function that
- * fills one from the uints {@link PackedInstancer} packed.
- */
+/** The GLSL an instance layout turns into: the {@code FlwInstance} struct and its reader over packed uints. */
 final class InstanceGlsl {
     private InstanceGlsl() {
     }

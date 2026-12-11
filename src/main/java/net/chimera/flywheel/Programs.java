@@ -47,6 +47,7 @@ final class Programs {
     private static final Logger LOGGER = LoggerFactory.getLogger("chimera");
     private static final Map<ProgramKey, Program> PROGRAMS = new HashMap<>();
     private static ShaderAssembly assembly;
+    private static FlywheelSettings settings = FlywheelSettings.DEFAULT;
 
     private Programs() {
     }
@@ -68,10 +69,21 @@ final class Programs {
         buffers.get(Binding.LIGHT_SECTIONS.ordinal()).setUniformBuffer(slot.lightData.buffer());
     }
 
-    /** The shaders as the game's resources now hold them. */
+    /** The shaders as the game's resources now hold them, under Flywheel's settings as last followed. */
     static ShaderAssembly assembly() {
-        if (assembly == null) assembly = new ShaderAssembly(new ShaderSources(Programs::read));
+        if (assembly == null) assembly = new ShaderAssembly(new ShaderSources(Programs::read), settings);
         return assembly;
+    }
+
+    /** Keeps the pipelines in step with Flywheel's settings: a change drops them, to be built again. */
+    static void follow(FlywheelSettings current) {
+        if (current.equals(settings)) return;
+        clear();
+        settings = current;
+    }
+
+    static FlywheelSettings settings() {
+        return settings;
     }
 
     /** @throws IllegalStateException when a shader is missing or does not compile */

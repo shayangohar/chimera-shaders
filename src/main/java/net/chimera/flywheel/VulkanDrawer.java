@@ -62,6 +62,7 @@ final class VulkanDrawer implements FlywheelEngine.Drawer, InstancedPasses.Drawe
 
     @Override
     public void draw(FlywheelEngine.Frame frame) {
+        Programs.follow(FlywheelSettings.current());
         // every frame, so the next one's "previous frame" values are this one's
         uniforms.write(frame.context(), frame.renderOrigin());
         boolean pack = underPack();

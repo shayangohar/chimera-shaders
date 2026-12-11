@@ -25,7 +25,7 @@ public final class InstancedStages {
     private InstancedStages() {}
 
     /** Shaders of a made-up kind of instance, and with {@code -Pchimera.create.jar} those Flywheel and Create ship. */
-    private static synchronized ModShaders files() {
+    static synchronized ModShaders files() {
         if (files != null) return files;
         ModShaders made = new ModShaders()
                 .put("test:instance/offset.vert",

@@ -40,9 +40,15 @@ final class ShaderAssembly {
             "cutout/off.glsl");
 
     private final ShaderSources sources;
+    private final FlywheelSettings settings;
 
     ShaderAssembly(ShaderSources sources) {
+        this(sources, FlywheelSettings.DEFAULT);
+    }
+
+    ShaderAssembly(ShaderSources sources, FlywheelSettings settings) {
         this.sources = sources;
+        this.settings = settings;
     }
 
     private static ResourceLocation internal(String file) {
@@ -105,17 +111,23 @@ final class ShaderAssembly {
         return glsl.toString();
     }
 
-    private static StringBuilder header(ProgramKey key) {
-        return new StringBuilder("#version 460\n").append(defines(key, 0));
+    /** Flywheel's own stages; only these show a debug view, as a pack's fragment stage is the pack's. */
+    private StringBuilder header(ProgramKey key) {
+        StringBuilder glsl = new StringBuilder("#version 460\n");
+        if (settings.debugMode() != 0) {
+            glsl.append("#define _CHIMERA_DEBUG_MODE ").append(settings.debugMode()).append('\n');
+        }
+        return glsl.append(defines(key, 0));
     }
 
     /** What follows the version line; a binding is its ordinal counted from {@code firstBinding}. */
-    private static StringBuilder defines(ProgramKey key, int firstBinding) {
+    private StringBuilder defines(ProgramKey key, int firstBinding) {
         StringBuilder glsl = new StringBuilder();
         if (key.context() == ProgramKey.Context.EMBEDDED) glsl.append("#define FLW_EMBEDDED\n");
         if (key.context() == ProgramKey.Context.CRUMBLING) glsl.append("#define _FLW_CRUMBLING\n");
-        // light on moving structures is smoothed the way chunk meshing smooths it, Flywheel's default
-        glsl.append("#define _FLW_LIGHT_SMOOTHNESS 2\n");
+        // how light on moving structures is smoothed, as Flywheel's setting has it
+        glsl.append("#define _FLW_LIGHT_SMOOTHNESS ").append(settings.lightSmoothness()).append('\n');
+        if (settings.innerFaceCorrection()) glsl.append("#define _FLW_INNER_FACE_CORRECTION\n");
         for (Binding binding : Binding.values()) {
             glsl.append("#define _CHIMERA_").append(binding).append(' ').append(firstBinding + binding.ordinal())
                     .append('\n');

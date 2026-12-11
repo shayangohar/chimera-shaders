@@ -81,7 +81,7 @@ final class PackLanes {
 
     /** The lanes of Colorwheel's fallback, whose programs read terrain vertices and the camera's own view. */
     static boolean terrain(Family lane) {
-        return lane == Family.TERRAIN || lane == Family.WATER;
+        return lane == Family.TERRAIN || lane == Family.WATER || lane == Family.SHADOW_TERRAIN;
     }
 
     private static void draw(ChimeraMainPass pass, Family lane, List<DrawCall> calls, List<PackProgram> programs,
@@ -164,14 +164,15 @@ final class PackLanes {
 
     /**
      * The alpha a pack's fragment stage discards below: Flywheel's own cutout's, and at least a tenth for block
-     * geometry, as Iris tests moving blocks and, in the shadow pass, solid ones. The terrain lanes test as Chimera's
-     * terrain layers do, by the cutout alone.
+     * geometry, as Iris tests moving blocks and, in the shadow pass, solid ones. The terrain and water lanes test as
+     * Chimera's terrain layers do, by the cutout alone.
      */
     static float alphaReference(Family lane, Material material) {
         float cutout = cutoutReference(material.cutout());
-        boolean shadow = lane == Family.SHADOW_BLOCK || lane == Family.SHADOW_ENTITIES;
-        if (!blockGeometry(material) || terrain(lane) || shadow && seeThrough(material)) return cutout;
-        return Math.max(cutout, 0.1F);
+        if (!blockGeometry(material) || lane == Family.TERRAIN || lane == Family.WATER) return cutout;
+        boolean shadow = lane == Family.SHADOW_BLOCK || lane == Family.SHADOW_ENTITIES
+                || lane == Family.SHADOW_TERRAIN;
+        return shadow && seeThrough(material) ? cutout : Math.max(cutout, 0.1F);
     }
 
     /** For Flywheel's own cutouts; a tenth for any other. */

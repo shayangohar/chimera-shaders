@@ -48,9 +48,16 @@ final class InstancedTerrainStageTest {
         return "#version 460\n" + GlslVertexPreambles.MODERN_TERRAIN_VERTEX_PREAMBLE + MODERN_BODY;
     }
 
+    /** Terrain and shadow stages, legacy and modern: the shadow preambles drop a matrix and keep the inputs. */
+    private static String[] stages() {
+        return new String[] {legacy(), modern(),
+                "#version 460\n" + GlslVertexPreambles.SHADOW_VERTEX_PREAMBLE + LEGACY_BODY,
+                "#version 460\n" + GlslVertexPreambles.MODERN_SHADOW_VERTEX_PREAMBLE + MODERN_BODY};
+    }
+
     @Test
     void theTerrainInputsBecomeGlobals() {
-        for (String stage : new String[] {legacy(), modern()}) {
+        for (String stage : stages()) {
             String fed = InstancedTerrainStage.fedByGlobals(stage);
             assertFalse(fed.contains(") in "), "no terrain input is left");
             assertTrue(fed.contains("vec3 chimeraWorldPosition() {\n    return chimeraInstancedPosition;\n}\n"));
@@ -73,7 +80,7 @@ final class InstancedTerrainStageTest {
 
     @Test
     void aTerrainStageDrawsInstances() {
-        for (String stage : new String[] {legacy(), modern()}) {
+        for (String stage : stages()) {
             Map<String, String> stages = InstancedStages.aroundTerrain(stage, 1);
             assertTrue(stages.size() >= 2, "the stand-in, in the level and on a structure");
             stages.forEach((label, glsl) -> {

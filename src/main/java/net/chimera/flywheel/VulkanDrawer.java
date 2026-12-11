@@ -153,16 +153,20 @@ final class VulkanDrawer implements FlywheelEngine.Drawer, InstancedPasses.Drawe
     }
 
     /**
-     * As with the switch off, moving blocks and entities cast with shadow_entities, block entities with
-     * shadow_block; a pack with neither casts no shadow from instances.
+     * Block geometry casts with shadow and its block ids, as Colorwheel's fallback does, or else as the switch off
+     * casts moving blocks, with shadow_entities; entities cast with shadow_entities, block entities with
+     * shadow_block. A pack with none of them casts no shadow from instances.
      */
     private void drawCasters(FlywheelEngine.Frame frame, Predicate<InstancedDraw> wanted,
                              SlotData<GrownBuffer> slot) {
-        Predicate<InstancedDraw> entity = draw -> draw.instancer.key.entity() || PackLanes.blockGeometry(draw.material);
-        drawPack(List.of(Family.SHADOW_ENTITIES, Family.SHADOW_BLOCK), calls(frame, wanted.and(entity)), frame, null,
+        drawPack(List.of(Family.SHADOW_TERRAIN, Family.SHADOW_ENTITIES, Family.SHADOW_BLOCK),
+                calls(frame, wanted.and(BLOCK_GEOMETRY)), frame, null, slot);
+        Predicate<InstancedDraw> rest = wanted.and(BLOCK_GEOMETRY.negate());
+        Predicate<InstancedDraw> entity = draw -> draw.instancer.key.entity();
+        drawPack(List.of(Family.SHADOW_ENTITIES, Family.SHADOW_BLOCK), calls(frame, rest.and(entity)), frame, null,
                 slot);
-        drawPack(List.of(Family.SHADOW_BLOCK, Family.SHADOW_ENTITIES), calls(frame, wanted.and(entity.negate())),
-                frame, null, slot);
+        drawPack(List.of(Family.SHADOW_BLOCK, Family.SHADOW_ENTITIES), calls(frame, rest.and(entity.negate())), frame,
+                null, slot);
     }
 
     /** Casters kept for after the shadow pass's pre-translucent copy, with the slot their frame was copied to. */

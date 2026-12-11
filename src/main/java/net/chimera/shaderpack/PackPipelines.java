@@ -791,6 +791,28 @@ public final class PackPipelines {
             TerrainMaterialPlan materialPlan,
             PackAdvancedResourcePlan advancedResources, PackStorageBufferOwner storageOwner
     ) {
+        return buildShadow(plan, materialPlan, advancedResources, storageOwner, null);
+    }
+
+    /**
+     * The shadow program with its vertex stage rebuilt by {@code variant}, which reads the converted stage.
+     *
+     * @throws IllegalStateException when the build fails; the program itself is left as it was
+     */
+    public static PackEntity buildShadowVariant(
+            PackProgramPlan plan, TerrainMaterialPlan materialPlan, VertexVariant variant,
+            PackAdvancedResourcePlan advancedResources, PackStorageBufferOwner storageOwner
+    ) {
+        PackShadow built = buildShadow(plan, materialPlan, advancedResources, storageOwner, variant);
+        if (built == null) throw new IllegalStateException("no converted shadow program to build around");
+        return new PackEntity(built.pipeline(), built.samplerSlots(), null, built.convertedFragment(), null,
+                built.imageBindings(), false);
+    }
+
+    private static PackShadow buildShadow(
+            PackProgramPlan plan, TerrainMaterialPlan materialPlan, PackAdvancedResourcePlan advancedResources,
+            PackStorageBufferOwner storageOwner, VertexVariant variant
+    ) {
         if (plan == null || !plan.executable() || plan.convertedFragment() == null
                 || plan.convertedVertex() == null) {
             return null;
@@ -809,13 +831,17 @@ public final class PackPipelines {
             PackDescriptorContracts.verifyAdvancedLayout(layout, plan.name(), advancedResources, vertexSource,
                     prepared.between(), fragmentSource, storageOwner);
             int[] attachmentFormats = shadowAttachmentFormats(plan);
-            GraphicsPipeline pipeline = createRouted("pack_" + plan.name(),
-                    ChimeraVertexFormats.terrainFormat(materialPlan), layout, vertexSource, prepared.between(),
-                    fragmentSource, prepared.imageBindings(), attachmentFormats,
+            Rebuilt rebuilt = Rebuilt.by(variant, vertexSource, layout);
+            GraphicsPipeline pipeline = createRouted("pack_" + plan.name() + (variant == null ? "" : "_instanced"),
+                    variant != null ? variant.format() : ChimeraVertexFormats.terrainFormat(materialPlan),
+                    rebuilt.descriptors(), rebuilt.vertex(), prepared.between(), fragmentSource,
+                    prepared.imageBindings(), attachmentFormats,
                     plan.blendPlan().shadowAttachments(attachmentFormats.length),
                     blendFuncOverride(plan, UniformRegistry.Stage.SHADOW));
             return new PackShadow(pipeline, slots, fragmentSource, prepared.imageBindings());
         } catch (Exception e) {
+            // a variant's failure is its caller's to report; the program's own is recorded and it falls back
+            if (variant != null) throw new IllegalStateException("pack_" + plan.name() + "_instanced did not build", e);
             handleBuildFailure(plan.name(), e);
             return null;
         }

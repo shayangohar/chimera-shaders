@@ -232,6 +232,9 @@ final class PackPipelineInstaller {
             pipelines.shadowCutoutPipeline = shadow.pipeline();
         } else {
             pipelines.shadowPipeline = shadow.pipeline();
+            pipelines.laneVariants.put(ChimeraEntityBridge.Family.SHADOW_TERRAIN, attachedVariants(name,
+                    variant -> PackPipelines.buildShadowVariant(programPlan, terrainMaterial(), variant,
+                            advancedResources(), storage)));
         }
         if (report != null) {
             report.markRuntime(name,

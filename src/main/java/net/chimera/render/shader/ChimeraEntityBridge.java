@@ -72,6 +72,8 @@ public final class ChimeraEntityBridge {
         SHADOW_ENTITIES,
         /** A block entity's models in the shadow pass, drawn with shadow_block (Iris SHADOW_BLOCK). */
         SHADOW_BLOCK,
+        /** Instanced block geometry in the shadow pass with shadow, as Colorwheel casts it. */
+        SHADOW_TERRAIN,
         // the shadow pass's host-layout lanes (HostLayoutLane, Pass.SHADOW)
         SHADOW_LINES,
         SHADOW_LEASH,
@@ -686,7 +688,7 @@ public final class ChimeraEntityBridge {
             // Iris holds the ENTITIES phase for entities and their shadow casters
             case ENTITY, ENTITY_TRANSLUCENT, SPIDER_EYES, MOVING_BLOCK, SHADOW_ENTITIES -> PackRenderingPhase.ENTITIES;
             case BLOCK, BLOCK_TRANSLUCENT, SHADOW_BLOCK -> PackRenderingPhase.BLOCK_ENTITIES;
-            case TERRAIN -> PackRenderingPhase.TERRAIN_SOLID;
+            case TERRAIN, SHADOW_TERRAIN -> PackRenderingPhase.TERRAIN_SOLID;
             case WATER -> PackRenderingPhase.TERRAIN_TRANSLUCENT;
             case HAND -> PackRenderingPhase.HAND_SOLID;
             case HAND_WATER -> PackRenderingPhase.HAND_TRANSLUCENT;

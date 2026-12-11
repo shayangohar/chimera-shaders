@@ -87,14 +87,7 @@ public final class ChimeraShadowCasters implements AutoCloseable {
     private void draw(Minecraft minecraft, ClientLevel level, double cameraX, double cameraY, double cameraZ,
                       Matrix4f lightView, Matrix4f lightProjection, ShadowCasterDirectives directives,
                       ShadowCullingFrustum culling) {
-        if (!ChimeraEntityBridge.beginShadowCasters()) return;
-        Matrix4fStack modelView = RenderSystem.getModelViewStack();
-        RenderSystem.backupProjectionMatrix();
-        modelView.pushMatrix();
-        try {
-            RenderSystem.setProjectionMatrix(lightProjection, VertexSorting.ORTHOGRAPHIC_Z);
-            modelView.set(lightView);
-            RenderSystem.applyModelViewMatrix();
+        asCasters(lightView, lightProjection, () -> {
             CasterFrustum frustum = new CasterFrustum(lightView, lightProjection, culling);
             frustum.prepare(cameraX, cameraY, cameraZ);
             PoseStack poses = new PoseStack();
@@ -108,6 +101,28 @@ public final class ChimeraShadowCasters implements AutoCloseable {
             buffers.endBatch();
             // shadowLightBlockEntities alone casts none: an instance does not say whether its block gives light
             InstancedPasses.drawShadowCasters(directives.entities(), directives.blockEntities());
+        });
+    }
+
+    /**
+     * Flywheel's see-through casters, after the pre-translucent copy as Colorwheel draws them, so packs tint the
+     * light through them as through glass in terrain.
+     */
+    static void drawSeeThroughInstances(Matrix4f lightView, Matrix4f lightProjection) {
+        asCasters(lightView, lightProjection, InstancedPasses::drawSeeThroughShadowCasters);
+    }
+
+    /** Runs {@code draw} in the caster window, with the light's matrices. */
+    private static void asCasters(Matrix4f lightView, Matrix4f lightProjection, Runnable draw) {
+        if (!ChimeraEntityBridge.beginShadowCasters()) return;
+        Matrix4fStack modelView = RenderSystem.getModelViewStack();
+        RenderSystem.backupProjectionMatrix();
+        modelView.pushMatrix();
+        try {
+            RenderSystem.setProjectionMatrix(lightProjection, VertexSorting.ORTHOGRAPHIC_Z);
+            modelView.set(lightView);
+            RenderSystem.applyModelViewMatrix();
+            draw.run();
         } finally {
             ChimeraEntityBridge.endShadowCasters();
             modelView.popMatrix();

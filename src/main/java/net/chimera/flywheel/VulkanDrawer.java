@@ -57,6 +57,8 @@ final class VulkanDrawer implements FlywheelEngine.Drawer, InstancedPasses.Drawe
     private FlywheelEngine.Frame translucent;
     /** The same for the shadow pass, which comes round in the next frame. */
     private FlywheelEngine.Frame casters;
+    /** The see-through casters the shadow pass has still to draw after its pre-translucent copy; null once drawn. */
+    private SeeThrough seeThrough;
     /** The slot holding the copy of the frame last drawn, with or without a pack; null when it drew nothing. */
     private SlotData<GrownBuffer> current;
 
@@ -112,12 +114,31 @@ final class VulkanDrawer implements FlywheelEngine.Drawer, InstancedPasses.Drawe
     public void drawShadowCasters(boolean entities, boolean blockEntities) {
         FlywheelEngine.Frame frame = casters;
         casters = null;
+        seeThrough = null;
         if (frame == null || !entities && !blockEntities) return;
         // an entity's instances cast as entities do, contraptions and packages among them; the rest as block entities
         Predicate<InstancedDraw> cast = draw -> draw.instancer.key.entity() ? entities : blockEntities;
-        // a pack without a caster program for block entities casts no shadow from instances
-        laterPass(() -> drawPack(List.of(Family.SHADOW_BLOCK, Family.SHADOW_ENTITIES), calls(frame, cast), frame,
-                null, sync(casterSlots, frame)));
+        laterPass(() -> {
+            SlotData<GrownBuffer> slot = sync(casterSlots, frame);
+            seeThrough = new SeeThrough(frame, cast.and(OPAQUE.negate()), slot);
+            drawCasters(calls(frame, cast.and(OPAQUE)), frame, slot);
+        });
+    }
+
+    @Override
+    public void drawSeeThroughShadowCasters() {
+        SeeThrough later = seeThrough;
+        seeThrough = null;
+        if (later != null) laterPass(() -> drawCasters(calls(later.frame, later.cast), later.frame, later.slot));
+    }
+
+    /** A pack without a caster program for block entities casts no shadow from instances. */
+    private void drawCasters(List<DrawCall> calls, FlywheelEngine.Frame frame, SlotData<GrownBuffer> slot) {
+        drawPack(List.of(Family.SHADOW_BLOCK, Family.SHADOW_ENTITIES), calls, frame, null, slot);
+    }
+
+    /** Casters kept for after the shadow pass's pre-translucent copy, with the slot their frame was copied to. */
+    private record SeeThrough(FlywheelEngine.Frame frame, Predicate<InstancedDraw> cast, SlotData<GrownBuffer> slot) {
     }
 
     /** A pass outside Flywheel's own hook, where a failure has nobody else to catch it. */
@@ -127,6 +148,7 @@ final class VulkanDrawer implements FlywheelEngine.Drawer, InstancedPasses.Drawe
         } catch (RuntimeException failure) {
             translucent = null;
             casters = null;
+            seeThrough = null;
             FlywheelBackend.demote(failure);
         }
     }

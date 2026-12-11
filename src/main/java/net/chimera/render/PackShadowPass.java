@@ -169,6 +169,10 @@ final class PackShadowPass {
         PackUniformProvider.updateDrawAlphaReference(0.0F);
         WorldRenderer.getInstance().renderSectionLayer(RenderType.translucent(), frame.cameraX(), frame.cameraY(),
                 frame.cameraZ(), this.shadowMap.getLightView(), frame.projection());
+        if (pass.pipelines.shadowEntities != null && !pass.session.shadowCastersFailed) {
+            ChimeraShadowCasters.drawSeeThroughInstances(this.shadowMap.getLightView(),
+                    this.shadowMap.getPackLightProjection());
+        }
         return open;
     }
 

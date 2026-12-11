@@ -15,6 +15,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import net.chimera.flywheel.ShaderAssembly.Binding;
+import net.chimera.render.ChimeraMainPass;
+import net.chimera.render.ChimeraRenderer;
 import net.chimera.render.PackStorageBufferDescriptor;
 import net.chimera.render.shader.GlslCompiler;
 import net.chimera.shaderpack.PackWorkers;
@@ -81,20 +83,18 @@ final class Programs {
         settings = current;
     }
 
-    static FlywheelSettings settings() {
-        return settings;
-    }
-
     /** @throws IllegalStateException when a shader is missing or does not compile */
     static Program get(ProgramKey key) {
         return PROGRAMS.computeIfAbsent(key, Programs::build);
     }
 
-    /** Drops every pipeline; the next draw builds its own again from the shaders then loaded. */
+    /** Drops every pipeline, a pack's instanced builds too; the next draws build theirs afresh. */
     static void clear() {
         PROGRAMS.values().forEach(program -> program.pipeline.scheduleCleanUp());
         PROGRAMS.clear();
         assembly = null;
+        ChimeraMainPass pass = ChimeraRenderer.getMainPass();
+        if (pass != null) pass.forgetLaneVariants();
     }
 
     private static Program build(ProgramKey key) {

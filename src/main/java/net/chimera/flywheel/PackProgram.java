@@ -31,14 +31,13 @@ record PackProgram(PackPipelines.PackEntity entity, List<UBO> buffers) {
     private static final int BUFFERS = Binding.LIGHT_SECTIONS.ordinal() + 1;
 
     /**
-     * What tells one build of a lane's program from another: the pack's own fragment stage does the rest. A change
-     * of Flywheel's light setting makes new builds.
+     * What tells one build of a lane's program from another: the pack's own fragment stage does the rest. Builds go
+     * when Flywheel's shaders or settings change ({@link Programs#clear}).
      */
     record Kind(InstanceType<?> instance, ResourceLocation materialVertex, ResourceLocation light,
-                ProgramKey.Context context, FlywheelSettings settings) {
+                ProgramKey.Context context) {
         static Kind of(ProgramKey key) {
-            return new Kind(key.instance(), key.materialVertex(), key.light(), key.context(),
-                    Programs.settings().lightOnly());
+            return new Kind(key.instance(), key.materialVertex(), key.light(), key.context());
         }
     }
 

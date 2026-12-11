@@ -38,6 +38,13 @@ public final class LaneVariants {
         return (T) made.computeIfAbsent(key, unused -> make.apply(builder));
     }
 
+    /** Drops every build, freed once the frames drawing with it are done; the next draws build afresh. */
+    public void forget() {
+        pipelines.forEach(GraphicsPipeline::scheduleCleanUp);
+        pipelines.clear();
+        made.clear();
+    }
+
     void cleanUp() {
         pipelines.forEach(GraphicsPipeline::cleanUp);
         pipelines.clear();

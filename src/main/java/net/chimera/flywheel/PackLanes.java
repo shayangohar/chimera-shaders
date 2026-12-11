@@ -36,46 +36,47 @@ final class PackLanes {
     }
 
     /**
-     * Draws {@code calls} with the first of {@code lanes} the pack installed whose programs build around them; one
-     * that does not build hands them to the next.
+     * Draws each of {@code calls} with the first of {@code lanes} the pack installed whose program builds for its
+     * kind of instance; a kind whose program does not build takes the next lane.
      *
      * @param view  the camera's view; null in the shadow pass, which has the light's set and marks no world drawn
      * @param begin runs once the pack's pass is open, before the first draw, and {@code end} after the last
      * @return false when the pack installed none of the lanes
-     * @throws IllegalStateException when no installed lane's programs build
+     * @throws IllegalStateException when a kind's program builds in none of them
      */
     static boolean draw(List<Family> lanes, List<DrawCall> calls, Matrix4fc view, FlywheelEngine.Frame frame,
                         Runnable begin, Recorder recorder, Runnable end) {
         ChimeraMainPass pass = ChimeraRenderer.getMainPass();
         if (pass == null) return false;
-        IllegalStateException failed = null;
+        boolean installed = false;
+        RuntimeException failed = null;
+        List<DrawCall> left = calls;
         for (Family lane : lanes) {
             LaneVariants variants = pass.laneVariants(lane);
             if (variants == null) continue;
-            if (calls.isEmpty()) return true;
-            List<PackProgram> programs;
-            try {
-                // every program is built before the pack's pass opens: a build may not run inside one
-                programs = build(lane, variants, calls);
-            } catch (IllegalStateException failure) {
-                if (failed != null) failure.addSuppressed(failed);
-                failed = failure;
-                continue;
+            installed = true;
+            // every program is built before the pack's pass opens: a build may not run inside one
+            List<DrawCall> drawn = new ArrayList<>();
+            List<PackProgram> programs = new ArrayList<>();
+            List<DrawCall> rest = new ArrayList<>();
+            for (DrawCall call : left) {
+                try {
+                    programs.add(variants.get(PackProgram.Kind.of(call.program()),
+                            builder -> PackProgram.build(builder, call.program(), terrain(lane))));
+                    drawn.add(call);
+                } catch (RuntimeException failure) {
+                    failed = failure;
+                    rest.add(call);
+                }
             }
-            draw(pass, lane, calls, programs, view, frame, begin, recorder, end);
-            return true;
+            if (!drawn.isEmpty()) draw(pass, lane, drawn, programs, view, frame, begin, recorder, end);
+            left = rest;
+            if (left.isEmpty()) return true;
         }
-        if (failed != null) throw failed;
-        return false;
-    }
-
-    private static List<PackProgram> build(Family lane, LaneVariants variants, List<DrawCall> calls) {
-        List<PackProgram> programs = new ArrayList<>(calls.size());
-        for (DrawCall call : calls) {
-            programs.add(variants.get(PackProgram.Kind.of(call.program()),
-                    builder -> PackProgram.build(builder, call.program(), terrain(lane))));
+        if (failed != null) {
+            throw new IllegalStateException("no lane's program builds for " + left.size() + " draws", failed);
         }
-        return programs;
+        return installed;
     }
 
     /** The lanes of Colorwheel's fallback, whose programs read terrain vertices and the camera's own view. */

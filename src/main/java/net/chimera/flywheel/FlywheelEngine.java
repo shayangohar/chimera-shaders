@@ -165,6 +165,10 @@ final class FlywheelEngine implements Engine {
         } catch (RuntimeException e) {
             failed = true;
             onFailure.accept(e);
+        } catch (LinkageError e) {
+            // a Flywheel whose API differs from the one this was built against
+            failed = true;
+            onFailure.accept(new IllegalStateException("Flywheel's API is not the one Chimera was built for", e));
         }
     }
 

@@ -2,15 +2,44 @@
 
 package net.chimera.flywheel;
 
+import net.chimera.ChimeraMod;
 import net.neoforged.fml.ModList;
+import org.apache.maven.artifact.versioning.ArtifactVersion;
+import org.apache.maven.artifact.versioning.InvalidVersionSpecificationException;
+import org.apache.maven.artifact.versioning.VersionRange;
 
-/** Whether Flywheel is installed; the one class of this package that is safe to load without it. */
+/** Whether a Flywheel the backend works with is installed; the one class of this package safe to load without it. */
 public final class FlywheelMod {
+    /**
+     * The Flywheel API the backend is built against, and what Create 6.0.10 asks for. Another mod's bundled copy can
+     * win over Create's: Vanillin 1.1.3 brings 1.0.4.
+     */
+    private static final String SUPPORTED = "[1.0.6,2.0)";
+    private static Boolean installed;
+
     private FlywheelMod() {
     }
 
-    public static boolean installed() {
+    public static synchronized boolean installed() {
+        if (installed == null) installed = check();
+        return installed;
+    }
+
+    private static boolean check() {
         ModList mods = ModList.get();
-        return mods != null && mods.isLoaded("flywheel");
+        if (mods == null || !mods.isLoaded("flywheel")) return false;
+        ArtifactVersion version = mods.getModContainerById("flywheel").orElseThrow().getModInfo().getVersion();
+        if (supports(version)) return true;
+        ChimeraMod.LOGGER.warn("[chimera] Flywheel {} is loaded; instancing needs {}, so Create draws without it",
+                version, SUPPORTED);
+        return false;
+    }
+
+    static boolean supports(ArtifactVersion version) {
+        try {
+            return VersionRange.createFromVersionSpec(SUPPORTED).containsVersion(version);
+        } catch (InvalidVersionSpecificationException failure) {
+            throw new IllegalStateException(failure);
+        }
     }
 }

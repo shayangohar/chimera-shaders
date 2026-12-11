@@ -28,11 +28,13 @@ final class FlywheelEngineTest {
     private final List<FlywheelEngine.Frame> drawn = new ArrayList<>();
     private final List<RuntimeException> failures = new ArrayList<>();
     private RuntimeException fault;
+    private LinkageError missing;
     private boolean deleted;
     private final FlywheelEngine engine = new FlywheelEngine(new FlywheelEngine.Drawer() {
         @Override
         public void draw(FlywheelEngine.Frame frame) {
             if (fault != null) throw fault;
+            if (missing != null) throw missing;
             drawn.add(frame);
         }
 
@@ -131,6 +133,16 @@ final class FlywheelEngineTest {
         Instancer<Dot> dots = context.instancerProvider().instancer(new DotType(4),
                 Fixtures.model(Fixtures.mesh(0, 4)), 0);
         return ((PackedInstancer<Dot>) dots).key.entity();
+    }
+
+    @Test
+    void aFlywheelWithoutAMethodWeCallStopsDrawingRatherThanTheGame() {
+        missing = new NoSuchMethodError("Material.ambientOcclusion()");
+        engine.render(null);
+        engine.render(null);
+        assertEquals(1, failures.size());
+        assertSame(missing, failures.get(0).getCause());
+        engine.delete();
     }
 
     @Test

@@ -22,7 +22,7 @@ void main() {
     #endif
 
     #ifdef _CHIMERA_DEBUG_MODE
-    _flw_ids = uvec2(uint(gl_InstanceIndex - _chimera_draw.z), uint(_chimera_draw.y));
+    _flw_ids = uvec2(uint(gl_InstanceIndex), uint(_chimera_draw.y));
     #endif
 
     flw_distance = fogDistance(flw_vertexPos.xyz, flw_cameraPos, flw_fogShape);

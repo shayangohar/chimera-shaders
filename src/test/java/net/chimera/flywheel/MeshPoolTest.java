@@ -154,7 +154,7 @@ final class MeshPoolTest {
     }
 
     private static int block(long vertices, int vertex) {
-        return MemoryUtil.memGetShort(vertices + (long) vertex * MeshPool.VERTEX_BYTES + MeshPool.FLYWHEEL_BYTES
+        return MemoryUtil.memGetInt(vertices + (long) vertex * MeshPool.VERTEX_BYTES + MeshPool.FLYWHEEL_BYTES
                 + 2L * Float.BYTES);
     }
 

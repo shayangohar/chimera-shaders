@@ -6,8 +6,8 @@
 
 // written beside each vertex by MeshPool: the quad's texture centre, its block's id and Iris's at_midBlock
 layout(location = 6) in vec2 _chimera_aTextureCentre;
-layout(location = 7) in ivec2 _chimera_aBlock;
-layout(location = 8) in uvec2 _chimera_aMidBlock;
+layout(location = 7) in int _chimera_aBlock;
+layout(location = 8) in int _chimera_aMidBlock;
 
 // what the pack's terrain stage reads in place of a terrain vertex (InstancedTerrainStage)
 vec3 chimeraInstancedPosition;
@@ -39,13 +39,13 @@ void main() {
     ivec2 light = flw_material.useLight ? ivec2(clamp(flw_vertexLight * 256.0, 0.0, 255.0)) : ivec2(240);
     inPositionLight = ivec4(0, 0, 0, light.x | (light.y << 8));
     inUV = uvec2(0u);
-    inMaterialId = _chimera_aBlock.x;
+    inMaterialId = _chimera_aBlock;
     // a block's, not a fluid's
     inRenderType = 0;
     // moved as far as the instance moved the texture, as a belt scrolls it
     vec2 centre = _chimera_aTextureCentre + (flw_vertexTexCoord - _flw_aTexCoord);
     inMidTexCoord = uvec2(round(clamp(centre, 0.0, 1.0) * 32768.0));
-    inMidBlock = int(_chimera_aMidBlock.x | (_chimera_aMidBlock.y << 16u));
+    inMidBlock = _chimera_aMidBlock;
     // the normal, with the reference tangent, TerrainTangentCodec's code 0
     inTangent = vec4(flw_vertexNormal, 0.0);
 

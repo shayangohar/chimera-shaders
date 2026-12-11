@@ -5,7 +5,6 @@ package net.chimera.flywheel;
 import com.google.common.collect.MapMaker;
 import dev.engine_room.flywheel.api.model.Mesh;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.WeakHashMap;
@@ -39,12 +38,6 @@ public final class BakedBlocks {
     record Runs(int[] ends, int[] blocks, float[] centres) {
         int vertexCount() {
             return ends.length == 0 ? 0 : ends[ends.length - 1];
-        }
-
-        /** The run {@code vertex} is in. */
-        int find(int vertex) {
-            int found = Arrays.binarySearch(ends, vertex + 1);
-            return found >= 0 ? found : -found - 1;
         }
     }
 

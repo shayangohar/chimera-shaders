@@ -3,7 +3,6 @@
 package net.chimera.flywheel;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
-import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 
 import dev.engine_room.flywheel.api.model.Mesh;
@@ -34,8 +33,6 @@ final class BakedBlocksTest {
         assertArrayEquals(new int[] {8, 12}, runs.ends());
         assertArrayEquals(new int[] {7, 9}, runs.blocks());
         assertArrayEquals(new float[] {2.5F, 0.5F, 0.5F, 3.5F, 0.5F, 0.5F}, runs.centres());
-        assertEquals(0, runs.find(7));
-        assertEquals(1, runs.find(8));
     }
 
     @Test

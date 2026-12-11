@@ -7,8 +7,8 @@ import java.util.Locale;
 
 /**
  * The uniforms Flywheel promises its shaders, in the order they sit in Chimera's one std140 block. Flywheel keeps
- * them in five blocks; its frustum planes, culling data, debug mode and transparency noise serve passes this
- * backend does not have and are left out.
+ * them in five blocks; its frustum planes, culling data and transparency noise serve passes this backend lacks, and
+ * its debug mode is a define here ({@link FlywheelSettings}).
  */
 enum FlwUniform {
     VIEW("mat4 flw_view"),
@@ -152,7 +152,6 @@ enum FlwUniform {
         this.type = Type.valueOf(declaration.substring(0, declaration.indexOf(' ')).toUpperCase(Locale.ROOT));
     }
 
-    /** Where the value starts in the block. */
     int offset() {
         return offset;
     }

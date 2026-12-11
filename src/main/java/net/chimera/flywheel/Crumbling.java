@@ -22,10 +22,7 @@ final class Crumbling {
     private Crumbling() {
     }
 
-    /**
-     * The overlay's draws for {@code blocks}, their values written after the listed draws' in {@code slot}; no
-     * more than the slot has room for.
-     */
+    /** The overlay's draws for {@code blocks}, their values in {@code slot} after the listed draws', as many as fit. */
     static List<DrawCall> calls(FlywheelEngine.Frame frame, List<Engine.CrumblingBlock> blocks, SlotData<?> slot) {
         List<DrawCall> calls = new ArrayList<>();
         for (Engine.CrumblingBlock block : blocks) {

@@ -58,7 +58,7 @@ final class FlwUniformTest {
             String glsl = files.read(ResourceLocation.parse("flywheel:internal/uniforms/" + block + ".glsl"));
             flywheels.addAll(members(glsl.substring(glsl.indexOf("uniform _Flw"))));
         }
-        // these two serve the debug views and order-independent transparency, which Chimera's backend lacks
+        // the debug mode is a define here, and order-independent transparency is not built
         assertTrue(flywheels.remove("uint _flw_debugMode") && flywheels.remove("float _flw_oitNoise"));
         assertEquals(flywheels, members(FlwUniform.glsl(0)));
     }

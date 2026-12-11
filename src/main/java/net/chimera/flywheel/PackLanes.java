@@ -4,6 +4,8 @@ package net.chimera.flywheel;
 
 import com.mojang.blaze3d.systems.RenderSystem;
 import dev.engine_room.flywheel.api.material.CutoutShader;
+import dev.engine_room.flywheel.api.material.Material;
+import dev.engine_room.flywheel.api.material.Transparency;
 import dev.engine_room.flywheel.lib.material.CutoutShaders;
 import java.util.ArrayList;
 import java.util.List;
@@ -13,6 +15,7 @@ import net.chimera.render.LaneVariants;
 import net.chimera.render.shader.ChimeraEntityBridge;
 import net.chimera.render.shader.ChimeraEntityBridge.Family;
 import net.chimera.shaderpack.GeometryOutputPlan;
+import net.minecraft.world.inventory.InventoryMenu;
 import net.minecraft.core.Vec3i;
 import net.minecraft.world.phys.Vec3;
 import net.vulkanmod.vulkan.shader.GraphicsPipeline;
@@ -102,7 +105,7 @@ final class PackLanes {
         for (int i = 0; i < calls.size(); i++) {
             GraphicsPipeline pipeline = programs.get(i).entity().pipeline();
             // the pack's uniforms for this draw are those of the lane's own models
-            if (!ChimeraEntityBridge.beginDraw(lane, pipeline, alphaReference(calls.get(i).material().cutout()))) {
+            if (!ChimeraEntityBridge.beginDraw(lane, pipeline, alphaReference(lane, calls.get(i).material()))) {
                 throw new IllegalStateException("the pack's " + lane + " lane is not drawing");
             }
             try {
@@ -113,8 +116,33 @@ final class PackLanes {
         }
     }
 
-    /** The alpha a pack's fragment stage discards below, for Flywheel's own cutouts; a tenth for any other. */
-    private static float alphaReference(CutoutShader cutout) {
+    /**
+     * Block models, on the block atlas: what Create's renderers draw with chunk render types, which Iris draws
+     * outside chunks as moving blocks (MOVING_BLOCK), through gbuffers_block even when see-through.
+     */
+    static boolean blockGeometry(Material material) {
+        return material.texture().equals(InventoryMenu.BLOCK_ATLAS);
+    }
+
+    /** Translucent blending, which draws after translucent terrain and casts after the pre-translucent copy. */
+    static boolean seeThrough(Material material) {
+        return material.transparency() == Transparency.TRANSLUCENT
+                || material.transparency() == Transparency.ORDER_INDEPENDENT;
+    }
+
+    /**
+     * The alpha a pack's fragment stage discards below: Flywheel's own cutout's, and at least a tenth for block
+     * geometry, as Iris tests moving blocks and, in the shadow pass, solid ones.
+     */
+    static float alphaReference(Family lane, Material material) {
+        float cutout = cutoutReference(material.cutout());
+        boolean shadow = lane == Family.SHADOW_BLOCK || lane == Family.SHADOW_ENTITIES;
+        if (!blockGeometry(material) || shadow && seeThrough(material)) return cutout;
+        return Math.max(cutout, 0.1F);
+    }
+
+    /** For Flywheel's own cutouts; a tenth for any other. */
+    private static float cutoutReference(CutoutShader cutout) {
         if (cutout == CutoutShaders.OFF) return 0;
         if (cutout == CutoutShaders.EPSILON) return 0.01F;
         if (cutout == CutoutShaders.HALF) return 0.5F;

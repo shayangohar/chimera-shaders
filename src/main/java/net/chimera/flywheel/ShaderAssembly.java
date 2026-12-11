@@ -128,7 +128,7 @@ final class ShaderAssembly {
         StringBuilder glsl = new StringBuilder();
         if (key.context() == ProgramKey.Context.EMBEDDED) glsl.append("#define FLW_EMBEDDED\n");
         if (key.context() == ProgramKey.Context.CRUMBLING) glsl.append("#define _FLW_CRUMBLING\n");
-        // how light on moving structures is smoothed, as Flywheel's setting has it
+        // how flw_light smooths the light it looks up, as Flywheel's setting has it
         glsl.append("#define _FLW_LIGHT_SMOOTHNESS ").append(settings.lightSmoothness()).append('\n');
         if (settings.innerFaceCorrection()) glsl.append("#define _FLW_INNER_FACE_CORRECTION\n");
         for (Binding binding : Binding.values()) {

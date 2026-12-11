@@ -4,6 +4,9 @@
 
 #include "chimera:internal/instanced_vertex.glsl"
 
+// the quad's texture centre, written beside each vertex by MeshPool
+layout(location = 6) in vec2 _chimera_aTextureCentre;
+
 void main() {
     _chimera_instancedVertex();
 
@@ -20,15 +23,17 @@ void main() {
     #ifdef _FLW_CRUMBLING
     // the pack's stage samples the breaking texture where the material's would be
     UV0 = _flw_crumblingCoord();
+    MidTexCoord = UV0;
     #else
     UV0 = flw_vertexTexCoord;
+    // moved as far as the instance moved the texture, as a belt scrolls it
+    MidTexCoord = _chimera_aTextureCentre + (flw_vertexTexCoord - _flw_aTexCoord);
     #endif
     // the game's value for no overlay, and its brightest light
     UV1 = flw_material.useOverlay ? flw_vertexOverlay : ivec2(0, 10);
     UV2 = flw_material.useLight ? ivec2(flw_vertexLight * 256.0) : ivec2(240);
     Normal = flw_vertexNormal;
     EntityIds = uvec4(0u);
-    MidTexCoord = UV0;
     // no tangent: the pack's stage derives one from the normal
     ChimeraPackedTangent = vec4(0.0);
 

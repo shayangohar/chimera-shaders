@@ -80,14 +80,9 @@ final class Embeddings {
         return matrices;
     }
 
-    /** How many bytes of the block held slots that had been handed out by the last flush. */
+    /** The bytes of the block in use as of the last flush. */
     long matrixBytes() {
         return (long) flushed * MATRIX_BYTES;
-    }
-
-    /** Whether any embedding is alive, so the block changes this frame. */
-    synchronized boolean any() {
-        return !live.isEmpty();
     }
 
     synchronized void delete() {

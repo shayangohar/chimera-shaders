@@ -4,7 +4,6 @@ package net.chimera.flywheel;
 
 import static org.lwjgl.vulkan.VK10.VK_SHADER_STAGE_VERTEX_BIT;
 
-import com.mojang.blaze3d.vertex.DefaultVertexFormat;
 import com.mojang.blaze3d.vertex.VertexFormat;
 import dev.engine_room.flywheel.api.instance.InstanceType;
 import java.util.ArrayList;
@@ -28,18 +27,17 @@ import org.slf4j.LoggerFactory;
  */
 record PackProgram(PackPipelines.PackEntity entity, List<UBO> buffers) {
     private static final Logger LOGGER = LoggerFactory.getLogger("chimera");
-    /** The buffers the instanced stage adds after the pack program's own descriptors, {@link Binding}'s first. */
+    /** How many buffers the instanced stage adds after the pack program's descriptors: {@link Binding}'s first six. */
     private static final int BUFFERS = Binding.LIGHT_SECTIONS.ordinal() + 1;
 
     /**
-     * What tells one build of a lane's program from another: the pack's own fragment stage does the rest. A change
-     * of Flywheel's light setting makes new builds.
+     * What tells one build of a lane's program from another: the pack's own fragment stage does the rest. Builds go
+     * when Flywheel's shaders or settings change ({@link Programs#clear}).
      */
     record Kind(InstanceType<?> instance, ResourceLocation materialVertex, ResourceLocation light,
-                ProgramKey.Context context, FlywheelSettings settings) {
+                ProgramKey.Context context) {
         static Kind of(ProgramKey key) {
-            return new Kind(key.instance(), key.materialVertex(), key.light(), key.context(),
-                    Programs.settings().lightOnly());
+            return new Kind(key.instance(), key.materialVertex(), key.light(), key.context());
         }
     }
 
@@ -61,8 +59,7 @@ record PackProgram(PackPipelines.PackEntity entity, List<UBO> buffers) {
     private record Stage(ProgramKey key) implements PackPipelines.VertexVariant {
         @Override
         public VertexFormat format() {
-            // what Flywheel's meshes are written as
-            return DefaultVertexFormat.NEW_ENTITY;
+            return MeshPool.FORMAT;
         }
 
         @Override

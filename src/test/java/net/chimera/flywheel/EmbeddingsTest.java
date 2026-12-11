@@ -3,7 +3,6 @@
 package net.chimera.flywheel;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -68,16 +67,6 @@ final class EmbeddingsTest {
         assertEquals(3, embeddings.create(Vec3i.ZERO, null).matrixIndex, "the one deleted before it had a matrix");
         assertEquals(1, embeddings.create(Vec3i.ZERO, null).matrixIndex);
         assertEquals(4, embeddings.create(Vec3i.ZERO, null).matrixIndex);
-    }
-
-    @Test
-    void theBlockIsIdleWithoutEmbeddings() {
-        assertFalse(embeddings.any());
-        Embedding only = embeddings.create(Vec3i.ZERO, null);
-        assertTrue(embeddings.any());
-        only.delete();
-        embeddings.flush();
-        assertFalse(embeddings.any());
     }
 
     @Test

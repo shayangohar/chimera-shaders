@@ -41,7 +41,8 @@ import org.lwjgl.vulkan.VK10;
  * draws are recorded raw, since VulkanMod's own draw helpers draw one instance.
  */
 final class VulkanDrawer implements FlywheelEngine.Drawer, InstancedPasses.Drawer {
-    private static final Predicate<InstancedDraw> OPAQUE = draw -> draw.material.transparency() == Transparency.OPAQUE;
+    /** What Flywheel and Colorwheel draw with the solids: all but the blending that waits for translucency. */
+    private static final Predicate<InstancedDraw> SOLID = draw -> !PackLanes.seeThrough(draw.material);
     private static final Predicate<InstancedDraw> UNORDERED =
             draw -> draw.material.transparency() == Transparency.ORDER_INDEPENDENT;
 
@@ -57,6 +58,8 @@ final class VulkanDrawer implements FlywheelEngine.Drawer, InstancedPasses.Drawe
     private FlywheelEngine.Frame translucent;
     /** The same for the shadow pass, which comes round in the next frame. */
     private FlywheelEngine.Frame casters;
+    /** The see-through casters the shadow pass has still to draw after its pre-translucent copy; null once drawn. */
+    private SeeThrough seeThrough;
     /** The slot holding the copy of the frame last drawn, with or without a pack; null when it drew nothing. */
     private SlotData<GrownBuffer> current;
 
@@ -79,7 +82,7 @@ final class VulkanDrawer implements FlywheelEngine.Drawer, InstancedPasses.Drawe
             return;
         }
         InstancedPasses.set(this);
-        if (!drawPack(List.of(Family.BLOCK), calls(frame, OPAQUE), frame, frame.context().modelView(), current)) {
+        if (!drawPack(List.of(Family.BLOCK), calls(frame, SOLID), frame, frame.context().modelView(), current)) {
             throw new IllegalStateException("the shader pack has no block-entity program");
         }
     }
@@ -103,31 +106,68 @@ final class VulkanDrawer implements FlywheelEngine.Drawer, InstancedPasses.Drawe
     public void drawTranslucent() {
         FlywheelEngine.Frame frame = translucent;
         translucent = null;
-        if (frame == null) return;
-        laterPass(() -> drawPack(List.of(Family.BLOCK_TRANSLUCENT, Family.BLOCK), calls(frame, OPAQUE.negate()),
-                frame, frame.context().modelView(), current));
+        // a pack that turned itself off since the opaque draw has no pass left to draw in
+        if (frame == null || !underPack()) return;
+        Predicate<InstancedDraw> block = draw -> PackLanes.blockGeometry(draw.material);
+        Predicate<InstancedDraw> seeThrough = SOLID.negate();
+        Matrix4fc view = frame.context().modelView();
+        laterPass(() -> {
+            // see-through block geometry, glass among it, takes gbuffers_block as Iris's moving blocks do
+            drawPack(List.of(Family.BLOCK), calls(frame, seeThrough.and(block)), frame, view, current);
+            drawPack(List.of(Family.BLOCK_TRANSLUCENT, Family.BLOCK), calls(frame, seeThrough.and(block.negate())),
+                    frame, view, current);
+        });
     }
 
     @Override
     public void drawShadowCasters(boolean entities, boolean blockEntities) {
         FlywheelEngine.Frame frame = casters;
         casters = null;
+        seeThrough = null;
         if (frame == null || !entities && !blockEntities) return;
         // an entity's instances cast as entities do, contraptions and packages among them; the rest as block entities
         Predicate<InstancedDraw> cast = draw -> draw.instancer.key.entity() ? entities : blockEntities;
-        // a pack without a caster program for block entities casts no shadow from instances
-        laterPass(() -> drawPack(List.of(Family.SHADOW_BLOCK, Family.SHADOW_ENTITIES), calls(frame, cast), frame,
-                null, sync(casterSlots, frame)));
+        laterPass(() -> {
+            SlotData<GrownBuffer> slot = sync(casterSlots, frame);
+            seeThrough = new SeeThrough(frame, cast.and(SOLID.negate()), slot);
+            drawCasters(frame, cast.and(SOLID), slot);
+        });
+    }
+
+    @Override
+    public void drawSeeThroughShadowCasters() {
+        SeeThrough later = seeThrough;
+        seeThrough = null;
+        if (later != null) laterPass(() -> drawCasters(later.frame, later.cast, later.slot));
+    }
+
+    /**
+     * As with the switch off, moving blocks and entities cast with shadow_entities, block entities with
+     * shadow_block; a pack with neither casts no shadow from instances.
+     */
+    private void drawCasters(FlywheelEngine.Frame frame, Predicate<InstancedDraw> wanted,
+                             SlotData<GrownBuffer> slot) {
+        Predicate<InstancedDraw> entity = draw -> draw.instancer.key.entity() || PackLanes.blockGeometry(draw.material);
+        drawPack(List.of(Family.SHADOW_ENTITIES, Family.SHADOW_BLOCK), calls(frame, wanted.and(entity)), frame, null,
+                slot);
+        drawPack(List.of(Family.SHADOW_BLOCK, Family.SHADOW_ENTITIES), calls(frame, wanted.and(entity.negate())),
+                frame, null, slot);
+    }
+
+    /** Casters kept for after the shadow pass's pre-translucent copy, with the slot their frame was copied to. */
+    private record SeeThrough(FlywheelEngine.Frame frame, Predicate<InstancedDraw> cast, SlotData<GrownBuffer> slot) {
     }
 
     /** A pass outside Flywheel's own hook, where a failure has nobody else to catch it. */
     private void laterPass(Runnable pass) {
         try {
             pass.run();
-        } catch (RuntimeException failure) {
+        } catch (RuntimeException | LinkageError failure) {
             translucent = null;
             casters = null;
-            FlywheelBackend.demote(failure);
+            seeThrough = null;
+            FlywheelBackend.demote(failure instanceof RuntimeException runtime ? runtime
+                    : new IllegalStateException("Flywheel's API is not the one Chimera was built for", failure));
         }
     }
 
@@ -185,10 +225,7 @@ final class VulkanDrawer implements FlywheelEngine.Drawer, InstancedPasses.Drawe
         game.lightTexture().turnOffLightLayer();
     }
 
-    /**
-     * Records {@code call} with {@code pipeline}, whose buffers are {@code buffers}. A {@code pack}'s program
-     * samples the breaking overlay where the material's texture would be; Flywheel's own has a unit for it.
-     */
+    /** A {@code pack}'s program samples the breaking overlay as its texture; Flywheel's own has a unit for it. */
     private void record(SlotData<GrownBuffer> slot, DrawCall call, List<UBO> buffers, GraphicsPipeline pipeline,
                         boolean pack) {
         Programs.attach(buffers, slot);

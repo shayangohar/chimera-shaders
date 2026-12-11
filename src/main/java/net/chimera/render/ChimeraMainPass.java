@@ -395,6 +395,11 @@ public final class ChimeraMainPass implements MainPass {
         return pipelines.laneVariants.get(lane);
     }
 
+    /** Drops every lane's builds for other vertex stages, as when the shaders those were built from change. */
+    public void forgetLaneVariants() {
+        pipelines.laneVariants.values().forEach(LaneVariants::forget);
+    }
+
     /** Draws buffered family batches inside their lanes' pack windows (FamilyBufferSource). */
     public void drawFamilyBatches(List<RenderType> batches, Consumer<RenderType> draw,
                                   Consumer<RenderType> discard) {

@@ -5,7 +5,6 @@ package net.chimera.flywheel;
 import static org.lwjgl.vulkan.VK10.VK_SHADER_STAGE_FRAGMENT_BIT;
 import static org.lwjgl.vulkan.VK10.VK_SHADER_STAGE_VERTEX_BIT;
 
-import com.mojang.blaze3d.vertex.DefaultVertexFormat;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.ByteBuffer;
@@ -16,6 +15,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import net.chimera.flywheel.ShaderAssembly.Binding;
+import net.chimera.render.ChimeraMainPass;
+import net.chimera.render.ChimeraRenderer;
 import net.chimera.render.PackStorageBufferDescriptor;
 import net.chimera.render.shader.GlslCompiler;
 import net.chimera.shaderpack.PackWorkers;
@@ -33,11 +34,11 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * The pipelines that draw instances when no shader pack is loaded, built on first use and kept across level
- * reloads until the game's resources are. Render thread only.
+ * The pipelines that draw instances without a shader pack, built on first use and kept until the game's resources
+ * reload or Flywheel's settings change. Render thread only.
  */
 final class Programs {
-    /** The texture units the samplers read, in VulkanMod's numbering: the game's own for these three textures. */
+    /** Sampler units in VulkanMod's numbering; the first three are the game's own for those textures. */
     static final int DIFFUSE_UNIT = 0;
     static final int OVERLAY_UNIT = 1;
     static final int LIGHT_UNIT = 2;
@@ -82,20 +83,18 @@ final class Programs {
         settings = current;
     }
 
-    static FlywheelSettings settings() {
-        return settings;
-    }
-
     /** @throws IllegalStateException when a shader is missing or does not compile */
     static Program get(ProgramKey key) {
         return PROGRAMS.computeIfAbsent(key, Programs::build);
     }
 
-    /** Drops every pipeline; the next draw builds its own again from the shaders then loaded. */
+    /** Drops every pipeline, a pack's instanced builds too; the next draws build theirs afresh. */
     static void clear() {
         PROGRAMS.values().forEach(program -> program.pipeline.scheduleCleanUp());
         PROGRAMS.clear();
         assembly = null;
+        ChimeraMainPass pass = ChimeraRenderer.getMainPass();
+        if (pass != null) pass.forgetLaneVariants();
     }
 
     private static Program build(ProgramKey key) {
@@ -113,7 +112,7 @@ final class Programs {
         if (key.context() == ProgramKey.Context.CRUMBLING) {
             images.add(sampler(Binding.CRUMBLING_TEXTURE, "_flw_crumblingTex", CRUMBLING_UNIT));
         }
-        Pipeline.Builder builder = new Pipeline.Builder(DefaultVertexFormat.NEW_ENTITY, name);
+        Pipeline.Builder builder = new Pipeline.Builder(MeshPool.FORMAT, name);
         builder.setUniforms(buffers, images);
         // the two stages compile side by side, each a good part of a frame
         List<SPIRVUtils.SPIRV> stages = PackWorkers.map(List.of(

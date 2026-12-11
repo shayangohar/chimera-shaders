@@ -12,10 +12,14 @@ public final class InstancedPasses {
         void drawTranslucent();
 
         /**
-         * Among the shadow pass's casters, with the light's matrices set: what entities draw when the pack casts
-         * {@code entities}, what block entities draw when it casts {@code blockEntities}.
+         * Among the shadow pass's casters, with the light's matrices set: the opaque instances of what entities
+         * draw when the pack casts {@code entities}, and of what block entities draw when it casts
+         * {@code blockEntities}.
          */
         void drawShadowCasters(boolean entities, boolean blockEntities);
+
+        /** The see-through rest, after the pre-translucent shadow copy, so packs tint the light through them. */
+        void drawSeeThroughShadowCasters();
     }
 
     private static Drawer drawer;
@@ -37,5 +41,9 @@ public final class InstancedPasses {
 
     public static void drawShadowCasters(boolean entities, boolean blockEntities) {
         if (drawer != null) drawer.drawShadowCasters(entities, blockEntities);
+    }
+
+    public static void drawSeeThroughShadowCasters() {
+        if (drawer != null) drawer.drawSeeThroughShadowCasters();
     }
 }

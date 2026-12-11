@@ -42,11 +42,6 @@ record FlywheelSettings(int lightSmoothness, boolean innerFaceCorrection, int de
         };
     }
 
-    /** What shapes a shader pack's build, whose fragment stage is the pack's own: the light alone. */
-    FlywheelSettings lightOnly() {
-        return new FlywheelSettings(lightSmoothness, innerFaceCorrection, 0);
-    }
-
     /** Looked up on first use, so a test without Flywheel's backend never reaches for it. */
     private static final class Handles {
         private static final Logger LOGGER = LoggerFactory.getLogger("chimera");

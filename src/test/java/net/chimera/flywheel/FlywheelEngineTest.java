@@ -55,12 +55,10 @@ final class FlywheelEngineTest {
         Instancer<Dot> dots = context.instancerProvider().instancer(new DotType(4),
                 Fixtures.model(Fixtures.mesh(0, 4)), 0);
         dots.createInstance();
-        context.createEmbedding(new Vec3i(4, 5, 6));
         engine.render(null);
         assertEquals(1, drawn.size());
         assertEquals(1, drawn.get(0).draws().size());
         assertSame(dots, drawn.get(0).draws().get(0).instancer);
-        assertTrue(drawn.get(0).embeddings().any());
         engine.delete();
         assertTrue(deleted);
     }

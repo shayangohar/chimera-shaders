@@ -28,7 +28,7 @@ import org.slf4j.LoggerFactory;
  */
 record PackProgram(PackPipelines.PackEntity entity, List<UBO> buffers) {
     private static final Logger LOGGER = LoggerFactory.getLogger("chimera");
-    /** The buffers the instanced stage adds after the pack program's own descriptors, {@link Binding}'s first. */
+    /** How many buffers the instanced stage adds after the pack program's descriptors: {@link Binding}'s first six. */
     private static final int BUFFERS = Binding.LIGHT_SECTIONS.ordinal() + 1;
 
     /**

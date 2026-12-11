@@ -38,7 +38,6 @@ final class SlotData<B extends SlotData.Buffer> {
         long address();
     }
 
-    /** {@code buffers} makes each of the slot's buffers. */
     SlotData(Supplier<B> buffers) {
         this.uniforms = buffers.get();
         this.instances = buffers.get();

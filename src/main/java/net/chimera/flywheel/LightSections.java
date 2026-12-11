@@ -19,8 +19,8 @@ import net.minecraft.world.level.block.state.BlockState;
 import org.lwjgl.system.MemoryUtil;
 
 /**
- * The light around moving structures, laid out for the shaders' lookup: every section a visual asked for, as the
- * 18 blocks cubed that take in its neighbours' edges, and a table from a section's position to its place.
+ * The level's light where visuals asked for it, laid out for the shaders' lookup: each section as the 18 blocks
+ * cubed that take in its neighbours' edges, and a table from a section's position to its place.
  */
 final class LightSections {
     /** A level's light and the blocks that stop it. */

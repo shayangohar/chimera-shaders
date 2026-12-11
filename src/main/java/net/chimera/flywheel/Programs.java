@@ -33,11 +33,11 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * The pipelines that draw instances when no shader pack is loaded, built on first use and kept across level
- * reloads until the game's resources are. Render thread only.
+ * The pipelines that draw instances without a shader pack, built on first use and kept until the game's resources
+ * reload or Flywheel's settings change. Render thread only.
  */
 final class Programs {
-    /** The texture units the samplers read, in VulkanMod's numbering: the game's own for these three textures. */
+    /** Sampler units in VulkanMod's numbering; the first three are the game's own for those textures. */
     static final int DIFFUSE_UNIT = 0;
     static final int OVERLAY_UNIT = 1;
     static final int LIGHT_UNIT = 2;

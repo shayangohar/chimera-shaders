@@ -11,9 +11,8 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 
 /**
- * Flywheel gives block entity, entity and effect visuals one context, so an engine cannot tell whose instances it
- * holds. Each entity type's visualizer is wrapped to hand its visuals the engine's entity context instead, so their
- * instances follow the pack's entity rules, as the entity's own renderer would.
+ * Flywheel gives block entity, entity and effect visuals one context; each entity type's visualizer is wrapped to
+ * hand its visuals the engine's entity context, so their instances follow the pack's entity rules.
  */
 final class EntityVisualizers {
     private EntityVisualizers() {

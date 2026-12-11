@@ -218,7 +218,7 @@ final class FlywheelDrawTest {
                 .cardinalLightingMode(CardinalLightingMode.OFF);
     }
 
-    /** One frame slot of an engine's data on a real device, drawn the way the game's drawer will. */
+    /** One frame slot of an engine's data on a real device, drawn as VulkanDrawer draws it. */
     private static final class Scene implements AutoCloseable {
         private final HeadlessVulkan.Device gpu = new HeadlessVulkan.Device("Chimera Flywheel draw test",
                 VK_QUEUE_GRAPHICS_BIT);

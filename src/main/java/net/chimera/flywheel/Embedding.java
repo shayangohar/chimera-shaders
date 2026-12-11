@@ -78,10 +78,7 @@ final class Embedding implements VisualEmbedding {
         }
     }
 
-    /**
-     * Hands out instancers that draw in one place, an embedding or the level when there is none, for an entity or
-     * not.
-     */
+    /** Hands out instancers that draw in one place, an embedding or the level (null), for an entity or not. */
     record Provider(Instancers instancers, Embedding embedding, boolean entity) implements InstancerProvider {
         @Override
         public <I extends Instance> Instancer<I> instancer(InstanceType<I> type, Model model, int bias) {

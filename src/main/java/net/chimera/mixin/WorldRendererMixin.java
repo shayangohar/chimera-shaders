@@ -14,8 +14,10 @@ import net.chimera.render.shader.InstancedPasses;
 import net.chimera.render.shader.PackUniformProvider;
 import net.chimera.render.shader.TerrainVertexUniforms;
 import net.minecraft.client.Camera;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.RenderType;
 import net.minecraft.client.renderer.culling.Frustum;
+import net.minecraft.world.level.material.FogType;
 import net.vulkanmod.render.chunk.WorldRenderer;
 import net.vulkanmod.render.vertex.TerrainRenderType;
 import org.joml.Matrix4f;
@@ -51,10 +53,15 @@ public abstract class WorldRendererMixin {
                 original.call(renderType, camX, camY, camZ, view, projection);
                 return;
             }
+            // Flywheel's see-through parts come after water, as Colorwheel draws them, so water shows through a
+            // train's windows; from under water the surface is the nearer, so they go first
+            boolean seeThrough = type == TerrainRenderType.TRANSLUCENT && !ChimeraRenderer.shadowPassActive();
+            boolean seeThroughFirst = seeThrough && cameraUnderWater();
             if (type == TerrainRenderType.TRANSLUCENT) {
                 // the deferred passes, then the entity batches separateEntityDraws held back for them
                 pass.captureOpaqueDepthBeforeTranslucent();
                 FamilyBufferSource.endHeldLevelBatches(pass);
+                if (seeThroughFirst) InstancedPasses.drawTranslucent();
             }
             pass.beginTerrainLayerWindow(type);
             try {
@@ -67,14 +74,14 @@ public abstract class WorldRendererMixin {
             } finally {
                 pass.endTerrainLayerWindow(type);
             }
-            // Flywheel's see-through parts come after water, as Colorwheel draws them: water shows through a
-            // train's windows, though the windows no longer show from under water
-            if (type == TerrainRenderType.TRANSLUCENT && !ChimeraRenderer.shadowPassActive()) {
-                InstancedPasses.drawTranslucent();
-            }
+            if (seeThrough && !seeThroughFirst) InstancedPasses.drawTranslucent();
         } finally {
             PackUniformProvider.setRenderingPhase(previous);
         }
+    }
+
+    private static boolean cameraUnderWater() {
+        return Minecraft.getInstance().gameRenderer.getMainCamera().getFluidInCamera() == FogType.WATER;
     }
 
     /**

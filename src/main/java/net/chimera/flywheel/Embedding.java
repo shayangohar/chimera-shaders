@@ -32,7 +32,8 @@ final class Embedding implements VisualEmbedding {
         this.renderOrigin = renderOrigin;
         this.parent = parent;
         this.matrixIndex = matrixIndex;
-        this.provider = new Provider(owner.instancers, this);
+        // a moving structure is an entity's, as Create's contraptions are
+        this.provider = new Provider(owner.instancers, this, true);
     }
 
     @Override
@@ -77,11 +78,14 @@ final class Embedding implements VisualEmbedding {
         }
     }
 
-    /** Hands out instancers that draw in one place: an embedding, or the level when there is none. */
-    record Provider(Instancers instancers, Embedding embedding) implements InstancerProvider {
+    /**
+     * Hands out instancers that draw in one place, an embedding or the level when there is none, for an entity or
+     * not.
+     */
+    record Provider(Instancers instancers, Embedding embedding, boolean entity) implements InstancerProvider {
         @Override
         public <I extends Instance> Instancer<I> instancer(InstanceType<I> type, Model model, int bias) {
-            return instancers.instancer(new InstancerKey<>(embedding, type, model, bias));
+            return instancers.instancer(new InstancerKey<>(embedding, entity, type, model, bias));
         }
     }
 }

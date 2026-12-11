@@ -14,6 +14,15 @@ float flw_distance;
 
 uint flw_vertexId;
 
+// what a material's light shader writes; under a pack it runs here, per vertex (pack_main.vert)
+vec4 flw_fragColor;
+vec2 flw_fragLight;
+
+// and what Sable's replacement light shaders read, as api.frag gives them
+const uint flw_vertexLightingSceneId = 0u;
+const float flw_skyLightScale = 1.0;
+#define flw_vertexLightingPos flw_vertexPos
+
 layout(std430, binding = _CHIMERA_INSTANCES) readonly buffer _ChimeraInstances {
     uint _chimera_instances[];
 };

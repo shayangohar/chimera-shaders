@@ -62,6 +62,7 @@ final class VulkanDrawer implements FlywheelEngine.Drawer, InstancedPasses.Drawe
 
     @Override
     public void draw(FlywheelEngine.Frame frame) {
+        Programs.follow(FlywheelSettings.current());
         // every frame, so the next one's "previous frame" values are this one's
         uniforms.write(frame.context(), frame.renderOrigin());
         boolean pack = underPack();
@@ -112,8 +113,8 @@ final class VulkanDrawer implements FlywheelEngine.Drawer, InstancedPasses.Drawe
         FlywheelEngine.Frame frame = casters;
         casters = null;
         if (frame == null || !entities && !blockEntities) return;
-        // a moving structure belongs to an entity; Create's other parts to block entities, as their renderers do
-        Predicate<InstancedDraw> cast = draw -> draw.instancer.key.embedding() != null ? entities : blockEntities;
+        // an entity's instances cast as entities do, contraptions and packages among them; the rest as block entities
+        Predicate<InstancedDraw> cast = draw -> draw.instancer.key.entity() ? entities : blockEntities;
         // a pack without a caster program for block entities casts no shadow from instances
         laterPass(() -> drawPack(List.of(Family.SHADOW_BLOCK, Family.SHADOW_ENTITIES), calls(frame, cast), frame,
                 null, sync(casterSlots, frame)));

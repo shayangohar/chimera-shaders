@@ -367,7 +367,8 @@ final class FlywheelDrawTest {
         Placed place(Mesh mesh, Material material, Embedding embedding) {
             Model model = models.computeIfAbsent(List.of(mesh, material),
                     key -> Fixtures.model(new Model.ConfiguredMesh(material, mesh)));
-            return instancers.instancer(new InstancerKey<>(embedding, TYPE, model, 0)).createInstance();
+            return instancers.instancer(new InstancerKey<>(embedding, embedding != null, TYPE, model, 0))
+                    .createInstance();
         }
 
         /** The pipeline for a draw, with this frame's buffers and the draw's texture in its descriptor set. */

@@ -176,6 +176,6 @@ final class Fixtures {
     }
 
     static <I extends Instance> InstancerKey<I> key(InstanceType<I> type, Model model, int bias) {
-        return new InstancerKey<>(null, type, model, bias);
+        return new InstancerKey<>(null, false, type, model, bias);
     }
 }

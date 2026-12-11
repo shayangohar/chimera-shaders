@@ -4,11 +4,14 @@ package net.chimera.flywheel;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.engine_room.flywheel.api.backend.Engine;
 import dev.engine_room.flywheel.api.instance.Instancer;
+import dev.engine_room.flywheel.api.visual.EntityVisual;
+import dev.engine_room.flywheel.api.visualization.EntityVisualizer;
 import dev.engine_room.flywheel.api.visualization.VisualizationContext;
 import java.util.ArrayList;
 import java.util.List;
@@ -16,6 +19,7 @@ import net.chimera.flywheel.Fixtures.Dot;
 import net.chimera.flywheel.Fixtures.DotType;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Vec3i;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.phys.Vec3;
 import org.junit.jupiter.api.Test;
 
@@ -24,11 +28,13 @@ final class FlywheelEngineTest {
     private final List<FlywheelEngine.Frame> drawn = new ArrayList<>();
     private final List<RuntimeException> failures = new ArrayList<>();
     private RuntimeException fault;
+    private LinkageError missing;
     private boolean deleted;
     private final FlywheelEngine engine = new FlywheelEngine(new FlywheelEngine.Drawer() {
         @Override
         public void draw(FlywheelEngine.Frame frame) {
             if (fault != null) throw fault;
+            if (missing != null) throw missing;
             drawn.add(frame);
         }
 
@@ -87,6 +93,55 @@ final class FlywheelEngineTest {
         assertEquals(new BlockPos(300, 64, -21), engine.renderOrigin());
         assertEquals(new BlockPos(300, 64, -21), context.renderOrigin());
         assertFalse(dot.handle().isVisible(), "instances placed against the old origin are dropped");
+        engine.delete();
+    }
+
+    @Test
+    void anEntitysVisualsAndEveryStructureDrawAsAnEntitys() {
+        List<VisualizationContext> given = new ArrayList<>();
+        EntityVisualizer<Entity> visualizer = EntityVisualizers.owned(new EntityVisualizer<>() {
+            @Override
+            public EntityVisual<? super Entity> createVisual(VisualizationContext context, Entity entity,
+                                                             float partialTick) {
+                given.add(context);
+                return null;
+            }
+
+            @Override
+            public boolean skipVanillaRender(Entity entity) {
+                return true;
+            }
+        });
+        VisualizationContext level = engine.createVisualizationContext();
+        visualizer.createVisual(level, null, 0);
+        assertFalse(ownedByEntity(level), "block entities and effects draw through the level's context");
+        assertTrue(ownedByEntity(given.get(0)));
+        assertTrue(ownedByEntity(level.createEmbedding(Vec3i.ZERO)), "a moving structure is an entity's");
+        assertTrue(visualizer.skipVanillaRender(null));
+
+        VisualizationContext elsewhere = new FlywheelEngine(null, Fixtures.DARK, failures::add)
+                .createVisualizationContext();
+        visualizer.createVisual(elsewhere, null, 0);
+        assertNotSame(given.get(0), given.get(1), "each engine gives its own entity context");
+        VisualizationContext foreign = level.createEmbedding(Vec3i.ZERO);
+        visualizer.createVisual(foreign, null, 0);
+        assertSame(foreign, given.get(2), "any other context passes unchanged");
+        engine.delete();
+    }
+
+    private static boolean ownedByEntity(VisualizationContext context) {
+        Instancer<Dot> dots = context.instancerProvider().instancer(new DotType(4),
+                Fixtures.model(Fixtures.mesh(0, 4)), 0);
+        return ((PackedInstancer<Dot>) dots).key.entity();
+    }
+
+    @Test
+    void aFlywheelWithoutAMethodWeCallStopsDrawingRatherThanTheGame() {
+        missing = new NoSuchMethodError("Material.ambientOcclusion()");
+        engine.render(null);
+        engine.render(null);
+        assertEquals(1, failures.size());
+        assertSame(missing, failures.get(0).getCause());
         engine.delete();
     }
 

@@ -61,7 +61,59 @@ final class ShaderAssemblyTest {
 
     @Test
     void aProgramOfStandInShadersCompilesInEveryContext() {
-        ModShaders files = new ModShaders()
+        ShaderAssembly assembly = new ShaderAssembly(new ShaderSources(standIns()));
+        InstanceType<?> kinds = type("test:instance/kinds.vert", Layouts.everyKind());
+        for (Context context : Context.values()) {
+            ProgramKey key = standIn(context);
+            String vertex = vertex(assembly, key);
+            assertEquals(context == Context.EMBEDDED, vertex.contains("#define FLW_EMBEDDED\n"));
+            assertEquals(context == Context.CRUMBLING, vertex.contains("#define _FLW_CRUMBLING\n"));
+            assertTrue(vertex.indexOf("struct FlwInstance") < vertex.indexOf("// test:instance/dot.vert"));
+            assertTrue(vertex.indexOf("// test:util/shift.glsl") < vertex.indexOf("// test:instance/dot.vert"));
+            assertTrue(fragment(assembly, key).contains("#define _FLW_USE_DISCARD\n"));
+            ProgramKey solid = new ProgramKey(kinds, key.materialVertex(), key.materialFragment(), key.fog(),
+                    NO_CUTOUT, ResourceLocation.parse("test:light/scene.glsl"), context);
+            vertex(assembly, solid);
+            assertFalse(fragment(assembly, solid).contains("#define _FLW_USE_DISCARD"), "nothing to discard");
+        }
+    }
+
+    @Test
+    void flywheelsLightSettingAndDebugViewsCompile() {
+        ProgramKey embedded = standIn(Context.EMBEDDED);
+        for (String light : List.of("FLAT", "TRI_LINEAR", "SMOOTH", "SMOOTH_INNER_FACE_CORRECTED")) {
+            FlywheelSettings settings = FlywheelSettings.of(light, 0);
+            String vertex = vertex(new ShaderAssembly(new ShaderSources(standIns()), settings), embedded);
+            assertTrue(vertex.contains("#define _FLW_LIGHT_SMOOTHNESS " + settings.lightSmoothness() + "\n"), light);
+            assertEquals(light.endsWith("CORRECTED"), vertex.contains("#define _FLW_INNER_FACE_CORRECTION\n"));
+        }
+        for (int mode = 1; mode <= 7; mode++) {
+            ShaderAssembly assembly = new ShaderAssembly(new ShaderSources(standIns()), FlywheelSettings.of("FLAT",
+                    mode));
+            assertTrue(vertex(assembly, embedded).contains("#define _CHIMERA_DEBUG_MODE " + mode + "\n"));
+            fragment(assembly, embedded);
+        }
+        // a pack's fragment stage is its own, so its build gets the light setting and no debug view
+        String pack = new ShaderAssembly(new ShaderSources(InstancedStages.files()), FlywheelSettings.of("FLAT", 2))
+                .packVertex(InstancedStages.standIn(Context.EMBEDDED), PACK_STAGE, 2);
+        compiles("pack", pack);
+        assertTrue(pack.contains("#define _FLW_LIGHT_SMOOTHNESS 0\n"));
+        assertFalse(pack.contains("_CHIMERA_DEBUG_MODE"));
+    }
+
+    private static ProgramKey standIn(Context context) {
+        return new ProgramKey(type("test:instance/dot.vert", new Layouts()
+                .vector("pos", FloatRepr.FLOAT, 3)
+                .vector("color", FloatRepr.NORMALIZED_UNSIGNED_BYTE, 4)
+                .vector("light", IntegerRepr.SHORT, 2)), ResourceLocation.parse("test:material/plain.vert"),
+                ResourceLocation.parse("test:material/plain.frag"), ResourceLocation.parse("test:fog/none.glsl"),
+                ResourceLocation.parse("test:cutout/half.glsl"), ResourceLocation.parse("test:light/level.glsl"),
+                context);
+    }
+
+    /** Shaders a mod might ship, written to reach every part of the internals. */
+    private static ModShaders standIns() {
+        return new ModShaders()
                 .put("test:instance/dot.vert", """
                         #include "test:util/shift.glsl"
                         void flw_instanceVertex(in FlwInstance i) {
@@ -103,28 +155,6 @@ final class ShaderAssemblyTest {
                             flw_fragLight.y *= flw_skyLightScale;
                         }
                         """);
-        ShaderAssembly assembly = new ShaderAssembly(new ShaderSources(files));
-        InstanceType<?> dots = type("test:instance/dot.vert", new Layouts()
-                .vector("pos", FloatRepr.FLOAT, 3)
-                .vector("color", FloatRepr.NORMALIZED_UNSIGNED_BYTE, 4)
-                .vector("light", IntegerRepr.SHORT, 2));
-        InstanceType<?> kinds = type("test:instance/kinds.vert", Layouts.everyKind());
-        for (Context context : Context.values()) {
-            ProgramKey key = new ProgramKey(dots, ResourceLocation.parse("test:material/plain.vert"),
-                    ResourceLocation.parse("test:material/plain.frag"), ResourceLocation.parse("test:fog/none.glsl"),
-                    ResourceLocation.parse("test:cutout/half.glsl"), ResourceLocation.parse("test:light/level.glsl"),
-                    context);
-            String vertex = vertex(assembly, key);
-            assertEquals(context == Context.EMBEDDED, vertex.contains("#define FLW_EMBEDDED\n"));
-            assertEquals(context == Context.CRUMBLING, vertex.contains("#define _FLW_CRUMBLING\n"));
-            assertTrue(vertex.indexOf("struct FlwInstance") < vertex.indexOf("// test:instance/dot.vert"));
-            assertTrue(vertex.indexOf("// test:util/shift.glsl") < vertex.indexOf("// test:instance/dot.vert"));
-            assertTrue(fragment(assembly, key).contains("#define _FLW_USE_DISCARD\n"));
-            ProgramKey solid = new ProgramKey(kinds, key.materialVertex(), key.materialFragment(), key.fog(),
-                    NO_CUTOUT, ResourceLocation.parse("test:light/scene.glsl"), context);
-            vertex(assembly, solid);
-            assertFalse(fragment(assembly, solid).contains("#define _FLW_USE_DISCARD"), "nothing to discard");
-        }
     }
 
     /** The instance layouts of Flywheel 1.0.6 and Create 6.0.10, by the shader each is drawn with. */
@@ -219,6 +249,9 @@ final class ShaderAssemblyTest {
             assertTrue(glsl.contains("void chimeraPackMain() {\n"), "the pack's main runs from Flywheel's");
             assertEquals(1, glsl.split("void main\\(", -1).length - 1, "and only Flywheel's is left a main");
             assertTrue(glsl.contains("void chimeraWrapped_main() {"), "an earlier wrapped main keeps its name");
+            int light = glsl.indexOf("// test:light/flat.glsl");
+            assertTrue(light >= 0 && light < glsl.indexOf("flw_shaderLight();"),
+                    "the material's light shader runs per vertex");
             assertTrue(glsl.contains("#define _CHIMERA_UNIFORMS 2\n") && glsl.contains("#define _CHIMERA_DRAW 3\n")
                     && glsl.contains("#define _CHIMERA_LIGHT_SECTIONS 7\n"), "buffers follow the pack's bindings");
             assertEquals(label.endsWith("structure"), glsl.contains("#define FLW_EMBEDDED\n"));
@@ -292,8 +325,11 @@ final class ShaderAssemblyTest {
                         EMBEDDED_LIGHT, context));
             }
             for (ResourceLocation light : files.in("flywheel", "light/")) {
-                fragment(assembly, new ProgramKey(first, DEFAULT_VERTEX, DEFAULT_FRAGMENT, LINEAR_FOG, NO_CUTOUT,
-                        light, context));
+                ProgramKey key = new ProgramKey(first, DEFAULT_VERTEX, DEFAULT_FRAGMENT, LINEAR_FOG, NO_CUTOUT,
+                        light, context);
+                fragment(assembly, key);
+                // under a pack the light shader runs per vertex
+                compiles(light + " per vertex", assembly.packVertex(key, PACK_STAGE, 2));
             }
         }
     }

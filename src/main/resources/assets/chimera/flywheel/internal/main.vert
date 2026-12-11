@@ -9,11 +9,20 @@
 layout(location = 7) out vec2 _flw_crumblingTexCoord;
 #endif
 
+#ifdef _CHIMERA_DEBUG_MODE
+// the instance within its instancer, and its mesh by base vertex, as Flywheel's debug views colour them
+layout(location = 8) flat out uvec2 _flw_ids;
+#endif
+
 void main() {
     _chimera_instancedVertex();
 
     #ifdef _FLW_CRUMBLING
     _flw_crumblingTexCoord = _flw_crumblingCoord();
+    #endif
+
+    #ifdef _CHIMERA_DEBUG_MODE
+    _flw_ids = uvec2(uint(gl_InstanceIndex - _chimera_draw.z), uint(_chimera_draw.y));
     #endif
 
     flw_distance = fogDistance(flw_vertexPos.xyz, flw_cameraPos, flw_fogShape);

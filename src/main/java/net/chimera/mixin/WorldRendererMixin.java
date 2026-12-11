@@ -55,7 +55,6 @@ public abstract class WorldRendererMixin {
                 // the deferred passes, then the entity batches separateEntityDraws held back for them
                 pass.captureOpaqueDepthBeforeTranslucent();
                 FamilyBufferSource.endHeldLevelBatches(pass);
-                if (!ChimeraRenderer.shadowPassActive()) InstancedPasses.drawTranslucent();
             }
             pass.beginTerrainLayerWindow(type);
             try {
@@ -67,6 +66,11 @@ public abstract class WorldRendererMixin {
                 original.call(renderType, camX, camY, camZ, view, projection);
             } finally {
                 pass.endTerrainLayerWindow(type);
+            }
+            // Flywheel's see-through parts come after water, as Colorwheel draws them: water shows through a
+            // train's windows, though the windows no longer show from under water
+            if (type == TerrainRenderType.TRANSLUCENT && !ChimeraRenderer.shadowPassActive()) {
+                InstancedPasses.drawTranslucent();
             }
         } finally {
             PackUniformProvider.setRenderingPhase(previous);

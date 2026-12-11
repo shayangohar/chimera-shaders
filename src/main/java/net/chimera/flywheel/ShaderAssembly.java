@@ -28,6 +28,7 @@ final class ShaderAssembly {
     private static final ResourceLocation MAIN_FRAGMENT = internal("main.frag");
     private static final ResourceLocation PACK_API_VERTEX = internal("pack_api.vert");
     private static final ResourceLocation PACK_MAIN_VERTEX = internal("pack_main.vert");
+    private static final ResourceLocation INSTANCED_VERTEX = internal("instanced_vertex.glsl");
     /** The inputs of Chimera's entity vertex layout, which pack_api.vert declares again as globals. */
     private static final List<String> ENTITY_INPUTS = List.of("Position", "Color", "UV0", "UV1", "UV2", "Normal",
             "EntityIds", "MidTexCoord", "ChimeraPackedTangent");
@@ -40,9 +41,15 @@ final class ShaderAssembly {
             "cutout/off.glsl");
 
     private final ShaderSources sources;
+    private final FlywheelSettings settings;
 
     ShaderAssembly(ShaderSources sources) {
+        this(sources, FlywheelSettings.DEFAULT);
+    }
+
+    ShaderAssembly(ShaderSources sources, FlywheelSettings settings) {
         this.sources = sources;
+        this.settings = settings;
     }
 
     private static ResourceLocation internal(String file) {
@@ -52,7 +59,7 @@ final class ShaderAssembly {
     /** @throws IllegalStateException when a shader file is missing or includes itself */
     String vertex(ProgramKey key) {
         StringBuilder glsl = header(key);
-        appendVertex(key, API_VERTEX, MAIN_VERTEX, glsl);
+        appendVertex(key, API_VERTEX, List.of(MAIN_VERTEX), glsl);
         return glsl.toString();
     }
 
@@ -77,18 +84,20 @@ final class ShaderAssembly {
                 .replaceAll("void chimeraPackMain(");
         int versionEnd = pack.indexOf('\n') + 1;
         StringBuilder glsl = new StringBuilder(pack.substring(0, versionEnd)).append(defines(key, firstBinding));
-        appendVertex(key, PACK_API_VERTEX, PACK_MAIN_VERTEX, glsl);
+        // the material's light shader runs per vertex here, after the lookups it calls
+        appendVertex(key, PACK_API_VERTEX, List.of(INSTANCED_VERTEX, key.light(), PACK_MAIN_VERTEX), glsl);
         return glsl.append(pack, versionEnd, pack.length()).toString();
     }
 
-    private void appendVertex(ProgramKey key, ResourceLocation api, ResourceLocation entry, StringBuilder glsl) {
+    private void appendVertex(ProgramKey key, ResourceLocation api, List<ResourceLocation> tail,
+                              StringBuilder glsl) {
         Set<ResourceLocation> done = new HashSet<>();
         sources.append(api, done, glsl);
         glsl.append(InstanceGlsl.struct(key.instance().layout())).append('\n');
         sources.append(key.instance().vertexShader(), done, glsl);
         sources.append(key.materialVertex(), done, glsl);
         glsl.append(InstanceGlsl.unpack(key.instance().layout())).append('\n');
-        sources.append(entry, done, glsl);
+        for (ResourceLocation each : tail) sources.append(each, done, glsl);
     }
 
     /** @throws IllegalStateException when a shader file is missing or includes itself */
@@ -105,17 +114,23 @@ final class ShaderAssembly {
         return glsl.toString();
     }
 
-    private static StringBuilder header(ProgramKey key) {
-        return new StringBuilder("#version 460\n").append(defines(key, 0));
+    /** Flywheel's own stages; only these show a debug view, as a pack's fragment stage is the pack's. */
+    private StringBuilder header(ProgramKey key) {
+        StringBuilder glsl = new StringBuilder("#version 460\n");
+        if (settings.debugMode() != 0) {
+            glsl.append("#define _CHIMERA_DEBUG_MODE ").append(settings.debugMode()).append('\n');
+        }
+        return glsl.append(defines(key, 0));
     }
 
     /** What follows the version line; a binding is its ordinal counted from {@code firstBinding}. */
-    private static StringBuilder defines(ProgramKey key, int firstBinding) {
+    private StringBuilder defines(ProgramKey key, int firstBinding) {
         StringBuilder glsl = new StringBuilder();
         if (key.context() == ProgramKey.Context.EMBEDDED) glsl.append("#define FLW_EMBEDDED\n");
         if (key.context() == ProgramKey.Context.CRUMBLING) glsl.append("#define _FLW_CRUMBLING\n");
-        // light on moving structures is smoothed the way chunk meshing smooths it, Flywheel's default
-        glsl.append("#define _FLW_LIGHT_SMOOTHNESS 2\n");
+        // how light on moving structures is smoothed, as Flywheel's setting has it
+        glsl.append("#define _FLW_LIGHT_SMOOTHNESS ").append(settings.lightSmoothness()).append('\n');
+        if (settings.innerFaceCorrection()) glsl.append("#define _FLW_INNER_FACE_CORRECTION\n");
         for (Binding binding : Binding.values()) {
             glsl.append("#define _CHIMERA_").append(binding).append(' ').append(firstBinding + binding.ordinal())
                     .append('\n');

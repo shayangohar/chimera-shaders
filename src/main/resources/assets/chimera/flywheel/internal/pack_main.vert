@@ -7,16 +7,13 @@
 void main() {
     _chimera_instancedVertex();
 
-    #ifdef FLW_EMBEDDED
-    // the light around a moving structure, looked up per vertex: the pack's fragment stage knows nothing of it
-    FlwLightAo light;
-    if (flw_light(flw_vertexPos.xyz, flw_vertexNormal, light)) {
-        flw_vertexLight = max(flw_vertexLight, light.light);
-        if (flw_material.ambientOcclusion) {
-            flw_vertexColor.rgb *= light.ao;
-        }
-    }
-    #endif
+    // the material's light shader, per vertex, as the pack's fragment stage knows nothing of it: its lookups light
+    // moving structures, and parts such as curved track whose instances carry no light of their own
+    flw_fragColor = flw_vertexColor;
+    flw_fragLight = flw_vertexLight;
+    flw_shaderLight();
+    flw_vertexColor = flw_fragColor;
+    flw_vertexLight = flw_fragLight;
 
     Position = flw_vertexPos.xyz;
     Color = flw_vertexColor;

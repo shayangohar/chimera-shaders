@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: LGPL-3.0-only AND MIT
-// Adapted from Flywheel's internal/common.frag and internal/instancing/main.frag,
+// Adapted from Flywheel's internal/common.frag, internal/instancing/main.frag and internal/colorizer.glsl,
 // Copyright (c) 2021-2024 Jozufozu, MIT; see NOTICE.
 
 #include "chimera:internal/diffuse.glsl"
@@ -12,6 +12,39 @@ layout(location = 7) in vec2 _flw_crumblingTexCoord;
 #endif
 
 layout(location = 0) out vec4 _flw_outputColor;
+
+#ifdef _CHIMERA_DEBUG_MODE
+layout(location = 8) flat in uvec2 _flw_ids;
+
+// https://stackoverflow.com/a/17479300
+uint _flw_hash(uint x) {
+    x += (x << 10u);
+    x ^= (x >> 6u);
+    x += (x << 3u);
+    x ^= (x >> 11u);
+    x += (x << 15u);
+    return x;
+}
+
+vec4 _flw_id2Color(uint id) {
+    uint x = _flw_hash(id);
+    return vec4(float(x & 0xFFu) / 255.0, float((x >> 8u) & 0xFFu) / 255.0, float((x >> 16u) & 0xFFu) / 255.0, 1.);
+}
+
+// what /flywheel debug shader shows, numbered as Flywheel's DebugMode
+vec4 _chimera_debugColor(vec4 color, vec4 lightColor, float diffuseFactor) {
+    switch (_CHIMERA_DEBUG_MODE) {
+        case 1: return vec4(flw_vertexNormal * .5 + .5, 1.);
+        case 2: return _flw_id2Color(_flw_ids.x);
+        case 3: return vec4(vec2((flw_fragLight * 15.0 + 0.5) / 16.), 0., 1.);
+        case 4: return lightColor;
+        case 5: return vec4(vec2(flw_fragOverlay) / 16., 0., 1.);
+        case 6: return vec4(vec3(diffuseFactor), 1.);
+        case 7: return _flw_id2Color(_flw_ids.y);
+        default: return color;
+    }
+}
+#endif
 
 float _flw_diffuseFactor() {
     if (flw_material.cardinalLightingMode == 2u) {
@@ -55,16 +88,23 @@ void main() {
     }
     #endif
 
-    color.rgb *= _flw_diffuseFactor();
+    float diffuseFactor = _flw_diffuseFactor();
+    color.rgb *= diffuseFactor;
 
     if (flw_material.useOverlay) {
         vec4 overlayColor = texelFetch(flw_overlayTex, flw_fragOverlay, 0);
         color.rgb = mix(overlayColor.rgb, color.rgb, overlayColor.a);
     }
 
+    vec4 lightColor = vec4(1.);
     if (flw_material.useLight) {
-        color *= texture(flw_lightTex, clamp(flw_fragLight, 0.5 / 16.0, 15.5 / 16.0));
+        lightColor = texture(flw_lightTex, clamp(flw_fragLight, 0.5 / 16.0, 15.5 / 16.0));
+        color *= lightColor;
     }
+
+    #ifdef _CHIMERA_DEBUG_MODE
+    color = _chimera_debugColor(color, lightColor, diffuseFactor);
+    #endif
 
     _flw_outputColor = flw_fogFilter(color);
 }

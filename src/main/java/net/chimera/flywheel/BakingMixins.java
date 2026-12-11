@@ -6,6 +6,10 @@ import java.util.List;
 import java.util.Set;
 import net.neoforged.fml.loading.LoadingModList;
 import net.neoforged.fml.loading.moddiscovery.ModFileInfo;
+import net.neoforged.neoforgespi.language.IModInfo;
+import org.apache.maven.artifact.versioning.ArtifactVersion;
+import org.apache.maven.artifact.versioning.InvalidVersionSpecificationException;
+import org.apache.maven.artifact.versioning.VersionRange;
 import org.objectweb.asm.tree.ClassNode;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -13,13 +17,14 @@ import org.spongepowered.asm.mixin.extensibility.IMixinConfigPlugin;
 import org.spongepowered.asm.mixin.extensibility.IMixinInfo;
 
 /**
- * Applies the hooks into Flywheel's model baking ({@link BakedBlocks}) only to the Flywheel they were written
- * against: they reach into its library's internals, which a release may change. Without them a shader pack sees no
- * block on Create's parts.
+ * Applies the hooks into Flywheel's model baking ({@link BakedBlocks}) only to the Flywheel releases whose library
+ * internals they were written against. The config is not required: a hook that no longer fits is left out, and a
+ * shader pack then sees no block on Create's parts.
  */
 public final class BakingMixins implements IMixinConfigPlugin {
     private static final Logger LOGGER = LoggerFactory.getLogger("chimera");
-    private static final String WRITTEN_FOR = "1.0.6";
+    /** 1.0.6, and its patch releases, whose baking keeps the same calls. */
+    private static final String WRITTEN_FOR = "[1.0.6,1.1)";
     private boolean apply;
 
     @Override
@@ -27,9 +32,13 @@ public final class BakingMixins implements IMixinConfigPlugin {
         LoadingModList mods = LoadingModList.get();
         ModFileInfo file = mods == null ? null : mods.getModFileById("flywheel");
         if (file == null) return;
-        String version = file.getMods().stream().filter(mod -> mod.getModId().equals("flywheel")).findFirst()
-                .map(mod -> mod.getVersion().toString()).orElse("?");
-        apply = version.equals(WRITTEN_FOR);
+        ArtifactVersion version = file.getMods().stream().filter(mod -> mod.getModId().equals("flywheel"))
+                .findFirst().map(IModInfo::getVersion).orElse(null);
+        try {
+            apply = version != null && VersionRange.createFromVersionSpec(WRITTEN_FOR).containsVersion(version);
+        } catch (InvalidVersionSpecificationException failure) {
+            throw new IllegalStateException(failure);
+        }
         if (!apply) {
             LOGGER.warn("[chimera] Flywheel {} is loaded; shader packs see the blocks of Create's parts with "
                     + "Flywheel {} only", version, WRITTEN_FOR);

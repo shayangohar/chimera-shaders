@@ -56,6 +56,9 @@ final class VulkanDrawer implements FlywheelEngine.Drawer, InstancedPasses.Drawe
      * the last frame prepared, and that must not change under it when this frame's are copied.
      */
     private final List<SlotData<GrownBuffer>> casterSlots = new ArrayList<>();
+    /** Every slot's meshes, staged to plain device memory on any GPU, since they change seldom. */
+    private final MeshBuffers<GrownBuffer> meshes = new MeshBuffers<>(() -> new GrownBuffer(true));
+    private final Uploads uploads = new Uploads();
     /** The frame drawn under a pack that its translucent pass has still to draw from; null once it has. */
     private FlywheelEngine.Frame translucent;
     /** The same for the shadow pass, which comes round in the next frame. */
@@ -183,13 +186,23 @@ final class VulkanDrawer implements FlywheelEngine.Drawer, InstancedPasses.Drawe
     private SlotData<GrownBuffer> sync(List<SlotData<GrownBuffer>> each, FlywheelEngine.Frame frame) {
         int index = Renderer.getCurrentFrame();
         while (each.size() <= index) each.add(new SlotData<>(GrownBuffer::new));
-        each.get(index).sync(block, frame.instancers(), frame.embeddings(), frame.light());
-        return each.get(index);
+        SlotData<GrownBuffer> slot = each.get(index);
+        slot.sync(block, frame.instancers(), frame.embeddings(), frame.light());
+        meshes.sync(frame.instancers().meshes);
+        upload(slot);
+        return slot;
+    }
+
+    /** Copies what the CPU wrote for {@code slot} and the meshes to the GPU's memory, where it is staged. */
+    private void upload(SlotData<GrownBuffer> slot) {
+        slot.buffers().forEach(buffer -> buffer.upload(uploads));
+        meshes.buffers().forEach(buffer -> buffer.upload(uploads));
+        uploads.submit();
     }
 
     /** With Flywheel's own programs, into whatever VulkanMod is drawing to. */
     private void drawPlain(SlotData<GrownBuffer> slot, List<DrawCall> calls) {
-        begin(slot);
+        begin();
         try {
             for (DrawCall call : calls) {
                 Programs.Program program = Programs.get(call.program());
@@ -203,12 +216,12 @@ final class VulkanDrawer implements FlywheelEngine.Drawer, InstancedPasses.Drawe
     /** With the pack's programs, in its pass; false when the pack installed none of {@code lanes}. */
     private boolean drawPack(List<Family> lanes, List<DrawCall> calls, FlywheelEngine.Frame frame, Matrix4fc view,
                              SlotData<GrownBuffer> slot) {
-        return PackLanes.draw(lanes, calls, view, frame, () -> begin(slot), (call, program) ->
+        return PackLanes.draw(lanes, calls, view, frame, this::begin, (call, program) ->
                 record(slot, call, program.buffers(), program.entity().pipeline(), true), this::end);
     }
 
-    /** Binds the slot's meshes and the game's overlay and light textures for the draws that follow. */
-    private void begin(SlotData<GrownBuffer> slot) {
+    /** Binds the meshes and the game's overlay and light textures for the draws that follow. */
+    private void begin() {
         // whatever drew last may have left strips, lines or another unit behind
         VRenderSystem.setPrimitiveTopology(VertexFormat.Mode.TRIANGLES);
         VRenderSystem.setPolygonModeGL(GL11.GL_FILL);
@@ -219,9 +232,9 @@ final class VulkanDrawer implements FlywheelEngine.Drawer, InstancedPasses.Drawe
         VTextureSelector.bindTexture(Programs.OVERLAY_UNIT, image(RenderSystem.getShaderTexture(1)));
         VTextureSelector.bindTexture(Programs.LIGHT_UNIT, image(RenderSystem.getShaderTexture(2)));
         try (MemoryStack stack = MemoryStack.stackPush()) {
-            VK10.vkCmdBindVertexBuffers(Renderer.getCommandBuffer(), 0, stack.longs(slot.vertices.buffer().getId()),
+            VK10.vkCmdBindVertexBuffers(Renderer.getCommandBuffer(), 0, stack.longs(meshes.vertices.buffer().getId()),
                     stack.longs(0));
-            VK10.vkCmdBindIndexBuffer(Renderer.getCommandBuffer(), slot.indices.buffer().getId(), 0,
+            VK10.vkCmdBindIndexBuffer(Renderer.getCommandBuffer(), meshes.indices.buffer().getId(), 0,
                     VK10.VK_INDEX_TYPE_UINT32);
         }
     }
@@ -270,6 +283,7 @@ final class VulkanDrawer implements FlywheelEngine.Drawer, InstancedPasses.Drawe
         if (current == null) return;
         List<DrawCall> calls = Crumbling.calls(frame, blocks, current);
         if (calls.isEmpty()) return;
+        upload(current);
         if (underPack()) {
             // a pack without a program for the overlay draws none over instances
             drawPack(List.of(Family.DAMAGED_BLOCK), calls, frame, frame.context().modelView(), current);
@@ -284,6 +298,7 @@ final class VulkanDrawer implements FlywheelEngine.Drawer, InstancedPasses.Drawe
         for (List<SlotData<GrownBuffer>> each : List.of(slots, casterSlots)) {
             for (SlotData<GrownBuffer> slot : each) slot.buffers().forEach(GrownBuffer::free);
         }
+        meshes.free();
         block.free();
     }
 }

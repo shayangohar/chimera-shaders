@@ -214,26 +214,6 @@ final class SlotDataTest {
     }
 
     @Test
-    void meshesAreCopiedWhenThePoolChanges() {
-        dot(instancer(0), 1);
-        SlotData<Memory> slot = slot();
-        Memory vertices = slot.vertices;
-        Memory indices = slot.indices;
-        frame(slot);
-        assertEquals(100F, MemoryUtil.memGetFloat(vertices.address()));
-        assertEquals(3, indices.word(3));
-
-        vertices.spoil(0);
-        frame(slot);
-        assertEquals(STALE, vertices.word(0), "the pool did not change");
-
-        dot(instancer(1), 2);
-        frame(slot);
-        assertEquals(100F, MemoryUtil.memGetFloat(vertices.address()));
-        assertEquals(200F, MemoryUtil.memGetFloat(vertices.address() + 4L * MeshPool.VERTEX_BYTES));
-    }
-
-    @Test
     void aUniformTakesOnlyItsOwnType() {
         block.setInt(FlwUniform.TICKS, 7);
         block.setInt(FlwUniform.FOG_SHAPE, 1);

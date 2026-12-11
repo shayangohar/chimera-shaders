@@ -249,6 +249,9 @@ final class ShaderAssemblyTest {
             assertTrue(glsl.contains("void chimeraPackMain() {\n"), "the pack's main runs from Flywheel's");
             assertEquals(1, glsl.split("void main\\(", -1).length - 1, "and only Flywheel's is left a main");
             assertTrue(glsl.contains("void chimeraWrapped_main() {"), "an earlier wrapped main keeps its name");
+            int light = glsl.indexOf("// test:light/flat.glsl");
+            assertTrue(light >= 0 && light < glsl.indexOf("flw_shaderLight();"),
+                    "the material's light shader runs per vertex");
             assertTrue(glsl.contains("#define _CHIMERA_UNIFORMS 2\n") && glsl.contains("#define _CHIMERA_DRAW 3\n")
                     && glsl.contains("#define _CHIMERA_LIGHT_SECTIONS 7\n"), "buffers follow the pack's bindings");
             assertEquals(label.endsWith("structure"), glsl.contains("#define FLW_EMBEDDED\n"));
@@ -322,8 +325,11 @@ final class ShaderAssemblyTest {
                         EMBEDDED_LIGHT, context));
             }
             for (ResourceLocation light : files.in("flywheel", "light/")) {
-                fragment(assembly, new ProgramKey(first, DEFAULT_VERTEX, DEFAULT_FRAGMENT, LINEAR_FOG, NO_CUTOUT,
-                        light, context));
+                ProgramKey key = new ProgramKey(first, DEFAULT_VERTEX, DEFAULT_FRAGMENT, LINEAR_FOG, NO_CUTOUT,
+                        light, context);
+                fragment(assembly, key);
+                // under a pack the light shader runs per vertex
+                compiles(light + " per vertex", assembly.packVertex(key, PACK_STAGE, 2));
             }
         }
     }

@@ -35,10 +35,11 @@ record PackProgram(PackPipelines.PackEntity entity, List<UBO> buffers) {
      * What tells one build of a lane's program from another: the pack's own fragment stage does the rest. A change
      * of Flywheel's light setting makes new builds.
      */
-    record Kind(InstanceType<?> instance, ResourceLocation materialVertex, ProgramKey.Context context,
-                FlywheelSettings light) {
+    record Kind(InstanceType<?> instance, ResourceLocation materialVertex, ResourceLocation light,
+                ProgramKey.Context context, FlywheelSettings settings) {
         static Kind of(ProgramKey key) {
-            return new Kind(key.instance(), key.materialVertex(), key.context(), Programs.settings().lightOnly());
+            return new Kind(key.instance(), key.materialVertex(), key.light(), key.context(),
+                    Programs.settings().lightOnly());
         }
     }
 

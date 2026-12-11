@@ -17,6 +17,10 @@ logoFile = "chimera_logo.png"
 [[mixins]]
 config = "chimera.mixins.json"
 
+# hooks into Flywheel's model baking, applied only with the Flywheel they were written for (BakingMixins)
+[[mixins]]
+config = "chimera.flywheel.mixins.json"
+
 [[dependencies.chimera]]
 modId = "neoforge"
 type = "required"

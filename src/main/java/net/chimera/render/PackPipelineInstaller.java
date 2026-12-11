@@ -333,6 +333,10 @@ final class PackPipelineInstaller {
             return;
         }
         ChimeraTerrainPipelines.setGeometryOverride(terrain.pipeline());
+        // a program on Chimera's fixed terrain stage has no stage to rebuild; instances then take gbuffers_block
+        if (programPlan.convertedVertex() != null) {
+            pipelines.laneVariants.put(ChimeraEntityBridge.Family.TERRAIN, terrainVariants(name, programPlan));
+        }
         if (report != null) {
             report.markRuntime(name,
                     ConformanceReport.RuntimeDisposition.INSTALLED, null);
@@ -370,6 +374,9 @@ final class PackPipelineInstaller {
             return;
         }
         ChimeraTerrainPipelines.setTranslucentOverride(water.pipeline());
+        if (programPlan.convertedVertex() != null) {
+            pipelines.laneVariants.put(ChimeraEntityBridge.Family.WATER, terrainVariants(name, programPlan));
+        }
         if (report != null) {
             report.markRuntime(name,
                     ConformanceReport.RuntimeDisposition.INSTALLED, null);
@@ -551,12 +558,23 @@ final class PackPipelineInstaller {
 
     /** {@code name}'s program as other vertex stages draw it, each build attached as the lane's own pipeline is. */
     private LaneVariants laneVariants(String name, PackProgramPlan programPlan, UniformRegistry.Stage stage) {
+        return attachedVariants(name, variant -> PackPipelines.buildVertexVariant(programPlan, stage,
+                "pack_" + name + "_instanced", variant, advancedResources(), storage));
+    }
+
+    /** {@code name}'s terrain or water program as other vertex stages draw it. */
+    private LaneVariants terrainVariants(String name, PackProgramPlan programPlan) {
+        return attachedVariants(name, variant -> PackPipelines.buildTerrainVariant(programPlan, terrainMaterial(),
+                variant, advancedResources(), storage));
+    }
+
+    private LaneVariants attachedVariants(String name, LaneVariants.Builder build) {
         return new LaneVariants(variant -> {
-            PackPipelines.PackEntity built = PackPipelines.buildVertexVariant(programPlan, stage,
-                    "pack_" + name + "_instanced", variant, advancedResources(), storage);
-            if (built != null && !attachPackStoragePipeline(name, built.pipeline(), built.imageBindings())) {
+            PackPipelines.PackEntity built = build.build(variant);
+            String unattached = built == null ? null : attachStorage(name, built.pipeline(), built.imageBindings());
+            if (unattached != null) {
                 built.pipeline().cleanUp();
-                return null;
+                throw new IllegalStateException("the pack's storage buffers did not attach (" + unattached + ")");
             }
             return built;
         });
@@ -695,17 +713,10 @@ final class PackPipelineInstaller {
 
     boolean attachPackStoragePipeline(String program, GraphicsPipeline pipeline,
             ProgramImageBindingManifest manifest) {
-        pass.images.programImages.put(pipeline, new ChimeraMainPass.ProgramImages(program, manifest,
-                pass.shadowPass.shadowSamplerSymbols(program)));
-        if (storage == null
-                || plan == null
-                || plan.advancedResources().storageBuffers(program).isEmpty()) {
+        String reason = attachStorage(program, pipeline, manifest);
+        if (reason == null) {
             return true;
         }
-        if (storage.attachPipeline(pipeline, program)) {
-            return true;
-        }
-        String reason = storage.failureReason(program);
         if (report != null) {
             report.markRuntime(program,
                     ConformanceReport.RuntimeDisposition.IDENTITY_FALLBACK,
@@ -713,6 +724,19 @@ final class PackPipelineInstaller {
         }
         LOGGER.warn("[chimera] pack {}: fallback=IDENTITY ({})", program, reason);
         return false;
+    }
+
+    /**
+     * Binds {@code pipeline}'s images and the pack's storage buffers without reporting, for a variant whose failure
+     * leaves {@code program} itself installed; why the buffers did not attach, or null.
+     */
+    private String attachStorage(String program, GraphicsPipeline pipeline, ProgramImageBindingManifest manifest) {
+        pass.images.programImages.put(pipeline, new ChimeraMainPass.ProgramImages(program, manifest,
+                pass.shadowPass.shadowSamplerSymbols(program)));
+        if (storage == null || plan == null || plan.advancedResources().storageBuffers(program).isEmpty()) {
+            return null;
+        }
+        return storage.attachPipeline(pipeline, program) ? null : storage.failureReason(program);
     }
 
     /** Whether the pack's cloud program is active and draws nothing. */
@@ -732,7 +756,9 @@ final class PackPipelineInstaller {
             LOGGER.warn("[chimera] pack {}: {} layout variant unavailable", name, layout);
             return null;
         }
-        if (!attachPackStoragePipeline(name, variant.pipeline(), variant.imageBindings())) {
+        String unattached = attachStorage(name, variant.pipeline(), variant.imageBindings());
+        if (unattached != null) {
+            LOGGER.warn("[chimera] pack {}: {} layout variant unavailable ({})", name, layout, unattached);
             variant.pipeline().cleanUp();
             return null;
         }

@@ -20,8 +20,8 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * A shader pack's block-entity program built for one kind of instance: the pack's program with Flywheel's vertex
- * stage in front of its own.
+ * A shader pack's program built for one kind of instance: the pack's program with Flywheel's vertex stage in front
+ * of its own, a block-entity program's or, for block geometry, a terrain or water program's.
  *
  * @param buffers the descriptors of the instanced stage's buffers, in {@link Binding}'s order
  */
@@ -41,14 +41,18 @@ record PackProgram(PackPipelines.PackEntity entity, List<UBO> buffers) {
         }
     }
 
-    /** @throws IllegalStateException when the program does not build around the instanced stage */
-    static PackProgram build(LaneVariants.Builder lane, ProgramKey key) {
+    /**
+     * @param terrain whether the lane's program is a terrain or water program
+     * @throws IllegalStateException when the program does not build around the instanced stage
+     */
+    static PackProgram build(LaneVariants.Builder lane, ProgramKey key, boolean terrain) {
         long start = System.nanoTime();
-        PackPipelines.PackEntity entity = lane.build(new Stage(key));
+        PackPipelines.PackEntity entity = lane.build(new Stage(key, terrain));
         LOGGER.debug("[chimera] flywheel: built the pack's program for {} {} in {} ms", key.instance().vertexShader(),
                 key.context(), (System.nanoTime() - start) / 1_000_000);
         if (entity == null) {
-            throw new IllegalStateException("the pack's buffers did not attach for " + key.instance().vertexShader());
+            throw new IllegalStateException("the pack's program has nothing to build for "
+                    + key.instance().vertexShader());
         }
         // the stage's buffers have the highest bindings of all
         List<UBO> all = entity.pipeline().getBuffers().stream().sorted(Comparator.comparingInt(UBO::getBinding))
@@ -56,7 +60,7 @@ record PackProgram(PackPipelines.PackEntity entity, List<UBO> buffers) {
         return new PackProgram(entity, all.subList(all.size() - BUFFERS, all.size()));
     }
 
-    private record Stage(ProgramKey key) implements PackPipelines.VertexVariant {
+    private record Stage(ProgramKey key, boolean terrain) implements PackPipelines.VertexVariant {
         @Override
         public VertexFormat format() {
             return MeshPool.FORMAT;
@@ -64,7 +68,8 @@ record PackProgram(PackPipelines.PackEntity entity, List<UBO> buffers) {
 
         @Override
         public String vertex(String boundVertex, int firstBinding) {
-            return Programs.assembly().packVertex(key, boundVertex, firstBinding);
+            return terrain ? Programs.assembly().packTerrainVertex(key, boundVertex, firstBinding)
+                    : Programs.assembly().packVertex(key, boundVertex, firstBinding);
         }
 
         @Override

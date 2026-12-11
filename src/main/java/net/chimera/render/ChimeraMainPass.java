@@ -390,8 +390,15 @@ public final class ChimeraMainPass implements MainPass {
         images.releaseWorldStorage();
     }
 
-    /** A block-entity lane's program as other vertex stages draw it; null when the pack installed none. */
+    /**
+     * A lane's program as other vertex stages draw it; null when the pack installed none, or for water when its
+     * targets and depth copies cannot all be bound this frame, as its own layer then falls back.
+     */
     public LaneVariants laneVariants(ChimeraEntityBridge.Family lane) {
+        if (lane == ChimeraEntityBridge.Family.WATER && (pipelines.waterRoute == null
+                || !images.packTranslucentInputsReady(pipelines.waterRoute))) {
+            return null;
+        }
         return pipelines.laneVariants.get(lane);
     }
 

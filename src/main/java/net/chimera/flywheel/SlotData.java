@@ -15,8 +15,6 @@ final class SlotData<B extends SlotData.Buffer> {
     final B uniforms;
     final B instances;
     final B embeddings;
-    final B vertices;
-    final B indices;
     /** Each draw's values, {@link #DRAW_STEP} apart in the order the draws are listed. */
     final B draws;
     final B lightTable;
@@ -27,45 +25,52 @@ final class SlotData<B extends SlotData.Buffer> {
     static final int EXTRA_DRAWS = 32;
     /** The frame this slot last copied instances in. */
     private long syncedAt;
-    private long meshVersion = -1;
     private long lightVersion = -1;
 
-    /** Mapped GPU memory that grows by being replaced. */
+    /** Memory the CPU writes for the GPU, grown by being replaced. */
     interface Buffer {
         /** Makes room for {@code bytes}; true when the memory was replaced and holds nothing. */
         boolean ensure(long bytes);
 
         long address();
+
+        /** Notes {@code bytes} written at {@code offset}, for memory that copies them over to the GPU's. */
+        default void wrote(long offset, long bytes) {
+        }
+
+        /** Gives the memory back once the frames using it are done. */
+        default void free() {
+        }
     }
 
     SlotData(Supplier<B> buffers) {
         this.uniforms = buffers.get();
         this.instances = buffers.get();
         this.embeddings = buffers.get();
-        this.vertices = buffers.get();
-        this.indices = buffers.get();
         this.draws = buffers.get();
         this.lightTable = buffers.get();
         this.lightData = buffers.get();
     }
 
     List<B> buffers() {
-        return List.of(uniforms, instances, embeddings, vertices, indices, draws, lightTable, lightData);
+        return List.of(uniforms, instances, embeddings, draws, lightTable, lightData);
     }
 
     /** Brings the slot up to the frame just prepared. No buffer is left empty, as a descriptor needs a range. */
     void sync(UniformBlock block, Instancers instancers, Embeddings embeddingData, LightSections light) {
         uniforms.ensure(FlwUniform.BYTES);
         MemoryUtil.memCopy(block.address(), uniforms.address(), FlwUniform.BYTES);
+        uniforms.wrote(0, FlwUniform.BYTES);
         syncInstances(instancers);
         embeddings.ensure(Math.max(Embeddings.MATRIX_BYTES, embeddingData.matrixBytes()));
         MemoryUtil.memCopy(embeddingData.matrices(), embeddings.address(), embeddingData.matrixBytes());
-        syncMeshes(instancers.meshes);
+        embeddings.wrote(0, embeddingData.matrixBytes());
         List<InstancedDraw> listed = instancers.draws();
         draws.ensure((long) (listed.size() + EXTRA_DRAWS) * DRAW_STEP);
         for (int i = 0; i < listed.size(); i++) {
             listed.get(i).writeUniform(drawAddress(i));
         }
+        draws.wrote(0, (long) listed.size() * DRAW_STEP);
         syncLight(light);
     }
 
@@ -83,6 +88,8 @@ final class SlotData<B extends SlotData.Buffer> {
             MemoryUtil.memPutInt(lightTable.address() + (long) i * Integer.BYTES, table[i]);
         }
         MemoryUtil.memCopy(light.data(), lightData.address(), light.dataBytes());
+        lightTable.wrote(0, (long) table.length * Integer.BYTES);
+        lightData.wrote(0, light.dataBytes());
         lightVersion = light.version();
     }
 
@@ -91,19 +98,11 @@ final class SlotData<B extends SlotData.Buffer> {
                 || instancers.laidOutAt() > syncedAt;
         for (PackedInstancer<?> instancer : instancers.drawn()) {
             if (!all && instancer.packedAt() <= syncedAt) continue;
-            MemoryUtil.memCopy(instancer.data(), instances.address() + (long) instancer.base * Integer.BYTES,
-                    (long) instancer.packedCount() * instancer.stride);
+            long at = (long) instancer.base * Integer.BYTES;
+            long bytes = (long) instancer.packedCount() * instancer.stride;
+            MemoryUtil.memCopy(instancer.data(), instances.address() + at, bytes);
+            instances.wrote(at, bytes);
         }
         syncedAt = instancers.frame();
-    }
-
-    private void syncMeshes(MeshPool meshes) {
-        // both are asked, so neither is short-circuited away
-        boolean replaced = vertices.ensure(Math.max(MeshPool.VERTEX_BYTES, meshes.vertexBytes()))
-                | indices.ensure(Math.max(Integer.BYTES, meshes.indexBytes()));
-        if (!replaced && meshes.version() == meshVersion) return;
-        MemoryUtil.memCopy(meshes.vertexData(), vertices.address(), meshes.vertexBytes());
-        MemoryUtil.memCopy(meshes.indexData(), indices.address(), meshes.indexBytes());
-        meshVersion = meshes.version();
     }
 }

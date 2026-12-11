@@ -7,6 +7,7 @@ import dev.engine_room.flywheel.lib.visualization.VisualizationHelper;
 import net.chimera.ChimeraMod;
 import net.chimera.config.ChimeraConfig;
 import net.chimera.render.BlockEntityVisuals;
+import net.chimera.render.ChimeraMainPass;
 import net.chimera.render.ChimeraRenderer;
 import net.minecraft.client.Minecraft;
 import net.minecraft.network.chat.Component;
@@ -66,9 +67,11 @@ public final class FlywheelBackend {
         reloadLevel(true);
     }
 
-    /** The settings switch changed: a failure is forgiven and Flywheel chooses its backend again. */
+    /** The settings switch changed: a failure is forgiven, a failed build is tried again, Flywheel chooses again. */
     public static void switched() {
         demoted = false;
+        ChimeraMainPass pass = ChimeraRenderer.getMainPass();
+        if (pass != null) pass.forgetLaneVariants();
         reloadLevel(false);
     }
 

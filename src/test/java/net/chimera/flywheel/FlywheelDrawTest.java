@@ -283,6 +283,7 @@ final class FlywheelDrawTest {
         /** The blocks being broken, whose instances take the breaking overlay. */
         List<Engine.CrumblingBlock> breaking = List.of();
         private final SlotData<Grown> slot = new SlotData<>(Grown::new);
+        private final MeshBuffers<Grown> meshes = new MeshBuffers<>(Grown::new);
 
         Scene() {
             textures.put(WHITE_TEXTURE, texture(1, 1, texels(1, WHITE, 255)));
@@ -417,6 +418,7 @@ final class FlywheelDrawTest {
             embeddings.flush();
             List<InstancedDraw> draws = instancers.prepare();
             slot.sync(block, instancers, embeddings, light);
+            meshes.sync(instancers.meshes);
             List<DrawCall> calls = new ArrayList<>();
             for (int i = 0; i < draws.size(); i++) calls.add(DrawCall.of(i, draws.get(i)));
             calls.addAll(Crumbling.calls(new FlywheelEngine.Frame(null, Vec3i.ZERO, draws, instancers, embeddings,
@@ -428,7 +430,7 @@ final class FlywheelDrawTest {
                 for (int i = 0; i < calls.size(); i++) {
                     DrawCall call = calls.get(i);
                     MeshPool.Entry mesh = call.draw().mesh;
-                    used.get(i).draw(stack, command, slot.vertices.buffer, slot.indices.buffer,
+                    used.get(i).draw(stack, command, meshes.vertices.buffer, meshes.indices.buffer,
                             mesh.mesh.indexCount(), call.instances(), mesh.firstIndex(), mesh.baseVertex(),
                             call.firstInstance(), call.index() * SlotData.DRAW_STEP);
                 }

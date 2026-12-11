@@ -44,6 +44,10 @@ public final class ChimeraEntityBridge {
         BLOCK_TRANSLUCENT,
         /** Falling blocks and moving pistons, with gbuffers_block on the block layout (Iris MOVING_BLOCK). */
         MOVING_BLOCK,
+        /** Instanced block geometry with gbuffers_terrain, as Colorwheel draws it without its own programs. */
+        TERRAIN,
+        /** Instanced see-through block geometry with gbuffers_water, as Colorwheel draws it. */
+        WATER,
         DAMAGED_BLOCK,
         HAND,
         HAND_WATER,
@@ -682,6 +686,8 @@ public final class ChimeraEntityBridge {
             // Iris holds the ENTITIES phase for entities and their shadow casters
             case ENTITY, ENTITY_TRANSLUCENT, SPIDER_EYES, MOVING_BLOCK, SHADOW_ENTITIES -> PackRenderingPhase.ENTITIES;
             case BLOCK, BLOCK_TRANSLUCENT, SHADOW_BLOCK -> PackRenderingPhase.BLOCK_ENTITIES;
+            case TERRAIN -> PackRenderingPhase.TERRAIN_SOLID;
+            case WATER -> PackRenderingPhase.TERRAIN_TRANSLUCENT;
             case HAND -> PackRenderingPhase.HAND_SOLID;
             case HAND_WATER -> PackRenderingPhase.HAND_TRANSLUCENT;
             case PARTICLE, PARTICLE_TRANSLUCENT -> PackRenderingPhase.PARTICLES;

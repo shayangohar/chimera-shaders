@@ -196,12 +196,14 @@ public final class ChimeraExtVertexBuilder extends VertexBuilder.CompressedVerte
      * from the vertex would name the neighbour on +X, +Y and +Z faces, merging voxels in voxelising packs.
      */
     private int encodeMidBlock(float x, float y, float z) {
-        int emission = (blockEmission & 0xFF) << 24;
-        if (writingLightBlockQuad) return emission;
-        return midBlockOffset(blockX + 0.5F - x)
-                | (midBlockOffset(blockY + 0.5F - y) << 8)
-                | (midBlockOffset(blockZ + 0.5F - z) << 16)
-                | emission;
+        if (writingLightBlockQuad) return (blockEmission & 0xFF) << 24;
+        return packMidBlock(blockX + 0.5F - x, blockY + 0.5F - y, blockZ + 0.5F - z, blockEmission);
+    }
+
+    /** Iris's packMidBlock: the way to the block's centre in 1/64 blocks, a byte each, then the light emission. */
+    public static int packMidBlock(float toCentreX, float toCentreY, float toCentreZ, int emission) {
+        return midBlockOffset(toCentreX) | (midBlockOffset(toCentreY) << 8) | (midBlockOffset(toCentreZ) << 16)
+                | (emission & 0xFF) << 24;
     }
 
     private static int midBlockOffset(float offset) {

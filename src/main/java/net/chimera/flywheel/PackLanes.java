@@ -23,8 +23,8 @@ import org.joml.Matrix4fStack;
 import org.joml.Matrix4fc;
 
 /**
- * Draws instances inside a shader pack's passes with the pack's own block-entity programs, each built around
- * Flywheel's vertex stage for the kind of instance it draws ({@link PackProgram}).
+ * Draws instances inside a shader pack's passes with the pack's own programs, each built around Flywheel's vertex
+ * stage for the kind of instance it draws ({@link PackProgram}).
  */
 final class PackLanes {
     /** Records one draw with the pack's program built for it. */
@@ -36,27 +36,57 @@ final class PackLanes {
     }
 
     /**
-     * Draws {@code calls} with the first of {@code lanes} the pack installed.
+     * Draws each of {@code calls} with the first of {@code lanes} the pack installed whose program builds for its
+     * kind of instance; a kind whose program does not build takes the next lane.
      *
      * @param view  the camera's view; null in the shadow pass, which has the light's set and marks no world drawn
      * @param begin runs once the pack's pass is open, before the first draw, and {@code end} after the last
      * @return false when the pack installed none of the lanes
-     * @throws IllegalStateException when a program does not build
+     * @throws IllegalStateException when a kind's program builds in none of them
      */
     static boolean draw(List<Family> lanes, List<DrawCall> calls, Matrix4fc view, FlywheelEngine.Frame frame,
                         Runnable begin, Recorder recorder, Runnable end) {
         ChimeraMainPass pass = ChimeraRenderer.getMainPass();
-        Family lane = pass == null ? null
-                : lanes.stream().filter(each -> pass.laneVariants(each) != null).findFirst().orElse(null);
-        if (lane == null) return false;
-        LaneVariants variants = pass.laneVariants(lane);
-        // every program is built before the pack's pass opens: a build may not run inside one
-        if (calls.isEmpty()) return true;
-        List<PackProgram> programs = new ArrayList<>(calls.size());
-        for (DrawCall call : calls) {
-            programs.add(variants.get(PackProgram.Kind.of(call.program()),
-                    builder -> PackProgram.build(builder, call.program())));
+        if (pass == null) return false;
+        boolean installed = false;
+        RuntimeException failed = null;
+        List<DrawCall> left = calls;
+        for (Family lane : lanes) {
+            LaneVariants variants = pass.laneVariants(lane);
+            if (variants == null) continue;
+            installed = true;
+            // every program is built before the pack's pass opens: a build may not run inside one
+            List<DrawCall> drawn = new ArrayList<>();
+            List<PackProgram> programs = new ArrayList<>();
+            List<DrawCall> rest = new ArrayList<>();
+            for (DrawCall call : left) {
+                try {
+                    programs.add(variants.get(PackProgram.Kind.of(call.program()),
+                            builder -> PackProgram.build(builder, call.program(), terrain(lane))));
+                    drawn.add(call);
+                } catch (RuntimeException failure) {
+                    failed = failure;
+                    rest.add(call);
+                }
+            }
+            if (!drawn.isEmpty()) draw(pass, lane, drawn, programs, view, frame, begin, recorder, end);
+            left = rest;
+            if (left.isEmpty()) return true;
         }
+        if (failed != null) {
+            throw new IllegalStateException("no lane's program builds for " + left.size() + " draws", failed);
+        }
+        return installed;
+    }
+
+    /** The lanes of Colorwheel's fallback, whose programs read terrain vertices and the camera's own view. */
+    static boolean terrain(Family lane) {
+        return lane == Family.TERRAIN || lane == Family.WATER;
+    }
+
+    private static void draw(ChimeraMainPass pass, Family lane, List<DrawCall> calls, List<PackProgram> programs,
+                             Matrix4fc view, FlywheelEngine.Frame frame, Runnable begin, Recorder recorder,
+                             Runnable end) {
         try {
             // the lane's builds are one program, so they read the same images and write the same outputs
             pass.prepareProgramImages(programs.get(0).entity().pipeline());
@@ -69,7 +99,6 @@ final class PackLanes {
         } finally {
             pass.releaseWorldStorage();
         }
-        return true;
     }
 
     /** The draws themselves, with the pack's pass open for {@code outputs}, which this closes. */
@@ -81,11 +110,14 @@ final class PackLanes {
         try {
             pass.rebindMainTarget();
             if (view != null) modelView.set(view);
-            // instances are placed against the render origin; the pack's stage expects the camera at the origin
-            Vec3 camera = frame.context().camera().getPosition();
-            Vec3i origin = frame.renderOrigin();
-            modelView.translate((float) (origin.getX() - camera.x), (float) (origin.getY() - camera.y),
-                    (float) (origin.getZ() - camera.z));
+            // instances are placed against the render origin; the pack's stage expects the camera at the origin,
+            // and a terrain stage's view is the camera's own, so its position is moved in the stage instead
+            if (!terrain(lane)) {
+                Vec3 camera = frame.context().camera().getPosition();
+                Vec3i origin = frame.renderOrigin();
+                modelView.translate((float) (origin.getX() - camera.x), (float) (origin.getY() - camera.y),
+                        (float) (origin.getZ() - camera.z));
+            }
             RenderSystem.applyModelViewMatrix();
             begin.run();
             try {
@@ -117,8 +149,8 @@ final class PackLanes {
     }
 
     /**
-     * Block models, on the block atlas: what Create's renderers draw with chunk render types, which Iris draws
-     * outside chunks as moving blocks (MOVING_BLOCK), through gbuffers_block even when see-through.
+     * Block models, on the block atlas: what Create's renderers draw with chunk render types. Colorwheel draws them
+     * with the pack's terrain and water programs; Iris, outside chunks, as moving blocks through gbuffers_block.
      */
     static boolean blockGeometry(Material material) {
         return material.texture().equals(InventoryMenu.BLOCK_ATLAS);
@@ -132,12 +164,13 @@ final class PackLanes {
 
     /**
      * The alpha a pack's fragment stage discards below: Flywheel's own cutout's, and at least a tenth for block
-     * geometry, as Iris tests moving blocks and, in the shadow pass, solid ones.
+     * geometry, as Iris tests moving blocks and, in the shadow pass, solid ones. The terrain lanes test as Chimera's
+     * terrain layers do, by the cutout alone.
      */
     static float alphaReference(Family lane, Material material) {
         float cutout = cutoutReference(material.cutout());
         boolean shadow = lane == Family.SHADOW_BLOCK || lane == Family.SHADOW_ENTITIES;
-        if (!blockGeometry(material) || shadow && seeThrough(material)) return cutout;
+        if (!blockGeometry(material) || terrain(lane) || shadow && seeThrough(material)) return cutout;
         return Math.max(cutout, 0.1F);
     }
 

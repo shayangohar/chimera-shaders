@@ -7,6 +7,17 @@
 // the quad's texture centre, written beside each vertex by MeshPool
 layout(location = 6) in vec2 _chimera_aTextureCentre;
 
+// what the pack's stage reads as its vertex attributes
+vec3 Position;
+vec4 Color;
+vec2 UV0;
+ivec2 UV1;
+ivec2 UV2;
+vec3 Normal;
+uvec4 EntityIds;
+vec2 MidTexCoord;
+vec4 ChimeraPackedTangent;
+
 void main() {
     _chimera_instancedVertex();
 

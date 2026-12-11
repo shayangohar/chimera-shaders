@@ -27,16 +27,5 @@ layout(std430, binding = _CHIMERA_INSTANCES) readonly buffer _ChimeraInstances {
     uint _chimera_instances[];
 };
 
-// what the pack's stage reads as its vertex attributes
-vec3 Position;
-vec4 Color;
-vec2 UV0;
-ivec2 UV1;
-ivec2 UV2;
-vec3 Normal;
-uvec4 EntityIds;
-vec2 MidTexCoord;
-vec4 ChimeraPackedTangent;
-
 // the pack's main, renamed; its code follows Flywheel's
 void chimeraPackMain();

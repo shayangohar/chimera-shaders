@@ -33,6 +33,14 @@ final class PackLanesTest {
     }
 
     @Test
+    void theTerrainLanesTestAsTerrainDoes() {
+        assertEquals(0.0F, PackLanes.alphaReference(Family.TERRAIN, SOLID));
+        assertEquals(0.0F, PackLanes.alphaReference(Family.WATER, GLASS));
+        assertEquals(0.1F, PackLanes.alphaReference(Family.TERRAIN,
+                SimpleMaterial.builderOf(SOLID).cutout(CutoutShaders.ONE_TENTH).build()), "a cutout block");
+    }
+
+    @Test
     void anEntityModelKeepsItsOwnCutout() {
         assertFalse(PackLanes.blockGeometry(CHEST));
         assertEquals(0.0F, PackLanes.alphaReference(Family.BLOCK, CHEST));

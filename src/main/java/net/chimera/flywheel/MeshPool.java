@@ -3,8 +3,12 @@
 
 package net.chimera.flywheel;
 
+import com.mojang.blaze3d.vertex.DefaultVertexFormat;
+import com.mojang.blaze3d.vertex.VertexFormat;
+import com.mojang.blaze3d.vertex.VertexFormatElement;
 import dev.engine_room.flywheel.api.model.IndexSequence;
 import dev.engine_room.flywheel.api.model.Mesh;
+import dev.engine_room.flywheel.lib.model.QuadIndexSequence;
 import dev.engine_room.flywheel.lib.vertex.FullVertexView;
 import it.unimi.dsi.fastutil.objects.Reference2IntMap;
 import it.unimi.dsi.fastutil.objects.Reference2IntOpenHashMap;
@@ -15,7 +19,12 @@ import org.lwjgl.system.MemoryUtil;
 /** Every mesh in use, packed into one block of vertices and one of indices. Render thread only. */
 final class MeshPool {
     /** Position, colour, texture, overlay, light and normal, as Flywheel's FullVertexView writes them. */
-    static final int VERTEX_BYTES = (int) FullVertexView.STRIDE;
+    private static final int FLYWHEEL_BYTES = (int) FullVertexView.STRIDE;
+    private static final int TEXTURE_OFFSET = 16;
+    /** Flywheel's vertex, then its quad's texture centre, which a shader pack reads as mc_midTexCoord. */
+    static final int VERTEX_BYTES = FLYWHEEL_BYTES + 2 * Float.BYTES;
+    /** The layout pipelines read the pool's vertices with. */
+    static final VertexFormat FORMAT = withTextureCentre(DefaultVertexFormat.NEW_ENTITY);
 
     private final Map<Mesh, Entry> entries = new LinkedHashMap<>();
     /** The most indices any mesh needs of each sequence, and where each sequence starts. */
@@ -24,6 +33,8 @@ final class MeshPool {
     private final FullVertexView view = new FullVertexView();
     private final Block vertices = new Block();
     private final Block indices = new Block();
+    /** A mesh as Flywheel writes it, before {@link #widen}. */
+    private final Block written = new Block();
     private boolean verticesStale;
     private boolean indicesStale;
     private long version;
@@ -87,17 +98,71 @@ final class MeshPool {
 
     private void packVertices() {
         long bytes = 0;
-        for (Entry entry : entries.values()) bytes += (long) entry.mesh.vertexCount() * VERTEX_BYTES;
+        int largest = 0;
+        for (Entry entry : entries.values()) {
+            bytes += (long) entry.mesh.vertexCount() * VERTEX_BYTES;
+            largest = Math.max(largest, entry.mesh.vertexCount());
+        }
         vertices.resize(bytes);
+        written.resize((long) largest * FLYWHEEL_BYTES);
         int base = 0;
         for (Entry entry : entries.values()) {
             int count = entry.mesh.vertexCount();
             entry.baseVertex = base;
-            view.ptr(vertices.address + (long) base * VERTEX_BYTES);
+            view.ptr(written.address);
             view.vertexCount(count);
             entry.mesh.write(view);
+            widen(written.address, vertices.address + (long) base * VERTEX_BYTES, count,
+                    entry.mesh.indexSequence() == QuadIndexSequence.INSTANCE);
             base += count;
         }
+    }
+
+    /**
+     * Copies {@code count} of Flywheel's vertices from {@code from} to {@code to}, each followed by its quad's
+     * texture centre; outside a mesh of {@code quads}, a vertex's own texture coordinate.
+     */
+    static void widen(long from, long to, int count, boolean quads) {
+        int corners = quads ? 4 : 1;
+        for (int first = 0; first < count; first += corners) {
+            int last = Math.min(first + corners, count);
+            float u = 0;
+            float v = 0;
+            for (int vertex = first; vertex < last; vertex++) {
+                long at = from + (long) vertex * FLYWHEEL_BYTES;
+                u += MemoryUtil.memGetFloat(at + TEXTURE_OFFSET);
+                v += MemoryUtil.memGetFloat(at + TEXTURE_OFFSET + 4);
+            }
+            for (int vertex = first; vertex < last; vertex++) {
+                long target = to + (long) vertex * VERTEX_BYTES;
+                MemoryUtil.memCopy(from + (long) vertex * FLYWHEEL_BYTES, target, FLYWHEEL_BYTES);
+                MemoryUtil.memPutFloat(target + FLYWHEEL_BYTES, u / (last - first));
+                MemoryUtil.memPutFloat(target + FLYWHEEL_BYTES + 4, v / (last - first));
+            }
+        }
+    }
+
+    private static VertexFormat withTextureCentre(VertexFormat flywheel) {
+        VertexFormat.Builder builder = VertexFormat.builder();
+        int elementBytes = 0;
+        for (int index = 0; index < flywheel.getElements().size(); index++) {
+            VertexFormatElement element = flywheel.getElements().get(index);
+            builder.add(flywheel.getElementAttributeNames().get(index), element);
+            elementBytes += element.byteSize();
+        }
+        builder.padding(flywheel.getVertexSize() - elementBytes);
+        return builder.add("ChimeraTextureCentre", textureCentre()).build();
+    }
+
+    /** Two floats, as a texture coordinate, on the first element id nothing else has taken. */
+    private static VertexFormatElement textureCentre() {
+        for (int id = 20; id < VertexFormatElement.MAX_COUNT; id++) {
+            if (VertexFormatElement.byId(id) == null) {
+                return VertexFormatElement.register(id, 0, VertexFormatElement.Type.FLOAT,
+                        VertexFormatElement.Usage.UV, 2);
+            }
+        }
+        throw new IllegalStateException("every vertex element id is taken");
     }
 
     private void packIndices() {
@@ -138,6 +203,7 @@ final class MeshPool {
     void delete() {
         vertices.resize(0);
         indices.resize(0);
+        written.resize(0);
         entries.clear();
         indexCounts.clear();
         firstIndices.clear();

@@ -5,7 +5,6 @@ package net.chimera.flywheel;
 import static org.lwjgl.vulkan.VK10.VK_SHADER_STAGE_FRAGMENT_BIT;
 import static org.lwjgl.vulkan.VK10.VK_SHADER_STAGE_VERTEX_BIT;
 
-import com.mojang.blaze3d.vertex.DefaultVertexFormat;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.ByteBuffer;
@@ -113,7 +112,7 @@ final class Programs {
         if (key.context() == ProgramKey.Context.CRUMBLING) {
             images.add(sampler(Binding.CRUMBLING_TEXTURE, "_flw_crumblingTex", CRUMBLING_UNIT));
         }
-        Pipeline.Builder builder = new Pipeline.Builder(DefaultVertexFormat.NEW_ENTITY, name);
+        Pipeline.Builder builder = new Pipeline.Builder(MeshPool.FORMAT, name);
         builder.setUniforms(buffers, images);
         // the two stages compile side by side, each a good part of a frame
         List<SPIRVUtils.SPIRV> stages = PackWorkers.map(List.of(

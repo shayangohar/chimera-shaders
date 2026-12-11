@@ -72,6 +72,38 @@ final class MeshPoolTest {
     }
 
     @Test
+    void eachVertexCarriesItsQuadsTextureCentre() {
+        int written = MeshPool.VERTEX_BYTES - 2 * Float.BYTES;
+        float[] us = {0, 1, 1, 0, 0.5F};
+        float[] vs = {0, 0, 2, 2, 0.25F};
+        long from = MemoryUtil.nmemCalloc(us.length, written);
+        long to = MemoryUtil.nmemCalloc(us.length, MeshPool.VERTEX_BYTES);
+        try {
+            for (int i = 0; i < us.length; i++) {
+                MemoryUtil.memPutFloat(from + (long) i * written, 100 + i);
+                MemoryUtil.memPutFloat(from + (long) i * written + 16, us[i]);
+                MemoryUtil.memPutFloat(from + (long) i * written + 20, vs[i]);
+            }
+            MeshPool.widen(from, to, us.length, true);
+            assertEquals(102, MemoryUtil.memGetFloat(to + 2L * MeshPool.VERTEX_BYTES), "the vertex itself is kept");
+            assertEquals(0.5F, centre(to, 3, 0));
+            assertEquals(1, centre(to, 3, 1));
+            assertEquals(0.25F, centre(to, 4, 1), "a quad cut short is its own");
+            MeshPool.widen(from, to, us.length, false);
+            assertEquals(2, centre(to, 2, 1), "outside quads, a vertex's own");
+        } finally {
+            MemoryUtil.nmemFree(from);
+            MemoryUtil.nmemFree(to);
+        }
+        assertEquals(MeshPool.VERTEX_BYTES, MeshPool.FORMAT.getVertexSize());
+    }
+
+    private static float centre(long vertices, int vertex, int axis) {
+        return MemoryUtil.memGetFloat(vertices + (long) vertex * MeshPool.VERTEX_BYTES + MeshPool.VERTEX_BYTES
+                - 2 * Float.BYTES + axis * Float.BYTES);
+    }
+
+    @Test
     void meshesWithTheSameSequenceShareIndices() {
         IndexSequence quads = (address, count) -> {
             for (int i = 0; i < count; i++) MemoryUtil.memPutInt(address + i * 4L, 1000 + i);

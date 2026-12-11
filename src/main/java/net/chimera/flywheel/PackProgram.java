@@ -4,7 +4,6 @@ package net.chimera.flywheel;
 
 import static org.lwjgl.vulkan.VK10.VK_SHADER_STAGE_VERTEX_BIT;
 
-import com.mojang.blaze3d.vertex.DefaultVertexFormat;
 import com.mojang.blaze3d.vertex.VertexFormat;
 import dev.engine_room.flywheel.api.instance.InstanceType;
 import java.util.ArrayList;
@@ -61,8 +60,7 @@ record PackProgram(PackPipelines.PackEntity entity, List<UBO> buffers) {
     private record Stage(ProgramKey key) implements PackPipelines.VertexVariant {
         @Override
         public VertexFormat format() {
-            // what Flywheel's meshes are written as
-            return DefaultVertexFormat.NEW_ENTITY;
+            return MeshPool.FORMAT;
         }
 
         @Override

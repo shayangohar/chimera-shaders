@@ -106,8 +106,15 @@ final class VulkanDrawer implements FlywheelEngine.Drawer, InstancedPasses.Drawe
         FlywheelEngine.Frame frame = translucent;
         translucent = null;
         if (frame == null) return;
-        laterPass(() -> drawPack(List.of(Family.BLOCK_TRANSLUCENT, Family.BLOCK), calls(frame, OPAQUE.negate()),
-                frame, frame.context().modelView(), current));
+        Predicate<InstancedDraw> block = draw -> PackLanes.blockGeometry(draw.material);
+        Predicate<InstancedDraw> seeThrough = OPAQUE.negate();
+        Matrix4fc view = frame.context().modelView();
+        laterPass(() -> {
+            // see-through block geometry, glass among it, takes gbuffers_block as Iris's moving blocks do
+            drawPack(List.of(Family.BLOCK), calls(frame, seeThrough.and(block)), frame, view, current);
+            drawPack(List.of(Family.BLOCK_TRANSLUCENT, Family.BLOCK), calls(frame, seeThrough.and(block.negate())),
+                    frame, view, current);
+        });
     }
 
     @Override

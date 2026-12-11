@@ -124,6 +124,12 @@ final class PackLanes {
         return material.texture().equals(InventoryMenu.BLOCK_ATLAS);
     }
 
+    /** Translucent blending, which draws after translucent terrain and casts after the pre-translucent copy. */
+    static boolean seeThrough(Material material) {
+        return material.transparency() == Transparency.TRANSLUCENT
+                || material.transparency() == Transparency.ORDER_INDEPENDENT;
+    }
+
     /**
      * The alpha a pack's fragment stage discards below: Flywheel's own cutout's, and at least a tenth for block
      * geometry, as Iris tests moving blocks and, in the shadow pass, solid ones.
@@ -131,7 +137,7 @@ final class PackLanes {
     static float alphaReference(Family lane, Material material) {
         float cutout = cutoutReference(material.cutout());
         boolean shadow = lane == Family.SHADOW_BLOCK || lane == Family.SHADOW_ENTITIES;
-        if (!blockGeometry(material) || shadow && material.transparency() != Transparency.OPAQUE) return cutout;
+        if (!blockGeometry(material) || shadow && seeThrough(material)) return cutout;
         return Math.max(cutout, 0.1F);
     }
 

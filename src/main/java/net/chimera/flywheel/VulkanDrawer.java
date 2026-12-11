@@ -41,7 +41,8 @@ import org.lwjgl.vulkan.VK10;
  * draws are recorded raw, since VulkanMod's own draw helpers draw one instance.
  */
 final class VulkanDrawer implements FlywheelEngine.Drawer, InstancedPasses.Drawer {
-    private static final Predicate<InstancedDraw> OPAQUE = draw -> draw.material.transparency() == Transparency.OPAQUE;
+    /** What Flywheel and Colorwheel draw with the solids: all but the blending that waits for translucency. */
+    private static final Predicate<InstancedDraw> SOLID = draw -> !PackLanes.seeThrough(draw.material);
     private static final Predicate<InstancedDraw> UNORDERED =
             draw -> draw.material.transparency() == Transparency.ORDER_INDEPENDENT;
 
@@ -81,7 +82,7 @@ final class VulkanDrawer implements FlywheelEngine.Drawer, InstancedPasses.Drawe
             return;
         }
         InstancedPasses.set(this);
-        if (!drawPack(List.of(Family.BLOCK), calls(frame, OPAQUE), frame, frame.context().modelView(), current)) {
+        if (!drawPack(List.of(Family.BLOCK), calls(frame, SOLID), frame, frame.context().modelView(), current)) {
             throw new IllegalStateException("the shader pack has no block-entity program");
         }
     }
@@ -105,9 +106,10 @@ final class VulkanDrawer implements FlywheelEngine.Drawer, InstancedPasses.Drawe
     public void drawTranslucent() {
         FlywheelEngine.Frame frame = translucent;
         translucent = null;
-        if (frame == null) return;
+        // a pack that turned itself off since the opaque draw has no pass left to draw in
+        if (frame == null || !underPack()) return;
         Predicate<InstancedDraw> block = draw -> PackLanes.blockGeometry(draw.material);
-        Predicate<InstancedDraw> seeThrough = OPAQUE.negate();
+        Predicate<InstancedDraw> seeThrough = SOLID.negate();
         Matrix4fc view = frame.context().modelView();
         laterPass(() -> {
             // see-through block geometry, glass among it, takes gbuffers_block as Iris's moving blocks do
@@ -127,8 +129,8 @@ final class VulkanDrawer implements FlywheelEngine.Drawer, InstancedPasses.Drawe
         Predicate<InstancedDraw> cast = draw -> draw.instancer.key.entity() ? entities : blockEntities;
         laterPass(() -> {
             SlotData<GrownBuffer> slot = sync(casterSlots, frame);
-            seeThrough = new SeeThrough(frame, cast.and(OPAQUE.negate()), slot);
-            drawCasters(calls(frame, cast.and(OPAQUE)), frame, slot);
+            seeThrough = new SeeThrough(frame, cast.and(SOLID.negate()), slot);
+            drawCasters(frame, cast.and(SOLID), slot);
         });
     }
 
@@ -136,12 +138,20 @@ final class VulkanDrawer implements FlywheelEngine.Drawer, InstancedPasses.Drawe
     public void drawSeeThroughShadowCasters() {
         SeeThrough later = seeThrough;
         seeThrough = null;
-        if (later != null) laterPass(() -> drawCasters(calls(later.frame, later.cast), later.frame, later.slot));
+        if (later != null) laterPass(() -> drawCasters(later.frame, later.cast, later.slot));
     }
 
-    /** A pack with neither caster program casts no shadow from instances. */
-    private void drawCasters(List<DrawCall> calls, FlywheelEngine.Frame frame, SlotData<GrownBuffer> slot) {
-        drawPack(List.of(Family.SHADOW_BLOCK, Family.SHADOW_ENTITIES), calls, frame, null, slot);
+    /**
+     * As with the switch off, moving blocks and entities cast with shadow_entities, block entities with
+     * shadow_block; a pack with neither casts no shadow from instances.
+     */
+    private void drawCasters(FlywheelEngine.Frame frame, Predicate<InstancedDraw> wanted,
+                             SlotData<GrownBuffer> slot) {
+        Predicate<InstancedDraw> entity = draw -> draw.instancer.key.entity() || PackLanes.blockGeometry(draw.material);
+        drawPack(List.of(Family.SHADOW_ENTITIES, Family.SHADOW_BLOCK), calls(frame, wanted.and(entity)), frame, null,
+                slot);
+        drawPack(List.of(Family.SHADOW_BLOCK, Family.SHADOW_ENTITIES), calls(frame, wanted.and(entity.negate())),
+                frame, null, slot);
     }
 
     /** Casters kept for after the shadow pass's pre-translucent copy, with the slot their frame was copied to. */
@@ -152,11 +162,12 @@ final class VulkanDrawer implements FlywheelEngine.Drawer, InstancedPasses.Drawe
     private void laterPass(Runnable pass) {
         try {
             pass.run();
-        } catch (RuntimeException failure) {
+        } catch (RuntimeException | LinkageError failure) {
             translucent = null;
             casters = null;
             seeThrough = null;
-            FlywheelBackend.demote(failure);
+            FlywheelBackend.demote(failure instanceof RuntimeException runtime ? runtime
+                    : new IllegalStateException("Flywheel's API is not the one Chimera was built for", failure));
         }
     }
 

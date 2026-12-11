@@ -333,6 +333,7 @@ final class PackPipelineInstaller {
             return;
         }
         ChimeraTerrainPipelines.setGeometryOverride(terrain.pipeline());
+        pipelines.laneVariants.put(ChimeraEntityBridge.Family.TERRAIN, terrainVariants(name, programPlan));
         if (report != null) {
             report.markRuntime(name,
                     ConformanceReport.RuntimeDisposition.INSTALLED, null);
@@ -370,6 +371,7 @@ final class PackPipelineInstaller {
             return;
         }
         ChimeraTerrainPipelines.setTranslucentOverride(water.pipeline());
+        pipelines.laneVariants.put(ChimeraEntityBridge.Family.WATER, terrainVariants(name, programPlan));
         if (report != null) {
             report.markRuntime(name,
                     ConformanceReport.RuntimeDisposition.INSTALLED, null);
@@ -551,9 +553,19 @@ final class PackPipelineInstaller {
 
     /** {@code name}'s program as other vertex stages draw it, each build attached as the lane's own pipeline is. */
     private LaneVariants laneVariants(String name, PackProgramPlan programPlan, UniformRegistry.Stage stage) {
+        return attachedVariants(name, variant -> PackPipelines.buildVertexVariant(programPlan, stage,
+                "pack_" + name + "_instanced", variant, advancedResources(), storage));
+    }
+
+    /** {@code name}'s terrain or water program as other vertex stages draw it. */
+    private LaneVariants terrainVariants(String name, PackProgramPlan programPlan) {
+        return attachedVariants(name, variant -> PackPipelines.buildTerrainVariant(programPlan, terrainMaterial(),
+                variant, advancedResources(), storage));
+    }
+
+    private LaneVariants attachedVariants(String name, LaneVariants.Builder build) {
         return new LaneVariants(variant -> {
-            PackPipelines.PackEntity built = PackPipelines.buildVertexVariant(programPlan, stage,
-                    "pack_" + name + "_instanced", variant, advancedResources(), storage);
+            PackPipelines.PackEntity built = build.build(variant);
             if (built != null && !attachPackStoragePipeline(name, built.pipeline(), built.imageBindings())) {
                 built.pipeline().cleanUp();
                 return null;

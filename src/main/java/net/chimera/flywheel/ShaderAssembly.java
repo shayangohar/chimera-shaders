@@ -6,6 +6,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.regex.Pattern;
+import net.chimera.shaderpack.InstancedTerrainStage;
 import net.minecraft.resources.ResourceLocation;
 
 /**
@@ -28,6 +29,7 @@ final class ShaderAssembly {
     private static final ResourceLocation MAIN_FRAGMENT = internal("main.frag");
     private static final ResourceLocation PACK_API_VERTEX = internal("pack_api.vert");
     private static final ResourceLocation PACK_MAIN_VERTEX = internal("pack_main.vert");
+    private static final ResourceLocation PACK_TERRAIN_MAIN_VERTEX = internal("pack_terrain_main.vert");
     private static final ResourceLocation INSTANCED_VERTEX = internal("instanced_vertex.glsl");
     /** The inputs of Chimera's entity vertex layout, which pack_api.vert declares again as globals. */
     private static final List<String> ENTITY_INPUTS = List.of("Position", "Color", "UV0", "UV1", "UV2", "Normal",
@@ -79,14 +81,29 @@ final class ShaderAssembly {
             throw new IllegalStateException("not an entity-layout vertex stage: " + found + " of "
                     + ENTITY_INPUTS.size() + " inputs" + (main ? "" : ", no main"));
         }
+        return inFront(key, ENTITY_INPUT.matcher(packVertex).replaceAll(""), firstBinding, PACK_MAIN_VERTEX);
+    }
+
+    /**
+     * A shader pack's terrain or water vertex stage made to draw instances of block geometry, as Colorwheel draws
+     * them without its own programs: Flywheel's stage fills what the pack's stage read from a terrain vertex.
+     *
+     * @throws IllegalStateException when the stage is not a converted terrain stage, or a shader file is missing
+     */
+    String packTerrainVertex(ProgramKey key, String packVertex, int firstBinding) {
+        if (!MAIN.matcher(packVertex).find()) throw new IllegalStateException("a terrain vertex stage with no main");
+        return inFront(key, InstancedTerrainStage.fedByGlobals(packVertex), firstBinding, PACK_TERRAIN_MAIN_VERTEX);
+    }
+
+    /** {@code pack}, its inputs gone, with Flywheel's stage in front ending in {@code main}, which calls the pack's. */
+    private String inFront(ProgramKey key, String pack, int firstBinding, ResourceLocation main) {
         // every main, as a pack may keep one for each way its options can be set
-        String pack = MAIN.matcher(ENTITY_INPUT.matcher(packVertex).replaceAll(""))
-                .replaceAll("void chimeraPackMain(");
-        int versionEnd = pack.indexOf('\n') + 1;
-        StringBuilder glsl = new StringBuilder(pack.substring(0, versionEnd)).append(defines(key, firstBinding));
+        String renamed = MAIN.matcher(pack).replaceAll("void chimeraPackMain(");
+        int versionEnd = renamed.indexOf('\n') + 1;
+        StringBuilder glsl = new StringBuilder(renamed.substring(0, versionEnd)).append(defines(key, firstBinding));
         // the material's light shader runs per vertex here, after the lookups it calls
-        appendVertex(key, PACK_API_VERTEX, List.of(INSTANCED_VERTEX, key.light(), PACK_MAIN_VERTEX), glsl);
-        return glsl.append(pack, versionEnd, pack.length()).toString();
+        appendVertex(key, PACK_API_VERTEX, List.of(INSTANCED_VERTEX, key.light(), main), glsl);
+        return glsl.append(renamed, versionEnd, renamed.length()).toString();
     }
 
     private void appendVertex(ProgramKey key, ResourceLocation api, List<ResourceLocation> tail,

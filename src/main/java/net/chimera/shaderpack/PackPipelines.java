@@ -755,7 +755,7 @@ public final class PackPipelines {
             PackProgramPlan plan, String fixedVertexSource, TerrainMaterialPlan materialPlan,
             PackAdvancedResourcePlan advancedResources, PackStorageBufferOwner storageOwner
     ) {
-        return buildTerrainLikePlan(plan, fixedVertexSource, materialPlan, advancedResources, storageOwner);
+        return buildTerrainLikePlan(plan, fixedVertexSource, materialPlan, advancedResources, storageOwner, null);
     }
 
     /** Builds the translucent terrain pipeline from the shared program plan. */
@@ -763,7 +763,26 @@ public final class PackPipelines {
             PackProgramPlan plan, String fixedVertexSource, TerrainMaterialPlan materialPlan,
             PackAdvancedResourcePlan advancedResources, PackStorageBufferOwner storageOwner
     ) {
-        return buildTerrainLikePlan(plan, fixedVertexSource, materialPlan, advancedResources, storageOwner);
+        return buildTerrainLikePlan(plan, fixedVertexSource, materialPlan, advancedResources, storageOwner, null);
+    }
+
+    /**
+     * A terrain or water program with its vertex stage rebuilt by {@code variant}, which reads the converted stage;
+     * a program drawn by the fixed terrain stage has none to rebuild.
+     *
+     * @throws IllegalStateException when the build fails; the program itself is left as it was
+     */
+    public static PackEntity buildTerrainVariant(
+            PackProgramPlan plan, TerrainMaterialPlan materialPlan, VertexVariant variant,
+            PackAdvancedResourcePlan advancedResources, PackStorageBufferOwner storageOwner
+    ) {
+        if (plan == null || plan.convertedVertex() == null) {
+            throw new IllegalStateException("no converted terrain vertex stage to build around");
+        }
+        PackTerrain built = buildTerrainLikePlan(plan, null, materialPlan, advancedResources, storageOwner,
+                variant);
+        return built == null ? null : new PackEntity(built.pipeline(), built.samplerSlots(), null,
+                built.convertedFragment(), built.outputPlan(), built.imageBindings(), false);
     }
 
     /** Builds the shadow pipeline on the pack-wide terrain format, so its vertices match the terrain builder's. */
@@ -833,7 +852,7 @@ public final class PackPipelines {
             PackProgramPlan plan,
             String fixedVertexSource,
             TerrainMaterialPlan materialPlan,
-            PackAdvancedResourcePlan advancedResources, PackStorageBufferOwner storageOwner
+            PackAdvancedResourcePlan advancedResources, PackStorageBufferOwner storageOwner, VertexVariant variant
     ) {
         if (plan == null || !plan.executable() || plan.convertedFragment() == null) {
             return null;
@@ -841,58 +860,82 @@ public final class PackPipelines {
         try {
             UniformRegistry.Stage stage = plan.name().equals("gbuffers_water")
                     ? UniformRegistry.Stage.TRANSLUCENT : UniformRegistry.Stage.GEOMETRY;
-            UniformRegistry.ProgramInterface interfacePlan = plan.interfacePlan().effective(stage);
-            int[] slots = interleaveLightmap(interfacePlan.samplers().stream()
-                    .mapToInt(UniformRegistry.SamplerBinding::slot).toArray());
-            OrdinaryDescriptorContract ordinary = ordinaryContract(plan, advancedResources);
-            ProgramBindingLayout layout = advancedResources.bindingLayout(plan.name());
-            if (layout == null) {
-                throw new IllegalStateException("advanced terrain image declaration rejected");
-            }
-            String fragment = PackDescriptorContracts.bindPackShader(plan.convertedFragment(), plan.name(),
-                    advancedResources, layout, interfacePlan, stage, VK_SHADER_STAGE_FRAGMENT_BIT);
-            if (fragment == null) {
-                throw new IllegalStateException("advanced terrain image declaration rejected");
-            }
-            String vertex = plan.convertedVertex() == null
-                    ? fixedVertexSource : plan.convertedVertex();
-            vertex = PackDescriptorContracts.bindPackShader(vertex, plan.name(), advancedResources, layout,
-                    interfacePlan, stage, VK_SHADER_STAGE_VERTEX_BIT);
-            if (vertex == null) {
-                throw new IllegalStateException("advanced terrain vertex image declaration rejected");
-            }
-            BetweenStages between = bindBetween(plan, plan.betweenStages(), advancedResources, layout,
-                    plan.interfacePlan(), stage);
-            PackDescriptorLayout descriptors = PackDescriptorContracts.withAdvancedDescriptors(ordinary.layout(),
-                    plan.name(), advancedResources);
-            PackDescriptorContracts.verifyAdvancedLayout(descriptors, plan.name(), advancedResources, vertex, between,
-                    fragment, storageOwner);
-            ProgramImageBindingManifest imageBindings = ProgramImageBindingManifest.from(layout, ordinary);
-            String pipelineName = "pack_" + plan.name();
-            boolean motion = takesTerrainMotion(plan, stage, vertex, pipelineName);
+            BoundTerrain terrain = bindTerrain(plan, stage, fixedVertexSource, advancedResources, storageOwner);
+            String vertex = terrain.vertex();
+            String fragment = terrain.fragment();
+            BetweenStages between = terrain.between();
+            PackDescriptorLayout descriptors = terrain.descriptors();
+            ProgramImageBindingManifest imageBindings = terrain.imageBindings();
+            int[] slots = terrain.slots();
+            String pipelineName = "pack_" + plan.name() + (variant == null ? "" : "_instanced");
+            // a variant's stage has no section to sway from, so it writes no motion of its own
+            boolean motion = variant == null && takesTerrainMotion(plan, stage, vertex, pipelineName);
             // an authored route takes its own attachments; otherwise the layer draws in the host pass
             GeometryOutputPlan outputPlan = motion ? plan.geometryOutputPlan().withObjectMotion()
                     : plan.geometryOutputPlan();
             boolean dynamicAttachments = outputPlan != null && outputPlan.requiresDynamicAttachments();
             int[] attachmentFormats = dynamicAttachments ? outputPlan.outputFormatsArray() : null;
             PackBlendPlan.Mode[] attachmentBlends = routedBlends(plan.blendPlan(), outputPlan, attachmentFormats);
-            VertexFormat format = ChimeraVertexFormats.terrainFormat(materialPlan);
+            VertexFormat format = variant != null ? variant.format() : ChimeraVertexFormats.terrainFormat(materialPlan);
             PackBlendPlan.Mode programBlend = blendFuncOverride(plan, stage);
             BiFunction<ObjectMotionOutput.Stages, PackDescriptorLayout, GraphicsPipeline> create = (stages, bound) ->
                     createRouted(pipelineName, format, bound, stages.vertex(), between, stages.fragment(),
                             imageBindings, attachmentFormats, attachmentBlends, programBlend);
-            ObjectMotionOutput.Stages plain = new ObjectMotionOutput.Stages(vertex, fragment);
+            Rebuilt rebuilt = Rebuilt.by(variant, vertex, descriptors);
+            ObjectMotionOutput.Stages plain = new ObjectMotionOutput.Stages(rebuilt.vertex(), fragment);
             Created created = motion ? createWithObjectMotion(plain, descriptors, ObjectMotionOutput.TERRAIN_FIELDS,
                     stages -> ObjectMotionOutput.addToTerrain(stages.vertex(), stages.fragment(),
                             descriptors.fields(UniformRegistry.DYNAMIC_TRANSFORMS_BINDING),
                             outputPlan.objectMotionLocation()), pipelineName, create)
-                    : new Created(create.apply(plain, descriptors), plain);
+                    : new Created(create.apply(plain, rebuilt.descriptors()), plain);
             if (motion) MrtPipelineContext.recordObjectMotion(created.pipeline(), outputPlan.objectMotionLocation());
             return new PackTerrain(created.pipeline(), slots, fragment, outputPlan, imageBindings);
         } catch (Exception e) {
+            // a variant's failure is its caller's to report; the program's own is recorded and it falls back
+            if (variant != null) throw new IllegalStateException("pack_" + plan.name() + "_instanced did not build", e);
             handleBuildFailure(plan.name(), e);
             return null;
         }
+    }
+
+    /** A terrain-like program's stages with the pack's descriptors bound. */
+    private record BoundTerrain(String vertex, String fragment, BetweenStages between,
+                                PackDescriptorLayout descriptors, ProgramImageBindingManifest imageBindings,
+                                int[] slots) {
+    }
+
+    /** @throws IllegalStateException when the pack's image declarations do not bind */
+    private static BoundTerrain bindTerrain(PackProgramPlan plan, UniformRegistry.Stage stage,
+                                            String fixedVertexSource, PackAdvancedResourcePlan advancedResources,
+                                            PackStorageBufferOwner storageOwner) {
+        UniformRegistry.ProgramInterface interfacePlan = plan.interfacePlan().effective(stage);
+        int[] slots = interleaveLightmap(interfacePlan.samplers().stream()
+                .mapToInt(UniformRegistry.SamplerBinding::slot).toArray());
+        OrdinaryDescriptorContract ordinary = ordinaryContract(plan, advancedResources);
+        ProgramBindingLayout layout = advancedResources.bindingLayout(plan.name());
+        if (layout == null) {
+            throw new IllegalStateException("advanced terrain image declaration rejected");
+        }
+        String fragment = PackDescriptorContracts.bindPackShader(plan.convertedFragment(), plan.name(),
+                advancedResources, layout, interfacePlan, stage, VK_SHADER_STAGE_FRAGMENT_BIT);
+        if (fragment == null) {
+            throw new IllegalStateException("advanced terrain image declaration rejected");
+        }
+        String vertex = plan.convertedVertex() == null
+                ? fixedVertexSource : plan.convertedVertex();
+        vertex = PackDescriptorContracts.bindPackShader(vertex, plan.name(), advancedResources, layout,
+                interfacePlan, stage, VK_SHADER_STAGE_VERTEX_BIT);
+        if (vertex == null) {
+            throw new IllegalStateException("advanced terrain vertex image declaration rejected");
+        }
+        BetweenStages between = bindBetween(plan, plan.betweenStages(), advancedResources, layout,
+                plan.interfacePlan(), stage);
+        PackDescriptorLayout descriptors = PackDescriptorContracts.withAdvancedDescriptors(ordinary.layout(),
+                plan.name(), advancedResources);
+        PackDescriptorContracts.verifyAdvancedLayout(descriptors, plan.name(), advancedResources, vertex, between,
+                fragment, storageOwner);
+        return new BoundTerrain(vertex, fragment, between, descriptors,
+                ProgramImageBindingManifest.from(layout, ordinary), slots);
     }
 
     private static int deviceMaxColorAttachments() {

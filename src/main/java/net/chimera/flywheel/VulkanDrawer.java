@@ -36,13 +36,15 @@ import org.lwjgl.vulkan.VK10;
 
 /**
  * Draws an engine's instances into VulkanMod's passes. Without a shader pack the programs are Flywheel's own
- * material shaders; while a pack renders the level they are the pack's block-entity programs ({@link PackLanes}),
- * drawn in three of its passes. Pipelines and their state are VulkanMod's; the mesh binds and the instanced
- * draws are recorded raw, since VulkanMod's own draw helpers draw one instance.
+ * material shaders; while a pack renders the level they are the pack's own ({@link PackLanes}): its terrain and
+ * water programs for block geometry, its block-entity programs for the rest, drawn in three of its passes.
+ * Pipelines and their state are VulkanMod's; the mesh binds and the instanced draws are recorded raw, since
+ * VulkanMod's own draw helpers draw one instance.
  */
 final class VulkanDrawer implements FlywheelEngine.Drawer, InstancedPasses.Drawer {
     /** What Flywheel and Colorwheel draw with the solids: all but the blending that waits for translucency. */
     private static final Predicate<InstancedDraw> SOLID = draw -> !PackLanes.seeThrough(draw.material);
+    private static final Predicate<InstancedDraw> BLOCK_GEOMETRY = draw -> PackLanes.blockGeometry(draw.material);
     private static final Predicate<InstancedDraw> UNORDERED =
             draw -> draw.material.transparency() == Transparency.ORDER_INDEPENDENT;
 
@@ -82,7 +84,12 @@ final class VulkanDrawer implements FlywheelEngine.Drawer, InstancedPasses.Drawe
             return;
         }
         InstancedPasses.set(this);
-        if (!drawPack(List.of(Family.BLOCK), calls(frame, SOLID), frame, frame.context().modelView(), current)) {
+        Matrix4fc view = frame.context().modelView();
+        // block geometry takes the pack's terrain program, as Colorwheel's fallback has it, the rest its block-entity
+        // program; gbuffers_block stands in for a terrain program that does not build
+        if (!drawPack(List.of(Family.TERRAIN, Family.BLOCK), calls(frame, SOLID.and(BLOCK_GEOMETRY)), frame, view,
+                current) || !drawPack(List.of(Family.BLOCK), calls(frame, SOLID.and(BLOCK_GEOMETRY.negate())), frame,
+                view, current)) {
             throw new IllegalStateException("the shader pack has no block-entity program");
         }
     }
@@ -108,14 +115,15 @@ final class VulkanDrawer implements FlywheelEngine.Drawer, InstancedPasses.Drawe
         translucent = null;
         // a pack that turned itself off since the opaque draw has no pass left to draw in
         if (frame == null || !underPack()) return;
-        Predicate<InstancedDraw> block = draw -> PackLanes.blockGeometry(draw.material);
         Predicate<InstancedDraw> seeThrough = SOLID.negate();
         Matrix4fc view = frame.context().modelView();
         laterPass(() -> {
-            // see-through block geometry, glass among it, takes gbuffers_block as Iris's moving blocks do
-            drawPack(List.of(Family.BLOCK), calls(frame, seeThrough.and(block)), frame, view, current);
-            drawPack(List.of(Family.BLOCK_TRANSLUCENT, Family.BLOCK), calls(frame, seeThrough.and(block.negate())),
-                    frame, view, current);
+            // see-through block geometry, glass among it, takes gbuffers_water as Colorwheel's fallback does, or
+            // gbuffers_block as Iris draws moving blocks
+            drawPack(List.of(Family.WATER, Family.BLOCK), calls(frame, seeThrough.and(BLOCK_GEOMETRY)), frame, view,
+                    current);
+            drawPack(List.of(Family.BLOCK_TRANSLUCENT, Family.BLOCK),
+                    calls(frame, seeThrough.and(BLOCK_GEOMETRY.negate())), frame, view, current);
         });
     }
 

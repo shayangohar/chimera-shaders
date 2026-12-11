@@ -38,6 +38,7 @@ import java.util.SortedSet;
 import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.BiFunction;
 import java.util.function.LongConsumer;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
@@ -51,6 +52,8 @@ final class PackCompileTest {
     /** The programs the Flywheel backend draws instances with: block entities', their casters' and the overlay's. */
     private static final Set<String> INSTANCED_LANES = Set.of("gbuffers_block", "gbuffers_block_translucent",
             "gbuffers_damagedblock", "shadow_block", "shadow_entities");
+    /** The programs it draws block geometry with, as Colorwheel does without programs of its own. */
+    private static final Set<String> INSTANCED_TERRAIN_LANES = Set.of("gbuffers_terrain", "gbuffers_water");
     // file extension and shaderc kind of each stage between the vertex and fragment stages
     private static final Map<String, String> BETWEEN_EXTENSIONS = Map.of("tess_control", ".tcs",
             "tess_evaluation", ".tes", "geometry", ".gsh");
@@ -268,7 +271,11 @@ final class PackCompileTest {
                 // falling blocks and moving pistons on the block layout, Iris's MOVING_BLOCK
                 ok &= compileLayoutVariant(program, stage, "moving-block input variant", DefaultVertexFormat.BLOCK);
             }
-            if (INSTANCED_LANES.contains(name)) ok &= compileInstanced(program, stage);
+            if (INSTANCED_LANES.contains(name)) ok &= compileInstanced(program, stage, InstancedStages::around);
+            // a terrain program on Chimera's fixed stage has none to rebuild, and its instances take gbuffers_block
+            if (INSTANCED_TERRAIN_LANES.contains(name) && vertex != null) {
+                ok &= compileInstanced(program, stage, InstancedStages::aroundTerrain);
+            }
             if (FamilyAdapterRegistry.isGlintFamily(name)) {
                 // first-person glint: the same program under the hand projection
                 ok &= compileVariant(program, stage, "hand glint variant", EntityVertexBridge.handGlintVertex(vertex));
@@ -286,13 +293,14 @@ final class PackCompileTest {
          * The program as the Flywheel backend draws instances with it: its vertex stage behind Flywheel's, for
          * each kind of instance. The stages hold another mod's code, so they are compiled and not kept.
          */
-        private boolean compileInstanced(PackProgramPlan program, UniformRegistry.Stage stage) {
+        private boolean compileInstanced(PackProgramPlan program, UniformRegistry.Stage stage,
+                                         BiFunction<String, Integer, Map<String, String>> around) {
             int before = failures.size();
             try {
                 var prepared = PackPipelines.prepare(program, resources, stage, program.convertedVertex());
                 int firstBinding = PackPipelines.prepareLayout(prepared, program.name(), resources)
                         .descriptorBindings().size();
-                InstancedStages.around(PackPipelines.variantInput(prepared.vertex()), firstBinding)
+                around.apply(PackPipelines.variantInput(prepared.vertex()), firstBinding)
                         .forEach((kind, source) -> {
                             String error = outcome(source, Shaderc.shaderc_glsl_vertex_shader, "pack.vsh").error();
                             if (error != null) failures.add(program.name() + " instanced " + kind + ": " + error);

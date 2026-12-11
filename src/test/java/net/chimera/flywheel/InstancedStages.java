@@ -14,7 +14,7 @@ import java.util.Map;
 import net.chimera.flywheel.ProgramKey.Context;
 import net.minecraft.resources.ResourceLocation;
 
-/** The vertex stages a shader pack's block-entity program draws instances with, for tests that hold a pack's. */
+/** The vertex stages a shader pack's programs draw instances with, for tests that hold a pack's. */
 public final class InstancedStages {
     private static final ResourceLocation STAND_IN_MATERIAL = ResourceLocation.parse("test:material/none.vert");
     private static final ResourceLocation SHIPPED_MATERIAL = ResourceLocation.parse("flywheel:material/default.vert");
@@ -83,6 +83,27 @@ public final class InstancedStages {
         for (InstanceType<?> type : shipped) {
             stages.put(type.vertexShader().toString(), assembly.packVertex(new ProgramKey(type, SHIPPED_MATERIAL,
                     UNUSED, UNUSED, UNUSED, SHIPPED_LIGHT, Context.EMBEDDED), boundVertex, firstBinding));
+        }
+        return stages;
+    }
+
+    /**
+     * A terrain or water program's converted {@code boundVertex} rebuilt around each kind of instance, as block
+     * geometry draws with it: the stand-in in the level and on a structure and, with the Create jar, every shipped
+     * kind on a moving structure.
+     *
+     * @throws IllegalStateException when the stage is not a converted terrain stage
+     */
+    public static Map<String, String> aroundTerrain(String boundVertex, int firstBinding) {
+        ShaderAssembly assembly = new ShaderAssembly(new ShaderSources(files()));
+        Map<String, String> stages = new LinkedHashMap<>();
+        stages.put("stand-in", assembly.packTerrainVertex(standIn(Context.LEVEL), boundVertex, firstBinding));
+        stages.put("stand-in on a structure",
+                assembly.packTerrainVertex(standIn(Context.EMBEDDED), boundVertex, firstBinding));
+        for (InstanceType<?> type : shipped) {
+            stages.put(type.vertexShader().toString(), assembly.packTerrainVertex(new ProgramKey(type,
+                    SHIPPED_MATERIAL, UNUSED, UNUSED, UNUSED, SHIPPED_LIGHT, Context.EMBEDDED), boundVertex,
+                    firstBinding));
         }
         return stages;
     }

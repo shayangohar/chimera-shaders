@@ -164,12 +164,13 @@ final class PackLanes {
 
     /**
      * The alpha a pack's fragment stage discards below: Flywheel's own cutout's, and at least a tenth for block
-     * geometry, as Iris tests moving blocks and, in the shadow pass, solid ones.
+     * geometry, as Iris tests moving blocks and, in the shadow pass, solid ones. The terrain lanes test as Chimera's
+     * terrain layers do, by the cutout alone.
      */
     static float alphaReference(Family lane, Material material) {
         float cutout = cutoutReference(material.cutout());
         boolean shadow = lane == Family.SHADOW_BLOCK || lane == Family.SHADOW_ENTITIES;
-        if (!blockGeometry(material) || shadow && seeThrough(material)) return cutout;
+        if (!blockGeometry(material) || terrain(lane) || shadow && seeThrough(material)) return cutout;
         return Math.max(cutout, 0.1F);
     }
 

@@ -333,7 +333,10 @@ final class PackPipelineInstaller {
             return;
         }
         ChimeraTerrainPipelines.setGeometryOverride(terrain.pipeline());
-        pipelines.laneVariants.put(ChimeraEntityBridge.Family.TERRAIN, terrainVariants(name, programPlan));
+        // a program on Chimera's fixed terrain stage has no stage to rebuild; instances then take gbuffers_block
+        if (programPlan.convertedVertex() != null) {
+            pipelines.laneVariants.put(ChimeraEntityBridge.Family.TERRAIN, terrainVariants(name, programPlan));
+        }
         if (report != null) {
             report.markRuntime(name,
                     ConformanceReport.RuntimeDisposition.INSTALLED, null);
@@ -371,7 +374,9 @@ final class PackPipelineInstaller {
             return;
         }
         ChimeraTerrainPipelines.setTranslucentOverride(water.pipeline());
-        pipelines.laneVariants.put(ChimeraEntityBridge.Family.WATER, terrainVariants(name, programPlan));
+        if (programPlan.convertedVertex() != null) {
+            pipelines.laneVariants.put(ChimeraEntityBridge.Family.WATER, terrainVariants(name, programPlan));
+        }
         if (report != null) {
             report.markRuntime(name,
                     ConformanceReport.RuntimeDisposition.INSTALLED, null);

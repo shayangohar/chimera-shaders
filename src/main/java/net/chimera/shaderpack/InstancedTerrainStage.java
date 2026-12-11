@@ -2,45 +2,53 @@
 
 package net.chimera.shaderpack;
 
-import java.util.regex.Pattern;
+import java.util.Arrays;
+import java.util.List;
 
 /**
  * A converted terrain or water vertex stage made to draw instances: it reads globals where it read Chimera's terrain
  * vertex, and the stage put in front of it fills them. The position comes camera-relative, not from chunk offsets
  * and the section in the instance index, and the texture coordinate comes unpacked; the other inputs keep their
- * packed forms and the preamble's helpers decode them as before.
+ * packed forms and the preamble's helpers decode them as before. The text edited is the preamble's own.
  */
 public final class InstancedTerrainStage {
-    /** What the stage in front declares and fills, besides the terrain inputs themselves. */
-    public static final String POSITION = "chimeraInstancedPosition";
-    public static final String TEXTURE = "chimeraInstancedTexCoord";
-
-    /** The terrain preamble's inputs; a converted stage keeps no others. */
-    private static final Pattern INPUT = Pattern.compile("(?m)^layout\\(location = \\d+\\) in \\w+ in\\w+;\\n");
-    private static final int LEGACY_INPUTS = 5;
-    private static final int MODERN_INPUTS = 8;
+    private static final List<String> INPUTS = inputs(GlslVertexPreambles.TERRAIN_VERTEX_PREAMBLE);
+    /** The modern preamble's, after the legacy ones. */
+    private static final List<String> MODERN_INPUTS = inputs(GlslVertexPreambles.MODERN_TERRAIN_VERTEX_PREAMBLE)
+            .stream().filter(input -> !INPUTS.contains(input)).toList();
+    private static final String POSITION = function("vec3 chimeraWorldPosition() {");
+    private static final String TEXTURE = function("vec4 chimeraTexCoord0Value() {");
 
     private InstancedTerrainStage() {
     }
 
     /** @throws IllegalStateException when {@code vertex} is not a converted terrain stage */
     public static String fedByGlobals(String vertex) {
-        long inputs = INPUT.matcher(vertex).results().count();
-        if (inputs != LEGACY_INPUTS && inputs != MODERN_INPUTS) {
-            throw new IllegalStateException("not a terrain vertex stage: " + inputs + " terrain inputs");
-        }
-        String fed = INPUT.matcher(vertex).replaceAll("");
-        fed = replaceFunction(fed, "vec3 chimeraWorldPosition() {", "    return " + POSITION + ";\n");
-        return replaceFunction(fed, "vec4 chimeraTexCoord0Value() {", "    return vec4(" + TEXTURE + ", 0.0, 1.0);\n");
+        String fed = vertex;
+        List<String> inputs = vertex.contains(MODERN_INPUTS.get(0)) ? MODERN_INPUTS : List.of();
+        for (String input : INPUTS) fed = GlslVertexPreambles.replaceOnce(fed, input, "");
+        for (String input : inputs) fed = GlslVertexPreambles.replaceOnce(fed, input, "");
+        fed = GlslVertexPreambles.replaceOnce(fed, POSITION, """
+                vec3 chimeraWorldPosition() {
+                    return chimeraInstancedPosition;
+                }
+                """);
+        return GlslVertexPreambles.replaceOnce(fed, TEXTURE, """
+                vec4 chimeraTexCoord0Value() {
+                    return vec4(chimeraInstancedTexCoord, 0.0, 1.0);
+                }
+                """);
     }
 
-    /** The preamble's function opened by {@code signature}, which closes at the next line holding only a brace. */
-    private static String replaceFunction(String source, String signature, String body) {
-        int start = source.indexOf(signature);
-        int end = start < 0 ? -1 : source.indexOf("\n}\n", start);
-        if (end < 0 || source.indexOf(signature, start + 1) >= 0) {
-            throw new IllegalStateException("the terrain preamble's " + signature + " is not there once");
-        }
-        return source.substring(0, start) + signature + "\n" + body + source.substring(end + 1);
+    private static List<String> inputs(String preamble) {
+        return Arrays.stream(preamble.split("(?<=\n)")).filter(line -> line.startsWith("layout(location = ")
+                && line.contains(") in ")).toList();
+    }
+
+    /** The legacy preamble's function opened by {@code signature}, up to the line holding only its closing brace. */
+    private static String function(String signature) {
+        String preamble = GlslVertexPreambles.TERRAIN_VERTEX_PREAMBLE;
+        int start = preamble.indexOf(signature);
+        return preamble.substring(start, preamble.indexOf("\n}\n", start) + 3);
     }
 }

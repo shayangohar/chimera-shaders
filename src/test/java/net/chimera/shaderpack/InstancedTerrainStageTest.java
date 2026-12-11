@@ -65,7 +65,7 @@ final class InstancedTerrainStageTest {
     void anotherStageIsRefused() {
         String entity = "#version 450\nlayout(location = 0) in vec3 Position;\nvoid main() {}\n";
         assertTrue(assertThrows(IllegalStateException.class, () -> InstancedTerrainStage.fedByGlobals(entity))
-                .getMessage().contains("0 terrain inputs"));
+                .getMessage().contains("inPositionLight"));
         String moved = legacy().replace("vec3 chimeraWorldPosition() {", "vec3 chimeraPosition() {");
         assertTrue(assertThrows(IllegalStateException.class, () -> InstancedTerrainStage.fedByGlobals(moved))
                 .getMessage().contains("chimeraWorldPosition"));

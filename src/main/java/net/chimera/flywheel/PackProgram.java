@@ -11,6 +11,7 @@ import java.util.Comparator;
 import java.util.List;
 import net.chimera.flywheel.ShaderAssembly.Binding;
 import net.chimera.render.LaneVariants;
+import net.chimera.render.shader.ChimeraTerrainPipelines;
 import net.chimera.shaderpack.PackDescriptorLayout;
 import net.chimera.shaderpack.PackPipelines;
 import net.minecraft.resources.ResourceLocation;
@@ -64,8 +65,9 @@ record PackProgram(PackPipelines.RoutedPipeline built, List<UBO> buffers) {
 
         @Override
         public String vertex(String boundVertex, int firstBinding) {
-            return terrain ? Programs.assembly().packTerrainVertex(key, boundVertex, firstBinding)
-                    : Programs.assembly().packVertex(key, boundVertex, firstBinding);
+            if (!terrain) return Programs.assembly().packVertex(key, boundVertex, firstBinding);
+            String vertex = Programs.assembly().packTerrainVertex(key, boundVertex, firstBinding);
+            return ChimeraTerrainPipelines.separateAoActive() ? ChimeraTerrainPipelines.withSeparateAo(vertex) : vertex;
         }
 
         @Override

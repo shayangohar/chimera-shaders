@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import net.chimera.flywheel.InstancedStages;
+import net.chimera.render.shader.ChimeraTerrainPipelines;
 import net.chimera.render.shader.GlslCompiler;
 import org.junit.jupiter.api.Test;
 import org.lwjgl.system.MemoryUtil;
@@ -14,6 +15,17 @@ import org.lwjgl.util.shaderc.Shaderc;
 
 /** A pack's converted terrain stage draws Flywheel's block geometry, fed by globals in place of a terrain vertex. */
 public final class InstancedTerrainStageTest {
+    /** Sends the terrain colour to the pixel test, including brightness in alpha. */
+    public static String colourVertex() {
+        return "#version 460\n" + GlslVertexPreambles.MODERN_TERRAIN_VERTEX_PREAMBLE + """
+                layout(location = 0) out vec4 tint;
+                void main() {
+                    tint = chimeraColorValue();
+                    gl_Position = flw_viewProjection * chimeraVertexValue();
+                }
+                """;
+    }
+
     /** Reads the real pack helpers in FlywheelDrawTest, with the instance's view block for projection. */
     public static String tangentVertex(boolean terrain) {
         String preamble = terrain ? GlslVertexPreambles.MODERN_TERRAIN_VERTEX_PREAMBLE
@@ -92,8 +104,12 @@ public final class InstancedTerrainStageTest {
     @Test
     void aTerrainStageDrawsInstances() {
         for (String stage : stages()) {
-            InstancedStages.aroundTerrain(stage, 1).forEach((label, glsl) -> MemoryUtil.memFree(
-                    GlslCompiler.compile(label, glsl, Shaderc.shaderc_glsl_vertex_shader, GlslCompiler::optimize)));
+            InstancedStages.aroundTerrain(stage, 1).forEach((label, glsl) -> {
+                for (String variant : new String[] {glsl, ChimeraTerrainPipelines.withSeparateAo(glsl)}) {
+                    MemoryUtil.memFree(GlslCompiler.compile(label, variant, Shaderc.shaderc_glsl_vertex_shader,
+                            GlslCompiler::optimize));
+                }
+            });
         }
     }
 }

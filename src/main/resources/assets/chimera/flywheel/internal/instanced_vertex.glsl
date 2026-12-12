@@ -13,6 +13,10 @@ layout(location = 3) in ivec2 _flw_aOverlay;
 layout(location = 4) in ivec2 _flw_aLight;
 layout(location = 5) in vec3 _flw_aNormal;
 
+#ifdef CHIMERA_SEPARATE_AO
+layout(location = 10) in int _chimera_aSeparateAo;
+#endif
+
 #ifdef FLW_EMBEDDED
 struct _ChimeraEmbedding {
     mat4 pose;
@@ -28,7 +32,11 @@ void _chimera_applyInstance(FlwInstance instance, vec3 position) {
     _flw_unpackMaterialProperties(uint(_chimera_draw.x), flw_material);
     flw_vertexId = uint(gl_VertexIndex - _chimera_draw.y);
     flw_vertexPos = vec4(position, 1.0);
+    #ifdef CHIMERA_SEPARATE_AO
+    flw_vertexColor = vec4(unpackUnorm4x8(uint(_chimera_aSeparateAo)).rgb, _flw_aColor.a);
+    #else
     flw_vertexColor = _flw_aColor;
+    #endif
     flw_vertexTexCoord = _flw_aTexCoord;
     flw_vertexOverlay = _flw_aOverlay;
     flw_vertexLight = vec2(_flw_aLight) / 256.0;

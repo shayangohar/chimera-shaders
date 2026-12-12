@@ -36,15 +36,18 @@ void main() {
 
     // the material's light shader, per vertex, as in pack_main.vert
     flw_fragColor = flw_vertexColor;
+    #ifdef CHIMERA_SEPARATE_AO
+    // the pack reads brightness in alpha, independent of the instance's opacity
+    flw_fragColor.a = unpackUnorm4x8(uint(_chimera_aSeparateAo)).a;
+    #endif
     flw_fragLight = flw_vertexLight;
     flw_shaderLight();
-    flw_vertexColor = flw_fragColor;
     flw_vertexLight = flw_fragLight;
 
     // camera-relative, as terrain is: the view stays the camera's, and both are near the render origin
     chimeraInstancedPosition = flw_vertexPos.xyz - flw_cameraPos;
     chimeraInstancedTexCoord = flw_vertexTexCoord;
-    inColor = flw_vertexColor;
+    inColor = flw_fragColor;
     // block light then sky light, a byte each in the fourth word, as a terrain vertex packs them
     ivec2 light = flw_material.useLight ? ivec2(clamp(flw_vertexLight * 256.0, 0.0, 255.0)) : ivec2(240);
     inPositionLight = ivec4(0, 0, 0, light.x | (light.y << 8));

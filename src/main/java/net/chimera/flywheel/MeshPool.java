@@ -22,14 +22,16 @@ import org.lwjgl.system.MemoryUtil;
 final class MeshPool {
     /** Position, colour, texture, overlay, light and normal, as Flywheel's FullVertexView writes them. */
     static final int FLYWHEEL_BYTES = (int) FullVertexView.STRIDE;
+    private static final int COLOUR_OFFSET = 12;
     private static final int NORMAL_OFFSET = 32;
     private static final int BLOCK_OFFSET = FLYWHEEL_BYTES + 2 * Float.BYTES;
     static final int TANGENT_OFFSET = BLOCK_OFFSET + 2 * Integer.BYTES;
+    static final int SEPARATE_AO_OFFSET = TANGENT_OFFSET + Integer.BYTES;
     /**
      * Flywheel's vertex, then what a shader pack reads beside it: the quad's texture centre (mc_midTexCoord), its
-     * block's id (mc_Entity), Iris's at_midBlock bytes and the signed tangent (at_tangent).
+     * block's id (mc_Entity), Iris's at_midBlock bytes, the signed tangent and the separateAo colour.
      */
-    static final int VERTEX_BYTES = TANGENT_OFFSET + Integer.BYTES;
+    static final int VERTEX_BYTES = SEPARATE_AO_OFFSET + Integer.BYTES;
     /** The layout pipelines read the pool's vertices with. */
     static final VertexFormat FORMAT = withPackData(DefaultVertexFormat.NEW_ENTITY);
 
@@ -185,12 +187,11 @@ final class MeshPool {
     }
 
     /**
-     * Each of the {@code count} widened vertices' block id and at_midBlock from {@code blocks}, which cover them all:
-     * -1 and nothing without a block, as Iris gives an unknown one.
+     * Writes the block id, at_midBlock and separateAo colour. Without a bake, keep the vertex RGB at full light.
      */
     static void writeBlocks(long from, long to, int count, BakedBlocks.Runs blocks, BlockIds ids) {
         BakedBlocks.Runs runs = blocks != null ? blocks
-                : new BakedBlocks.Runs(new int[] {count}, new int[] {BakedBlocks.NONE}, new float[3]);
+                : new BakedBlocks.Runs(new int[] {count}, new int[] {BakedBlocks.NONE}, new float[3], null);
         int start = 0;
         for (int run = 0; run < runs.ends().length; run++) {
             int end = runs.ends()[run];
@@ -201,8 +202,11 @@ final class MeshPool {
             float[] centres = runs.centres();
             for (int vertex = start; vertex < end; vertex++) {
                 long position = from + (long) vertex * FLYWHEEL_BYTES;
-                MemoryUtil.memPutInt(to + (long) vertex * VERTEX_BYTES + BLOCK_OFFSET, id);
-                MemoryUtil.memPutInt(to + (long) vertex * VERTEX_BYTES + BLOCK_OFFSET + 4, none ? 0
+                long target = to + (long) vertex * VERTEX_BYTES;
+                MemoryUtil.memPutInt(target + SEPARATE_AO_OFFSET, runs.separateAo() == null
+                        ? MemoryUtil.memGetInt(position + COLOUR_OFFSET) | 0xFF000000 : runs.separateAo()[vertex]);
+                MemoryUtil.memPutInt(target + BLOCK_OFFSET, id);
+                MemoryUtil.memPutInt(target + BLOCK_OFFSET + 4, none ? 0
                         : ChimeraExtVertexBuilder.packMidBlock(
                                 centres[run * 3] - MemoryUtil.memGetFloat(position),
                                 centres[run * 3 + 1] - MemoryUtil.memGetFloat(position + 4),
@@ -227,6 +231,7 @@ final class MeshPool {
                 .add("ChimeraBlock", element(VertexFormatElement.Type.INT, VertexFormatElement.Usage.GENERIC, 1))
                 .add("ChimeraMidBlock", element(VertexFormatElement.Type.INT, VertexFormatElement.Usage.GENERIC, 1))
                 .add("ChimeraTangent", element(VertexFormatElement.Type.INT, VertexFormatElement.Usage.GENERIC, 1))
+                .add("ChimeraSeparateAo", element(VertexFormatElement.Type.INT, VertexFormatElement.Usage.GENERIC, 1))
                 .build();
     }
 

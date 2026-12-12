@@ -162,15 +162,18 @@ final class MeshPoolTest {
                 }
             }
             BakedBlocks.Runs runs = new BakedBlocks.Runs(new int[] {4, 5}, new int[] {7, BakedBlocks.NONE},
-                    new float[] {0.5F, 0.5F, 0.5F, 0, 0, 0});
+                    new float[] {0.5F, 0.5F, 0.5F, 0, 0, 0}, new int[] {0x007F20FF, 1, 2, 3, 4});
             MeshPool.writeBlocks(from, to, corners.length, runs, ids);
+            assertEquals(0x007F20FF, MemoryUtil.memGetInt(to + MeshPool.SEPARATE_AO_OFFSET));
             assertEquals(42, block(to, 0), "the pack's id");
             assertEquals(0x03202020, midBlock(to, 0), "half a block to the centre on each axis, then the light");
             assertEquals(0x032020E0, midBlock(to, 1), "the way back on x, in the first byte");
             assertEquals(0x03E0E0E0, midBlock(to, 2));
             assertEquals(-1, block(to, 4), "no block");
             assertEquals(0, midBlock(to, 4));
+            MemoryUtil.memPutInt(from + 12, 0x33114477);
             MeshPool.writeBlocks(from, to, corners.length, null, ids);
+            assertEquals(0xFF114477, MemoryUtil.memGetInt(to + MeshPool.SEPARATE_AO_OFFSET));
             assertEquals(-1, block(to, 0), "a mesh baked without blocks");
         } finally {
             MemoryUtil.nmemFree(from);

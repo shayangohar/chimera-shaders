@@ -9,6 +9,7 @@ import com.mojang.blaze3d.vertex.DefaultVertexFormat;
 import com.mojang.blaze3d.vertex.VertexFormat;
 import net.chimera.flywheel.InstancedStages;
 import net.chimera.render.shader.ChimeraShaderLoader;
+import net.chimera.render.shader.ChimeraTerrainPipelines;
 import net.chimera.render.shader.GlslCompiler;
 import net.chimera.render.shader.MrtPipelineContext;
 import net.chimera.render.vertex.ChimeraVertexFormats;
@@ -89,7 +90,7 @@ final class PackCompileTest {
         if (analysis.plan() == null) return new Result(0, List.of());
         int compiled = 0;
         List<String> failures = new ArrayList<>();
-        var compiler = new ProgramCompiler(pack, analysis.plan().advancedResources(), failures, snapshot);
+        var compiler = new ProgramCompiler(pack, analysis.plan(), failures, snapshot);
         for (PackProgramPlan program : analysis.plan().activePrograms()) {
             // the runtime also admits by the report, so compiling alone cannot prove a program runs
             if (analysis.plan().shouldAttempt(program.name())
@@ -119,7 +120,7 @@ final class PackCompileTest {
     /** Compiles the active programs {@code selected} names, without the pack-wide checks; returns the failures. */
     static List<String> compilePrograms(Path pack, PackProbe.Analysis analysis, Predicate<String> selected) {
         List<String> failures = new ArrayList<>();
-        var compiler = new ProgramCompiler(pack, analysis.plan().advancedResources(), failures, null);
+        var compiler = new ProgramCompiler(pack, analysis.plan(), failures, null);
         for (PackProgramPlan program : analysis.plan().activePrograms()) {
             if (selected.test(program.name()) && compilable(analysis.plan(), program)) compiler.compiles(program);
         }
@@ -163,6 +164,7 @@ final class PackCompileTest {
     private static final class ProgramCompiler {
         private final Path pack;
         private final PackAdvancedResourcePlan resources;
+        private final boolean separateAo;
         private final List<String> failures;
         private final ConvertedOutputSnapshot snapshot;
         private final String fixedPostVertex = ChimeraShaderLoader.loadSource(
@@ -170,10 +172,10 @@ final class PackCompileTest {
         private final String fixedTerrainVertex = ChimeraShaderLoader.loadSource(
                 "chimera_terrain/chimera_terrain.vsh");
 
-        ProgramCompiler(Path pack, PackAdvancedResourcePlan resources, List<String> failures,
-                        ConvertedOutputSnapshot snapshot) {
+        ProgramCompiler(Path pack, PackPlan plan, List<String> failures, ConvertedOutputSnapshot snapshot) {
             this.pack = pack;
-            this.resources = resources;
+            this.resources = plan.advancedResources();
+            this.separateAo = plan.terrainShading().separateAo();
             this.failures = failures;
             this.snapshot = snapshot;
         }
@@ -302,6 +304,9 @@ final class PackCompileTest {
                         .descriptorBindings().size();
                 around.apply(PackPipelines.variantInput(prepared.vertex()), firstBinding)
                         .forEach((kind, source) -> {
+                            if (separateAo && INSTANCED_TERRAIN_LANES.contains(program.name())) {
+                                source = ChimeraTerrainPipelines.withSeparateAo(source);
+                            }
                             String error = outcome(source, Shaderc.shaderc_glsl_vertex_shader, "pack.vsh").error();
                             if (error != null) failures.add(program.name() + " instanced " + kind + ": " + error);
                         });

@@ -36,6 +36,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import net.chimera.flywheel.ShaderAssembly.Binding;
+import net.chimera.render.shader.ChimeraTerrainPipelines;
 import net.chimera.render.shader.GlslCompiler;
 import net.chimera.shaderpack.InstancedTerrainStageTest;
 import net.chimera.testing.GpuDraw;
@@ -46,6 +47,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.SectionPos;
 import net.minecraft.core.Vec3i;
 import net.minecraft.resources.ResourceLocation;
+import net.neoforged.neoforge.client.model.IQuadTransformer;
 import org.joml.Matrix3f;
 import org.joml.Matrix4f;
 import org.joml.Vector4f;
@@ -261,6 +263,14 @@ final class FlywheelDrawTest {
                 .put("flywheel:cutout/off.glsl", "bool flw_discardPredicate(vec4 color) { return false; }\n")
                 .put("test:cutout/half.glsl", "bool flw_discardPredicate(vec4 color) { return color.a < 0.5; }\n")
                 .put("test:light/none.glsl", "void flw_shaderLight() {}\n")
+                .put("test:light/smooth.glsl", """
+                        void flw_shaderLight() {
+                            FlwLightAo light;
+                            if (flw_light(flw_vertexPos.xyz, flw_vertexNormal, light)) {
+                                if (flw_material.ambientOcclusion) flw_fragColor.rgb *= light.ao;
+                            }
+                        }
+                        """)
                 // what the breaking overlay's material names
                 .put("flywheel:fog/none.glsl", "vec4 flw_fogFilter(vec4 color) { return color; }\n")
                 .put("flywheel:cutout/one_tenth.glsl",
@@ -283,6 +293,7 @@ final class FlywheelDrawTest {
         String packVertex;
         String packFragment;
         boolean terrain;
+        boolean separateAo;
         final Embeddings embeddings = new Embeddings(instancers);
         final UniformBlock block = new UniformBlock();
         /** The depth the picture is cleared to; the far plane unless a test moves it. */
@@ -392,6 +403,7 @@ final class FlywheelDrawTest {
                         String stage = packVertex == null ? assembly.vertex(program)
                                 : terrain ? assembly.packTerrainVertex(program, packVertex, 0)
                                 : assembly.packVertex(program, packVertex, 0);
+                        if (separateAo) stage = ChimeraTerrainPipelines.withSeparateAo(stage);
                         ByteBuffer vertex = GlslCompiler.compile(program + ".vert", stage,
                                 Shaderc.shaderc_glsl_vertex_shader, GlslCompiler::optimize);
                         String colour = packFragment != null ? packFragment : assembly.fragment(program);
@@ -402,7 +414,8 @@ final class FlywheelDrawTest {
                                     VK_FORMAT_R32G32B32_SFLOAT, VK_FORMAT_R8G8B8A8_UNORM, VK_FORMAT_R32G32_SFLOAT,
                                     VK_FORMAT_R16G16_SINT, VK_FORMAT_R16G16_SINT, VK_FORMAT_R8G8B8A8_SNORM,
                                     VK_FORMAT_R32G32_SFLOAT, VK_FORMAT_R32_SINT, VK_FORMAT_R32_SINT,
-                                    VK_FORMAT_R32_SINT}, new int[]{0, 12, 16, 24, 28, 32, 36, 44, 48, 52},
+                                    VK_FORMAT_R32_SINT, VK_FORMAT_R32_SINT},
+                                    new int[]{0, 12, 16, 24, 28, 32, 36, 44, 48, 52, 56},
                                     blend, descriptors);
                         } finally {
                             MemoryUtil.memFree(vertex);
@@ -516,6 +529,45 @@ final class FlywheelDrawTest {
             assertColour(RED, scene.colourAt(0.5F, 0.5F), "entityId");
             assertColour(GREEN, scene.colourAt(2.5F, 0.5F), "blockEntityId");
             assertColour(BLUE, scene.colourAt(4.5F, 0.5F), "an effect has neither id");
+        }
+    }
+
+    @Test
+    void aPackCanTakeBakedAndMovingShadeInAlphaWhileOtherDrawsKeepTheBakedColour() {
+        HeadlessVulkan.assumeEnabled();
+        Mesh mesh = quad(1);
+        Object buffer = new Object();
+        BakedBlocks.wrote(buffer, new int[4 * IQuadTransformer.STRIDE], new float[] {0.5F, 0.5F, 0.5F, 0.5F},
+                1, 0.5F, 0.25F, false);
+        BakedBlocks.meshed(buffer, mesh);
+        for (boolean separate : new boolean[] {false, true}) {
+            try (Scene scene = new Scene()) {
+                scene.terrain = true;
+                scene.separateAo = separate;
+                scene.packVertex = InstancedTerrainStageTest.colourVertex();
+                scene.packFragment = """
+                        #version 460
+                        layout(location = 0) in vec4 tint;
+                        layout(location = 0) out vec4 colour;
+                        void main() {
+                            colour = vec4(tint.rga, 1.0);
+                        }
+                        """;
+                // a completely solid neighbourhood gives 0.2 AO, in addition to the baked 0.5
+                scene.light.request(new LongOpenHashSet(new long[] {SectionPos.asLong(0, 0, 0)}));
+                scene.light.prepare((x, y, z) -> LightSections.SOLID);
+                Material material = plain().ambientOcclusion(true)
+                        .light(new SimpleLightShader(ResourceLocation.parse("test:light/smooth.glsl"))).build();
+                Embedding ship = scene.embeddings.create(Vec3i.ZERO, null, VisualOwner.NONE);
+                scene.place(mesh, material, ship).at(0, 0, 0, 0x80FFFF).alpha = 128;
+                scene.render();
+                assertColour(separate ? 0x807F19 : 0x1A3380, scene.colourAt(0.5F, 0.5F), "separateAo " + separate);
+            }
+        }
+        try (Scene scene = new Scene()) {
+            scene.place(mesh, plain().build(), null).at(0, 0, 0, WHITE);
+            scene.render();
+            assertColour(WHITE, scene.colourAt(0.5F, 0.5F), "shaders off");
         }
     }
 

@@ -322,6 +322,16 @@ vec3 _flw_lightForDirection(uint[27] lights, vec3 interpolant, uint c00, uint c0
     return light;
 }
 
+// fold the moving structure's AO into baked brightness and leave the material's RGB multiplier at one
+float _chimera_lightAo(float ao) {
+    #ifdef CHIMERA_SEPARATE_AO
+    if (flw_material.ambientOcclusion) flw_fragColor.a *= ao;
+    return 1.0;
+    #else
+    return ao;
+    #endif
+}
+
 bool _chimera_light(vec3 worldPos, vec3 normal, ivec3 origin, out FlwLightAo light) {
     // Always use the section of the block we are contained in to ensure accuracy.
     // We don't want to interpolate between sections, but also we might not be able
@@ -380,7 +390,7 @@ bool _chimera_light(vec3 worldPos, vec3 normal, ivec3 origin, out FlwLightAo lig
         // No point in doing any work if the entire 3x3x3 volume around us is filled.
         // Kinda rare but this may happen if our fragment is in the middle of a lot of tinted glass
         light.light = vec2(0.);
-        light.ao = _flw_validCountToAo(0.);
+        light.ao = _chimera_lightAo(_flw_validCountToAo(0.));
         return true;
     }
 
@@ -422,7 +432,7 @@ bool _chimera_light(vec3 worldPos, vec3 normal, ivec3 origin, out FlwLightAo lig
     vec3 lightAo = lightX * n2.x + lightY * n2.y + lightZ * n2.z;
 
     light.light = lightAo.xy;
-    light.ao = lightAo.z;
+    light.ao = _chimera_lightAo(lightAo.z);
 
     // Entirely flat lighting, the lowest setting and a fallback in case an invalid option is set
     #else

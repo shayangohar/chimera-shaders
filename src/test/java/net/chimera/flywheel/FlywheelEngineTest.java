@@ -9,6 +9,7 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.engine_room.flywheel.api.backend.Engine;
+import dev.engine_room.flywheel.api.backend.RenderContext;
 import dev.engine_room.flywheel.api.instance.Instancer;
 import dev.engine_room.flywheel.api.visual.EntityVisual;
 import dev.engine_room.flywheel.api.visualization.EntityVisualizer;
@@ -17,20 +18,43 @@ import java.util.ArrayList;
 import java.util.List;
 import net.chimera.flywheel.Fixtures.Dot;
 import net.chimera.flywheel.Fixtures.DotType;
+import net.chimera.render.shader.InstancedPasses;
+import net.minecraft.client.Camera;
+import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.client.renderer.LevelRenderer;
+import net.minecraft.client.renderer.RenderBuffers;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Vec3i;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.phys.Vec3;
+import org.joml.Matrix3f;
+import org.joml.Matrix4f;
+import org.joml.Matrix4fc;
 import org.junit.jupiter.api.Test;
+import org.lwjgl.system.MemoryUtil;
 
 /** The engine hands each frame's draws to its drawer and steps aside when a draw fails. */
 final class FlywheelEngineTest {
     private final List<FlywheelEngine.Frame> drawn = new ArrayList<>();
+    private final List<FlywheelEngine.Frame> uploads = new ArrayList<>();
+    private final List<FlywheelEngine.Frame> shadows = new ArrayList<>();
     private final List<RuntimeException> failures = new ArrayList<>();
     private RuntimeException fault;
     private LinkageError missing;
     private boolean deleted;
     private final FlywheelEngine engine = new FlywheelEngine(new FlywheelEngine.Drawer() {
+        @Override
+        public void prepare(FlywheelEngine.Frame frame) {
+            uploads.add(frame);
+        }
+
+        @Override
+        public void drawShadowCasters(FlywheelEngine.Frame frame, InstancedPasses.Casters casters) {
+            assertTrue(casters.entities());
+            assertFalse(casters.blockEntities());
+            shadows.add(frame);
+        }
+
         @Override
         public void draw(FlywheelEngine.Frame frame) {
             if (fault != null) throw fault;
@@ -48,6 +72,74 @@ final class FlywheelEngineTest {
             deleted = true;
         }
     }, Fixtures.DARK, failures::add);
+
+    private record View(LevelRenderer renderer, ClientLevel level, RenderBuffers buffers, Matrix4fc modelView,
+                        Matrix4fc projection, Matrix4fc viewProjection, Camera camera, float partialTick)
+            implements RenderContext {
+        View() {
+            this(null, null, null, null, null, null, null, 0);
+        }
+    }
+
+    @Test
+    void shadowsAndTheLevelShareTheCurrentContraptionPoseAndUpload() {
+        VisualOwner owner = VisualOwner.entity("create:contraption");
+        Embedding train = engine.embeddings.create(Vec3i.ZERO, null, owner);
+        Dot dot = train.instancerProvider().instancer(new DotType(4), Fixtures.model(Fixtures.mesh(0, 4)), 0)
+                .createInstance();
+        for (int x = 1; x <= 2; x++) {
+            View view = new View();
+            int position = x;
+            InstancedPasses.onShadowPass(() -> {
+                // the dispatcher finishes the visual's work before calling the engine
+                train.transforms(new Matrix4f().translation(position, 0, 0), new Matrix3f());
+                dot.value = position;
+                dot.setChanged();
+                engine.render(view);
+            });
+            InstancedPasses.drawShadowCasters(true, false);
+            assertEquals(x, shadows.size());
+            assertEquals(x - 1, drawn.size());
+            FlywheelEngine.Frame shadow = shadows.get(x - 1);
+            assertEquals(owner, shadow.draws().getFirst().instancer.key.visual());
+            long pose = shadow.embeddings().matrices() + (long) train.matrixIndex * Embeddings.MATRIX_BYTES;
+            assertEquals(x, MemoryUtil.memGetFloat(pose + 12 * Float.BYTES));
+            assertEquals(x, MemoryUtil.memGetInt(shadow.draws().getFirst().instancer.data()));
+
+            engine.render(view);
+            assertEquals(x, engine.instancers.frame());
+            assertEquals(x, uploads.size());
+            assertSame(shadow, uploads.get(x - 1));
+            assertSame(shadow, drawn.get(x - 1));
+        }
+        engine.delete();
+    }
+
+    @Test
+    void skippedCastersLeavePreparationToTheLevelAndNeverReplayAnOldDispatch() {
+        View view = new View();
+        InstancedPasses.onShadowPass(() -> engine.render(view));
+        InstancedPasses.drawShadowCasters(false, false);
+        InstancedPasses.drawShadowCasters(true, false);
+        assertTrue(uploads.isEmpty());
+        engine.render(view);
+        assertEquals(1, uploads.size());
+        assertSame(uploads.getFirst(), drawn.getFirst());
+        engine.delete();
+    }
+
+    @Test
+    void aSkippedLevelDrawCannotLendTheNextFrameItsSlot() {
+        View first = new View();
+        InstancedPasses.onShadowPass(() -> engine.render(first));
+        InstancedPasses.drawShadowCasters(true, false);
+        InstancedPasses.drawShadowCasters(true, false);
+        engine.render(new View());
+        assertEquals(1, shadows.size());
+        assertEquals(2, uploads.size());
+        assertSame(uploads.getLast(), drawn.getFirst());
+        engine.delete();
+    }
 
     @Test
     void aFrameCarriesTheLevelsDraws() {

@@ -52,42 +52,38 @@ final class VulkanDrawer implements FlywheelEngine.Drawer, InstancedPasses.Drawe
     private final UniformBlock block = new UniformBlock();
     private final GameUniforms uniforms = new GameUniforms(block);
     private final List<SlotData<GrownBuffer>> slots = new ArrayList<>();
-    /**
-     * The shadow pass's own copies. It runs before Flywheel has this frame's instances ready, so it draws what
-     * the last frame prepared, and that must not change under it when this frame's are copied.
-     */
-    private final List<SlotData<GrownBuffer>> casterSlots = new ArrayList<>();
     /** Every slot's meshes, staged to plain device memory on any GPU, since they change seldom. */
     private final MeshBuffers<GrownBuffer> meshes = new MeshBuffers<>(() -> new GrownBuffer(true));
     private final Uploads uploads = new Uploads();
     /** The frame drawn under a pack that its translucent pass has still to draw from; null once it has. */
     private FlywheelEngine.Frame translucent;
-    /** The same for the shadow pass, which comes round in the next frame. */
-    private FlywheelEngine.Frame casters;
     /** The see-through casters the shadow pass has still to draw after its pre-translucent copy; null once drawn. */
     private SeeThrough seeThrough;
     /** The slot holding the copy of the frame last drawn, with or without a pack; null when it drew nothing. */
     private SlotData<GrownBuffer> current;
 
     @Override
-    public void draw(FlywheelEngine.Frame frame) {
+    public void prepare(FlywheelEngine.Frame frame) {
         Programs.follow(FlywheelSettings.current());
         // every frame, so the next one's "previous frame" values are this one's
         uniforms.write(frame.context(), frame.renderOrigin());
-        boolean pack = underPack();
-        translucent = pack && !frame.draws().isEmpty() ? frame : null;
-        casters = translucent;
-        current = null;
-        if (frame.draws().isEmpty()) return;
-        current = sync(slots, frame);
-        if (!pack) {
+        translucent = null;
+        seeThrough = null;
+        current = frame.draws().isEmpty() ? null : sync(frame);
+        if (current != null && underPack()) InstancedPasses.set(this);
+    }
+
+    @Override
+    public void draw(FlywheelEngine.Frame frame) {
+        if (current == null) return;
+        if (!underPack()) {
             // as Flywheel orders them: everything else first, then what asked for order-independent blending
             List<DrawCall> calls = calls(frame, UNORDERED.negate());
             calls.addAll(calls(frame, UNORDERED));
             drawPlain(current, calls);
             return;
         }
-        InstancedPasses.set(this);
+        translucent = frame;
         Matrix4fc view = frame.context().modelView();
         // gbuffers_block stands in for a terrain program that does not build
         if (!drawPack(List.of(Family.TERRAIN, Family.BLOCK), calls(frame, SOLID.and(BLOCK_GEOMETRY)), frame, view,
@@ -130,18 +126,13 @@ final class VulkanDrawer implements FlywheelEngine.Drawer, InstancedPasses.Drawe
     }
 
     @Override
-    public void drawShadowCasters(boolean entities, boolean blockEntities) {
-        FlywheelEngine.Frame frame = casters;
-        casters = null;
-        seeThrough = null;
-        if (frame == null || !entities && !blockEntities) return;
+    public void drawShadowCasters(FlywheelEngine.Frame frame, InstancedPasses.Casters casters) {
+        if (current == null) return;
         // an entity's instances cast as entities do, contraptions and packages among them; the rest as block entities
-        Predicate<InstancedDraw> cast = draw -> draw.instancer.key.entity() ? entities : blockEntities;
-        laterPass(() -> {
-            SlotData<GrownBuffer> slot = sync(casterSlots, frame);
-            seeThrough = new SeeThrough(frame, cast.and(SOLID.negate()), slot);
-            drawCasters(frame, cast.and(SOLID), slot);
-        });
+        Predicate<InstancedDraw> cast = draw -> draw.instancer.key.entity()
+                ? casters.entities() : casters.blockEntities();
+        drawCasters(frame, cast.and(SOLID), current);
+        seeThrough = new SeeThrough(frame, cast.and(SOLID.negate()), current);
     }
 
     @Override
@@ -177,18 +168,17 @@ final class VulkanDrawer implements FlywheelEngine.Drawer, InstancedPasses.Drawe
             pass.run();
         } catch (RuntimeException | LinkageError failure) {
             translucent = null;
-            casters = null;
             seeThrough = null;
             FlywheelBackend.demote(failure instanceof RuntimeException runtime ? runtime
                     : new IllegalStateException("Flywheel's API is not the one Chimera was built for", failure));
         }
     }
 
-    /** Copies what the engine last prepared into this frame slot's buffers of {@code each}. */
-    private SlotData<GrownBuffer> sync(List<SlotData<GrownBuffer>> each, FlywheelEngine.Frame frame) {
+    /** Copies the frame into the slot shared by the shadow and level draws. */
+    private SlotData<GrownBuffer> sync(FlywheelEngine.Frame frame) {
         int index = Renderer.getCurrentFrame();
-        while (each.size() <= index) each.add(new SlotData<>(GrownBuffer::new));
-        SlotData<GrownBuffer> slot = each.get(index);
+        while (slots.size() <= index) slots.add(new SlotData<>(GrownBuffer::new));
+        SlotData<GrownBuffer> slot = slots.get(index);
         slot.sync(block, frame.instancers(), frame.embeddings(), frame.light());
         meshes.sync(frame.instancers().meshes);
         upload(slot);
@@ -297,9 +287,7 @@ final class VulkanDrawer implements FlywheelEngine.Drawer, InstancedPasses.Drawe
     @Override
     public void delete() {
         InstancedPasses.clear(this);
-        for (List<SlotData<GrownBuffer>> each : List.of(slots, casterSlots)) {
-            for (SlotData<GrownBuffer> slot : each) slot.buffers().forEach(GrownBuffer::free);
-        }
+        for (SlotData<GrownBuffer> slot : slots) slot.buffers().forEach(GrownBuffer::free);
         meshes.free();
         block.free();
     }

@@ -11,6 +11,7 @@ import dev.engine_room.flywheel.api.visualization.VisualizationContext;
 import it.unimi.dsi.fastutil.longs.LongSet;
 import java.util.List;
 import java.util.function.Consumer;
+import net.chimera.render.shader.InstancedPasses;
 import net.minecraft.client.Camera;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.SectionPos;
@@ -32,6 +33,8 @@ final class FlywheelEngine implements Engine {
     private boolean failed;
     private final Context levelContext = new Context(VisualOwner.NONE);
     private BlockPos renderOrigin = BlockPos.ZERO;
+    /** The shadow pass prepared this frame ahead of Flywheel's ordinary draw. */
+    private Frame prepared;
 
     /** What a frame draws, read on the render thread while it draws. */
     record Frame(RenderContext context, Vec3i renderOrigin, List<InstancedDraw> draws, Instancers instancers,
@@ -40,6 +43,11 @@ final class FlywheelEngine implements Engine {
 
     /** Puts an engine's frames on screen. */
     interface Drawer {
+        /** Updates the frame uniforms and uploads once, before either pass reads the slot. */
+        void prepare(Frame frame);
+
+        void drawShadowCasters(Frame frame, InstancedPasses.Casters casters);
+
         void draw(Frame frame);
 
         /** Draws the block-breaking overlay over the instances being broken. */
@@ -130,9 +138,22 @@ final class FlywheelEngine implements Engine {
     @Override
     public void render(RenderContext context) {
         guarded(() -> {
-            embeddings.flush();
-            light.prepare(lightSource);
-            drawer.draw(frame(context, instancers.prepare()));
+            Frame frame = prepared;
+            prepared = null;
+            // Flywheel passes the same context to both draws, and a fresh one each frame
+            if (frame == null || frame.context() != context) {
+                embeddings.flush();
+                light.prepare(lightSource);
+                frame = frame(context, instancers.prepare());
+                drawer.prepare(frame);
+            }
+            InstancedPasses.Casters casters = InstancedPasses.casters();
+            if (casters != null) {
+                prepared = frame;
+                drawer.drawShadowCasters(frame, casters);
+            } else {
+                drawer.draw(frame);
+            }
         });
     }
 

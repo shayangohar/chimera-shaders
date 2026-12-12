@@ -200,6 +200,7 @@ public final class ChimeraEntityBridge {
 
     /** Opens the world window at LevelRenderer.renderLevel's head; world buffers route families inside it. */
     public static void beginWorldWindow() {
+        InstancedPasses.reset();
         // RenderType.draw and ItemRenderer.render have no finally, so a throw can leave their state open
         closeOpenDraw();
         RenderedItemIds.unwind();
@@ -215,6 +216,7 @@ public final class ChimeraEntityBridge {
     }
 
     public static void endWorldWindow() {
+        InstancedPasses.reset();
         worldWindow = false;
         contextDepth = 0;
         currentEntityId = 0;

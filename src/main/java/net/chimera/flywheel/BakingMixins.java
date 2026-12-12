@@ -16,14 +16,10 @@ import org.slf4j.LoggerFactory;
 import org.spongepowered.asm.mixin.extensibility.IMixinConfigPlugin;
 import org.spongepowered.asm.mixin.extensibility.IMixinInfo;
 
-/**
- * Applies the hooks into Flywheel's model baking ({@link BakedBlocks}) only to the Flywheel releases whose library
- * internals they were written against. The config is not required: a hook that no longer fits is left out, and a
- * shader pack then sees no block on Create's parts.
- */
+/** Gates the optional model baking and shadow hooks to the Flywheel internals they were written against. */
 public final class BakingMixins implements IMixinConfigPlugin {
     private static final Logger LOGGER = LoggerFactory.getLogger("chimera");
-    /** 1.0.6, and its patch releases, whose baking keeps the same calls. */
+    /** 1.0.6 and its patch releases. */
     private static final String WRITTEN_FOR = "[1.0.6,1.1)";
     private boolean apply;
 
@@ -40,8 +36,8 @@ public final class BakingMixins implements IMixinConfigPlugin {
             throw new IllegalStateException(failure);
         }
         if (!apply) {
-            LOGGER.warn("[chimera] Flywheel {} is loaded; shader packs see the blocks of Create's parts with "
-                    + "Flywheel {} only", version, WRITTEN_FOR);
+            LOGGER.warn("[chimera] Flywheel {} is loaded; instanced block ids and shadows require Flywheel {}",
+                    version, WRITTEN_FOR);
         }
     }
 

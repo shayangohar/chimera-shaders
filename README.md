@@ -7,6 +7,7 @@
 
 <p align="center">
   <a href="https://github.com/shayangohar/chimera-shaders/actions/workflows/build.yml"><img src="https://github.com/shayangohar/chimera-shaders/actions/workflows/build.yml/badge.svg" alt="Build status"></a>
+  <a href="https://www.curseforge.com/minecraft/mc-mods/chimera-shaders"><img src="https://img.shields.io/badge/CurseForge-download-F16436?style=flat-square&logo=curseforge&logoColor=white" alt="Download Chimera on CurseForge"></a>
 </p>
 
 Chimera runs [Iris](https://irisshaders.dev/) and [OptiFine](https://optifine.net/home) shader packs on [VulkanMod Reforged](https://modrinth.com/mod/vulkanmod-reforged). VulkanMod Reforged is itself a port of xCollateral's [VulkanMod](https://github.com/xCollateral/vulkanmod). Vulkan offers tremendous performance uplifts compared to Mojang's legacy OpenGL renderer, but I never liked using it because I couldn't run shaders with it. While other mods do allow shaders to run on Vulkan backends in newer versions of Minecraft, I wanted to fill the gap for the older versions used for modding. 

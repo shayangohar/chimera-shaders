@@ -104,6 +104,29 @@ final class MeshPoolTest {
         assertEquals(MeshPool.VERTEX_BYTES, MeshPool.FORMAT.getVertexSize());
     }
 
+    @Test
+    void aTriangleStoredAsAQuadCountsItsRepeatedCornerOnce() {
+        // Create's water wheel is an OBJ of triangles; NeoForge repeats each one's last corner
+        float[] uvs = {0, 0, 0.75F, 0, 0, 0.75F, 0, 0.75F};
+        long from = MemoryUtil.nmemCalloc(4, MeshPool.FLYWHEEL_BYTES);
+        long to = MemoryUtil.nmemCalloc(4, MeshPool.VERTEX_BYTES);
+        try {
+            for (int i = 0; i < 4; i++) {
+                MemoryUtil.memPutFloat(from + (long) i * MeshPool.FLYWHEEL_BYTES + 16, uvs[i * 2]);
+                MemoryUtil.memPutFloat(from + (long) i * MeshPool.FLYWHEEL_BYTES + 20, uvs[i * 2 + 1]);
+            }
+            var view = new FullVertexView();
+            view.ptr(from);
+            view.vertexCount(4);
+            pool.widen(view, to, true);
+            assertEquals(0.25F, centre(to, 0, 0));
+            assertEquals(0.25F, centre(to, 3, 1));
+        } finally {
+            MemoryUtil.nmemFree(from);
+            MemoryUtil.nmemFree(to);
+        }
+    }
+
     private static float centre(long vertices, int vertex, int axis) {
         return MemoryUtil.memGetFloat(vertices + (long) vertex * MeshPool.VERTEX_BYTES + MeshPool.FLYWHEEL_BYTES
                 + axis * Float.BYTES);

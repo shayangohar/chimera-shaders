@@ -149,9 +149,13 @@ final class MeshPool {
             int last = Math.min(first + corners, count);
             float u = 0;
             float v = 0;
+            int distinct = 0;
             for (int vertex = first; vertex < last; vertex++) {
+                // a triangle stored as a quad repeats a corner, which would pull the centre to it
+                if (repeated(from, first, vertex)) continue;
                 u += from.u(vertex);
                 v += from.v(vertex);
+                distinct++;
             }
             boolean quad = last - first == 4 && faceNormal(from, first);
             int normal = quad ? ChimeraEntityVertexData.pack(face[0], face[1], face[2], 0) : 0;
@@ -163,13 +167,21 @@ final class MeshPool {
                 if (quad && (MemoryUtil.memGetInt(target + NORMAL_OFFSET) & 0xFFFFFF) == 0) {
                     MemoryUtil.memPutInt(target + NORMAL_OFFSET, normal);
                 }
-                MemoryUtil.memPutFloat(target + FLYWHEEL_BYTES, u / (last - first));
-                MemoryUtil.memPutFloat(target + FLYWHEEL_BYTES + 4, v / (last - first));
+                MemoryUtil.memPutFloat(target + FLYWHEEL_BYTES, u / distinct);
+                MemoryUtil.memPutFloat(target + FLYWHEEL_BYTES + 4, v / distinct);
                 int packed = quad ? tangent : ChimeraEntityVertexData.fallbackTangent(
                         from.normalX(vertex), from.normalY(vertex), from.normalZ(vertex));
                 MemoryUtil.memPutInt(target + TANGENT_OFFSET, packed);
             }
         }
+    }
+
+    /** Whether a corner of the quad before {@code vertex} has its UV. */
+    private static boolean repeated(FullVertexView from, int first, int vertex) {
+        for (int earlier = first; earlier < vertex; earlier++) {
+            if (from.u(earlier) == from.u(vertex) && from.v(earlier) == from.v(vertex)) return true;
+        }
+        return false;
     }
 
     private boolean faceNormal(FullVertexView v, int i) {

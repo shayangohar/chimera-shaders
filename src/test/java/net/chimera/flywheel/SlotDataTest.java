@@ -146,6 +146,20 @@ final class SlotDataTest {
     }
 
     @Test
+    void theOverlaysRoomGrowsToWhatItWantedAtTheNextCopy() {
+        dot(instancer(0), 1);
+        SlotData<Memory> slot = slot(0);
+        frame(slot);
+        assertEquals((1L + SlotData.EXTRA_DRAWS) * SlotData.DRAW_STEP, slot.draws.bytes);
+        slot.wantExtraDraws(SlotData.EXTRA_DRAWS + 8);
+        assertEquals(SlotData.EXTRA_DRAWS + 8, slot.extraDraws());
+        frame(slot);
+        assertEquals((1L + SlotData.EXTRA_DRAWS + 8) * SlotData.DRAW_STEP, slot.draws.bytes);
+        slot.wantExtraDraws(1);
+        assertEquals(SlotData.EXTRA_DRAWS + 8, slot.extraDraws(), "the room never shrinks");
+    }
+
+    @Test
     void addedInstancesLeaveLastFramesPosesInPlace() {
         PackedInstancer<Dot> dots = instancer(0);
         dot(dots, 10);

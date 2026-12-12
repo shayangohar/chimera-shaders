@@ -22,11 +22,13 @@ final class SlotData<B extends SlotData.Buffer> {
     final B lightData;
     /** The distance between two draws' values: a multiple of every device's uniform buffer offset alignment. */
     static final int DRAW_STEP = 256;
-    /** Room after the listed draws' values for those of the breaking overlay's draws. */
+    /** Room after the listed draws' values for those of the breaking overlay's draws, at first. */
     static final int EXTRA_DRAWS = 32;
     /** The frame this slot last copied instances in. */
     private long syncedAt;
     private long lightVersion = -1;
+    /** The overlay draws the room after the listed draws holds; grows when the overlay wants more. */
+    private int extraDraws = EXTRA_DRAWS;
 
     /** Memory the CPU writes for the GPU, grown by being replaced. */
     interface Buffer {
@@ -72,11 +74,21 @@ final class SlotData<B extends SlotData.Buffer> {
         embeddings.ensure(Math.max(Embeddings.MATRIX_BYTES, embeddingData.matrixBytes()));
         embeddings.put(embeddingData.matrices(), 0, embeddingData.matrixBytes());
         List<InstancedDraw> listed = instancers.draws();
-        draws.ensure((long) (listed.size() + EXTRA_DRAWS) * DRAW_STEP);
+        draws.ensure((long) (listed.size() + extraDraws) * DRAW_STEP);
         for (int i = 0; i < listed.size(); i++) {
             writeDraw(i, listed.get(i), listed.get(i).material);
         }
         syncLight(light);
+    }
+
+    /** How many overlay draws fit after the listed ones. */
+    int extraDraws() {
+        return extraDraws;
+    }
+
+    /** Makes room for {@code wanted} overlay draws from the next {@link #sync} on; the buffer cannot grow mid-frame. */
+    void wantExtraDraws(int wanted) {
+        extraDraws = Math.max(extraDraws, wanted);
     }
 
     /** Writes the values of the draw at {@code index}: {@code draw}'s, in material {@code as}. */

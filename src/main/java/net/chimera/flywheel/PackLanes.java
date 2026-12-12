@@ -48,13 +48,11 @@ final class PackLanes {
                         Runnable begin, Recorder recorder, Runnable end) {
         ChimeraMainPass pass = ChimeraRenderer.getMainPass();
         if (pass == null) return false;
-        boolean installed = false;
         RuntimeException failed = null;
         List<DrawCall> left = calls;
         for (Family lane : lanes) {
             LaneVariants variants = pass.laneVariants(lane);
             if (variants == null) continue;
-            installed = true;
             // every program is built before the pack's pass opens: a build may not run inside one
             List<DrawCall> drawn = new ArrayList<>();
             List<PackProgram> programs = new ArrayList<>();
@@ -76,7 +74,7 @@ final class PackLanes {
         if (failed != null) {
             throw new IllegalStateException("no lane's program builds for " + left.size() + " draws", failed);
         }
-        return installed;
+        return false;
     }
 
     /** The lanes of Colorwheel's fallback, whose programs read terrain vertices and the camera's own view. */
@@ -89,8 +87,8 @@ final class PackLanes {
                              Runnable end) {
         try {
             // the lane's builds are one program, so they read the same images and write the same outputs
-            pass.prepareProgramImages(programs.get(0).entity().pipeline());
-            GeometryOutputPlan outputs = programs.get(0).entity().outputPlan();
+            pass.prepareProgramImages(programs.get(0).built().pipeline());
+            GeometryOutputPlan outputs = programs.get(0).built().outputPlan();
             if (outputs != null && !outputs.requiresDynamicAttachments()) outputs = null;
             // a frame whose targets are not ready draws none of the lane, as its own batches draw none
             if (outputs == null || pass.beginPackFamilyWindow(outputs)) {
@@ -135,7 +133,7 @@ final class PackLanes {
 
     private static void record(Family lane, List<DrawCall> calls, List<PackProgram> programs, Recorder recorder) {
         for (int i = 0; i < calls.size(); i++) {
-            GraphicsPipeline pipeline = programs.get(i).entity().pipeline();
+            GraphicsPipeline pipeline = programs.get(i).built().pipeline();
             // the pack's uniforms for this draw are those of the lane's own models
             if (!ChimeraEntityBridge.beginDraw(lane, pipeline, alphaReference(lane, calls.get(i).material()))) {
                 throw new IllegalStateException("the pack's " + lane + " lane is not drawing");

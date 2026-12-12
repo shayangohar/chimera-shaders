@@ -266,6 +266,8 @@ public final class PackPipelines {
 
         GeometryOutputPlan outputPlan();
 
+        ProgramImageBindingManifest imageBindings();
+
         /** True when the authored route differs from the host attachment [0]. */
         default boolean requiresDynamicAttachments() {
             return outputPlan() != null && outputPlan().requiresDynamicAttachments();
@@ -292,8 +294,14 @@ public final class PackPipelines {
 
     /** A built shadow pipeline with its sampler slots. */
     public record PackShadow(GraphicsPipeline pipeline, int[] samplerSlots, String convertedFragment,
-            ProgramImageBindingManifest imageBindings) {
+            ProgramImageBindingManifest imageBindings) implements RoutedPipeline {
         public PackShadow { Objects.requireNonNull(imageBindings); }
+
+        /** None: the shadow map's attachments are the shadow pass's own. */
+        @Override
+        public GeometryOutputPlan outputPlan() {
+            return null;
+        }
     }
 
     /**
@@ -474,9 +482,9 @@ public final class PackPipelines {
     ) {
         BuiltGeometry built = plan == null ? null : buildGeometry(plan, stage, pipelineName, variant.format(),
                 plan.convertedVertex(), advancedResources, storageOwner, variant);
-        return built == null ? null
-                : new PackEntity(built.pipeline(), built.samplerSlots(), built.vertexSource(),
-                built.fragmentSource(), built.outputPlan(), built.imageBindings(), built.readsTangent());
+        if (built == null) throw new IllegalStateException(pipelineName + " has no converted program to build");
+        return new PackEntity(built.pipeline(), built.samplerSlots(), built.vertexSource(), built.fragmentSource(),
+                built.outputPlan(), built.imageBindings(), built.readsTangent());
     }
 
     static BuiltGeometry buildGeometry(
@@ -767,22 +775,14 @@ public final class PackPipelines {
     }
 
     /**
-     * A terrain or water program with its vertex stage rebuilt by {@code variant}, which reads the converted stage;
-     * a program drawn by the fixed terrain stage has none to rebuild.
+     * A terrain or water program with its vertex stage rebuilt by {@code variant}, which reads the converted stage.
      *
-     * @throws IllegalStateException when the build fails; the program itself is left as it was
+     * @throws RuntimeException when the build fails; the program itself is left as it was
      */
-    public static PackEntity buildTerrainVariant(
-            PackProgramPlan plan, TerrainMaterialPlan materialPlan, VertexVariant variant,
-            PackAdvancedResourcePlan advancedResources, PackStorageBufferOwner storageOwner
-    ) {
-        if (plan == null || plan.convertedVertex() == null) {
-            throw new IllegalStateException("no converted terrain vertex stage to build around");
-        }
-        PackTerrain built = buildTerrainLikePlan(plan, null, materialPlan, advancedResources, storageOwner,
-                variant);
-        return built == null ? null : new PackEntity(built.pipeline(), built.samplerSlots(), null,
-                built.convertedFragment(), built.outputPlan(), built.imageBindings(), false);
+    public static PackTerrain buildTerrainVariant(PackProgramPlan plan, VertexVariant variant,
+            PackAdvancedResourcePlan advancedResources, PackStorageBufferOwner storageOwner) {
+        return Objects.requireNonNull(buildTerrainLikePlan(plan, null, null, advancedResources, storageOwner,
+                variant), "no terrain program to build around");
     }
 
     /** Builds the shadow pipeline on the pack-wide terrain format, so its vertices match the terrain builder's. */
@@ -797,16 +797,12 @@ public final class PackPipelines {
     /**
      * The shadow program with its vertex stage rebuilt by {@code variant}, which reads the converted stage.
      *
-     * @throws IllegalStateException when the build fails; the program itself is left as it was
+     * @throws RuntimeException when the build fails; the program itself is left as it was
      */
-    public static PackEntity buildShadowVariant(
-            PackProgramPlan plan, TerrainMaterialPlan materialPlan, VertexVariant variant,
-            PackAdvancedResourcePlan advancedResources, PackStorageBufferOwner storageOwner
-    ) {
-        PackShadow built = buildShadow(plan, materialPlan, advancedResources, storageOwner, variant);
-        if (built == null) throw new IllegalStateException("no converted shadow program to build around");
-        return new PackEntity(built.pipeline(), built.samplerSlots(), null, built.convertedFragment(), null,
-                built.imageBindings(), false);
+    public static PackShadow buildShadowVariant(PackProgramPlan plan, VertexVariant variant,
+            PackAdvancedResourcePlan advancedResources, PackStorageBufferOwner storageOwner) {
+        return Objects.requireNonNull(buildShadow(plan, null, advancedResources, storageOwner, variant),
+                "no shadow program to build around");
     }
 
     private static PackShadow buildShadow(

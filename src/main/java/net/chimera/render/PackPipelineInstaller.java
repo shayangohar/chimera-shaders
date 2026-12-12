@@ -233,8 +233,7 @@ final class PackPipelineInstaller {
         } else {
             pipelines.shadowPipeline = shadow.pipeline();
             pipelines.laneVariants.put(ChimeraEntityBridge.Family.SHADOW_TERRAIN, attachedVariants(name,
-                    variant -> PackPipelines.buildShadowVariant(programPlan, terrainMaterial(), variant,
-                            advancedResources(), storage)));
+                    variant -> PackPipelines.buildShadowVariant(programPlan, variant, advancedResources(), storage)));
         }
         if (report != null) {
             report.markRuntime(name,
@@ -336,10 +335,7 @@ final class PackPipelineInstaller {
             return;
         }
         ChimeraTerrainPipelines.setGeometryOverride(terrain.pipeline());
-        // a program on Chimera's fixed terrain stage has no stage to rebuild; instances then take gbuffers_block
-        if (programPlan.convertedVertex() != null) {
-            pipelines.laneVariants.put(ChimeraEntityBridge.Family.TERRAIN, terrainVariants(name, programPlan));
-        }
+        putTerrainVariants(ChimeraEntityBridge.Family.TERRAIN, name, programPlan);
         if (report != null) {
             report.markRuntime(name,
                     ConformanceReport.RuntimeDisposition.INSTALLED, null);
@@ -377,9 +373,7 @@ final class PackPipelineInstaller {
             return;
         }
         ChimeraTerrainPipelines.setTranslucentOverride(water.pipeline());
-        if (programPlan.convertedVertex() != null) {
-            pipelines.laneVariants.put(ChimeraEntityBridge.Family.WATER, terrainVariants(name, programPlan));
-        }
+        putTerrainVariants(ChimeraEntityBridge.Family.WATER, name, programPlan);
         if (report != null) {
             report.markRuntime(name,
                     ConformanceReport.RuntimeDisposition.INSTALLED, null);
@@ -565,16 +559,20 @@ final class PackPipelineInstaller {
                 "pack_" + name + "_instanced", variant, advancedResources(), storage));
     }
 
-    /** {@code name}'s terrain or water program as other vertex stages draw it. */
-    private LaneVariants terrainVariants(String name, PackProgramPlan programPlan) {
-        return attachedVariants(name, variant -> PackPipelines.buildTerrainVariant(programPlan, terrainMaterial(),
-                variant, advancedResources(), storage));
+    /**
+     * {@code name}'s terrain or water program as other vertex stages draw it, for {@code lane}; a program on
+     * Chimera's fixed terrain stage has no stage to rebuild, so instances take gbuffers_block.
+     */
+    private void putTerrainVariants(ChimeraEntityBridge.Family lane, String name, PackProgramPlan programPlan) {
+        if (programPlan.convertedVertex() == null) return;
+        pipelines.laneVariants.put(lane, attachedVariants(name, variant -> PackPipelines.buildTerrainVariant(
+                programPlan, variant, advancedResources(), storage)));
     }
 
     private LaneVariants attachedVariants(String name, LaneVariants.Builder build) {
         return new LaneVariants(variant -> {
-            PackPipelines.PackEntity built = build.build(variant);
-            String unattached = built == null ? null : attachStorage(name, built.pipeline(), built.imageBindings());
+            PackPipelines.RoutedPipeline built = build.build(variant);
+            String unattached = attachStorage(name, built.pipeline(), built.imageBindings());
             if (unattached != null) {
                 built.pipeline().cleanUp();
                 throw new IllegalStateException("the pack's storage buffers did not attach (" + unattached + ")");

@@ -25,7 +25,7 @@ import org.slf4j.LoggerFactory;
  *
  * @param buffers the descriptors of the instanced stage's buffers, in {@link Binding}'s order
  */
-record PackProgram(PackPipelines.PackEntity entity, List<UBO> buffers) {
+record PackProgram(PackPipelines.RoutedPipeline built, List<UBO> buffers) {
     private static final Logger LOGGER = LoggerFactory.getLogger("chimera");
     /** How many buffers the instanced stage adds after the pack program's descriptors: {@link Binding}'s first six. */
     private static final int BUFFERS = Binding.LIGHT_SECTIONS.ordinal() + 1;
@@ -47,17 +47,13 @@ record PackProgram(PackPipelines.PackEntity entity, List<UBO> buffers) {
      */
     static PackProgram build(LaneVariants.Builder lane, ProgramKey key, boolean terrain) {
         long start = System.nanoTime();
-        PackPipelines.PackEntity entity = lane.build(new Stage(key, terrain));
+        PackPipelines.RoutedPipeline built = lane.build(new Stage(key, terrain));
         LOGGER.debug("[chimera] flywheel: built the pack's program for {} {} in {} ms", key.instance().vertexShader(),
                 key.context(), (System.nanoTime() - start) / 1_000_000);
-        if (entity == null) {
-            throw new IllegalStateException("the pack's program has nothing to build for "
-                    + key.instance().vertexShader());
-        }
         // the stage's buffers have the highest bindings of all
-        List<UBO> all = entity.pipeline().getBuffers().stream().sorted(Comparator.comparingInt(UBO::getBinding))
+        List<UBO> all = built.pipeline().getBuffers().stream().sorted(Comparator.comparingInt(UBO::getBinding))
                 .toList();
-        return new PackProgram(entity, all.subList(all.size() - BUFFERS, all.size()));
+        return new PackProgram(built, all.subList(all.size() - BUFFERS, all.size()));
     }
 
     private record Stage(ProgramKey key, boolean terrain) implements PackPipelines.VertexVariant {

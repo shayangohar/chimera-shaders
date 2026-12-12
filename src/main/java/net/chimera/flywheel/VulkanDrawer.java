@@ -221,7 +221,7 @@ final class VulkanDrawer implements FlywheelEngine.Drawer, InstancedPasses.Drawe
     private boolean drawPack(List<Family> lanes, List<DrawCall> calls, FlywheelEngine.Frame frame, Matrix4fc view,
                              SlotData<GrownBuffer> slot) {
         return PackLanes.draw(lanes, calls, view, frame, this::begin, (call, program) ->
-                record(slot, call, program.buffers(), program.entity().pipeline(), true), this::end);
+                record(slot, call, program.buffers(), program.built().pipeline(), true), this::end);
     }
 
     /** Binds the meshes and the game's overlay and light textures for the draws that follow. */

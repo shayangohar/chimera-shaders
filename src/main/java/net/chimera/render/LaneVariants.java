@@ -17,10 +17,10 @@ import org.slf4j.LoggerFactory;
  */
 public final class LaneVariants {
     private static final Logger LOGGER = LoggerFactory.getLogger("chimera");
-    /** Builds the lane's program around a vertex stage; null when the program has nothing to build. */
+    /** Builds the lane's program around a vertex stage, throwing when it does not build. */
     @FunctionalInterface
     public interface Builder {
-        PackPipelines.PackEntity build(PackPipelines.VertexVariant variant);
+        PackPipelines.RoutedPipeline build(PackPipelines.VertexVariant variant);
     }
 
     private final Builder builder;
@@ -29,9 +29,9 @@ public final class LaneVariants {
 
     LaneVariants(Builder builder) {
         this.builder = variant -> {
-            PackPipelines.PackEntity entity = builder.build(variant);
-            if (entity != null) pipelines.add(entity.pipeline());
-            return entity;
+            PackPipelines.RoutedPipeline built = builder.build(variant);
+            pipelines.add(built.pipeline());
+            return built;
         };
     }
 

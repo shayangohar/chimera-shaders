@@ -77,7 +77,7 @@ final class PackLanes {
         return false;
     }
 
-    /** The lanes of Colorwheel's fallback, whose programs read terrain vertices and the camera's own view. */
+    /** The lanes whose programs read terrain vertices and the camera's own view. */
     static boolean terrain(Family lane) {
         return lane == Family.TERRAIN || lane == Family.WATER || lane == Family.SHADOW_TERRAIN;
     }
@@ -147,8 +147,8 @@ final class PackLanes {
     }
 
     /**
-     * Block models, on the block atlas: what Create's renderers draw with chunk render types. Colorwheel draws them
-     * with the pack's terrain and water programs; Iris, outside chunks, as moving blocks through gbuffers_block.
+     * Block models, on the block atlas: what Create's renderers draw with chunk render types, and Iris, outside
+     * chunks, draws as moving blocks.
      */
     static boolean blockGeometry(Material material) {
         return material.texture().equals(InventoryMenu.BLOCK_ATLAS);

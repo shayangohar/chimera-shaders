@@ -883,15 +883,9 @@ public final class PackPipelines {
             UniformRegistry.Stage stage = plan.name().equals("gbuffers_water")
                     ? UniformRegistry.Stage.TRANSLUCENT : UniformRegistry.Stage.GEOMETRY;
             BoundTerrain terrain = bindTerrain(plan, stage, fixedVertexSource, advancedResources, storageOwner);
-            String vertex = terrain.vertex();
-            String fragment = terrain.fragment();
-            BetweenStages between = terrain.between();
-            PackDescriptorLayout descriptors = terrain.descriptors();
-            ProgramImageBindingManifest imageBindings = terrain.imageBindings();
-            int[] slots = terrain.slots();
             String pipelineName = "pack_" + plan.name() + (variant == null ? "" : "_instanced");
             // a variant's stage has no section to sway from, so it writes no motion of its own
-            boolean motion = variant == null && takesTerrainMotion(plan, stage, vertex, pipelineName);
+            boolean motion = variant == null && takesTerrainMotion(plan, stage, terrain.vertex(), pipelineName);
             // an authored route takes its own attachments; otherwise the layer draws in the host pass
             GeometryOutputPlan outputPlan = motion ? plan.geometryOutputPlan().withObjectMotion()
                     : plan.geometryOutputPlan();
@@ -901,17 +895,19 @@ public final class PackPipelines {
             VertexFormat format = variant != null ? variant.format() : ChimeraVertexFormats.terrainFormat(materialPlan);
             PackBlendPlan.Mode programBlend = blendFuncOverride(plan, stage);
             BiFunction<ObjectMotionOutput.Stages, PackDescriptorLayout, GraphicsPipeline> create = (stages, bound) ->
-                    createRouted(pipelineName, format, bound, stages.vertex(), between, stages.fragment(),
-                            imageBindings, attachmentFormats, attachmentBlends, programBlend);
-            Rebuilt rebuilt = Rebuilt.by(variant, vertex, descriptors);
-            ObjectMotionOutput.Stages plain = new ObjectMotionOutput.Stages(rebuilt.vertex(), fragment);
+                    createRouted(pipelineName, format, bound, stages.vertex(), terrain.between(), stages.fragment(),
+                            terrain.imageBindings(), attachmentFormats, attachmentBlends, programBlend);
+            Rebuilt rebuilt = Rebuilt.by(variant, terrain.vertex(), terrain.descriptors());
+            PackDescriptorLayout descriptors = rebuilt.descriptors();
+            ObjectMotionOutput.Stages plain = new ObjectMotionOutput.Stages(rebuilt.vertex(), terrain.fragment());
             Created created = motion ? createWithObjectMotion(plain, descriptors, ObjectMotionOutput.TERRAIN_FIELDS,
                     stages -> ObjectMotionOutput.addToTerrain(stages.vertex(), stages.fragment(),
                             descriptors.fields(UniformRegistry.DYNAMIC_TRANSFORMS_BINDING),
                             outputPlan.objectMotionLocation()), pipelineName, create)
-                    : new Created(create.apply(plain, rebuilt.descriptors()), plain);
+                    : new Created(create.apply(plain, descriptors), plain);
             if (motion) MrtPipelineContext.recordObjectMotion(created.pipeline(), outputPlan.objectMotionLocation());
-            return new PackTerrain(created.pipeline(), slots, fragment, outputPlan, imageBindings);
+            return new PackTerrain(created.pipeline(), terrain.slots(), terrain.fragment(), outputPlan,
+                    terrain.imageBindings());
         } catch (Exception e) {
             // a variant's failure is its caller's to report; the program's own is recorded and it falls back
             if (variant != null) throw new IllegalStateException("pack_" + plan.name() + "_instanced did not build", e);

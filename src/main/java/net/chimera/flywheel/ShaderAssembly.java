@@ -85,8 +85,8 @@ final class ShaderAssembly {
     }
 
     /**
-     * A shader pack's terrain or water vertex stage made to draw instances of block geometry, as Colorwheel draws
-     * them without its own programs: Flywheel's stage fills what the pack's stage read from a terrain vertex.
+     * A shader pack's terrain, water or shadow vertex stage made to draw instances of block geometry: Flywheel's
+     * stage fills what the pack's stage read from a terrain vertex.
      *
      * @throws IllegalStateException when the stage is not a converted terrain stage, or a shader file is missing
      */

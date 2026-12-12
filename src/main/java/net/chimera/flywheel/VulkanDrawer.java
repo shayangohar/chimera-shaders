@@ -36,8 +36,9 @@ import org.lwjgl.vulkan.VK10;
 
 /**
  * Draws an engine's instances into VulkanMod's passes. Without a shader pack the programs are Flywheel's own
- * material shaders; while a pack renders the level they are the pack's own ({@link PackLanes}): its terrain and
- * water programs for block geometry, its block-entity programs for the rest, drawn in three of its passes.
+ * material shaders; while a pack renders the level they are the pack's own ({@link PackLanes}): as Colorwheel draws
+ * without programs of its own, its terrain, water and shadow programs for block geometry, with block ids, and its
+ * block-entity programs for the rest, drawn in three of its passes.
  * Pipelines and their state are VulkanMod's; the mesh binds and the instanced draws are recorded raw, since
  * VulkanMod's own draw helpers draw one instance.
  */
@@ -88,8 +89,7 @@ final class VulkanDrawer implements FlywheelEngine.Drawer, InstancedPasses.Drawe
         }
         InstancedPasses.set(this);
         Matrix4fc view = frame.context().modelView();
-        // block geometry takes the pack's terrain program, as Colorwheel's fallback has it, the rest its block-entity
-        // program; gbuffers_block stands in for a terrain program that does not build
+        // gbuffers_block stands in for a terrain program that does not build
         if (!drawPack(List.of(Family.TERRAIN, Family.BLOCK), calls(frame, SOLID.and(BLOCK_GEOMETRY)), frame, view,
                 current) || !drawPack(List.of(Family.BLOCK), calls(frame, SOLID.and(BLOCK_GEOMETRY.negate())), frame,
                 view, current)) {
@@ -121,8 +121,7 @@ final class VulkanDrawer implements FlywheelEngine.Drawer, InstancedPasses.Drawe
         Predicate<InstancedDraw> seeThrough = SOLID.negate();
         Matrix4fc view = frame.context().modelView();
         laterPass(() -> {
-            // see-through block geometry, glass among it, takes gbuffers_water as Colorwheel's fallback does, or
-            // gbuffers_block as Iris draws moving blocks
+            // gbuffers_block stands in for gbuffers_water, as Iris draws moving blocks
             drawPack(List.of(Family.WATER, Family.BLOCK), calls(frame, seeThrough.and(BLOCK_GEOMETRY)), frame, view,
                     current);
             drawPack(List.of(Family.BLOCK_TRANSLUCENT, Family.BLOCK),
@@ -153,9 +152,8 @@ final class VulkanDrawer implements FlywheelEngine.Drawer, InstancedPasses.Drawe
     }
 
     /**
-     * Block geometry casts with shadow and its block ids, as Colorwheel's fallback does, or else as the switch off
-     * casts moving blocks, with shadow_entities; entities cast with shadow_entities, block entities with
-     * shadow_block. A pack with none of them casts no shadow from instances.
+     * Block geometry casts with shadow, or else with shadow_entities as the switch off casts moving blocks; entities
+     * cast with shadow_entities, block entities with shadow_block. A pack with none of them casts no shadow.
      */
     private void drawCasters(FlywheelEngine.Frame frame, Predicate<InstancedDraw> wanted,
                              SlotData<GrownBuffer> slot) {

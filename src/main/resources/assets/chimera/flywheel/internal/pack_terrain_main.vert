@@ -14,7 +14,6 @@ vec3 chimeraInstancedPosition;
 vec2 chimeraInstancedTexCoord;
 ivec4 inPositionLight;
 vec4 inColor;
-uvec2 inUV;
 int inMaterialId;
 int inRenderType;
 uvec2 inMidTexCoord;
@@ -38,7 +37,6 @@ void main() {
     // block light then sky light, a byte each in the fourth word, as a terrain vertex packs them
     ivec2 light = flw_material.useLight ? ivec2(clamp(flw_vertexLight * 256.0, 0.0, 255.0)) : ivec2(240);
     inPositionLight = ivec4(0, 0, 0, light.x | (light.y << 8));
-    inUV = uvec2(0u);
     inMaterialId = _chimera_aBlock;
     // a block's, not a fluid's
     inRenderType = 0;

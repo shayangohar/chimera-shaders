@@ -52,7 +52,7 @@ final class PackCompileTest {
     /** The programs the Flywheel backend draws instances with: block entities', their casters' and the overlay's. */
     private static final Set<String> INSTANCED_LANES = Set.of("gbuffers_block", "gbuffers_block_translucent",
             "gbuffers_damagedblock", "shadow_block", "shadow_entities");
-    /** The programs it draws block geometry with, as Colorwheel does without programs of its own. */
+    /** The programs it draws block geometry with. */
     private static final Set<String> INSTANCED_TERRAIN_LANES = Set.of("gbuffers_terrain", "gbuffers_water", "shadow");
     // file extension and shaderc kind of each stage between the vertex and fragment stages
     private static final Map<String, String> BETWEEN_EXTENSIONS = Map.of("tess_control", ".tcs",

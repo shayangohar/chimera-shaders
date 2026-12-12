@@ -44,9 +44,9 @@ public final class ChimeraEntityBridge {
         BLOCK_TRANSLUCENT,
         /** Falling blocks and moving pistons, with gbuffers_block on the block layout (Iris MOVING_BLOCK). */
         MOVING_BLOCK,
-        /** Instanced block geometry with gbuffers_terrain, as Colorwheel draws it without its own programs. */
+        /** Instanced block geometry with gbuffers_terrain. */
         TERRAIN,
-        /** Instanced see-through block geometry with gbuffers_water, as Colorwheel draws it. */
+        /** Instanced see-through block geometry with gbuffers_water. */
         WATER,
         DAMAGED_BLOCK,
         HAND,
@@ -72,7 +72,7 @@ public final class ChimeraEntityBridge {
         SHADOW_ENTITIES,
         /** A block entity's models in the shadow pass, drawn with shadow_block (Iris SHADOW_BLOCK). */
         SHADOW_BLOCK,
-        /** Instanced block geometry in the shadow pass with shadow, as Colorwheel casts it. */
+        /** Instanced block geometry in the shadow pass with shadow. */
         SHADOW_TERRAIN,
         // the shadow pass's host-layout lanes (HostLayoutLane, Pass.SHADOW)
         SHADOW_LINES,

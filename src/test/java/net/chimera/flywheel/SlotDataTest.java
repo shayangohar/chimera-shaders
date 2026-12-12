@@ -320,31 +320,23 @@ final class SlotDataTest {
     }
 
     @Test
-    void existingDrawsFollowBothIdMaps(@TempDir Path shaders) throws IOException {
+    void eachDrawCarriesItsOwnersIds(@TempDir Path shaders) throws IOException {
+        VisualOwner beforeTheMap = instancers.owners.entity("create:contraption");
+        ids.readEntities(shaders, "entity.53000=create:package\n");
         var model = Fixtures.model(Fixtures.mesh(0, 4));
-        var owners = List.of(VisualOwner.entity("create:package"), VisualOwner.entity("create:contraption"),
-                VisualOwner.blockEntity(7), VisualOwner.blockEntity(8), VisualOwner.NONE);
+        var owners = List.of(instancers.owners.entity("create:package"), instancers.owners.entity("create:train"),
+                instancers.owners.blockEntity(7), instancers.owners.blockEntity(8), VisualOwner.NONE, beforeTheMap);
         for (int i = 0; i < owners.size(); i++) {
             instancers.instancer(new InstancerKey<>(null, owners.get(i), type, model, i)).createInstance();
         }
         SlotData<Memory> slot = slot();
         frame(slot);
-        assertIds(slot, 0, 0, 0);
-        assertIds(slot, 1, 0, 0);
-        assertIds(slot, 2, 0, 42);
-        assertIds(slot, 3, 0, 65535);
-
-        ids.readEntities(shaders, "entity.53000=create:package\n");
-        frame(slot);
         assertIds(slot, 0, 53000, 0);
         assertIds(slot, 1, 65535, 0);
+        assertIds(slot, 2, 0, 42);
+        assertIds(slot, 3, 0, 65535);
         assertIds(slot, 4, 0, 0);
-
-        ids.blockId = 60000;
-        ids.version = new Object();
-        frame(slot);
-        assertIds(slot, 2, 0, 60000);
-        assertIds(slot, 0, 53000, 0);
+        assertIds(slot, 5, 0, 0);
     }
 
     private static void assertIds(SlotData<Memory> slot, int draw, int entity, int block) {

@@ -24,14 +24,15 @@ final class FlywheelEngine implements Engine {
     /** Instances are placed relative to an origin that follows the camera in steps this long, in blocks. */
     private static final int ORIGIN_STEP = 256;
 
-    final Instancers instancers = new Instancers();
-    final Embeddings embeddings = new Embeddings(instancers);
+    final Instancers instancers;
+    final Embeddings embeddings;
     final LightSections light = new LightSections();
     private final LightSections.Source lightSource;
     private final Drawer drawer;
+    private final Runnable idsChanged;
     private final Consumer<RuntimeException> onFailure;
     private boolean failed;
-    private final Context levelContext = new Context(VisualOwner.NONE);
+    private final Context levelContext;
     private BlockPos renderOrigin = BlockPos.ZERO;
     /** The shadow pass prepared this frame ahead of Flywheel's ordinary draw. */
     private Frame prepared;
@@ -61,16 +62,22 @@ final class FlywheelEngine implements Engine {
     }
 
     /**
-     * {@code lightSource} is the level's light, for the shaders' lookups; {@code onFailure} hears of the first draw
-     * that throws, and the engine draws nothing after it.
+     * {@code lightSource} is the level's light, for the shaders' lookups; {@code idsChanged} must have Flywheel make
+     * the visuals again, once new pack ids leave some with wrong ones; {@code onFailure} hears of the first draw that
+     * throws, and the engine draws nothing after it.
      */
-    FlywheelEngine(Drawer drawer, LightSections.Source lightSource, Consumer<RuntimeException> onFailure) {
-        this.lightSource = lightSource;
+    FlywheelEngine(Drawer drawer, Instancers instancers, LightSections.Source lightSource, Runnable idsChanged,
+                   Consumer<RuntimeException> onFailure) {
         this.drawer = drawer;
+        this.instancers = instancers;
+        this.lightSource = lightSource;
+        this.idsChanged = idsChanged;
         this.onFailure = onFailure;
+        embeddings = new Embeddings(instancers);
+        levelContext = new Context(VisualOwner.NONE);
     }
 
-    /** Flywheel shares this across visuals. {@link EntityVisualizers} gives each known owner its own. */
+    /** Flywheel shares this across visuals. {@link EntityVisualizers} gives each owner the pack knows its own. */
     @Override
     public Context createVisualizationContext() {
         return levelContext;
@@ -83,8 +90,12 @@ final class FlywheelEngine implements Engine {
             provider = new Embedding.Provider(instancers, null, visual);
         }
 
-        Context forVisual(VisualOwner visual) {
-            return new Context(visual);
+        Context forEntity(String name) {
+            return new Context(instancers.owners.entity(name));
+        }
+
+        Context forBlockEntity(int block) {
+            return new Context(instancers.owners.blockEntity(block));
         }
 
         @Override
@@ -146,6 +157,7 @@ final class FlywheelEngine implements Engine {
             prepared = null;
             // Flywheel passes the same context to both draws, and a fresh one each frame
             if (frame == null || frame.context() != context) {
+                if (instancers.owners.changed()) idsChanged.run();
                 boolean motion = drawer.motion();
                 embeddings.flush(motion);
                 light.prepare(lightSource);

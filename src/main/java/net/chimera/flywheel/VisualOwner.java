@@ -2,15 +2,10 @@
 
 package net.chimera.flywheel;
 
-/** The game's identity of a visual, kept even when the current pack gives two owners the same id. */
-record VisualOwner(String entityName, int block) {
-    static final VisualOwner NONE = new VisualOwner(null, BakedBlocks.NONE);
-
-    static VisualOwner entity(String name) {
-        return new VisualOwner(name, BakedBlocks.NONE);
-    }
-
-    static VisualOwner blockEntity(int block) {
-        return new VisualOwner(null, block);
-    }
+/**
+ * What the pack knows a visual's owner by: an entity or a block entity, and the unsigned 16-bit id FamilyVertexWriter
+ * writes for it. Owners the pack gives the same id share instancers.
+ */
+record VisualOwner(boolean entity, int id) {
+    static final VisualOwner NONE = new VisualOwner(false, 0);
 }

@@ -21,8 +21,7 @@ import net.chimera.shaderpack.PackEntityIdResolver;
 /** Every instancer of an engine, and the draws they add up to. */
 final class Instancers {
     final MeshPool meshes;
-    final BlockIds blocks;
-    final Supplier<PackEntityIdResolver> entities;
+    final VisualOwners owners;
     private final Map<InstancerKey<?>, PackedInstancer<?>> instancers = new ConcurrentHashMap<>();
     /** Instancers no frame has seen yet. */
     private final Queue<PackedInstancer<?>> created = new ConcurrentLinkedQueue<>();
@@ -40,8 +39,7 @@ final class Instancers {
     }
 
     Instancers(BlockIds blocks, Supplier<PackEntityIdResolver> entities) {
-        this.blocks = blocks;
-        this.entities = entities;
+        owners = new VisualOwners(blocks, entities);
         meshes = new MeshPool(blocks);
     }
 

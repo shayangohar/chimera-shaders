@@ -4,6 +4,25 @@
 #include "chimera:internal/api.glsl"
 
 #define _CHIMERA_PACK
+#ifdef _CHIMERA_MOTION
+// a stationary instance can still spin. Run its own animation at the previous time.
+bool _chimera_previous = false;
+void _chimera_writeMotion();
+vec3 _chimera_lastPosition;
+uint _chimera_ticks() { return _chimera_previous ? _chimera_lastTicks : flw_ticks; }
+float _chimera_partial() { return _chimera_previous ? _chimera_lastPartial : flw_partialTick; }
+float _chimera_ticksF() { return _chimera_previous ? _chimera_lastRenderTicks : flw_renderTicks; }
+float _chimera_seconds() { return _chimera_previous ? _chimera_lastRenderSeconds : flw_renderSeconds; }
+float _chimera_system() { return _chimera_previous ? _chimera_lastSystemSeconds : flw_systemSeconds; }
+uint _chimera_millis() { return _chimera_previous ? _chimera_lastSystemMillis : flw_systemMillis; }
+#define flw_ticks _chimera_ticks()
+#define flw_partialTick _chimera_partial()
+#define flw_renderTicks _chimera_ticksF()
+#define flw_renderSeconds _chimera_seconds()
+#define flw_systemSeconds _chimera_system()
+#define flw_systemMillis _chimera_millis()
+#endif
+
 layout(location = 9) in int _chimera_aTangent;
 vec4 _chimera_tangent;
 

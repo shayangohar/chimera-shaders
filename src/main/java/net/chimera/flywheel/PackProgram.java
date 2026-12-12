@@ -73,7 +73,8 @@ record PackProgram(PackPipelines.RoutedPipeline built, List<UBO> buffers) {
         @Override
         public PackDescriptorLayout descriptors(PackDescriptorLayout program, int firstBinding) {
             List<PackDescriptorLayout.UniformBlock> blocks = new ArrayList<>(program.uniformBlocks());
-            blocks.add(block(firstBinding, Binding.UNIFORMS, FlwUniform.BYTES));
+            blocks.add(block(firstBinding, Binding.UNIFORMS,
+                    PackPipelines.drawsInstanceMotion() ? FlwUniform.MOTION_BYTES : FlwUniform.BYTES));
             blocks.add(block(firstBinding, Binding.DRAW, InstancedDraw.UNIFORM_BYTES));
             List<PackDescriptorLayout.StorageBuffer> storage = new ArrayList<>(program.storageBuffers());
             for (int i = Binding.INSTANCES.ordinal(); i < BUFFERS; i++) {

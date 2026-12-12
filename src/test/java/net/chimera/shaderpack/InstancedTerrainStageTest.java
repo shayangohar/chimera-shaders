@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.util.List;
 import net.chimera.flywheel.InstancedStages;
 import net.chimera.render.shader.ChimeraTerrainPipelines;
 import net.chimera.render.shader.GlslCompiler;
@@ -15,6 +16,30 @@ import org.lwjgl.util.shaderc.Shaderc;
 
 /** A pack's converted terrain stage draws Flywheel's block geometry, fed by globals in place of a terrain vertex. */
 public final class InstancedTerrainStageTest {
+    /** The view binding in the draw test follows Flywheel's descriptors. */
+    public static String motionVertex() {
+        return colourVertex().replace("binding = 0) uniform ViewUBO", "binding = 9) uniform ViewUBO");
+    }
+
+    /** A motion-only draw on the test device, which has one colour attachment. */
+    public static ObjectMotionOutput.Stages motion(String vertex) {
+        return ObjectMotionOutput.addToInstances(vertex, "#version 460\nvoid main() {}\n", List.of(
+                new PackDescriptorLayout.Field("mat4", "MVP"), new PackDescriptorLayout.Field("mat4", "LightMVP"),
+                new PackDescriptorLayout.Field("vec4", "ChimeraCameraFraction"),
+                new PackDescriptorLayout.Field("vec4", "ChimeraTexCoordShrink")), 0);
+    }
+
+    @Test
+    void thePackReadsInstanceMotionFromEachShippedShader() {
+        InstancedStages.aroundTerrain(modern(), 1).forEach((label, glsl) -> {
+            var written = motion(ChimeraTerrainPipelines.withSeparateAo(glsl));
+            MemoryUtil.memFree(GlslCompiler.compile(label, written.vertex(), Shaderc.shaderc_glsl_vertex_shader,
+                    GlslCompiler::optimize));
+            MemoryUtil.memFree(GlslCompiler.compile(label, written.fragment(), Shaderc.shaderc_glsl_fragment_shader,
+                    GlslCompiler::optimize));
+        });
+    }
+
     /** Sends the terrain colour to the pixel test, including brightness in alpha. */
     public static String colourVertex() {
         return "#version 460\n" + GlslVertexPreambles.MODERN_TERRAIN_VERTEX_PREAMBLE + """

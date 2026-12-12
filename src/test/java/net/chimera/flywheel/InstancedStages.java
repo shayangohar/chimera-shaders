@@ -16,6 +16,7 @@ import net.minecraft.resources.ResourceLocation;
 
 /** The vertex stages a shader pack's programs draw instances with, for tests that hold a pack's. */
 public final class InstancedStages {
+    public static final String EMBEDDED = "stand-in on a structure";
     static final String ENTITY_INPUTS = """
             layout(location = 0) in vec3 Position;
             layout(location = 1) in vec4 Color;
@@ -114,7 +115,7 @@ public final class InstancedStages {
     }
 
     private static final Map<Context, String> STAND_IN_LABELS = Map.of(Context.LEVEL, "stand-in",
-            Context.EMBEDDED, "stand-in on a structure", Context.CRUMBLING, "stand-in being broken");
+            Context.EMBEDDED, EMBEDDED, Context.CRUMBLING, "stand-in being broken");
 
     @FunctionalInterface
     private interface Assembler {

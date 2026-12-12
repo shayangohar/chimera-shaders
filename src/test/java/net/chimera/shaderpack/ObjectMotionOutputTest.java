@@ -4,6 +4,7 @@ package net.chimera.shaderpack;
 
 import com.mojang.blaze3d.vertex.DefaultVertexFormat;
 import com.mojang.blaze3d.vertex.VertexFormat;
+import net.chimera.flywheel.InstancedStages;
 import net.chimera.render.shader.GlslCompiler;
 import net.chimera.render.vertex.ChimeraVertexFormats;
 import org.junit.jupiter.api.Test;
@@ -114,6 +115,39 @@ final class ObjectMotionOutputTest {
                 written.fragment());
         compile(written.vertex(), Shaderc.shaderc_glsl_vertex_shader);
         compile(written.fragment(), Shaderc.shaderc_glsl_fragment_shader);
+    }
+
+    @Test
+    void motionFollowsTheInstanceEvenOnStillTerrainAndWithoutJitter(@TempDir Path pack) throws IOException {
+        boolean jitter = WorldJitter.enabled();
+        boolean entities = ObjectMotionScope.entities();
+        boolean terrain = ObjectMotionScope.terrain();
+        try {
+            WorldJitter.setEnabled(false);
+            ObjectMotionScope.set(true, false);
+            for (String name : List.of(TERRAIN, "gbuffers_block")) {
+                PackPlan loaded = pack(pack, name, VERTEX, FRAGMENT);
+                PackProgramPlan plan = loaded.program(name);
+                UniformRegistry.Stage stage = FamilyAdapterRegistry.stageFor(name);
+                assertTrue(PackPipelines.takesInstanceMotion(plan, stage, name));
+                assertFalse(PackPipelines.takesInstanceMotion(plan, UniformRegistry.Stage.SHADOW_ENTITY, name));
+                var prepared = PackPipelines.prepare(plan, loaded.advancedResources(), stage, plan.convertedVertex());
+                var layout = PackPipelines.prepareLayout(prepared, name, loaded.advancedResources());
+                String vertex = PackPipelines.variantInput(prepared.vertex());
+                int first = layout.descriptorBindings().size();
+                var stages = name.equals(TERRAIN) ? InstancedStages.aroundTerrain(vertex, first)
+                        : InstancedStages.around(vertex, first);
+                var written = ObjectMotionOutput.addToInstances(stages.get(InstancedStages.EMBEDDED),
+                        prepared.fragment(), layout.fields(UniformRegistry.DYNAMIC_TRANSFORMS_BINDING), 2);
+                compile(written.vertex(), Shaderc.shaderc_glsl_vertex_shader);
+                compile(written.fragment(), Shaderc.shaderc_glsl_fragment_shader);
+            }
+            ObjectMotionScope.set(false, false);
+            assertFalse(PackPipelines.drawsInstanceMotion());
+        } finally {
+            ObjectMotionScope.set(entities, terrain);
+            WorldJitter.setEnabled(jitter);
+        }
     }
 
     /** The varyings take the first locations past both stages', a matrix's three included. */

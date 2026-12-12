@@ -33,6 +33,12 @@ final class PackedInstancer<I extends Instance> implements Instancer<I>, Handle.
     private int capacity;
     private int packedCount;
     private long packedAt;
+    /** The surviving prefix with a previous pose, followed by newly added instances. */
+    private int matched;
+    int previousCount;
+    int previousBase;
+    private long previous;
+    private int previousCapacity;
     private Object idsVersion;
     private int visualId;
 
@@ -120,18 +126,25 @@ final class PackedInstancer<I extends Instance> implements Instancer<I>, Handle.
                 return;
             }
             int write = removed.nextSetBit(0);
+            int kept = Math.min(write, matched);
             // everything from the first gap on moves
             if (write < after) changed.set(write, after);
             changed.clear(after, before);
             for (int scan = write; scan < before && write < after; scan++, write++) {
                 scan = removed.nextClearBit(scan);
                 if (scan == write) continue;
+                if (scan < matched) {
+                    // follow the same handle through compaction before pack overwrites its old pose
+                    MemoryUtil.memCopy(data + (long) scan * stride, data + (long) write * stride, stride);
+                    kept++;
+                }
                 Handle<I> handle = handles.get(scan);
                 handles.set(write, handle);
                 instances.set(write, instances.get(scan));
                 handle.index = write;
             }
             removed.clear();
+            matched = kept;
             instances.subList(after, before).clear();
             handles.subList(after, before).clear();
         }
@@ -141,6 +154,14 @@ final class PackedInstancer<I extends Instance> implements Instancer<I>, Handle.
     void pack(long frame) {
         synchronized (lock) {
             int count = instances.size();
+            if (owner.motion) {
+                previousCount = matched;
+                matched = count;
+                if (previousCount > 0 && !changed.isEmpty()) savePrevious();
+            } else if (matched != 0) {
+                matched = 0;
+                previousCount = 0;
+            }
             packedCount = count;
             if (changed.isEmpty()) return;
             if (count > capacity) grow(count);
@@ -150,6 +171,31 @@ final class PackedInstancer<I extends Instance> implements Instancer<I>, Handle.
             changed.clear();
         }
         packedAt = frame;
+    }
+
+    /** Only changed batches need two copies. A rotating part can use the same data at two different times. */
+    private void savePrevious() {
+        if (previousCount > previousCapacity) {
+            previousCapacity = capacity;
+            previous = MemoryUtil.nmemReallocChecked(previous, (long) capacity * stride);
+        }
+        MemoryUtil.memCopy(data, previous, (long) previousCount * stride);
+    }
+
+    /** Reserves space after the current instances for the old data, or reads the current copy twice. */
+    int layOutPrevious(int start) {
+        if (packedAt == owner.frame() && previousCount != 0) {
+            previousBase = start;
+            return start + previousCount * (stride / Integer.BYTES);
+        }
+        previousBase = base;
+        return start;
+    }
+
+    void copyPrevious(SlotData.Buffer buffer) {
+        if (previousBase != base) {
+            buffer.put(previous, (long) previousBase * Integer.BYTES, (long) previousCount * stride);
+        }
     }
 
     /** The visual's unsigned 16-bit id as FamilyVertexWriter writes it. Resolve once per pack on the render thread. */
@@ -201,6 +247,7 @@ final class PackedInstancer<I extends Instance> implements Instancer<I>, Handle.
                 handle.state = Handle.Deleted.state();
             }
             instances.clear();
+            matched = 0;
             handles.clear();
             changed.clear();
             removed.clear();
@@ -208,6 +255,9 @@ final class PackedInstancer<I extends Instance> implements Instancer<I>, Handle.
     }
 
     void delete() {
+        MemoryUtil.nmemFree(previous);
+        previous = 0;
+        previousCapacity = 0;
         MemoryUtil.nmemFree(data);
         data = 0;
         capacity = 0;

@@ -40,7 +40,7 @@ final class InstancedDraw {
         return program;
     }
 
-    static final int UNIFORM_BYTES = 6 * Integer.BYTES;
+    static final int UNIFORM_BYTES = 8 * Integer.BYTES;
 
     /** Writes the draw values and EntityIds.xy, with the overlay's material when the block is breaking. */
     void writeUniform(long address, Material as) {
@@ -53,6 +53,10 @@ final class InstancedDraw {
         int id = instancer.visualId();
         MemoryUtil.memPutInt(address + 16, entity ? id : 0);
         MemoryUtil.memPutInt(address + 20, entity ? 0 : id);
+        if (instancer.owner.motion) {
+            MemoryUtil.memPutInt(address + 24, instancer.previousBase);
+            MemoryUtil.memPutInt(address + 28, instancer.previousCount);
+        }
     }
 
     void delete(MeshPool meshes) {

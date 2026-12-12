@@ -538,7 +538,8 @@ public final class PackPipelines {
                     between, fragmentSource, storageOwner);
             Rebuilt rebuilt = Rebuilt.by(variant, vertexSource, descriptors);
             ProgramImageBindingManifest imageBindings = ProgramImageBindingManifest.from(layout, ordinary);
-            boolean motion = takesObjectMotion(plan, stage, format, pipelineName);
+            boolean motion = variant == null ? takesObjectMotion(plan, stage, format, pipelineName)
+                    : takesInstanceMotion(plan, stage, pipelineName);
             GeometryOutputPlan outputPlan = stage.shadowPass() ? null
                     : motion ? plan.geometryOutputPlan().withObjectMotion() : plan.geometryOutputPlan();
             int[] attachmentFormats = stage.shadowPass() ? shadowAttachmentFormats(plan)
@@ -552,10 +553,8 @@ public final class PackPipelines {
                     createRouted(pipelineName, format, bound, stages.vertex(), between, stages.fragment(),
                             imageBindings, attachmentFormats, attachmentBlends, programBlend);
             ObjectMotionOutput.Stages plain = new ObjectMotionOutput.Stages(rebuilt.vertex(), fragmentSource);
-            Created created = motion ? createWithObjectMotion(plain, rebuilt.descriptors(), ObjectMotionOutput.FIELDS,
-                    stages -> ObjectMotionOutput.add(stages.vertex(), stages.fragment(), format,
-                            outputPlan.objectMotionLocation()), pipelineName, create)
-                    : new Created(create.apply(plain, rebuilt.descriptors()), plain);
+            Created created = createGeometry(plain, rebuilt.descriptors(), variant, format, stage,
+                    outputPlan, pipelineName, create);
             if (motion) MrtPipelineContext.recordObjectMotion(created.pipeline(), outputPlan.objectMotionLocation());
             return new BuiltGeometry(created.pipeline(), slots, created.stages().vertex(), created.stages().fragment(),
                     outputPlan, imageBindings, readsTangent(plan, format));
@@ -580,6 +579,11 @@ public final class PackPipelines {
         return WorldJitter.enabled() && ObjectMotionScope.entities();
     }
 
+    /** Flywheel parts are objects even on a terrain lane. Frame Generation alone needs them without jitter. */
+    public static boolean drawsInstanceMotion() {
+        return ObjectMotionScope.entities();
+    }
+
     /** Whether this load's terrain and water programs may write the motion of what they sway. */
     public static boolean drawsTerrainMotion() {
         return WorldJitter.enabled() && ObjectMotionScope.terrain();
@@ -589,17 +593,29 @@ public final class PackPipelines {
     private record Created(GraphicsPipeline pipeline, ObjectMotionOutput.Stages stages) {}
 
     /**
-     * The pipeline {@code create} builds from {@code plain} with DLSS's object motion, as {@code writer} adds it,
-     * and {@code fields} after the host block's, or from {@code plain} and {@code layout} alone, the failure logged,
-     * when that doesn't build. The attachment stays either way, so every variant of a lane draws in the same window.
+     * Adds the motion writer for this draw's vertex source. A failed build retries without the writer, keeping
+     * the attachment unwritten so all variants can still draw in the same window.
      */
-    private static Created createWithObjectMotion(ObjectMotionOutput.Stages plain, PackDescriptorLayout layout,
-            List<PackDescriptorLayout.Field> fields, UnaryOperator<ObjectMotionOutput.Stages> writer,
+    private static Created createGeometry(ObjectMotionOutput.Stages plain, PackDescriptorLayout layout,
+            VertexVariant variant, VertexFormat format, UniformRegistry.Stage stage, GeometryOutputPlan output,
             String pipelineName, BiFunction<ObjectMotionOutput.Stages, PackDescriptorLayout, GraphicsPipeline> create) {
+        if (output == null || !output.objectMotion()) return new Created(create.apply(plain, layout), plain);
         try {
-            ObjectMotionOutput.Stages written = writer.apply(plain);
-            Created created = new Created(create.apply(written,
-                    layout.withFieldsAfter(UniformRegistry.DYNAMIC_TRANSFORMS_BINDING, fields)), written);
+            int location = output.objectMotionLocation();
+            int binding = UniformRegistry.DYNAMIC_TRANSFORMS_BINDING;
+            List<PackDescriptorLayout.Field> fields = ObjectMotionOutput.FIELDS;
+            ObjectMotionOutput.Stages written;
+            if (variant != null) {
+                written = ObjectMotionOutput.addToInstances(plain.vertex(), plain.fragment(), layout.fields(binding),
+                        location);
+            } else if (ObjectMotionOutput.appliesToTerrain(stage)) {
+                fields = ObjectMotionOutput.TERRAIN_FIELDS;
+                written = ObjectMotionOutput.addToTerrain(plain.vertex(), plain.fragment(), layout.fields(binding),
+                        location);
+            } else {
+                written = ObjectMotionOutput.add(plain.vertex(), plain.fragment(), format, location);
+            }
+            Created created = new Created(create.apply(written, layout.withFieldsAfter(binding, fields)), written);
             LOGGER.debug("[chimera] object motion on for {}", pipelineName);
             return created;
         } catch (RuntimeException failure) {
@@ -614,6 +630,11 @@ public final class PackPipelines {
                                              String pipelineName) {
         return ObjectMotionOutput.applies(stage, drawn)
                 && unrefused(ObjectMotionOutput.refusal(plan, attachmentLimit()), pipelineName);
+    }
+
+    static boolean takesInstanceMotion(PackProgramPlan plan, UniformRegistry.Stage stage, String name) {
+        return drawsInstanceMotion() && writesMoves(stage, plan.familyAdapter().family())
+                && unrefused(ObjectMotionOutput.refusal(plan, attachmentLimit()), name);
     }
 
     /** Whether a terrain or water program on {@code vertex} writes DLSS's object motion; a refusal is logged. */
@@ -884,8 +905,8 @@ public final class PackPipelines {
                     ? UniformRegistry.Stage.TRANSLUCENT : UniformRegistry.Stage.GEOMETRY;
             BoundTerrain terrain = bindTerrain(plan, stage, fixedVertexSource, advancedResources, storageOwner);
             String pipelineName = "pack_" + plan.name() + (variant == null ? "" : "_instanced");
-            // a variant's stage has no section to sway from, so it writes no motion of its own
-            boolean motion = variant == null && takesTerrainMotion(plan, stage, terrain.vertex(), pipelineName);
+            boolean motion = variant == null ? takesTerrainMotion(plan, stage, terrain.vertex(), pipelineName)
+                    : takesInstanceMotion(plan, stage, pipelineName);
             // an authored route takes its own attachments; otherwise the layer draws in the host pass
             GeometryOutputPlan outputPlan = motion ? plan.geometryOutputPlan().withObjectMotion()
                     : plan.geometryOutputPlan();
@@ -900,11 +921,8 @@ public final class PackPipelines {
             Rebuilt rebuilt = Rebuilt.by(variant, terrain.vertex(), terrain.descriptors());
             PackDescriptorLayout descriptors = rebuilt.descriptors();
             ObjectMotionOutput.Stages plain = new ObjectMotionOutput.Stages(rebuilt.vertex(), terrain.fragment());
-            Created created = motion ? createWithObjectMotion(plain, descriptors, ObjectMotionOutput.TERRAIN_FIELDS,
-                    stages -> ObjectMotionOutput.addToTerrain(stages.vertex(), stages.fragment(),
-                            descriptors.fields(UniformRegistry.DYNAMIC_TRANSFORMS_BINDING),
-                            outputPlan.objectMotionLocation()), pipelineName, create)
-                    : new Created(create.apply(plain, descriptors), plain);
+            Created created = createGeometry(plain, descriptors, variant, format, stage, outputPlan,
+                    pipelineName, create);
             if (motion) MrtPipelineContext.recordObjectMotion(created.pipeline(), outputPlan.objectMotionLocation());
             return new PackTerrain(created.pipeline(), terrain.slots(), terrain.fragment(), outputPlan,
                     terrain.imageBindings());

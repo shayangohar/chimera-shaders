@@ -43,6 +43,10 @@ final class FlywheelEngine implements Engine {
 
     /** Puts an engine's frames on screen. */
     interface Drawer {
+        default boolean motion() {
+            return false;
+        }
+
         /** Updates the frame uniforms and uploads once, before either pass reads the slot. */
         void prepare(Frame frame);
 
@@ -142,9 +146,10 @@ final class FlywheelEngine implements Engine {
             prepared = null;
             // Flywheel passes the same context to both draws, and a fresh one each frame
             if (frame == null || frame.context() != context) {
-                embeddings.flush();
+                boolean motion = drawer.motion();
+                embeddings.flush(motion);
                 light.prepare(lightSource);
-                frame = frame(context, instancers.prepare());
+                frame = frame(context, instancers.prepare(motion));
                 drawer.prepare(frame);
             }
             InstancedPasses.Casters casters = InstancedPasses.casters();

@@ -33,6 +33,7 @@ final class Instancers {
     private long frame;
     private long laidOutAt;
     private int instanceWords;
+    boolean motion;
 
     Instancers() {
         this(BlockIds.PACK, ChimeraEntityBridge::entityIds);
@@ -73,6 +74,11 @@ final class Instancers {
 
     /** Brings the instancers and the draw list up to date for a frame; render thread, after the frame plan. */
     List<InstancedDraw> prepare() {
+        return prepare(false);
+    }
+
+    List<InstancedDraw> prepare(boolean motion) {
+        this.motion = motion;
         frame++;
         for (PackedInstancer<?> instancer = created.poll(); instancer != null; instancer = created.poll()) {
             if (instancer.instanceCount() > 0) addDraws(instancer);
@@ -106,6 +112,9 @@ final class Instancers {
                 laidOutAt = frame;
             }
             base += instancer.capacityWords();
+        }
+        if (motion) {
+            for (PackedInstancer<?> instancer : drawn) base = instancer.layOutPrevious(base);
         }
         instanceWords = base;
     }

@@ -25,6 +25,9 @@ bool flw_lightFetch(uint scene, ivec3 blockPos, out vec2 light);
 layout(std140, binding = _CHIMERA_DRAW) uniform _ChimeraDraw {
     ivec4 _chimera_draw;
     uvec2 _chimera_entityIds;
+    #ifdef _CHIMERA_MOTION
+    uvec2 _chimera_history;
+    #endif
 };
 
 FlwMaterial flw_material;

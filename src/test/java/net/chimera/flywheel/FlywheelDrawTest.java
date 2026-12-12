@@ -3,6 +3,7 @@
 package net.chimera.flywheel;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 import static org.lwjgl.vulkan.VK10.*;
 
 import dev.engine_room.flywheel.api.backend.Engine;
@@ -29,6 +30,7 @@ import dev.engine_room.flywheel.lib.material.SimpleMaterialShaders;
 import dev.engine_room.flywheel.lib.model.QuadIndexSequence;
 import java.io.IOException;
 import java.nio.ByteBuffer;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -228,15 +230,16 @@ final class FlywheelDrawTest {
     private static final class Scene implements AutoCloseable {
         private final HeadlessVulkan.Device gpu = new HeadlessVulkan.Device("Chimera Flywheel draw test",
                 VK_QUEUE_GRAPHICS_BIT);
-        private final GpuDraw target = new GpuDraw(gpu, SIZE, SIZE);
+        private final GpuDraw target;
+        private final HostBuffer motionView;
         private final List<Runnable> closers = new ArrayList<>();
         private final Map<ResourceLocation, GpuImage> textures = new HashMap<>();
         private final GpuImage lightmap = texture(16, 16, lightmap());
         private final GpuImage overlay;
-        private final HostBuffer pixels = host(SIZE * SIZE * 4, VK_BUFFER_USAGE_TRANSFER_DST_BIT);
+        private final HostBuffer pixels;
         private final Map<Object, GpuDraw.Pipeline> pipelines = new HashMap<>();
         private final Map<Object, Model> models = new HashMap<>();
-        private final ShaderAssembly assembly = new ShaderAssembly(new ShaderSources(new ModShaders()
+        private final ModShaders files = new ModShaders()
                 .put("test:instance/placed.vert", """
                         void flw_instanceVertex(in FlwInstance i) {
                             flw_vertexPos = i.pose * flw_vertexPos;
@@ -287,7 +290,8 @@ final class FlywheelDrawTest {
                                 flw_fragColor.rgb = vec3(0.0);
                             }
                         }
-                        """)));
+                        """);
+        private final ShaderAssembly assembly = new ShaderAssembly(new ShaderSources(files));
         final Fixtures.Ids ids = new Fixtures.Ids();
         final Instancers instancers = new Instancers(ids, () -> ids.entities);
         String packVertex;
@@ -305,6 +309,21 @@ final class FlywheelDrawTest {
         private final MeshBuffers<Grown> meshes = new MeshBuffers<>(Grown::new);
 
         Scene() {
+            this(false);
+        }
+
+        Scene(boolean motion) {
+            target = new GpuDraw(gpu, SIZE, SIZE, motion ? VK_FORMAT_R32G32_UINT : VK_FORMAT_R8G8B8A8_UNORM);
+            pixels = host(SIZE * SIZE * (motion ? 8 : 4), VK_BUFFER_USAGE_TRANSFER_DST_BIT);
+            motionView = motion ? host(288, VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT) : null;
+            if (motion) {
+                terrain = true;
+                packVertex = InstancedTerrainStageTest.motionVertex();
+                // ViewUBO's two matrices and two vec4s, then the current and previous pixel-space clip transforms
+                Matrix4f clip = new Matrix4f().scaling(SIZE / 16F, SIZE / 16F, 1);
+                clip.get(160, motionView.mapped);
+                clip.get(224, motionView.mapped);
+            }
             textures.put(WHITE_TEXTURE, texture(1, 1, texels(1, WHITE, 255)));
             ByteBuffer cracks = texels(2, BROKEN, 255);
             cracks.putInt(4, CRACKED << 8 | 255);
@@ -399,14 +418,21 @@ final class FlywheelDrawTest {
             var key = List.of(program, blend, call.material().texture());
             GpuDraw.Pipeline pipeline = pipelines.computeIfAbsent(key,
                     ignored -> {
-                        int[] descriptors = Arrays.copyOf(DESCRIPTORS, breaking ? 10 : 9);
+                        int[] descriptors = Arrays.copyOf(DESCRIPTORS, breaking || motionView != null ? 10 : 9);
                         String stage = packVertex == null ? assembly.vertex(program)
                                 : terrain ? assembly.packTerrainVertex(program, packVertex, 0)
                                 : assembly.packVertex(program, packVertex, 0);
                         if (separateAo) stage = ChimeraTerrainPipelines.withSeparateAo(stage);
+                        String colour = packFragment;
+                        if (motionView != null) {
+                            descriptors[9] = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
+                            var motion = InstancedTerrainStageTest.motion(stage);
+                            stage = motion.vertex();
+                            colour = motion.fragment();
+                        }
                         ByteBuffer vertex = GlslCompiler.compile(program + ".vert", stage,
                                 Shaderc.shaderc_glsl_vertex_shader, GlslCompiler::optimize);
-                        String colour = packFragment != null ? packFragment : assembly.fragment(program);
+                        if (colour == null) colour = assembly.fragment(program);
                         ByteBuffer fragment = GlslCompiler.compile(program + ".frag", colour,
                                 Shaderc.shaderc_glsl_fragment_shader, GlslCompiler::optimize);
                         try {
@@ -428,6 +454,7 @@ final class FlywheelDrawTest {
             pipeline.descriptors.writeBuffer(Binding.EMBEDDINGS.ordinal(), slot.embeddings.buffer);
             pipeline.descriptors.writeBuffer(Binding.LIGHT_LUT.ordinal(), slot.lightTable.buffer);
             pipeline.descriptors.writeBuffer(Binding.LIGHT_SECTIONS.ordinal(), slot.lightData.buffer);
+            if (motionView != null) pipeline.descriptors.writeBuffer(9, motionView);
             pipeline.descriptors.writeImage(Binding.DIFFUSE_TEXTURE.ordinal(),
                     textures.get(call.material().texture()), VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
             if (breaking) {
@@ -443,8 +470,17 @@ final class FlywheelDrawTest {
 
         /** Prepares and draws a frame as the engine and its drawer do, then reads the picture back. */
         void render() {
-            embeddings.flush();
-            List<InstancedDraw> draws = instancers.prepare();
+            render(0);
+        }
+
+        void render(float seconds) {
+            boolean motion = motionView != null;
+            embeddings.flush(motion);
+            if (motion) {
+                block.previousTime(embeddings.previousOffset());
+                block.set(FlwUniform.RENDER_SECONDS, seconds);
+            }
+            List<InstancedDraw> draws = instancers.prepare(motion);
             slot.sync(block, instancers, embeddings, light);
             meshes.sync(instancers.meshes);
             List<DrawCall> calls = new ArrayList<>();
@@ -468,6 +504,14 @@ final class FlywheelDrawTest {
                 HostBuffer.hostReads(stack, command);
                 gpu.submitAndWait(stack);
             }
+        }
+
+        /** The actual two half-float pixel moves and raster depth tag consumed by CameraMotion. */
+        void assertMotion(float x, float y, float dx, float dy) {
+            int at = ((int) ((8 - y) * SIZE / 16) * SIZE + (int) ((x + 8) * SIZE / 16)) * 8;
+            assertEquals(0.5F, pixels.mapped.getFloat(at + 4), 0.0001F, "depth");
+            assertEquals(dx, Float.float16ToFloat(pixels.mapped.getShort(at)), 0.01F, "x motion");
+            assertEquals(dy, Float.float16ToFloat(pixels.mapped.getShort(at + 2)), 0.01F, "y motion");
         }
 
         /** The colour drawn at a point of the level, as 0xRRGGBB. */
@@ -529,6 +573,48 @@ final class FlywheelDrawTest {
             assertColour(RED, scene.colourAt(0.5F, 0.5F), "entityId");
             assertColour(GREEN, scene.colourAt(2.5F, 0.5F), "blockEntityId");
             assertColour(BLUE, scene.colourAt(4.5F, 0.5F), "an effect has neither id");
+        }
+    }
+
+    @Test
+    void aFixedAxleSpinsByCreatesClockAndAnInstanceMovesWithItsGantry() throws IOException {
+        HeadlessVulkan.assumeEnabled();
+        String create = System.getProperty("chimera.create.jar", "");
+        assumeTrue(!create.isBlank(), "needs Create's rotating shader");
+        try (Scene scene = new Scene(true); var jar = Files.newInputStream(Path.of(create))) {
+            scene.files.add(jar);
+            var rotating = ShaderAssemblyTest.shippedTypes().stream()
+                    .filter(type -> type.vertexShader().getPath().equals("instance/rotating.vert"))
+                    .findFirst().orElseThrow();
+            var cog = new Fixtures.ShapedType(rotating.layout(), rotating.vertexShader(), (at, dot) -> {
+                MemoryUtil.memPutInt(at, -1);
+                MemoryUtil.memPutFloat(at + 24, 1); // identity quaternion
+                MemoryUtil.memPutFloat(at + 40, 90); // degrees a second
+                MemoryUtil.memPutByte(at + 50, (byte) 127); // +z axis
+            });
+            Material material = plain().build();
+            Mesh mesh = quad(1);
+            Model model = Fixtures.model(new Model.ConfiguredMesh(material, mesh));
+            scene.instancers.instancer(new InstancerKey<>(null, VisualOwner.NONE, cog, model, 0)).createInstance();
+            Embedding train = scene.embeddings.create(Vec3i.ZERO, null, VisualOwner.NONE);
+            train.transforms(new Matrix4f().translation(1, 0, 0), new Matrix3f());
+            Placed part = scene.place(mesh, material, train).at(2, 0, 0, WHITE);
+            scene.render(0);
+            scene.assertMotion(0.875F, 0.625F, 0, 0);
+            train.transforms(new Matrix4f().translation(3, 1, 0), new Matrix3f());
+            part.at(3, 0, 0, WHITE);
+            scene.render(1);
+            // opposite points on the cog move in opposite directions without changing any instance data
+            scene.assertMotion(0.875F, 0.625F, -1, -2);
+            scene.assertMotion(0.125F, 0.375F, 1, 2);
+            scene.assertMotion(6.5F, 1.5F, -12, -4);
+            scene.render(1);
+            scene.assertMotion(0.875F, 0.625F, 0, 0);
+            scene.assertMotion(6.5F, 1.5F, 0, 0);
+            // previous clip includes a camera step. A paused rotor moves only by that step.
+            new Matrix4f().scaling(4, 4, 1).translate(0.5F, 0, 0).get(224, scene.motionView.mapped);
+            scene.render(1);
+            scene.assertMotion(0.875F, 0.625F, 2, 0);
         }
     }
 

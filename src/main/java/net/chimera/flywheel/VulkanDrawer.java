@@ -15,6 +15,7 @@ import java.util.function.Predicate;
 import net.chimera.render.shader.ChimeraEntityBridge;
 import net.chimera.render.shader.ChimeraEntityBridge.Family;
 import net.chimera.render.shader.InstancedPasses;
+import net.chimera.shaderpack.PackPipelines;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.GameRenderer;
 import net.minecraft.client.renderer.texture.AbstractTexture;
@@ -63,8 +64,14 @@ final class VulkanDrawer implements FlywheelEngine.Drawer, InstancedPasses.Drawe
     private SlotData<GrownBuffer> current;
 
     @Override
+    public boolean motion() {
+        return PackPipelines.drawsInstanceMotion() && underPack();
+    }
+
+    @Override
     public void prepare(FlywheelEngine.Frame frame) {
         Programs.follow(FlywheelSettings.current());
+        if (frame.instancers().motion) block.previousTime(frame.embeddings().previousOffset());
         // every frame, so the next one's "previous frame" values are this one's
         uniforms.write(frame.context(), frame.renderOrigin());
         translucent = null;

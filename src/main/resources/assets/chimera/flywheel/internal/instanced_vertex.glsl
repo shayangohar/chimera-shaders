@@ -48,7 +48,22 @@ void _chimera_applyInstance(FlwInstance instance, vec3 position) {
 // Flywheel's vertex stage, up to where the vertex stands in the level
 void _chimera_instancedVertex() {
     // the instance index includes the draw's first instance, which the breaking overlay uses to pick one
-    FlwInstance instance = _flw_unpackInstance(uint(gl_InstanceIndex));
+    uint index = uint(gl_InstanceIndex);
+    #ifdef _CHIMERA_MOTION
+    bool matched = index < _chimera_history.y;
+    if (matched) {
+        _chimera_previous = true;
+        _chimera_applyInstance(_flw_unpackInstance(_chimera_history.x, index), _flw_aPos);
+        flw_materialVertex();
+        #ifdef FLW_EMBEDDED
+        uint last = _chimera_previousEmbeddings + uint(_chimera_draw.w);
+        flw_vertexPos = _chimera_embeddings[last].pose * flw_vertexPos;
+        #endif
+        _chimera_lastPosition = flw_vertexPos.xyz;
+        _chimera_previous = false;
+    }
+    #endif
+    FlwInstance instance = _flw_unpackInstance(uint(_chimera_draw.z), index);
 
     #ifdef _CHIMERA_PACK
     // transform a second point along U: subtracting the vertex cancels translation and keeps non-uniform scale
@@ -70,6 +85,11 @@ void _chimera_instancedVertex() {
     #endif
     #endif
 
+    #ifdef _CHIMERA_MOTION
+    // a new or rebuilt instance has only camera motion
+    if (!matched) _chimera_lastPosition = flw_vertexPos.xyz;
+    _chimera_writeMotion();
+    #endif
     flw_vertexNormal = dot(flw_vertexNormal, flw_vertexNormal) > 1e-8
             ? normalize(flw_vertexNormal) : vec3(0.0, 1.0, 0.0);
 }

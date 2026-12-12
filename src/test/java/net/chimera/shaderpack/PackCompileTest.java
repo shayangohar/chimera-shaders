@@ -300,8 +300,10 @@ final class PackCompileTest {
             int before = failures.size();
             try {
                 var prepared = PackPipelines.prepare(program, resources, stage, program.convertedVertex());
-                int firstBinding = PackPipelines.prepareLayout(prepared, program.name(), resources)
-                        .descriptorBindings().size();
+                var layout = PackPipelines.prepareLayout(prepared, program.name(), resources);
+                int firstBinding = layout.descriptorBindings().size();
+                boolean motion = PackPipelines.writesMoves(stage, program.familyAdapter().family())
+                        && ObjectMotionOutput.refusal(program, MrtPipelineContext.LOGICAL_LIMIT) == null;
                 around.apply(PackPipelines.variantInput(prepared.vertex()), firstBinding)
                         .forEach((kind, source) -> {
                             if (separateAo && INSTANCED_TERRAIN_LANES.contains(program.name())) {
@@ -309,6 +311,17 @@ final class PackCompileTest {
                             }
                             String error = outcome(source, Shaderc.shaderc_glsl_vertex_shader, "pack.vsh").error();
                             if (error != null) failures.add(program.name() + " instanced " + kind + ": " + error);
+                            if (motion && kind.equals(InstancedStages.EMBEDDED)) {
+                                var written = ObjectMotionOutput.addToInstances(source, prepared.fragment(),
+                                        layout.fields(UniformRegistry.DYNAMIC_TRANSFORMS_BINDING),
+                                        program.geometryOutputPlan().objectMotionLocation());
+                                String vs = outcome(written.vertex(), Shaderc.shaderc_glsl_vertex_shader,
+                                        "pack.vsh").error();
+                                String fs = outcome(written.fragment(), Shaderc.shaderc_glsl_fragment_shader,
+                                        "pack.fsh").error();
+                                if (vs != null) failures.add(program.name() + " instance motion vertex: " + vs);
+                                if (fs != null) failures.add(program.name() + " instance motion fragment: " + fs);
+                            }
                         });
             } catch (RuntimeException failure) {
                 failures.add(program.name() + " instanced: " + failure);

@@ -25,6 +25,7 @@ final class Embeddings {
     private int slots = 1;
     /** The slots the block held at the last flush; an embedding made since has no matrix yet. */
     private int flushed;
+    private int previousOffset;
     private long matrices;
     private int capacity;
 
@@ -42,11 +43,20 @@ final class Embeddings {
 
     /** Drops deleted embeddings and writes every other one's composed transform; once a frame, render thread. */
     synchronized void flush() {
+        flush(false);
+    }
+
+    synchronized void flush(boolean motion) {
         live.removeIf(embedding -> {
             if (embedding.deleted()) freed.add(embedding.matrixIndex);
             return embedding.deleted();
         });
-        if (slots > capacity) grow();
+        previousOffset = motion ? slots : 0;
+        if (slots + previousOffset > capacity) grow(slots + previousOffset);
+        if (motion && flushed != 0) {
+            // keep the last composed transforms, including the motion of any parent embeddings
+            MemoryUtil.memCopy(matrices, matrices + (long) slots * MATRIX_BYTES, (long) flushed * MATRIX_BYTES);
+        }
         flushed = slots;
         for (Embedding embedding : live) {
             embedding.compose(pose, normal);
@@ -56,8 +66,8 @@ final class Embeddings {
         }
     }
 
-    private void grow() {
-        int room = Math.max(slots, Math.max(32, capacity * 2));
+    private void grow(int needed) {
+        int room = Math.max(needed, Math.max(32, capacity * 2));
         matrices = MemoryUtil.nmemReallocChecked(matrices, (long) room * MATRIX_BYTES);
         MemoryUtil.memSet(matrices + (long) capacity * MATRIX_BYTES, 0, (long) (room - capacity) * MATRIX_BYTES);
         capacity = room;
@@ -82,7 +92,11 @@ final class Embeddings {
 
     /** The bytes of the block in use as of the last flush. */
     long matrixBytes() {
-        return (long) flushed * MATRIX_BYTES;
+        return (long) (flushed + previousOffset) * MATRIX_BYTES;
+    }
+
+    int previousOffset() {
+        return previousOffset;
     }
 
     synchronized void delete() {
@@ -90,6 +104,7 @@ final class Embeddings {
         matrices = 0;
         capacity = 0;
         flushed = 0;
+        previousOffset = 0;
         live.clear();
     }
 }

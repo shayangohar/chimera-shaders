@@ -103,6 +103,49 @@ final class SlotDataTest {
     }
 
     @Test
+    void previousPosesFollowSurvivorsBetweenSlotsAndNewInstancesHaveNoHistory() {
+        PackedInstancer<Dot> dots = instancer(0);
+        Dot first = dot(dots, 10);
+        Dot second = dot(dots, 20);
+        SlotData<Memory> even = slot(0);
+        SlotData<Memory> odd = slot(0);
+        Embedding train = embeddings.create(Vec3i.ZERO, null, VisualOwner.NONE);
+        train.transforms(new Matrix4f().translation(5, 0, 0), new Matrix3f());
+        embeddings.flush(true);
+        instancers.prepare(true);
+        even.sync(block, instancers, embeddings, light);
+        assertEquals(0, dots.previousCount);
+        first.delete();
+        second.value = 21;
+        second.setChanged();
+        dot(dots, 30);
+        dots.compact();
+        train.transforms(new Matrix4f().translation(7, 0, 0), new Matrix3f());
+        embeddings.flush(true);
+        instancers.prepare(true);
+        odd.sync(block, instancers, embeddings, light);
+        assertEquals(21, odd.instances.word(dots.base));
+        assertEquals(30, odd.instances.word(dots.base + 1));
+        assertEquals(1, odd.draws.word(7), "only the survivor has a previous position");
+        assertEquals(20, odd.instances.word(odd.draws.word(6)));
+        int previous = embeddings.previousOffset() + train.matrixIndex;
+        assertEquals(5F, Float.intBitsToFloat(odd.embeddings.word(previous * Embeddings.MATRIX_BYTES / 4 + 12)));
+        embeddings.flush(true);
+        instancers.prepare(true);
+        even.sync(block, instancers, embeddings, light);
+        assertEquals(2, even.draws.word(7));
+        assertEquals(dots.base, even.draws.word(6), "unchanged data is shared by both times");
+        assertEquals(21, even.instances.word(dots.base));
+        instancers.clear();
+        dot(dots, 40);
+        instancers.prepare(true);
+        assertEquals(0, dots.previousCount, "render origin moved");
+        frame(even);
+        assertEquals(dots.capacityWords(), instancers.instanceWords(), "motion off");
+        assertEquals(0, embeddings.previousOffset());
+    }
+
+    @Test
     void aSlotCopiesWhatChangedSinceItsOwnLastTurn() {
         PackedInstancer<Dot> first = instancer(0);
         PackedInstancer<Dot> second = instancer(1);

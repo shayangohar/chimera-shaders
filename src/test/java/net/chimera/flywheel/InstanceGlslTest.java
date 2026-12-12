@@ -56,8 +56,8 @@ final class InstanceGlslTest {
                 .build();
         assertEquals(28, layout.byteSize());
         assertEquals("""
-                FlwInstance _flw_unpackInstance(uint index) {
-                    uint base = uint(_chimera_draw.z) + index * 7u;
+                FlwInstance _flw_unpackInstance(uint start, uint index) {
+                    uint base = start + index * 7u;
                     uint u0 = _chimera_instances[base + 0u];
                     uint u1 = _chimera_instances[base + 1u];
                     uint u2 = _chimera_instances[base + 2u];
@@ -112,8 +112,8 @@ final class InstanceGlslTest {
         Layout layout = new Layouts().vector("axis", UnsignedIntegerRepr.UNSIGNED_BYTE, 3).build();
         assertEquals(3, layout.byteSize());
         assertEquals("""
-                FlwInstance _flw_unpackInstance(uint index) {
-                    uint base = uint(_chimera_draw.z) + index * 1u;
+                FlwInstance _flw_unpackInstance(uint start, uint index) {
+                    uint base = start + index * 1u;
                     uint u0 = _chimera_instances[base + 0u];
                     return FlwInstance(
                         uvec3(((u0 >> 0u) & 0xFFu), ((u0 >> 8u) & 0xFFu), ((u0 >> 16u) & 0xFFu))
@@ -129,8 +129,8 @@ final class InstanceGlslTest {
                 .scalar("tint", FloatRepr.NORMALIZED_UNSIGNED_BYTE)
                 .build();
         assertEquals("""
-                FlwInstance _flw_unpackInstance(uint index) {
-                    uint base = uint(_chimera_draw.z) + index * 5u;
+                FlwInstance _flw_unpackInstance(uint start, uint index) {
+                    uint base = start + index * 5u;
                     uint u0 = _chimera_instances[base + 0u];
                     uint u1 = _chimera_instances[base + 1u];
                     uint u2 = _chimera_instances[base + 2u];

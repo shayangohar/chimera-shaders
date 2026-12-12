@@ -85,24 +85,19 @@ final class PackLanes {
     private static void draw(ChimeraMainPass pass, Family lane, List<DrawCall> calls, List<PackProgram> programs,
                              Matrix4fc view, FlywheelEngine.Frame frame, Runnable begin, Recorder recorder,
                              Runnable end) {
-        try {
-            // the lane's builds are one program, so they read the same images and write the same outputs
-            pass.prepareProgramImages(programs.get(0).built().pipeline());
-            GeometryOutputPlan outputs = programs.get(0).built().outputPlan();
-            if (outputs != null && !outputs.requiresDynamicAttachments()) outputs = null;
-            // a frame whose targets are not ready draws none of the lane, as its own batches draw none
-            if (outputs == null || pass.beginPackFamilyWindow(outputs)) {
-                drawOpened(pass, lane, outputs, calls, programs, view, frame, begin, recorder, end);
-            }
-        } finally {
-            pass.releaseWorldStorage();
-        }
+        // the lane's builds are one program, so they read the same images and write the same outputs
+        GraphicsPipeline pipeline = programs.get(0).built().pipeline();
+        GeometryOutputPlan outputs = programs.get(0).built().outputPlan();
+        // a frame whose targets are not ready draws none of the lane, as its own batches draw none
+        pass.drawInFamilyWindow(() -> pass.prepareProgramImages(pipeline),
+                outputs != null && outputs.requiresDynamicAttachments() ? outputs : null,
+                () -> drawOpened(pass, lane, calls, programs, view, frame, begin, recorder, end));
     }
 
-    /** The draws themselves, with the pack's pass open for {@code outputs}, which this closes. */
-    private static void drawOpened(ChimeraMainPass pass, Family lane, GeometryOutputPlan outputs, List<DrawCall> calls,
-                                   List<PackProgram> programs, Matrix4fc view, FlywheelEngine.Frame frame,
-                                   Runnable begin, Recorder recorder, Runnable end) {
+    /** The draws themselves, with the pack's pass open. */
+    private static void drawOpened(ChimeraMainPass pass, Family lane, List<DrawCall> calls, List<PackProgram> programs,
+                                   Matrix4fc view, FlywheelEngine.Frame frame, Runnable begin, Recorder recorder,
+                                   Runnable end) {
         Matrix4fStack modelView = RenderSystem.getModelViewStack();
         modelView.pushMatrix();
         try {
@@ -126,7 +121,6 @@ final class PackLanes {
         } finally {
             modelView.popMatrix();
             RenderSystem.applyModelViewMatrix();
-            if (outputs != null) pass.endPackFamilyWindow(outputs);
             if (view != null) pass.markWorldDrawn();
         }
     }

@@ -38,8 +38,7 @@ final class Crumbling {
                     if (calls.size() == SlotData.EXTRA_DRAWS) return calls;
                     Material material = material(draw.material);
                     int at = frame.draws().size() + calls.size();
-                    draw.writeUniform(slot.drawAddress(at), material);
-                    slot.draws.wrote((long) at * SlotData.DRAW_STEP, SlotData.DRAW_STEP);
+                    slot.writeDraw(at, draw, material);
                     calls.add(new DrawCall(at, draw,
                             ProgramKey.of(instancer.key.type(), material, ProgramKey.Context.CRUMBLING), material,
                             handle.index, 1, block.progress()));

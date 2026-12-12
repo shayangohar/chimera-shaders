@@ -196,7 +196,7 @@ public final class ChimeraExtVertexBuilder extends VertexBuilder.CompressedVerte
      * from the vertex would name the neighbour on +X, +Y and +Z faces, merging voxels in voxelising packs.
      */
     private int encodeMidBlock(float x, float y, float z) {
-        if (writingLightBlockQuad) return (blockEmission & 0xFF) << 24;
+        if (writingLightBlockQuad) return packMidBlock(0, 0, 0, blockEmission);
         return packMidBlock(blockX + 0.5F - x, blockY + 0.5F - y, blockZ + 0.5F - z, blockEmission);
     }
 

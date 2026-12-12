@@ -4,7 +4,6 @@ package net.chimera.flywheel;
 
 import java.util.List;
 import java.util.function.Supplier;
-import org.lwjgl.system.MemoryUtil;
 
 /**
  * The pool's vertices and indices as the GPU reads them: one copy for every frame slot, as the pool changes only when
@@ -35,8 +34,7 @@ final class MeshBuffers<B extends SlotData.Buffer> {
 
     private static void copy(SlotData.Buffer to, long from, long bytes, long least) {
         to.ensure(Math.max(least, bytes));
-        MemoryUtil.memCopy(from, to.address(), bytes);
-        to.wrote(0, bytes);
+        to.put(from, 0, bytes);
     }
 
     List<B> buffers() {

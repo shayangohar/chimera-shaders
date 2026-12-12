@@ -31,11 +31,11 @@ import org.slf4j.LoggerFactory;
 final class GrownBuffer implements SlotData.Buffer {
     private static final Logger LOGGER = LoggerFactory.getLogger("chimera");
     /** Stages every buffer, as without Resizable BAR, to try that path on a GPU with it. */
-    static final String IGNORE_RESIZABLE_BAR = "chimera.flywheel.ignoreResizableBar";
-    static final int WRITABLE_DEVICE_MEMORY = VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT
+    private static final String IGNORE_RESIZABLE_BAR = "chimera.flywheel.ignoreResizableBar";
+    private static final int WRITABLE_DEVICE_MEMORY = VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT
             | VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
     /** Less than this is the 256 MB window a GPU without Resizable BAR maps, too little to fill. */
-    static final long LEAST_WRITABLE_HEAP = 1L << 30;
+    private static final long LEAST_WRITABLE_HEAP = 1L << 30;
     private static final int USAGE = VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT | VK_BUFFER_USAGE_STORAGE_BUFFER_BIT
             | VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_INDEX_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT
             | VK_BUFFER_USAGE_TRANSFER_DST_BIT;
@@ -64,7 +64,7 @@ final class GrownBuffer implements SlotData.Buffer {
      * vertex, index or transfer buffer. VulkanMod never grows it: its capacity check would replace it with an empty
      * one.
      */
-    private abstract static class Bound extends UniformBuffer {
+    private static class Bound extends UniformBuffer {
         Bound(int size, MemoryType type) {
             super(size, type);
         }
@@ -86,18 +86,6 @@ final class GrownBuffer implements SlotData.Buffer {
         }
     }
 
-    private static final class Host extends Bound {
-        Host(int size) {
-            super(size, MemoryTypes.HOST_MEM);
-        }
-    }
-
-    private static final class Device extends Bound {
-        Device(int size) {
-            super(size, MemoryTypes.GPU_MEM);
-        }
-    }
-
     /** Device memory the CPU maps, with the type kept as host memory for VulkanMod's mapping and freeing. */
     private static final class MappedDevice extends Bound {
         MappedDevice(int size) {
@@ -114,7 +102,7 @@ final class GrownBuffer implements SlotData.Buffer {
     }
 
     /** Whether buffers are written in device memory; the device is asked once. */
-    static boolean direct() {
+    private static boolean direct() {
         if (direct == null) {
             direct = !Boolean.getBoolean(IGNORE_RESIZABLE_BAR) && writable(DeviceManager.memoryProperties);
             LOGGER.info("[chimera] flywheel: instancing buffers {}", direct ? "written in device memory"
@@ -155,8 +143,8 @@ final class GrownBuffer implements SlotData.Buffer {
         if (written != null && written.getBufferSize() >= bytes) return false;
         // half as much again, so steady growth replaces the buffer rarely
         int size = Math.toIntExact(bytes + bytes / 2);
-        Bound replacement = staged ? new Host(size) : new MappedDevice(size);
-        Bound replacementCopy = staged ? new Device(size) : null;
+        Bound replacement = staged ? new Bound(size, MemoryTypes.HOST_MEM) : new MappedDevice(size);
+        Bound replacementCopy = staged ? new Bound(size, MemoryTypes.GPU_MEM) : null;
         free();
         written = replacement;
         copy = replacementCopy;

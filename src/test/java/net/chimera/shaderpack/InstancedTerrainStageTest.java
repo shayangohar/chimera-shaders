@@ -13,7 +13,22 @@ import org.lwjgl.system.MemoryUtil;
 import org.lwjgl.util.shaderc.Shaderc;
 
 /** A pack's converted terrain stage draws Flywheel's block geometry, fed by globals in place of a terrain vertex. */
-final class InstancedTerrainStageTest {
+public final class InstancedTerrainStageTest {
+    /** Reads the real pack helpers in FlywheelDrawTest, with the instance's view block for projection. */
+    public static String tangentVertex(boolean terrain) {
+        String preamble = terrain ? GlslVertexPreambles.MODERN_TERRAIN_VERTEX_PREAMBLE
+                : GlslVertexPreambles.ENTITY_VERTEX_PREAMBLE;
+        String position = terrain ? "chimeraVertexValue()" : "chimeraEntityVertexValue()";
+        String tangent = terrain ? "chimeraTangentValue()" : "chimeraEntityTangentValue()";
+        return "#version 460\n" + preamble + """
+                layout(location = 0) flat out vec4 frame;
+                void main() {
+                    frame = %s;
+                    gl_Position = flw_viewProjection * %s;
+                }
+                """.formatted(tangent, position);
+    }
+
     /** A converted stage's body, reading every helper the preamble gives it. */
     private static final String LEGACY_BODY = """
             layout(location = 0) out vec4 lmcoord;
@@ -60,6 +75,7 @@ final class InstancedTerrainStageTest {
             assertTrue(fed.contains("vec3 chimeraWorldPosition() {\n    return chimeraInstancedPosition;\n}\n"));
             assertTrue(fed.contains("return vec4(chimeraInstancedTexCoord, 0.0, 1.0);\n}\n"));
             assertFalse(fed.contains("round(ChunkOffset"), "no chunk offset");
+            assertFalse(fed.contains("inTangent."), "the instance already transformed its tangent");
         }
     }
 

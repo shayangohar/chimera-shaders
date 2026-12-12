@@ -14,6 +14,7 @@ import it.unimi.dsi.fastutil.objects.Reference2IntMap;
 import it.unimi.dsi.fastutil.objects.Reference2IntOpenHashMap;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import net.chimera.render.vertex.ChimeraEntityVertexData;
 import net.chimera.render.vertex.ChimeraExtVertexBuilder;
 import org.lwjgl.system.MemoryUtil;
 
@@ -21,13 +22,14 @@ import org.lwjgl.system.MemoryUtil;
 final class MeshPool {
     /** Position, colour, texture, overlay, light and normal, as Flywheel's FullVertexView writes them. */
     static final int FLYWHEEL_BYTES = (int) FullVertexView.STRIDE;
-    private static final int TEXTURE_OFFSET = 16;
+    private static final int NORMAL_OFFSET = 32;
     private static final int BLOCK_OFFSET = FLYWHEEL_BYTES + 2 * Float.BYTES;
+    static final int TANGENT_OFFSET = BLOCK_OFFSET + 2 * Integer.BYTES;
     /**
      * Flywheel's vertex, then what a shader pack reads beside it: the quad's texture centre (mc_midTexCoord), its
-     * block's id (mc_Entity) and Iris's at_midBlock bytes.
+     * block's id (mc_Entity), Iris's at_midBlock bytes and the signed tangent (at_tangent).
      */
-    static final int VERTEX_BYTES = BLOCK_OFFSET + 2 * Integer.BYTES;
+    static final int VERTEX_BYTES = TANGENT_OFFSET + Integer.BYTES;
     /** The layout pipelines read the pool's vertices with. */
     static final VertexFormat FORMAT = withPackData(DefaultVertexFormat.NEW_ENTITY);
 
@@ -36,6 +38,7 @@ final class MeshPool {
     private final Reference2IntMap<IndexSequence> indexCounts = new Reference2IntOpenHashMap<>();
     private final Reference2IntMap<IndexSequence> firstIndices = new Reference2IntOpenHashMap<>();
     private final FullVertexView view = new FullVertexView();
+    private final float[] face = new float[3];
     private final Block vertices = new Block();
     private final Block indices = new Block();
     /** A mesh as Flywheel writes it, before {@link #widen}. */
@@ -130,34 +133,55 @@ final class MeshPool {
             view.vertexCount(count);
             entry.mesh.write(view);
             long to = vertices.address + (long) base * VERTEX_BYTES;
-            widen(written.address, to, count, entry.mesh.indexSequence() == QuadIndexSequence.INSTANCE);
+            widen(view, to, entry.mesh.indexSequence() == QuadIndexSequence.INSTANCE);
             writeBlocks(written.address, to, count, BakedBlocks.of(entry.mesh), ids);
             base += count;
         }
     }
 
-    /**
-     * Copies {@code count} of Flywheel's vertices from {@code from} to {@code to}, each followed by its quad's
-     * texture centre; outside a mesh of {@code quads}, its own texture coordinate.
-     */
-    static void widen(long from, long to, int count, boolean quads) {
+    /** Copies the vertices with their quad's texture centre and tangent. Other meshes keep each corner's UV. */
+    void widen(FullVertexView from, long to, boolean quads) {
         int corners = quads ? 4 : 1;
+        int count = from.vertexCount();
         for (int first = 0; first < count; first += corners) {
             int last = Math.min(first + corners, count);
             float u = 0;
             float v = 0;
             for (int vertex = first; vertex < last; vertex++) {
-                long at = from + (long) vertex * FLYWHEEL_BYTES;
-                u += MemoryUtil.memGetFloat(at + TEXTURE_OFFSET);
-                v += MemoryUtil.memGetFloat(at + TEXTURE_OFFSET + 4);
+                u += from.u(vertex);
+                v += from.v(vertex);
             }
+            boolean quad = last - first == 4 && faceNormal(from, first);
+            int normal = quad ? ChimeraEntityVertexData.pack(face[0], face[1], face[2], 0) : 0;
+            int tangent = quad ? tangent(from, first) : 0;
             for (int vertex = first; vertex < last; vertex++) {
                 long target = to + (long) vertex * VERTEX_BYTES;
-                MemoryUtil.memCopy(from + (long) vertex * FLYWHEEL_BYTES, target, FLYWHEEL_BYTES);
+                MemoryUtil.memCopy(from.ptr() + (long) vertex * FLYWHEEL_BYTES, target, FLYWHEEL_BYTES);
+                // keep smooth normals, filling only a missing one
+                if (quad && (MemoryUtil.memGetInt(target + NORMAL_OFFSET) & 0xFFFFFF) == 0) {
+                    MemoryUtil.memPutInt(target + NORMAL_OFFSET, normal);
+                }
                 MemoryUtil.memPutFloat(target + FLYWHEEL_BYTES, u / (last - first));
                 MemoryUtil.memPutFloat(target + FLYWHEEL_BYTES + 4, v / (last - first));
+                int packed = quad ? tangent : ChimeraEntityVertexData.fallbackTangent(
+                        from.normalX(vertex), from.normalY(vertex), from.normalZ(vertex));
+                MemoryUtil.memPutInt(target + TANGENT_OFFSET, packed);
             }
         }
+    }
+
+    private boolean faceNormal(FullVertexView v, int i) {
+        return ChimeraEntityVertexData.faceNormal(face, v.x(i), v.y(i), v.z(i),
+                v.x(i + 1), v.y(i + 1), v.z(i + 1), v.x(i + 2), v.y(i + 2), v.z(i + 2),
+                v.x(i + 3), v.y(i + 3), v.z(i + 3));
+    }
+
+    /** The first triangle sets the direction of increasing U and the sign of V, as for placed blocks. */
+    private int tangent(FullVertexView v, int i) {
+        return ChimeraEntityVertexData.tangent(face[0], face[1], face[2], false,
+                v.x(i), v.y(i), v.z(i), v.u(i), v.v(i),
+                v.x(i + 1), v.y(i + 1), v.z(i + 1), v.u(i + 1), v.v(i + 1),
+                v.x(i + 2), v.y(i + 2), v.z(i + 2), v.u(i + 2), v.v(i + 2));
     }
 
     /**
@@ -197,11 +221,12 @@ final class MeshPool {
             elementBytes += element.byteSize();
         }
         builder.padding(flywheel.getVertexSize() - elementBytes);
-        // elements VulkanMod's pipelines take beside the game's own: two floats as a texture coordinate, an int
+        // VulkanMod reads the texture centre as a UV and the packed words as ints
         return builder.add("ChimeraTextureCentre", element(VertexFormatElement.Type.FLOAT,
                         VertexFormatElement.Usage.UV, 2))
                 .add("ChimeraBlock", element(VertexFormatElement.Type.INT, VertexFormatElement.Usage.GENERIC, 1))
                 .add("ChimeraMidBlock", element(VertexFormatElement.Type.INT, VertexFormatElement.Usage.GENERIC, 1))
+                .add("ChimeraTangent", element(VertexFormatElement.Type.INT, VertexFormatElement.Usage.GENERIC, 1))
                 .build();
     }
 

@@ -18,7 +18,18 @@ int inMaterialId;
 int inRenderType;
 uvec2 inMidTexCoord;
 int inMidBlock;
-vec4 inTangent;
+vec3 chimeraInstancedNormal;
+vec4 chimeraInstancedTangent;
+
+// remove the component along a smooth normal, as the entity preamble does
+vec4 _chimera_terrainTangent(vec3 normal) {
+    vec3 t = _chimera_tangent.xyz - normal * dot(normal, _chimera_tangent.xyz);
+    if (!(dot(t, t) > 1e-8)) {
+        vec3 axis = abs(normal.y) < 0.999 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0);
+        t = cross(axis, normal);
+    }
+    return vec4(normalize(t), _chimera_tangent.w);
+}
 
 void main() {
     _chimera_instancedVertex();
@@ -44,8 +55,8 @@ void main() {
     vec2 centre = _chimera_aTextureCentre + (flw_vertexTexCoord - _flw_aTexCoord);
     inMidTexCoord = uvec2(round(clamp(centre, 0.0, 1.0) * 32768.0));
     inMidBlock = _chimera_aMidBlock;
-    // the normal, with the reference tangent, TerrainTangentCodec's code 0
-    inTangent = vec4(flw_vertexNormal, 0.0);
+    chimeraInstancedNormal = flw_vertexNormal;
+    chimeraInstancedTangent = _chimera_terrainTangent(flw_vertexNormal);
 
     chimeraPackMain();
 }

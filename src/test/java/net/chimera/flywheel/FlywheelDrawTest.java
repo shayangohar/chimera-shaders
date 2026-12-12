@@ -26,6 +26,7 @@ import dev.engine_room.flywheel.lib.material.SimpleLightShader;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import dev.engine_room.flywheel.lib.material.SimpleMaterial;
 import dev.engine_room.flywheel.lib.material.SimpleMaterialShaders;
+import dev.engine_room.flywheel.lib.model.QuadIndexSequence;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.file.Path;
@@ -36,6 +37,7 @@ import java.util.List;
 import java.util.Map;
 import net.chimera.flywheel.ShaderAssembly.Binding;
 import net.chimera.render.shader.GlslCompiler;
+import net.chimera.shaderpack.InstancedTerrainStageTest;
 import net.chimera.testing.GpuDraw;
 import net.chimera.testing.GpuImage;
 import net.chimera.testing.HeadlessVulkan;
@@ -87,11 +89,6 @@ final class FlywheelDrawTest {
             .vector("color", FloatRepr.NORMALIZED_UNSIGNED_BYTE, 4).vector("light", IntegerRepr.SHORT, 2)
             .vector("overlay", IntegerRepr.SHORT, 2).build();
     private static final PlacedType TYPE = new PlacedType();
-    /** Two triangles a quad, corner after corner. */
-    private static final IndexSequence QUADS = (address, count) -> {
-        int[] corners = {0, 1, 2, 0, 2, 3};
-        for (int i = 0; i < count; i++) MemoryUtil.memPutInt(address + i * 4L, i / 6 * 4 + corners[i % 6]);
-    };
 
     /** An instance with a pose, a colour, a light and an overlay coordinate, as Flywheel's own have. */
     private static final class Placed implements Instance {
@@ -165,6 +162,10 @@ final class FlywheelDrawTest {
 
     /** A white quad facing +z from the origin to (width, 1), its texture stretched across it once. */
     private static Mesh quad(float width) {
+        return quad(width, false);
+    }
+
+    private static Mesh quad(float width, boolean swapUv) {
         return new Mesh() {
             @Override
             public int vertexCount() {
@@ -182,8 +183,8 @@ final class FlywheelDrawTest {
                     list.g(i, 1);
                     list.b(i, 1);
                     list.a(i, 1);
-                    list.u(i, corners[i][0]);
-                    list.v(i, corners[i][1]);
+                    list.u(i, corners[i][swapUv ? 1 : 0]);
+                    list.v(i, corners[i][swapUv ? 0 : 1]);
                     list.overlay(i, 0);
                     list.light(i, 0);
                     list.normalX(i, 0);
@@ -194,7 +195,7 @@ final class FlywheelDrawTest {
 
             @Override
             public IndexSequence indexSequence() {
-                return QUADS;
+                return QuadIndexSequence.INSTANCE;
             }
 
             @Override
@@ -279,7 +280,9 @@ final class FlywheelDrawTest {
                         """)));
         final Fixtures.Ids ids = new Fixtures.Ids();
         final Instancers instancers = new Instancers(ids, () -> ids.entities);
-        boolean showIds;
+        String packVertex;
+        String packFragment;
+        boolean terrain;
         final Embeddings embeddings = new Embeddings(instancers);
         final UniformBlock block = new UniformBlock();
         /** The depth the picture is cleared to; the far plane unless a test moves it. */
@@ -382,21 +385,25 @@ final class FlywheelDrawTest {
             ProgramKey program = call.program();
             boolean blend = call.material().transparency() == Transparency.TRANSLUCENT;
             boolean breaking = call.breaking() != DrawCall.WHOLE;
-            var key = List.of(program, blend, call.material().texture(), showIds);
+            var key = List.of(program, blend, call.material().texture());
             GpuDraw.Pipeline pipeline = pipelines.computeIfAbsent(key,
                     ignored -> {
                         int[] descriptors = Arrays.copyOf(DESCRIPTORS, breaking ? 10 : 9);
-                        String stage = showIds ? assembly.packVertex(program, ID_VERTEX, 0) : assembly.vertex(program);
+                        String stage = packVertex == null ? assembly.vertex(program)
+                                : terrain ? assembly.packTerrainVertex(program, packVertex, 0)
+                                : assembly.packVertex(program, packVertex, 0);
                         ByteBuffer vertex = GlslCompiler.compile(program + ".vert", stage,
                                 Shaderc.shaderc_glsl_vertex_shader, GlslCompiler::optimize);
-                        String colour = showIds ? ID_FRAGMENT : assembly.fragment(program);
+                        String colour = packFragment != null ? packFragment : assembly.fragment(program);
                         ByteBuffer fragment = GlslCompiler.compile(program + ".frag", colour,
                                 Shaderc.shaderc_glsl_fragment_shader, GlslCompiler::optimize);
                         try {
                             return target.pipeline(vertex, fragment, MeshPool.VERTEX_BYTES, new int[]{
                                     VK_FORMAT_R32G32B32_SFLOAT, VK_FORMAT_R8G8B8A8_UNORM, VK_FORMAT_R32G32_SFLOAT,
                                     VK_FORMAT_R16G16_SINT, VK_FORMAT_R16G16_SINT, VK_FORMAT_R8G8B8A8_SNORM,
-                                    VK_FORMAT_R32G32_SFLOAT}, new int[]{0, 12, 16, 24, 28, 32, 36}, blend, descriptors);
+                                    VK_FORMAT_R32G32_SFLOAT, VK_FORMAT_R32_SINT, VK_FORMAT_R32_SINT,
+                                    VK_FORMAT_R32_SINT}, new int[]{0, 12, 16, 24, 28, 32, 36, 44, 48, 52},
+                                    blend, descriptors);
                         } finally {
                             MemoryUtil.memFree(vertex);
                             MemoryUtil.memFree(fragment);
@@ -496,7 +503,8 @@ final class FlywheelDrawTest {
     void aPackColoursTheSameModelByItsVisual(@TempDir Path shaders) throws IOException {
         HeadlessVulkan.assumeEnabled();
         try (Scene scene = new Scene()) {
-            scene.showIds = true;
+            scene.packVertex = ID_VERTEX;
+            scene.packFragment = ID_FRAGMENT;
             scene.ids.readEntities(shaders, "entity.53000=create:package\n");
             var model = Fixtures.model(new Model.ConfiguredMesh(plain().build(), quad(1)));
             var owners = List.of(VisualOwner.entity("create:package"), VisualOwner.blockEntity(7), VisualOwner.NONE);
@@ -508,6 +516,38 @@ final class FlywheelDrawTest {
             assertColour(RED, scene.colourAt(0.5F, 0.5F), "entityId");
             assertColour(GREEN, scene.colourAt(2.5F, 0.5F), "blockEntityId");
             assertColour(BLUE, scene.colourAt(4.5F, 0.5F), "an effect has neither id");
+        }
+    }
+
+    @Test
+    void bothPackLayoutsRotateTheTextureFrameWithThePartAndItsStructure() {
+        HeadlessVulkan.assumeEnabled();
+        for (boolean terrain : new boolean[] {true, false}) {
+            try (Scene scene = new Scene()) {
+                scene.terrain = terrain;
+                scene.packVertex = InstancedTerrainStageTest.tangentVertex(terrain);
+                scene.packFragment = """
+                        #version 460
+                        layout(location = 0) flat in vec4 frame;
+                        layout(location = 0) out vec4 colour;
+                        void main() {
+                            colour = vec4(frame.xyw * 0.5 + 0.5, 1.0);
+                        }
+                        """;
+                Material material = plain().build();
+                float turn = (float) Math.PI / 2;
+                Mesh unit = quad(1);
+                scene.place(unit, material, null).at(-4, 0, 0, WHITE);
+                scene.place(unit, material, null).at(0, 0, 0, WHITE).pose.rotateZ(turn).scale(2, 1, 1);
+                Embedding train = scene.embeddings.create(Vec3i.ZERO, null, VisualOwner.NONE);
+                train.transforms(new Matrix4f().translation(4, 0, 0).rotateZ(turn), new Matrix3f().rotateZ(turn));
+                scene.place(quad(1, true), material, train);
+                scene.render();
+                String lane = terrain ? "terrain" : "entity";
+                assertColour(0xFF8000, scene.colourAt(-3.5F, 0.5F), lane + " U along +X");
+                assertColour(0x80FF00, scene.colourAt(-0.5F, 1.5F), lane + " U turned to +Y");
+                assertColour(0x0080FF, scene.colourAt(3.5F, 0.5F), lane + " mirrored U turned to -X");
+            }
         }
     }
 

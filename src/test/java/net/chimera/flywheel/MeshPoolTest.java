@@ -9,6 +9,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.engine_room.flywheel.api.model.IndexSequence;
 import dev.engine_room.flywheel.api.model.Mesh;
+import dev.engine_room.flywheel.lib.vertex.FullVertexView;
+import net.chimera.render.vertex.ChimeraEntityVertexData;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.lwjgl.system.MemoryUtil;
@@ -85,12 +87,15 @@ final class MeshPoolTest {
                 MemoryUtil.memPutFloat(from + (long) i * written + 16, us[i]);
                 MemoryUtil.memPutFloat(from + (long) i * written + 20, vs[i]);
             }
-            MeshPool.widen(from, to, us.length, true);
+            var view = new FullVertexView();
+            view.ptr(from);
+            view.vertexCount(us.length);
+            pool.widen(view, to, true);
             assertEquals(102, MemoryUtil.memGetFloat(to + 2L * MeshPool.VERTEX_BYTES), "the vertex itself is kept");
             assertEquals(0.5F, centre(to, 3, 0));
             assertEquals(1, centre(to, 3, 1));
             assertEquals(0.25F, centre(to, 4, 1), "a quad cut short is its own");
-            MeshPool.widen(from, to, us.length, false);
+            pool.widen(view, to, false);
             assertEquals(2, centre(to, 2, 1), "outside quads, a vertex's own");
         } finally {
             MemoryUtil.nmemFree(from);
@@ -102,6 +107,46 @@ final class MeshPoolTest {
     private static float centre(long vertices, int vertex, int axis) {
         return MemoryUtil.memGetFloat(vertices + (long) vertex * MeshPool.VERTEX_BYTES + MeshPool.FLYWHEEL_BYTES
                 + axis * Float.BYTES);
+    }
+
+    @Test
+    void theTangentFollowsRotatedAndMirroredUvsOnEachQuad() {
+        var view = new FullVertexView();
+        view.vertexCount(13);
+        view.ptr(MemoryUtil.nmemCalloc(view.vertexCount(), MeshPool.FLYWHEEL_BYTES));
+        long to = MemoryUtil.nmemCalloc(view.vertexCount(), MeshPool.VERTEX_BYTES);
+        try {
+            for (int i = 0; i < 12; i++) {
+                int x = i % 4 == 1 || i % 4 == 2 ? 1 : 0;
+                int y = i % 4 >= 2 ? 1 : 0;
+                view.x(i, x);
+                view.y(i, y);
+                // U runs up on both quads, V changes sign on the second, the third has no UV area
+                view.u(i, i < 8 ? y : 0);
+                view.v(i, i < 4 ? x : i < 8 ? 1 - x : 0);
+            }
+            view.normalX(1, 1);
+            pool.widen(view, to, true);
+            int up = ChimeraEntityVertexData.pack(0, 1, 0, 1);
+            int mirrored = ChimeraEntityVertexData.pack(0, 1, 0, -1);
+            for (int i = 0; i < 4; i++) {
+                assertEquals(up, tangent(to, i));
+                assertEquals(mirrored, tangent(to, 4 + i));
+                assertEquals(ChimeraEntityVertexData.fallbackTangent(0, 0, 1), tangent(to, 8 + i));
+            }
+            assertEquals(127, MemoryUtil.memGetByte(to + 34), "the face fills a missing normal");
+            assertEquals(127, MemoryUtil.memGetByte(to + MeshPool.VERTEX_BYTES + 32), "a smooth normal survives");
+            assertEquals(ChimeraEntityVertexData.FLAT_TANGENT, tangent(to, 12), "an incomplete quad");
+            pool.widen(view, to, false);
+            assertEquals(ChimeraEntityVertexData.FLAT_TANGENT, tangent(to, 0), "unrelated vertices");
+        } finally {
+            MemoryUtil.nmemFree(view.ptr());
+            MemoryUtil.nmemFree(to);
+        }
+    }
+
+    private static int tangent(long vertices, int vertex) {
+        return MemoryUtil.memGetInt(vertices + (long) vertex * MeshPool.VERTEX_BYTES + MeshPool.TANGENT_OFFSET);
     }
 
     @Test

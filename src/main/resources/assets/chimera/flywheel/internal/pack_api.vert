@@ -3,6 +3,10 @@
 
 #include "chimera:internal/api.glsl"
 
+#define _CHIMERA_PACK
+layout(location = 9) in int _chimera_aTangent;
+vec4 _chimera_tangent;
+
 // under a shader pack these stay in the vertex stage: the pack's own outputs carry what its fragment stage reads
 vec4 flw_vertexPos;
 vec4 flw_vertexColor;

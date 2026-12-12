@@ -24,16 +24,10 @@ layout(std430, binding = _CHIMERA_EMBEDDINGS) readonly buffer _ChimeraEmbeddings
 };
 #endif
 
-// Flywheel's vertex stage, up to where the vertex stands in the level
-void _chimera_instancedVertex() {
+void _chimera_applyInstance(FlwInstance instance, vec3 position) {
     _flw_unpackMaterialProperties(uint(_chimera_draw.x), flw_material);
-
-    // the instance index includes the draw's first instance, which the breaking overlay uses to pick one
-    FlwInstance instance = _flw_unpackInstance(uint(gl_InstanceIndex));
-
     flw_vertexId = uint(gl_VertexIndex - _chimera_draw.y);
-
-    flw_vertexPos = vec4(_flw_aPos, 1.0);
+    flw_vertexPos = vec4(position, 1.0);
     flw_vertexColor = _flw_aColor;
     flw_vertexTexCoord = _flw_aTexCoord;
     flw_vertexOverlay = _flw_aOverlay;
@@ -41,12 +35,33 @@ void _chimera_instancedVertex() {
     flw_vertexNormal = _flw_aNormal;
 
     flw_instanceVertex(instance);
+}
+
+// Flywheel's vertex stage, up to where the vertex stands in the level
+void _chimera_instancedVertex() {
+    // the instance index includes the draw's first instance, which the breaking overlay uses to pick one
+    FlwInstance instance = _flw_unpackInstance(uint(gl_InstanceIndex));
+
+    #ifdef _CHIMERA_PACK
+    // transform a second point along U: subtracting the vertex cancels translation and keeps non-uniform scale
+    _chimera_tangent = unpackSnorm4x8(uint(_chimera_aTangent));
+    _chimera_applyInstance(instance, _flw_aPos + _chimera_tangent.xyz);
+    vec3 alongU = flw_vertexPos.xyz;
+    #endif
+    _chimera_applyInstance(instance, _flw_aPos);
+    #ifdef _CHIMERA_PACK
+    _chimera_tangent.xyz = alongU - flw_vertexPos.xyz;
+    #endif
     flw_materialVertex();
 
     #ifdef FLW_EMBEDDED
     flw_vertexPos = _chimera_embeddings[_chimera_draw.w].pose * flw_vertexPos;
     flw_vertexNormal = _chimera_embeddings[_chimera_draw.w].normal * flw_vertexNormal;
+    #ifdef _CHIMERA_PACK
+    _chimera_tangent.xyz = mat3(_chimera_embeddings[_chimera_draw.w].pose) * _chimera_tangent.xyz;
+    #endif
     #endif
 
-    flw_vertexNormal = normalize(flw_vertexNormal);
+    flw_vertexNormal = dot(flw_vertexNormal, flw_vertexNormal) > 1e-8
+            ? normalize(flw_vertexNormal) : vec3(0.0, 1.0, 0.0);
 }

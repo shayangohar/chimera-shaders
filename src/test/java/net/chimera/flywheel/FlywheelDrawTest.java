@@ -26,7 +26,9 @@ import dev.engine_room.flywheel.lib.material.SimpleLightShader;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import dev.engine_room.flywheel.lib.material.SimpleMaterial;
 import dev.engine_room.flywheel.lib.material.SimpleMaterialShaders;
+import java.io.IOException;
 import java.nio.ByteBuffer;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
@@ -47,6 +49,7 @@ import org.joml.Matrix4f;
 import org.joml.Vector4f;
 import org.joml.Vector4fc;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.lwjgl.system.MemoryStack;
 import org.lwjgl.system.MemoryUtil;
 import org.lwjgl.util.shaderc.Shaderc;
@@ -274,7 +277,9 @@ final class FlywheelDrawTest {
                             }
                         }
                         """)));
-        final Instancers instancers = new Instancers();
+        final Fixtures.Ids ids = new Fixtures.Ids();
+        final Instancers instancers = new Instancers(ids, () -> ids.entities);
+        boolean showIds;
         final Embeddings embeddings = new Embeddings(instancers);
         final UniformBlock block = new UniformBlock();
         /** The depth the picture is cleared to; the far plane unless a test moves it. */
@@ -377,18 +382,21 @@ final class FlywheelDrawTest {
             ProgramKey program = call.program();
             boolean blend = call.material().transparency() == Transparency.TRANSLUCENT;
             boolean breaking = call.breaking() != DrawCall.WHOLE;
-            GpuDraw.Pipeline pipeline = pipelines.computeIfAbsent(List.of(program, blend, call.material().texture()),
-                    key -> {
+            var key = List.of(program, blend, call.material().texture(), showIds);
+            GpuDraw.Pipeline pipeline = pipelines.computeIfAbsent(key,
+                    ignored -> {
                         int[] descriptors = Arrays.copyOf(DESCRIPTORS, breaking ? 10 : 9);
-                        ByteBuffer vertex = GlslCompiler.compile(program + ".vert", assembly.vertex(program),
+                        String stage = showIds ? assembly.packVertex(program, ID_VERTEX, 0) : assembly.vertex(program);
+                        ByteBuffer vertex = GlslCompiler.compile(program + ".vert", stage,
                                 Shaderc.shaderc_glsl_vertex_shader, GlslCompiler::optimize);
-                        ByteBuffer fragment = GlslCompiler.compile(program + ".frag", assembly.fragment(program),
+                        String colour = showIds ? ID_FRAGMENT : assembly.fragment(program);
+                        ByteBuffer fragment = GlslCompiler.compile(program + ".frag", colour,
                                 Shaderc.shaderc_glsl_fragment_shader, GlslCompiler::optimize);
                         try {
                             return target.pipeline(vertex, fragment, MeshPool.VERTEX_BYTES, new int[]{
                                     VK_FORMAT_R32G32B32_SFLOAT, VK_FORMAT_R8G8B8A8_UNORM, VK_FORMAT_R32G32_SFLOAT,
-                                    VK_FORMAT_R16G16_SINT, VK_FORMAT_R16G16_SINT, VK_FORMAT_R8G8B8A8_SNORM},
-                                    new int[]{0, 12, 16, 24, 28, 32}, blend, descriptors);
+                                    VK_FORMAT_R16G16_SINT, VK_FORMAT_R16G16_SINT, VK_FORMAT_R8G8B8A8_SNORM,
+                                    VK_FORMAT_R32G32_SFLOAT}, new int[]{0, 12, 16, 24, 28, 32, 36}, blend, descriptors);
                         } finally {
                             MemoryUtil.memFree(vertex);
                             MemoryUtil.memFree(fragment);
@@ -465,6 +473,41 @@ final class FlywheelDrawTest {
         for (int shift = 0; shift <= 16; shift += 8) {
             int difference = Math.abs((expected >> shift & 0xFF) - (actual >> shift & 0xFF));
             if (difference > 2) assertEquals(Integer.toHexString(expected), Integer.toHexString(actual), what);
+        }
+    }
+
+    private static final String ID_VERTEX = "#version 460\n" + InstancedStages.ENTITY_INPUTS + """
+            layout(location = 0) flat out uvec4 ids;
+            void main() {
+                ids = EntityIds;
+                gl_Position = flw_viewProjection * vec4(Position, 1.0);
+            }
+            """;
+    private static final String ID_FRAGMENT = """
+            #version 460
+            layout(location = 0) flat in uvec4 ids;
+            layout(location = 0) out vec4 colour;
+            void main() {
+                colour = vec4(ids == uvec4(53000, 0, 0, 0), ids == uvec4(0, 42, 0, 0), ids == uvec4(0), 1.0);
+            }
+            """;
+
+    @Test
+    void aPackColoursTheSameModelByItsVisual(@TempDir Path shaders) throws IOException {
+        HeadlessVulkan.assumeEnabled();
+        try (Scene scene = new Scene()) {
+            scene.showIds = true;
+            scene.ids.readEntities(shaders, "entity.53000=create:package\n");
+            var model = Fixtures.model(new Model.ConfiguredMesh(plain().build(), quad(1)));
+            var owners = List.of(VisualOwner.entity("create:package"), VisualOwner.blockEntity(7), VisualOwner.NONE);
+            for (int i = 0; i < owners.size(); i++) {
+                var key = new InstancerKey<>(null, owners.get(i), TYPE, model, 0);
+                scene.instancers.instancer(key).createInstance().at(i * 2, 0, 0, WHITE);
+            }
+            scene.render();
+            assertColour(RED, scene.colourAt(0.5F, 0.5F), "entityId");
+            assertColour(GREEN, scene.colourAt(2.5F, 0.5F), "blockEntityId");
+            assertColour(BLUE, scene.colourAt(4.5F, 0.5F), "an effect has neither id");
         }
     }
 

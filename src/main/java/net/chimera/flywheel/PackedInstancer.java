@@ -9,6 +9,7 @@ import dev.engine_room.flywheel.api.instance.Instancer;
 import java.util.ArrayList;
 import java.util.BitSet;
 import java.util.List;
+import net.chimera.shaderpack.PackEntityIdResolver;
 import org.lwjgl.system.MemoryUtil;
 
 /** One model's instances, packed for the GPU. Any thread may add, change or remove them; the render thread packs. */
@@ -32,6 +33,8 @@ final class PackedInstancer<I extends Instance> implements Instancer<I>, Handle.
     private int capacity;
     private int packedCount;
     private long packedAt;
+    private Object idsVersion;
+    private int visualId;
 
     PackedInstancer(InstancerKey<I> key, Instancers owner) {
         this.key = key;
@@ -147,6 +150,25 @@ final class PackedInstancer<I extends Instance> implements Instancer<I>, Handle.
             changed.clear();
         }
         packedAt = frame;
+    }
+
+    /** The visual's unsigned 16-bit id as FamilyVertexWriter writes it. Resolve once per pack on the render thread. */
+    int visualId() {
+        VisualOwner visual = key.visual();
+        if (visual.entityName() != null) {
+            PackEntityIdResolver ids = owner.entities.get();
+            if (ids != idsVersion) {
+                visualId = ids.resolveName(visual.entityName());
+                idsVersion = ids;
+            }
+        } else if (visual.block() != BakedBlocks.NONE) {
+            Object version = owner.blocks.version();
+            if (version != idsVersion) {
+                visualId = owner.blocks.id(visual.block()) & 0xFFFF;
+                idsVersion = version;
+            }
+        }
+        return visualId;
     }
 
     /** The packed instances, {@link #stride} apart; moves when the instancer grows. */

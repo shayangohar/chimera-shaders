@@ -16,6 +16,18 @@ import net.minecraft.resources.ResourceLocation;
 
 /** The vertex stages a shader pack's programs draw instances with, for tests that hold a pack's. */
 public final class InstancedStages {
+    static final String ENTITY_INPUTS = """
+            layout(location = 0) in vec3 Position;
+            layout(location = 1) in vec4 Color;
+            layout(location = 2) in vec2 UV0;
+            layout(location = 3) in ivec2 UV1;
+            layout(location = 4) in ivec2 UV2;
+            layout(location = 5) in vec3 Normal;
+            layout(location = 6) in uvec4 EntityIds;
+            layout(location = 7) in vec2 MidTexCoord;
+            layout(location = 8) in vec4 ChimeraPackedTangent;
+            """;
+
     private static final ResourceLocation STAND_IN_MATERIAL = ResourceLocation.parse("test:material/none.vert");
     private static final ResourceLocation SHIPPED_MATERIAL = ResourceLocation.parse("flywheel:material/default.vert");
     private static final ResourceLocation UNUSED = ResourceLocation.parse("test:unused.glsl");

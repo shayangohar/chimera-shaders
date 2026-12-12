@@ -7,6 +7,8 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
+import java.io.IOException;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import net.chimera.flywheel.Fixtures.Dot;
@@ -17,13 +19,15 @@ import org.joml.Matrix3f;
 import org.joml.Matrix4f;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.lwjgl.system.MemoryUtil;
 
 /** A frame slot's buffers hold what the frame draws, and are only rewritten where something changed. */
 final class SlotDataTest {
     private static final int STALE = 0x5741_4C45;
 
-    private final Instancers instancers = new Instancers();
+    private final Fixtures.Ids ids = new Fixtures.Ids();
+    private final Instancers instancers = new Instancers(ids, () -> ids.entities);
     private final Embeddings embeddings = new Embeddings(instancers);
     private final UniformBlock block = new UniformBlock();
     private final List<Memory> memories = new ArrayList<>();
@@ -239,6 +243,40 @@ final class SlotDataTest {
         frame(slot);
         assertEquals(9F, MemoryUtil.memGetFloat(pose + 12 * 4));
         assertEquals(0.5F, MemoryUtil.memGetFloat(slot.uniforms.address() + FlwUniform.PARTIAL_TICK.offset()));
+    }
+
+    @Test
+    void existingDrawsFollowBothIdMaps(@TempDir Path shaders) throws IOException {
+        var model = Fixtures.model(Fixtures.mesh(0, 4));
+        var owners = List.of(VisualOwner.entity("create:package"), VisualOwner.entity("create:contraption"),
+                VisualOwner.blockEntity(7), VisualOwner.blockEntity(8), VisualOwner.NONE);
+        for (int i = 0; i < owners.size(); i++) {
+            instancers.instancer(new InstancerKey<>(null, owners.get(i), type, model, i)).createInstance();
+        }
+        SlotData<Memory> slot = slot();
+        frame(slot);
+        assertIds(slot, 0, 0, 0);
+        assertIds(slot, 1, 0, 0);
+        assertIds(slot, 2, 0, 42);
+        assertIds(slot, 3, 0, 65535);
+
+        ids.readEntities(shaders, "entity.53000=create:package\n");
+        frame(slot);
+        assertIds(slot, 0, 53000, 0);
+        assertIds(slot, 1, 65535, 0);
+        assertIds(slot, 4, 0, 0);
+
+        ids.blockId = 60000;
+        ids.version = new Object();
+        frame(slot);
+        assertIds(slot, 2, 0, 60000);
+        assertIds(slot, 0, 53000, 0);
+    }
+
+    private static void assertIds(SlotData<Memory> slot, int draw, int entity, int block) {
+        int at = draw * SlotData.DRAW_STEP / Integer.BYTES;
+        assertEquals(entity, slot.draws.word(at + 4));
+        assertEquals(block, slot.draws.word(at + 5));
     }
 
     @Test

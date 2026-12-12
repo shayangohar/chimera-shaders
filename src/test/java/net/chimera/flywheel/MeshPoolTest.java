@@ -15,27 +15,7 @@ import org.lwjgl.system.MemoryUtil;
 
 /** The pool packs each mesh once and tells its draws where it landed. */
 final class MeshPoolTest {
-    /** Block 7 is the pack's 42 and gives off light 3; the ids change when {@code version} does. */
-    private static final class Ids implements BlockIds {
-        Object version = new Object();
-
-        @Override
-        public int id(int block) {
-            return block == 7 ? 42 : -1;
-        }
-
-        @Override
-        public int emission(int block) {
-            return 3;
-        }
-
-        @Override
-        public Object version() {
-            return version;
-        }
-    }
-
-    private final Ids ids = new Ids();
+    private final Fixtures.Ids ids = new Fixtures.Ids();
     private final MeshPool pool = new MeshPool(ids);
 
     @AfterEach

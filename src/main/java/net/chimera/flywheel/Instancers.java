@@ -14,10 +14,15 @@ import java.util.Map;
 import java.util.Queue;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.function.Supplier;
+import net.chimera.render.shader.ChimeraEntityBridge;
+import net.chimera.shaderpack.PackEntityIdResolver;
 
 /** Every instancer of an engine, and the draws they add up to. */
 final class Instancers {
-    final MeshPool meshes = new MeshPool();
+    final MeshPool meshes;
+    final BlockIds blocks;
+    final Supplier<PackEntityIdResolver> entities;
     private final Map<InstancerKey<?>, PackedInstancer<?>> instancers = new ConcurrentHashMap<>();
     /** Instancers no frame has seen yet. */
     private final Queue<PackedInstancer<?>> created = new ConcurrentLinkedQueue<>();
@@ -28,6 +33,16 @@ final class Instancers {
     private long frame;
     private long laidOutAt;
     private int instanceWords;
+
+    Instancers() {
+        this(BlockIds.PACK, ChimeraEntityBridge::entityIds);
+    }
+
+    Instancers(BlockIds blocks, Supplier<PackEntityIdResolver> entities) {
+        this.blocks = blocks;
+        this.entities = entities;
+        meshes = new MeshPool(blocks);
+    }
 
     /** The instancer for a key, made on first request; any thread may ask. */
     @SuppressWarnings("unchecked")

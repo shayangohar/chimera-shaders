@@ -47,10 +47,6 @@ final class MeshPool {
     private boolean indicesStale;
     private long version;
 
-    MeshPool() {
-        this(BlockIds.PACK);
-    }
-
     MeshPool(BlockIds ids) {
         this.ids = ids;
     }

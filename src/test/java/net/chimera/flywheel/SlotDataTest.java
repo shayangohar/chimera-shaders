@@ -7,6 +7,8 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
+import java.io.IOException;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import net.chimera.flywheel.Fixtures.Dot;
@@ -17,13 +19,15 @@ import org.joml.Matrix3f;
 import org.joml.Matrix4f;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.lwjgl.system.MemoryUtil;
 
 /** A frame slot's buffers hold what the frame draws, and are only rewritten where something changed. */
 final class SlotDataTest {
     private static final int STALE = 0x5741_4C45;
 
-    private final Instancers instancers = new Instancers();
+    private final Fixtures.Ids ids = new Fixtures.Ids();
+    private final Instancers instancers = new Instancers(ids, () -> ids.entities);
     private final Embeddings embeddings = new Embeddings(instancers);
     private final UniformBlock block = new UniformBlock();
     private final List<Memory> memories = new ArrayList<>();
@@ -84,8 +88,8 @@ final class SlotDataTest {
     }
 
     private void frame(SlotData<Memory> slot) {
-        embeddings.flush();
-        instancers.prepare();
+        embeddings.flush(false);
+        instancers.prepare(false);
         slot.sync(block, instancers, embeddings, light);
     }
 
@@ -96,6 +100,80 @@ final class SlotDataTest {
         embeddings.delete();
         instancers.delete();
         light.delete();
+    }
+
+    @Test
+    void previousPosesFollowSurvivorsBetweenSlotsAndNewInstancesHaveNoHistory() {
+        PackedInstancer<Dot> dots = instancer(0);
+        Dot first = dot(dots, 10);
+        Dot second = dot(dots, 20);
+        SlotData<Memory> even = slot(0);
+        SlotData<Memory> odd = slot(0);
+        Embedding train = embeddings.create(Vec3i.ZERO, null, VisualOwner.NONE);
+        train.transforms(new Matrix4f().translation(5, 0, 0), new Matrix3f());
+        embeddings.flush(true);
+        instancers.prepare(true);
+        even.sync(block, instancers, embeddings, light);
+        assertEquals(0, dots.previousCount);
+        first.delete();
+        second.value = 21;
+        second.setChanged();
+        dot(dots, 30);
+        dots.compact();
+        train.transforms(new Matrix4f().translation(7, 0, 0), new Matrix3f());
+        embeddings.flush(true);
+        instancers.prepare(true);
+        odd.sync(block, instancers, embeddings, light);
+        assertEquals(21, odd.instances.word(dots.base));
+        assertEquals(30, odd.instances.word(dots.base + 1));
+        assertEquals(1, odd.draws.word(7), "only the survivor has a previous position");
+        assertEquals(20, odd.instances.word(odd.draws.word(6)));
+        int previous = embeddings.previousOffset() + train.matrixIndex;
+        assertEquals(5F, Float.intBitsToFloat(odd.embeddings.word(previous * Embeddings.MATRIX_BYTES / 4 + 12)));
+        embeddings.flush(true);
+        instancers.prepare(true);
+        even.sync(block, instancers, embeddings, light);
+        assertEquals(2, even.draws.word(7));
+        assertEquals(dots.base, even.draws.word(6), "unchanged data is shared by both times");
+        assertEquals(21, even.instances.word(dots.base));
+        instancers.clear();
+        dot(dots, 40);
+        instancers.prepare(true);
+        assertEquals(0, dots.previousCount, "render origin moved");
+        frame(even);
+        assertEquals(dots.capacityWords(), instancers.instanceWords(), "motion off");
+        assertEquals(0, embeddings.previousOffset());
+    }
+
+    @Test
+    void theOverlaysRoomGrowsToWhatItWantedAtTheNextCopy() {
+        dot(instancer(0), 1);
+        SlotData<Memory> slot = slot(0);
+        frame(slot);
+        assertEquals((1L + SlotData.EXTRA_DRAWS) * SlotData.DRAW_STEP, slot.draws.bytes);
+        slot.wantExtraDraws(SlotData.EXTRA_DRAWS + 8);
+        assertEquals(SlotData.EXTRA_DRAWS + 8, slot.extraDraws());
+        frame(slot);
+        assertEquals((1L + SlotData.EXTRA_DRAWS + 8) * SlotData.DRAW_STEP, slot.draws.bytes);
+        slot.wantExtraDraws(1);
+        assertEquals(SlotData.EXTRA_DRAWS + 8, slot.extraDraws(), "the room never shrinks");
+    }
+
+    @Test
+    void addedInstancesLeaveLastFramesPosesInPlace() {
+        PackedInstancer<Dot> dots = instancer(0);
+        dot(dots, 10);
+        SlotData<Memory> slot = slot();
+        embeddings.flush(true);
+        instancers.prepare(true);
+        slot.sync(block, instancers, embeddings, light);
+        dot(dots, 20);
+        embeddings.flush(true);
+        instancers.prepare(true);
+        slot.sync(block, instancers, embeddings, light);
+        assertEquals(1, slot.draws.word(7));
+        assertEquals(dots.base, slot.draws.word(6), "nothing older was overwritten");
+        assertEquals(dots.capacityWords(), instancers.instanceWords());
     }
 
     @Test
@@ -164,8 +242,8 @@ final class SlotDataTest {
         dot(dots, 1);
         SlotData<Memory> slot = slot();
         Memory copied = slot.instances;
-        embeddings.flush();
-        instancers.prepare();
+        embeddings.flush(false);
+        instancers.prepare(false);
         dot(dots, 2);
         copied.spoil(1);
         slot.sync(block, instancers, embeddings, light);
@@ -226,7 +304,7 @@ final class SlotDataTest {
     @Test
     void uniformsAndEmbeddingsAreCopiedEveryFrame() {
         SlotData<Memory> slot = slot();
-        Embedding ship = embeddings.create(Vec3i.ZERO, null);
+        Embedding ship = embeddings.create(Vec3i.ZERO, null, VisualOwner.NONE);
         ship.transforms(new Matrix4f().translation(7, 0, 0), new Matrix3f());
         block.set(FlwUniform.PARTIAL_TICK, 0.25F);
         frame(slot);
@@ -239,6 +317,40 @@ final class SlotDataTest {
         frame(slot);
         assertEquals(9F, MemoryUtil.memGetFloat(pose + 12 * 4));
         assertEquals(0.5F, MemoryUtil.memGetFloat(slot.uniforms.address() + FlwUniform.PARTIAL_TICK.offset()));
+    }
+
+    @Test
+    void existingDrawsFollowBothIdMaps(@TempDir Path shaders) throws IOException {
+        var model = Fixtures.model(Fixtures.mesh(0, 4));
+        var owners = List.of(VisualOwner.entity("create:package"), VisualOwner.entity("create:contraption"),
+                VisualOwner.blockEntity(7), VisualOwner.blockEntity(8), VisualOwner.NONE);
+        for (int i = 0; i < owners.size(); i++) {
+            instancers.instancer(new InstancerKey<>(null, owners.get(i), type, model, i)).createInstance();
+        }
+        SlotData<Memory> slot = slot();
+        frame(slot);
+        assertIds(slot, 0, 0, 0);
+        assertIds(slot, 1, 0, 0);
+        assertIds(slot, 2, 0, 42);
+        assertIds(slot, 3, 0, 65535);
+
+        ids.readEntities(shaders, "entity.53000=create:package\n");
+        frame(slot);
+        assertIds(slot, 0, 53000, 0);
+        assertIds(slot, 1, 65535, 0);
+        assertIds(slot, 4, 0, 0);
+
+        ids.blockId = 60000;
+        ids.version = new Object();
+        frame(slot);
+        assertIds(slot, 2, 0, 60000);
+        assertIds(slot, 0, 53000, 0);
+    }
+
+    private static void assertIds(SlotData<Memory> slot, int draw, int entity, int block) {
+        int at = draw * SlotData.DRAW_STEP / Integer.BYTES;
+        assertEquals(entity, slot.draws.word(at + 4));
+        assertEquals(block, slot.draws.word(at + 5));
     }
 
     @Test

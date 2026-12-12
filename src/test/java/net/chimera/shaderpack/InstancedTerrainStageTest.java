@@ -6,14 +6,66 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.util.List;
 import net.chimera.flywheel.InstancedStages;
+import net.chimera.render.shader.ChimeraTerrainPipelines;
 import net.chimera.render.shader.GlslCompiler;
 import org.junit.jupiter.api.Test;
 import org.lwjgl.system.MemoryUtil;
 import org.lwjgl.util.shaderc.Shaderc;
 
 /** A pack's converted terrain stage draws Flywheel's block geometry, fed by globals in place of a terrain vertex. */
-final class InstancedTerrainStageTest {
+public final class InstancedTerrainStageTest {
+    /** The view binding in the draw test follows Flywheel's descriptors. */
+    public static String motionVertex() {
+        return colourVertex().replace("binding = 0) uniform ViewUBO", "binding = 9) uniform ViewUBO");
+    }
+
+    /** A motion-only draw on the test device, which has one colour attachment. */
+    public static ObjectMotionOutput.Stages motion(String vertex) {
+        return ObjectMotionOutput.addToInstances(vertex, "#version 460\nvoid main() {}\n", List.of(
+                new PackDescriptorLayout.Field("mat4", "MVP"), new PackDescriptorLayout.Field("mat4", "LightMVP"),
+                new PackDescriptorLayout.Field("vec4", "ChimeraCameraFraction"),
+                new PackDescriptorLayout.Field("vec4", "ChimeraTexCoordShrink")), 0);
+    }
+
+    @Test
+    void thePackReadsInstanceMotionFromEachShippedShader() {
+        InstancedStages.aroundTerrain(modern(), 1).forEach((label, glsl) -> {
+            var written = motion(ChimeraTerrainPipelines.withSeparateAo(glsl));
+            MemoryUtil.memFree(GlslCompiler.compile(label, written.vertex(), Shaderc.shaderc_glsl_vertex_shader,
+                    GlslCompiler::optimize));
+            MemoryUtil.memFree(GlslCompiler.compile(label, written.fragment(), Shaderc.shaderc_glsl_fragment_shader,
+                    GlslCompiler::optimize));
+        });
+    }
+
+    /** Sends the terrain colour to the pixel test, including brightness in alpha. */
+    public static String colourVertex() {
+        return "#version 460\n" + GlslVertexPreambles.MODERN_TERRAIN_VERTEX_PREAMBLE + """
+                layout(location = 0) out vec4 tint;
+                void main() {
+                    tint = chimeraColorValue();
+                    gl_Position = flw_viewProjection * chimeraVertexValue();
+                }
+                """;
+    }
+
+    /** Reads the real pack helpers in FlywheelDrawTest, with the instance's view block for projection. */
+    public static String tangentVertex(boolean terrain) {
+        String preamble = terrain ? GlslVertexPreambles.MODERN_TERRAIN_VERTEX_PREAMBLE
+                : GlslVertexPreambles.ENTITY_VERTEX_PREAMBLE;
+        String position = terrain ? "chimeraVertexValue()" : "chimeraEntityVertexValue()";
+        String tangent = terrain ? "chimeraTangentValue()" : "chimeraEntityTangentValue()";
+        return "#version 460\n" + preamble + """
+                layout(location = 0) flat out vec4 frame;
+                void main() {
+                    frame = %s;
+                    gl_Position = flw_viewProjection * %s;
+                }
+                """.formatted(tangent, position);
+    }
+
     /** A converted stage's body, reading every helper the preamble gives it. */
     private static final String LEGACY_BODY = """
             layout(location = 0) out vec4 lmcoord;
@@ -60,6 +112,7 @@ final class InstancedTerrainStageTest {
             assertTrue(fed.contains("vec3 chimeraWorldPosition() {\n    return chimeraInstancedPosition;\n}\n"));
             assertTrue(fed.contains("return vec4(chimeraInstancedTexCoord, 0.0, 1.0);\n}\n"));
             assertFalse(fed.contains("round(ChunkOffset"), "no chunk offset");
+            assertFalse(fed.contains("inTangent."), "the instance already transformed its tangent");
         }
     }
 
@@ -76,8 +129,12 @@ final class InstancedTerrainStageTest {
     @Test
     void aTerrainStageDrawsInstances() {
         for (String stage : stages()) {
-            InstancedStages.aroundTerrain(stage, 1).forEach((label, glsl) -> MemoryUtil.memFree(
-                    GlslCompiler.compile(label, glsl, Shaderc.shaderc_glsl_vertex_shader, GlslCompiler::optimize)));
+            InstancedStages.aroundTerrain(stage, 1).forEach((label, glsl) -> {
+                for (String variant : new String[] {glsl, ChimeraTerrainPipelines.withSeparateAo(glsl)}) {
+                    MemoryUtil.memFree(GlslCompiler.compile(label, variant, Shaderc.shaderc_glsl_vertex_shader,
+                            GlslCompiler::optimize));
+                }
+            });
         }
     }
 }

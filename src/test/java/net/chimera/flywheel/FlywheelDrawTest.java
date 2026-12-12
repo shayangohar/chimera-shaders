@@ -3,6 +3,7 @@
 package net.chimera.flywheel;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 import static org.lwjgl.vulkan.VK10.*;
 
 import dev.engine_room.flywheel.api.backend.Engine;
@@ -26,14 +27,20 @@ import dev.engine_room.flywheel.lib.material.SimpleLightShader;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import dev.engine_room.flywheel.lib.material.SimpleMaterial;
 import dev.engine_room.flywheel.lib.material.SimpleMaterialShaders;
+import dev.engine_room.flywheel.lib.model.QuadIndexSequence;
+import java.io.IOException;
 import java.nio.ByteBuffer;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import net.chimera.flywheel.ShaderAssembly.Binding;
+import net.chimera.render.shader.ChimeraTerrainPipelines;
 import net.chimera.render.shader.GlslCompiler;
+import net.chimera.shaderpack.InstancedTerrainStageTest;
 import net.chimera.testing.GpuDraw;
 import net.chimera.testing.GpuImage;
 import net.chimera.testing.HeadlessVulkan;
@@ -42,11 +49,13 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.SectionPos;
 import net.minecraft.core.Vec3i;
 import net.minecraft.resources.ResourceLocation;
+import net.neoforged.neoforge.client.model.IQuadTransformer;
 import org.joml.Matrix3f;
 import org.joml.Matrix4f;
 import org.joml.Vector4f;
 import org.joml.Vector4fc;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.lwjgl.system.MemoryStack;
 import org.lwjgl.system.MemoryUtil;
 import org.lwjgl.util.shaderc.Shaderc;
@@ -84,11 +93,6 @@ final class FlywheelDrawTest {
             .vector("color", FloatRepr.NORMALIZED_UNSIGNED_BYTE, 4).vector("light", IntegerRepr.SHORT, 2)
             .vector("overlay", IntegerRepr.SHORT, 2).build();
     private static final PlacedType TYPE = new PlacedType();
-    /** Two triangles a quad, corner after corner. */
-    private static final IndexSequence QUADS = (address, count) -> {
-        int[] corners = {0, 1, 2, 0, 2, 3};
-        for (int i = 0; i < count; i++) MemoryUtil.memPutInt(address + i * 4L, i / 6 * 4 + corners[i % 6]);
-    };
 
     /** An instance with a pose, a colour, a light and an overlay coordinate, as Flywheel's own have. */
     private static final class Placed implements Instance {
@@ -162,6 +166,10 @@ final class FlywheelDrawTest {
 
     /** A white quad facing +z from the origin to (width, 1), its texture stretched across it once. */
     private static Mesh quad(float width) {
+        return quad(width, false);
+    }
+
+    private static Mesh quad(float width, boolean swapUv) {
         return new Mesh() {
             @Override
             public int vertexCount() {
@@ -179,8 +187,8 @@ final class FlywheelDrawTest {
                     list.g(i, 1);
                     list.b(i, 1);
                     list.a(i, 1);
-                    list.u(i, corners[i][0]);
-                    list.v(i, corners[i][1]);
+                    list.u(i, corners[i][swapUv ? 1 : 0]);
+                    list.v(i, corners[i][swapUv ? 0 : 1]);
                     list.overlay(i, 0);
                     list.light(i, 0);
                     list.normalX(i, 0);
@@ -191,7 +199,7 @@ final class FlywheelDrawTest {
 
             @Override
             public IndexSequence indexSequence() {
-                return QUADS;
+                return QuadIndexSequence.INSTANCE;
             }
 
             @Override
@@ -222,15 +230,16 @@ final class FlywheelDrawTest {
     private static final class Scene implements AutoCloseable {
         private final HeadlessVulkan.Device gpu = new HeadlessVulkan.Device("Chimera Flywheel draw test",
                 VK_QUEUE_GRAPHICS_BIT);
-        private final GpuDraw target = new GpuDraw(gpu, SIZE, SIZE);
+        private final GpuDraw target;
+        private final HostBuffer motionView;
         private final List<Runnable> closers = new ArrayList<>();
         private final Map<ResourceLocation, GpuImage> textures = new HashMap<>();
         private final GpuImage lightmap = texture(16, 16, lightmap());
         private final GpuImage overlay;
-        private final HostBuffer pixels = host(SIZE * SIZE * 4, VK_BUFFER_USAGE_TRANSFER_DST_BIT);
+        private final HostBuffer pixels;
         private final Map<Object, GpuDraw.Pipeline> pipelines = new HashMap<>();
         private final Map<Object, Model> models = new HashMap<>();
-        private final ShaderAssembly assembly = new ShaderAssembly(new ShaderSources(new ModShaders()
+        private final ModShaders files = new ModShaders()
                 .put("test:instance/placed.vert", """
                         void flw_instanceVertex(in FlwInstance i) {
                             flw_vertexPos = i.pose * flw_vertexPos;
@@ -257,6 +266,14 @@ final class FlywheelDrawTest {
                 .put("flywheel:cutout/off.glsl", "bool flw_discardPredicate(vec4 color) { return false; }\n")
                 .put("test:cutout/half.glsl", "bool flw_discardPredicate(vec4 color) { return color.a < 0.5; }\n")
                 .put("test:light/none.glsl", "void flw_shaderLight() {}\n")
+                .put("test:light/smooth.glsl", """
+                        void flw_shaderLight() {
+                            FlwLightAo light;
+                            if (flw_light(flw_vertexPos.xyz, flw_vertexNormal, light)) {
+                                if (flw_material.ambientOcclusion) flw_fragColor.rgb *= light.ao;
+                            }
+                        }
+                        """)
                 // what the breaking overlay's material names
                 .put("flywheel:fog/none.glsl", "vec4 flw_fogFilter(vec4 color) { return color; }\n")
                 .put("flywheel:cutout/one_tenth.glsl",
@@ -273,8 +290,14 @@ final class FlywheelDrawTest {
                                 flw_fragColor.rgb = vec3(0.0);
                             }
                         }
-                        """)));
-        final Instancers instancers = new Instancers();
+                        """);
+        private final ShaderAssembly assembly = new ShaderAssembly(new ShaderSources(files));
+        final Fixtures.Ids ids = new Fixtures.Ids();
+        final Instancers instancers = new Instancers(ids, () -> ids.entities);
+        String packVertex;
+        String packFragment;
+        boolean terrain;
+        boolean separateAo;
         final Embeddings embeddings = new Embeddings(instancers);
         final UniformBlock block = new UniformBlock();
         /** The depth the picture is cleared to; the far plane unless a test moves it. */
@@ -286,6 +309,21 @@ final class FlywheelDrawTest {
         private final MeshBuffers<Grown> meshes = new MeshBuffers<>(Grown::new);
 
         Scene() {
+            this(false);
+        }
+
+        Scene(boolean motion) {
+            target = new GpuDraw(gpu, SIZE, SIZE, motion ? VK_FORMAT_R32G32_UINT : VK_FORMAT_R8G8B8A8_UNORM);
+            pixels = host(SIZE * SIZE * (motion ? 8 : 4), VK_BUFFER_USAGE_TRANSFER_DST_BIT);
+            motionView = motion ? host(288, VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT) : null;
+            if (motion) {
+                terrain = true;
+                packVertex = InstancedTerrainStageTest.motionVertex();
+                // ViewUBO's two matrices and two vec4s, then the current and previous pixel-space clip transforms
+                Matrix4f clip = new Matrix4f().scaling(SIZE / 16F, SIZE / 16F, 1);
+                clip.get(160, motionView.mapped);
+                clip.get(224, motionView.mapped);
+            }
             textures.put(WHITE_TEXTURE, texture(1, 1, texels(1, WHITE, 255)));
             ByteBuffer cracks = texels(2, BROKEN, 255);
             cracks.putInt(4, CRACKED << 8 | 255);
@@ -368,7 +406,7 @@ final class FlywheelDrawTest {
         Placed place(Mesh mesh, Material material, Embedding embedding) {
             Model model = models.computeIfAbsent(List.of(mesh, material),
                     key -> Fixtures.model(new Model.ConfiguredMesh(material, mesh)));
-            return instancers.instancer(new InstancerKey<>(embedding, embedding != null, TYPE, model, 0))
+            return instancers.instancer(new InstancerKey<>(embedding, VisualOwner.NONE, TYPE, model, 0))
                     .createInstance();
         }
 
@@ -377,18 +415,34 @@ final class FlywheelDrawTest {
             ProgramKey program = call.program();
             boolean blend = call.material().transparency() == Transparency.TRANSLUCENT;
             boolean breaking = call.breaking() != DrawCall.WHOLE;
-            GpuDraw.Pipeline pipeline = pipelines.computeIfAbsent(List.of(program, blend, call.material().texture()),
-                    key -> {
-                        int[] descriptors = Arrays.copyOf(DESCRIPTORS, breaking ? 10 : 9);
-                        ByteBuffer vertex = GlslCompiler.compile(program + ".vert", assembly.vertex(program),
+            var key = List.of(program, blend, call.material().texture());
+            GpuDraw.Pipeline pipeline = pipelines.computeIfAbsent(key,
+                    ignored -> {
+                        int[] descriptors = Arrays.copyOf(DESCRIPTORS, breaking || motionView != null ? 10 : 9);
+                        String stage = packVertex == null ? assembly.vertex(program)
+                                : terrain ? assembly.packTerrainVertex(program, packVertex, 0)
+                                : assembly.packVertex(program, packVertex, 0);
+                        if (separateAo) stage = ChimeraTerrainPipelines.withSeparateAo(stage);
+                        String colour = packFragment;
+                        if (motionView != null) {
+                            descriptors[9] = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
+                            var motion = InstancedTerrainStageTest.motion(stage);
+                            stage = motion.vertex();
+                            colour = motion.fragment();
+                        }
+                        ByteBuffer vertex = GlslCompiler.compile(program + ".vert", stage,
                                 Shaderc.shaderc_glsl_vertex_shader, GlslCompiler::optimize);
-                        ByteBuffer fragment = GlslCompiler.compile(program + ".frag", assembly.fragment(program),
+                        if (colour == null) colour = assembly.fragment(program);
+                        ByteBuffer fragment = GlslCompiler.compile(program + ".frag", colour,
                                 Shaderc.shaderc_glsl_fragment_shader, GlslCompiler::optimize);
                         try {
                             return target.pipeline(vertex, fragment, MeshPool.VERTEX_BYTES, new int[]{
                                     VK_FORMAT_R32G32B32_SFLOAT, VK_FORMAT_R8G8B8A8_UNORM, VK_FORMAT_R32G32_SFLOAT,
-                                    VK_FORMAT_R16G16_SINT, VK_FORMAT_R16G16_SINT, VK_FORMAT_R8G8B8A8_SNORM},
-                                    new int[]{0, 12, 16, 24, 28, 32}, blend, descriptors);
+                                    VK_FORMAT_R16G16_SINT, VK_FORMAT_R16G16_SINT, VK_FORMAT_R8G8B8A8_SNORM,
+                                    VK_FORMAT_R32G32_SFLOAT, VK_FORMAT_R32_SINT, VK_FORMAT_R32_SINT,
+                                    VK_FORMAT_R32_SINT, VK_FORMAT_R32_SINT},
+                                    new int[]{0, 12, 16, 24, 28, 32, 36, 44, 48, 52, 56},
+                                    blend, descriptors);
                         } finally {
                             MemoryUtil.memFree(vertex);
                             MemoryUtil.memFree(fragment);
@@ -400,6 +454,7 @@ final class FlywheelDrawTest {
             pipeline.descriptors.writeBuffer(Binding.EMBEDDINGS.ordinal(), slot.embeddings.buffer);
             pipeline.descriptors.writeBuffer(Binding.LIGHT_LUT.ordinal(), slot.lightTable.buffer);
             pipeline.descriptors.writeBuffer(Binding.LIGHT_SECTIONS.ordinal(), slot.lightData.buffer);
+            if (motionView != null) pipeline.descriptors.writeBuffer(9, motionView);
             pipeline.descriptors.writeImage(Binding.DIFFUSE_TEXTURE.ordinal(),
                     textures.get(call.material().texture()), VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
             if (breaking) {
@@ -415,8 +470,17 @@ final class FlywheelDrawTest {
 
         /** Prepares and draws a frame as the engine and its drawer do, then reads the picture back. */
         void render() {
-            embeddings.flush();
-            List<InstancedDraw> draws = instancers.prepare();
+            render(0);
+        }
+
+        void render(float seconds) {
+            boolean motion = motionView != null;
+            embeddings.flush(motion);
+            if (motion) {
+                block.keepLastClocks(embeddings.previousOffset());
+                block.set(FlwUniform.RENDER_SECONDS, seconds);
+            }
+            List<InstancedDraw> draws = instancers.prepare(motion);
             slot.sync(block, instancers, embeddings, light);
             meshes.sync(instancers.meshes);
             List<DrawCall> calls = new ArrayList<>();
@@ -440,6 +504,14 @@ final class FlywheelDrawTest {
                 HostBuffer.hostReads(stack, command);
                 gpu.submitAndWait(stack);
             }
+        }
+
+        /** The two half-float pixel moves and the raster depth tag CameraMotion reads. */
+        void assertMotion(float x, float y, float dx, float dy) {
+            int at = ((int) ((8 - y) * SIZE / 16) * SIZE + (int) ((x + 8) * SIZE / 16)) * 8;
+            assertEquals(0.5F, pixels.mapped.getFloat(at + 4), 0.0001F, "depth");
+            assertEquals(dx, Float.float16ToFloat(pixels.mapped.getShort(at)), 0.01F, "x motion");
+            assertEquals(dy, Float.float16ToFloat(pixels.mapped.getShort(at + 2)), 0.01F, "y motion");
         }
 
         /** The colour drawn at a point of the level, as 0xRRGGBB. */
@@ -468,6 +540,155 @@ final class FlywheelDrawTest {
         }
     }
 
+    private static final String ID_VERTEX = "#version 460\n" + InstancedStages.ENTITY_INPUTS + """
+            layout(location = 0) flat out uvec4 ids;
+            void main() {
+                ids = EntityIds;
+                gl_Position = flw_viewProjection * vec4(Position, 1.0);
+            }
+            """;
+    private static final String ID_FRAGMENT = """
+            #version 460
+            layout(location = 0) flat in uvec4 ids;
+            layout(location = 0) out vec4 colour;
+            void main() {
+                colour = vec4(ids == uvec4(53000, 0, 0, 0), ids == uvec4(0, 42, 0, 0), ids == uvec4(0), 1.0);
+            }
+            """;
+
+    @Test
+    void aPackColoursTheSameModelByItsVisual(@TempDir Path shaders) throws IOException {
+        HeadlessVulkan.assumeEnabled();
+        try (Scene scene = new Scene()) {
+            scene.packVertex = ID_VERTEX;
+            scene.packFragment = ID_FRAGMENT;
+            scene.ids.readEntities(shaders, "entity.53000=create:package\n");
+            var model = Fixtures.model(new Model.ConfiguredMesh(plain().build(), quad(1)));
+            var owners = List.of(VisualOwner.entity("create:package"), VisualOwner.blockEntity(7), VisualOwner.NONE);
+            for (int i = 0; i < owners.size(); i++) {
+                var key = new InstancerKey<>(null, owners.get(i), TYPE, model, 0);
+                scene.instancers.instancer(key).createInstance().at(i * 2, 0, 0, WHITE);
+            }
+            scene.render();
+            assertColour(RED, scene.colourAt(0.5F, 0.5F), "entityId");
+            assertColour(GREEN, scene.colourAt(2.5F, 0.5F), "blockEntityId");
+            assertColour(BLUE, scene.colourAt(4.5F, 0.5F), "an effect has neither id");
+        }
+    }
+
+    @Test
+    void aFixedAxleSpinsByCreatesClockAndAnInstanceMovesWithItsGantry() throws IOException {
+        HeadlessVulkan.assumeEnabled();
+        String create = System.getProperty("chimera.create.jar", "");
+        assumeTrue(!create.isBlank(), "needs Create's rotating shader");
+        try (Scene scene = new Scene(true); var jar = Files.newInputStream(Path.of(create))) {
+            scene.files.add(jar);
+            var rotating = ShaderAssemblyTest.shippedTypes().stream()
+                    .filter(type -> type.vertexShader().getPath().equals("instance/rotating.vert"))
+                    .findFirst().orElseThrow();
+            var cog = new Fixtures.ShapedType(rotating.layout(), rotating.vertexShader(), (at, dot) -> {
+                MemoryUtil.memPutInt(at, -1);
+                MemoryUtil.memPutFloat(at + 24, 1); // identity quaternion
+                MemoryUtil.memPutFloat(at + 40, 90); // degrees a second
+                MemoryUtil.memPutByte(at + 50, (byte) 127); // +z axis
+            });
+            Material material = plain().build();
+            Mesh mesh = quad(1);
+            Model model = Fixtures.model(new Model.ConfiguredMesh(material, mesh));
+            scene.instancers.instancer(new InstancerKey<>(null, VisualOwner.NONE, cog, model, 0)).createInstance();
+            Embedding train = scene.embeddings.create(Vec3i.ZERO, null, VisualOwner.NONE);
+            train.transforms(new Matrix4f().translation(1, 0, 0), new Matrix3f());
+            Placed part = scene.place(mesh, material, train).at(2, 0, 0, WHITE);
+            scene.render(0);
+            scene.assertMotion(0.875F, 0.625F, 0, 0);
+            train.transforms(new Matrix4f().translation(3, 1, 0), new Matrix3f());
+            part.at(3, 0, 0, WHITE);
+            scene.render(1);
+            // opposite points on the cog move in opposite directions without changing any instance data
+            scene.assertMotion(0.875F, 0.625F, -1, -2);
+            scene.assertMotion(0.125F, 0.375F, 1, 2);
+            scene.assertMotion(6.5F, 1.5F, -12, -4);
+            scene.render(1);
+            scene.assertMotion(0.875F, 0.625F, 0, 0);
+            scene.assertMotion(6.5F, 1.5F, 0, 0);
+            // a stopped rotor moves only by the camera step the previous clip holds
+            new Matrix4f().scaling(4, 4, 1).translate(0.5F, 0, 0).get(224, scene.motionView.mapped);
+            scene.render(1);
+            scene.assertMotion(0.875F, 0.625F, 2, 0);
+        }
+    }
+
+    @Test
+    void aPackCanTakeBakedAndMovingShadeInAlphaWhileOtherDrawsKeepTheBakedColour() {
+        HeadlessVulkan.assumeEnabled();
+        Mesh mesh = quad(1);
+        Object buffer = new Object();
+        BakedBlocks.wrote(buffer, new int[4 * IQuadTransformer.STRIDE], new float[] {0.5F, 0.5F, 0.5F, 0.5F},
+                1, 0.5F, 0.25F, false);
+        BakedBlocks.meshed(buffer, mesh);
+        for (boolean separate : new boolean[] {false, true}) {
+            try (Scene scene = new Scene()) {
+                scene.terrain = true;
+                scene.separateAo = separate;
+                scene.packVertex = InstancedTerrainStageTest.colourVertex();
+                scene.packFragment = """
+                        #version 460
+                        layout(location = 0) in vec4 tint;
+                        layout(location = 0) out vec4 colour;
+                        void main() {
+                            colour = vec4(tint.rga, 1.0);
+                        }
+                        """;
+                // a completely solid neighbourhood gives 0.2 AO, in addition to the baked 0.5
+                scene.light.request(new LongOpenHashSet(new long[] {SectionPos.asLong(0, 0, 0)}));
+                scene.light.prepare((x, y, z) -> LightSections.SOLID);
+                Material material = plain().ambientOcclusion(true)
+                        .light(new SimpleLightShader(ResourceLocation.parse("test:light/smooth.glsl"))).build();
+                Embedding ship = scene.embeddings.create(Vec3i.ZERO, null, VisualOwner.NONE);
+                scene.place(mesh, material, ship).at(0, 0, 0, 0x80FFFF).alpha = 128;
+                scene.render();
+                assertColour(separate ? 0x807F19 : 0x1A3380, scene.colourAt(0.5F, 0.5F), "separateAo " + separate);
+            }
+        }
+        try (Scene scene = new Scene()) {
+            scene.place(mesh, plain().build(), null).at(0, 0, 0, WHITE);
+            scene.render();
+            assertColour(WHITE, scene.colourAt(0.5F, 0.5F), "shaders off");
+        }
+    }
+
+    @Test
+    void bothPackLayoutsRotateTheTextureFrameWithThePartAndItsStructure() {
+        HeadlessVulkan.assumeEnabled();
+        for (boolean terrain : new boolean[] {true, false}) {
+            try (Scene scene = new Scene()) {
+                scene.terrain = terrain;
+                scene.packVertex = InstancedTerrainStageTest.tangentVertex(terrain);
+                scene.packFragment = """
+                        #version 460
+                        layout(location = 0) flat in vec4 frame;
+                        layout(location = 0) out vec4 colour;
+                        void main() {
+                            colour = vec4(frame.xyw * 0.5 + 0.5, 1.0);
+                        }
+                        """;
+                Material material = plain().build();
+                float turn = (float) Math.PI / 2;
+                Mesh unit = quad(1);
+                scene.place(unit, material, null).at(-4, 0, 0, WHITE);
+                scene.place(unit, material, null).at(0, 0, 0, WHITE).pose.rotateZ(turn).scale(2, 1, 1);
+                Embedding train = scene.embeddings.create(Vec3i.ZERO, null, VisualOwner.NONE);
+                train.transforms(new Matrix4f().translation(4, 0, 0).rotateZ(turn), new Matrix3f().rotateZ(turn));
+                scene.place(quad(1, true), material, train);
+                scene.render();
+                String lane = terrain ? "terrain" : "entity";
+                assertColour(0xFF8000, scene.colourAt(-3.5F, 0.5F), lane + " U along +X");
+                assertColour(0x80FF00, scene.colourAt(-0.5F, 1.5F), lane + " U turned to +Y");
+                assertColour(0x0080FF, scene.colourAt(3.5F, 0.5F), lane + " mirrored U turned to -X");
+            }
+        }
+    }
+
     @Test
     void instancesLandWhereTheirPosesPutThemFromSharedBuffers() {
         HeadlessVulkan.assumeEnabled();
@@ -493,14 +714,14 @@ final class FlywheelDrawTest {
         try (Scene scene = new Scene()) {
             Material material = plain().build();
             Mesh unit = quad(1);
-            Embedding ship = scene.embeddings.create(Vec3i.ZERO, null);
+            Embedding ship = scene.embeddings.create(Vec3i.ZERO, null, VisualOwner.NONE);
             // a quarter turn about z, then 4 up: the block at (2..3, 0..1) lands at (-1..0, 6..7)
             ship.transforms(new Matrix4f().translation(0, 4, 0).rotateZ((float) Math.PI / 2),
                     new Matrix3f().rotateZ((float) Math.PI / 2));
             scene.place(unit, material, ship).at(2, 0, 0, GREEN);
             scene.place(unit, material, null).at(2, 0, 0, RED);
             // a normal matrix that sends the quad's +z normal to (0.6, 0.48, 0.64), which chunk shading makes 0.744
-            Embedding ramp = scene.embeddings.create(Vec3i.ZERO, null);
+            Embedding ramp = scene.embeddings.create(Vec3i.ZERO, null, VisualOwner.NONE);
             ramp.transforms(new Matrix4f().translation(4, -4, 0), new Matrix3f().setColumn(2, 0.6F, 0.48F, 0.64F));
             Material shaded = plain().cardinalLightingMode(CardinalLightingMode.CHUNK).build();
             scene.place(unit, shaded, ramp).at(0, 0, 0, WHITE);

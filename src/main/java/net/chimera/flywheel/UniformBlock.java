@@ -7,7 +7,14 @@ import org.lwjgl.system.MemoryUtil;
 
 /** The values of the {@link FlwUniform}s for one view, laid out as the shaders' block. */
 final class UniformBlock {
-    private long address = MemoryUtil.nmemCallocChecked(1, FlwUniform.BYTES);
+    private long address = MemoryUtil.nmemCallocChecked(1, FlwUniform.MOTION_BYTES);
+
+    /** Copies last frame's clocks after the block, then where last frame's embedding matrices start; before a write. */
+    void keepLastClocks(int previousEmbeddings) {
+        long tail = address + FlwUniform.BYTES;
+        MemoryUtil.memCopy(address + FlwUniform.TICKS.offset(), tail, FlwUniform.CLOCK_BYTES);
+        MemoryUtil.memPutInt(tail + FlwUniform.CLOCK_BYTES, previousEmbeddings);
+    }
 
     void set(FlwUniform uniform, Matrix4fc matrix) {
         matrix.getToAddress(at(uniform, FlwUniform.Type.MAT4));
@@ -51,7 +58,7 @@ final class UniformBlock {
         return address + uniform.offset();
     }
 
-    /** {@link FlwUniform#BYTES} of block. */
+    /** The Flywheel block followed by the optional motion fields. */
     long address() {
         return address;
     }

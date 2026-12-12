@@ -13,8 +13,12 @@ import dev.engine_room.flywheel.api.model.Mesh;
 import dev.engine_room.flywheel.api.model.Model;
 import dev.engine_room.flywheel.api.vertex.MutableVertexList;
 import dev.engine_room.flywheel.lib.material.SimpleMaterial;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
+import net.chimera.shaderpack.PackEntityIdResolver;
 import net.minecraft.resources.ResourceLocation;
 import org.joml.Vector4f;
 import org.joml.Vector4fc;
@@ -23,6 +27,33 @@ import org.lwjgl.system.MemoryUtil;
 /** Stand-ins for what a mod hands Flywheel: instances, their type, meshes, models and materials. */
 final class Fixtures {
     private Fixtures() {
+    }
+
+    /** Block 7 gives off light 3. Each pack chooses its id and may supply an entity map. */
+    static final class Ids implements BlockIds {
+        Object version = new Object();
+        int blockId = 42;
+        PackEntityIdResolver entities = PackEntityIdResolver.empty();
+
+        void readEntities(Path shaders, String properties) throws IOException {
+            Files.writeString(shaders.resolve("entity.properties"), properties);
+            entities = PackEntityIdResolver.parse(shaders, Map.of()).resolver();
+        }
+
+        @Override
+        public int id(int block) {
+            return block == 7 ? blockId : -1;
+        }
+
+        @Override
+        public int emission(int block) {
+            return 3;
+        }
+
+        @Override
+        public Object version() {
+            return version;
+        }
     }
 
     /** An instance that packs to one int. */
@@ -176,6 +207,6 @@ final class Fixtures {
     }
 
     static <I extends Instance> InstancerKey<I> key(InstanceType<I> type, Model model, int bias) {
-        return new InstancerKey<>(null, false, type, model, bias);
+        return new InstancerKey<>(null, VisualOwner.NONE, type, model, bias);
     }
 }

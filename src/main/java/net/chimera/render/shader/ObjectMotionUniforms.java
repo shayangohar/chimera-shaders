@@ -9,7 +9,7 @@ import org.joml.Matrix4f;
 
 /**
  * The values a program writing DLSS's object motion reads from its host block (ObjectMotionOutput): DynamicTransforms
- * for things that move by themselves, the view block for terrain and water.
+ * for things that move by themselves, the view block for terrain and water and for instanced parts drawn as them.
  */
 public final class ObjectMotionUniforms {
     private static final MappedBuffer CLIP = new MappedBuffer(64);

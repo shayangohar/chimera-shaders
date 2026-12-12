@@ -2,6 +2,10 @@
 
 package net.chimera.flywheel;
 
+import dev.engine_room.flywheel.api.backend.Backend;
+import dev.engine_room.flywheel.api.backend.BackendManager;
+import dev.engine_room.flywheel.api.backend.RenderContext;
+import dev.engine_room.flywheel.api.visualization.VisualizationManager;
 import dev.engine_room.flywheel.lib.backend.SimpleBackend;
 import dev.engine_room.flywheel.lib.visualization.VisualizationHelper;
 import net.chimera.ChimeraMod;
@@ -9,6 +13,8 @@ import net.chimera.config.ChimeraConfig;
 import net.chimera.render.BlockEntityVisuals;
 import net.chimera.render.ChimeraMainPass;
 import net.chimera.render.ChimeraRenderer;
+import net.chimera.render.shader.ChimeraEntityBridge;
+import net.chimera.render.shader.InstancedPasses;
 import net.minecraft.client.Minecraft;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
@@ -22,6 +28,7 @@ public final class FlywheelBackend {
      * VulkanMod, and comes before VulkanMod's own backend (750).
      */
     private static final int PRIORITY = 900;
+    private static Backend backend;
     private static volatile boolean demoted;
 
     private FlywheelBackend() {
@@ -29,7 +36,7 @@ public final class FlywheelBackend {
 
     /** Offers the backend to Flywheel, which chooses it while {@link #supported} holds. */
     public static void register() {
-        SimpleBackend.builder()
+        backend = SimpleBackend.builder()
                 .engineFactory(level -> {
                     EntityVisualizers.wrapAll();
                     return new FlywheelEngine(new VulkanDrawer(), LightSections.of(level), FlywheelBackend::demote);
@@ -39,6 +46,13 @@ public final class FlywheelBackend {
                 .register(ResourceLocation.fromNamespaceAndPath(ChimeraMod.MOD_ID, "instancing"));
         // whatever backend Flywheel runs; with none, there is no manager to take the block entity
         BlockEntityVisuals.claimWith(VisualizationHelper::tryAddBlockEntity);
+    }
+
+    /** Only the level's own frame can be drawn early, and only by this backend. */
+    public static void beginFrame(VisualizationManager manager, RenderContext context) {
+        if (!ChimeraEntityBridge.renderingLevel() || context.level() != Minecraft.getInstance().level
+                || backend == null || BackendManager.currentBackend() != backend) return;
+        InstancedPasses.offerShadowDraw(() -> manager.renderDispatcher().afterEntities(context));
     }
 
     /** Pipelines hold shaders read from the game's resources, so a reload of those drops them. */

@@ -40,20 +40,24 @@ final class InstancedDraw {
         return program;
     }
 
-    static final int UNIFORM_BYTES = 4 * Integer.BYTES;
+    static final int UNIFORM_BYTES = 8 * Integer.BYTES;
 
-    /** Writes the four ints the shaders read as {@code _chimera_draw}. */
-    void writeUniform(long address) {
-        writeUniform(address, material);
-    }
-
-    /** The same with another material's properties, as the breaking overlay draws the mesh. */
+    /**
+     * Writes the draw values, EntityIds.xy and where last frame's poses start and how many there are, with the
+     * overlay's material when the block is breaking.
+     */
     void writeUniform(long address, Material as) {
         Embedding embedding = instancer.key.embedding();
         MemoryUtil.memPutInt(address, MaterialBits.pack(as));
         MemoryUtil.memPutInt(address + 4, mesh.baseVertex());
         MemoryUtil.memPutInt(address + 8, instancer.base);
         MemoryUtil.memPutInt(address + 12, embedding == null ? 0 : embedding.matrixIndex);
+        boolean entity = instancer.key.visual().entityName() != null;
+        int id = instancer.visualId();
+        MemoryUtil.memPutInt(address + 16, entity ? id : 0);
+        MemoryUtil.memPutInt(address + 20, entity ? 0 : id);
+        MemoryUtil.memPutInt(address + 24, instancer.previousBase);
+        MemoryUtil.memPutInt(address + 28, instancer.previousCount);
     }
 
     void delete(MeshPool meshes) {

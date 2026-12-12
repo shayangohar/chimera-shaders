@@ -9,6 +9,7 @@ import dev.engine_room.flywheel.api.instance.Instancer;
 import java.util.ArrayList;
 import java.util.BitSet;
 import java.util.List;
+import net.chimera.shaderpack.PackEntityIdResolver;
 import org.lwjgl.system.MemoryUtil;
 
 /** One model's instances, packed for the GPU. Any thread may add, change or remove them; the render thread packs. */
@@ -32,6 +33,17 @@ final class PackedInstancer<I extends Instance> implements Instancer<I>, Handle.
     private int capacity;
     private int packedCount;
     private long packedAt;
+    /** How many leading instances hold last frame's pose in data; any after them are new. */
+    private int matched;
+    /** The instances with a pose last frame, and the uint their old data starts at in the shared buffer. */
+    int previousCount;
+    int previousBase;
+    /** Whether pack overwrote some of last frame's poses, so they were saved to {@link #previous} first. */
+    private boolean saved;
+    private long previous;
+    private int previousCapacity;
+    private Object idsVersion;
+    private int visualId;
 
     PackedInstancer(InstancerKey<I> key, Instancers owner) {
         this.key = key;
@@ -117,18 +129,25 @@ final class PackedInstancer<I extends Instance> implements Instancer<I>, Handle.
                 return;
             }
             int write = removed.nextSetBit(0);
+            int kept = Math.min(write, matched);
             // everything from the first gap on moves
             if (write < after) changed.set(write, after);
             changed.clear(after, before);
             for (int scan = write; scan < before && write < after; scan++, write++) {
                 scan = removed.nextClearBit(scan);
                 if (scan == write) continue;
+                if (scan < matched) {
+                    // follow the same handle through compaction before pack overwrites its old pose
+                    MemoryUtil.memCopy(data + (long) scan * stride, data + (long) write * stride, stride);
+                    kept++;
+                }
                 Handle<I> handle = handles.get(scan);
                 handles.set(write, handle);
                 instances.set(write, instances.get(scan));
                 handle.index = write;
             }
             removed.clear();
+            matched = kept;
             instances.subList(after, before).clear();
             handles.subList(after, before).clear();
         }
@@ -138,6 +157,12 @@ final class PackedInstancer<I extends Instance> implements Instancer<I>, Handle.
     void pack(long frame) {
         synchronized (lock) {
             int count = instances.size();
+            previousCount = owner.motion() ? matched : 0;
+            matched = owner.motion() ? count : 0;
+            // instances added after the old poses leave them in place
+            int first = changed.nextSetBit(0);
+            saved = first >= 0 && first < previousCount;
+            if (saved) savePrevious();
             packedCount = count;
             if (changed.isEmpty()) return;
             if (count > capacity) grow(count);
@@ -147,6 +172,47 @@ final class PackedInstancer<I extends Instance> implements Instancer<I>, Handle.
             changed.clear();
         }
         packedAt = frame;
+    }
+
+    /** Copies last frame's poses before pack overwrites them. */
+    private void savePrevious() {
+        if (previousCount > previousCapacity) {
+            previousCapacity = capacity;
+            previous = MemoryUtil.nmemReallocChecked(previous, (long) capacity * stride);
+        }
+        MemoryUtil.memCopy(data, previous, (long) previousCount * stride);
+    }
+
+    /**
+     * Reserves room at {@code start} for saved poses and returns the next free uint. Unsaved poses are read in
+     * place: a spinning part reads the same data at both frame times.
+     */
+    int layOutPrevious(int start) {
+        previousBase = saved ? start : base;
+        return saved ? start + previousCount * (stride / Integer.BYTES) : start;
+    }
+
+    void copyPrevious(SlotData.Buffer buffer) {
+        if (saved) buffer.put(previous, (long) previousBase * Integer.BYTES, (long) previousCount * stride);
+    }
+
+    /** The visual's unsigned 16-bit id as FamilyVertexWriter writes it. Resolve once per pack on the render thread. */
+    int visualId() {
+        VisualOwner visual = key.visual();
+        if (visual.entityName() != null) {
+            PackEntityIdResolver ids = owner.entities.get();
+            if (ids != idsVersion) {
+                visualId = ids.resolveName(visual.entityName()) & 0xFFFF;
+                idsVersion = ids;
+            }
+        } else if (visual.block() != BakedBlocks.NONE) {
+            Object version = owner.blocks.version();
+            if (version != idsVersion) {
+                visualId = owner.blocks.id(visual.block()) & 0xFFFF;
+                idsVersion = version;
+            }
+        }
+        return visualId;
     }
 
     /** The packed instances, {@link #stride} apart; moves when the instancer grows. */
@@ -179,6 +245,7 @@ final class PackedInstancer<I extends Instance> implements Instancer<I>, Handle.
                 handle.state = Handle.Deleted.state();
             }
             instances.clear();
+            matched = 0;
             handles.clear();
             changed.clear();
             removed.clear();
@@ -186,6 +253,9 @@ final class PackedInstancer<I extends Instance> implements Instancer<I>, Handle.
     }
 
     void delete() {
+        MemoryUtil.nmemFree(previous);
+        previous = 0;
+        previousCapacity = 0;
         MemoryUtil.nmemFree(data);
         data = 0;
         capacity = 0;

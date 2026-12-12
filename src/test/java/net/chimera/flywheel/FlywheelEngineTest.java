@@ -9,6 +9,7 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.engine_room.flywheel.api.backend.Engine;
+import dev.engine_room.flywheel.api.backend.RenderContext;
 import dev.engine_room.flywheel.api.instance.Instancer;
 import dev.engine_room.flywheel.api.visual.EntityVisual;
 import dev.engine_room.flywheel.api.visualization.EntityVisualizer;
@@ -17,20 +18,43 @@ import java.util.ArrayList;
 import java.util.List;
 import net.chimera.flywheel.Fixtures.Dot;
 import net.chimera.flywheel.Fixtures.DotType;
+import net.chimera.render.shader.InstancedPasses;
+import net.minecraft.client.Camera;
+import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.client.renderer.LevelRenderer;
+import net.minecraft.client.renderer.RenderBuffers;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Vec3i;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.phys.Vec3;
+import org.joml.Matrix3f;
+import org.joml.Matrix4f;
+import org.joml.Matrix4fc;
 import org.junit.jupiter.api.Test;
+import org.lwjgl.system.MemoryUtil;
 
 /** The engine hands each frame's draws to its drawer and steps aside when a draw fails. */
 final class FlywheelEngineTest {
     private final List<FlywheelEngine.Frame> drawn = new ArrayList<>();
+    private final List<FlywheelEngine.Frame> uploads = new ArrayList<>();
+    private final List<FlywheelEngine.Frame> shadows = new ArrayList<>();
     private final List<RuntimeException> failures = new ArrayList<>();
     private RuntimeException fault;
     private LinkageError missing;
     private boolean deleted;
     private final FlywheelEngine engine = new FlywheelEngine(new FlywheelEngine.Drawer() {
+        @Override
+        public void prepare(FlywheelEngine.Frame frame) {
+            uploads.add(frame);
+        }
+
+        @Override
+        public void drawShadowCasters(FlywheelEngine.Frame frame, InstancedPasses.Casters casters) {
+            assertTrue(casters.entities());
+            assertFalse(casters.blockEntities());
+            shadows.add(frame);
+        }
+
         @Override
         public void draw(FlywheelEngine.Frame frame) {
             if (fault != null) throw fault;
@@ -48,6 +72,74 @@ final class FlywheelEngineTest {
             deleted = true;
         }
     }, Fixtures.DARK, failures::add);
+
+    private record View(LevelRenderer renderer, ClientLevel level, RenderBuffers buffers, Matrix4fc modelView,
+                        Matrix4fc projection, Matrix4fc viewProjection, Camera camera, float partialTick)
+            implements RenderContext {
+        View() {
+            this(null, null, null, null, null, null, null, 0);
+        }
+    }
+
+    @Test
+    void shadowsAndTheLevelShareTheCurrentContraptionPoseAndUpload() {
+        VisualOwner owner = VisualOwner.entity("create:contraption");
+        Embedding train = engine.embeddings.create(Vec3i.ZERO, null, owner);
+        Dot dot = train.instancerProvider().instancer(new DotType(4), Fixtures.model(Fixtures.mesh(0, 4)), 0)
+                .createInstance();
+        for (int x = 1; x <= 2; x++) {
+            View view = new View();
+            int position = x;
+            InstancedPasses.offerShadowDraw(() -> {
+                // the dispatcher finishes the visual's work before calling the engine
+                train.transforms(new Matrix4f().translation(position, 0, 0), new Matrix3f());
+                dot.value = position;
+                dot.setChanged();
+                engine.render(view);
+            });
+            InstancedPasses.drawShadowCasters(true, false);
+            assertEquals(x, shadows.size());
+            assertEquals(x - 1, drawn.size());
+            FlywheelEngine.Frame shadow = shadows.get(x - 1);
+            assertEquals(owner, shadow.draws().getFirst().instancer.key.visual());
+            long pose = shadow.embeddings().matrices() + (long) train.matrixIndex * Embeddings.MATRIX_BYTES;
+            assertEquals(x, MemoryUtil.memGetFloat(pose + 12 * Float.BYTES));
+            assertEquals(x, MemoryUtil.memGetInt(shadow.draws().getFirst().instancer.data()));
+
+            engine.render(view);
+            assertEquals(x, engine.instancers.frame());
+            assertEquals(x, uploads.size());
+            assertSame(shadow, uploads.get(x - 1));
+            assertSame(shadow, drawn.get(x - 1));
+        }
+        engine.delete();
+    }
+
+    @Test
+    void skippedCastersLeavePreparationToTheLevelAndNeverReplayAnOldDispatch() {
+        View view = new View();
+        InstancedPasses.offerShadowDraw(() -> engine.render(view));
+        InstancedPasses.drawShadowCasters(false, false);
+        InstancedPasses.drawShadowCasters(true, false);
+        assertTrue(uploads.isEmpty());
+        engine.render(view);
+        assertEquals(1, uploads.size());
+        assertSame(uploads.getFirst(), drawn.getFirst());
+        engine.delete();
+    }
+
+    @Test
+    void aSkippedLevelDrawCannotLendTheNextFrameItsSlot() {
+        View first = new View();
+        InstancedPasses.offerShadowDraw(() -> engine.render(first));
+        InstancedPasses.drawShadowCasters(true, false);
+        InstancedPasses.drawShadowCasters(true, false);
+        engine.render(new View());
+        assertEquals(1, shadows.size());
+        assertEquals(2, uploads.size());
+        assertSame(uploads.getLast(), drawn.getFirst());
+        engine.delete();
+    }
 
     @Test
     void aFrameCarriesTheLevelsDraws() {
@@ -97,7 +189,8 @@ final class FlywheelEngineTest {
     @Test
     void anEntitysVisualsAndEveryStructureDrawAsAnEntitys() {
         List<VisualizationContext> given = new ArrayList<>();
-        EntityVisualizer<Entity> visualizer = EntityVisualizers.owned(new EntityVisualizer<>() {
+        VisualOwner owner = VisualOwner.entity("create:contraption");
+        EntityVisualizer<Entity> visualizer = new EntityVisualizers.Owned<>(new EntityVisualizer<>() {
             @Override
             public EntityVisual<? super Entity> createVisual(VisualizationContext context, Entity entity,
                                                              float partialTick) {
@@ -109,12 +202,14 @@ final class FlywheelEngineTest {
             public boolean skipVanillaRender(Entity entity) {
                 return true;
             }
-        });
+        }, owner);
         VisualizationContext level = engine.createVisualizationContext();
         visualizer.createVisual(level, null, 0);
-        assertFalse(ownedByEntity(level), "block entities and effects draw through the level's context");
-        assertTrue(ownedByEntity(given.get(0)));
-        assertTrue(ownedByEntity(level.createEmbedding(Vec3i.ZERO)), "a moving structure is an entity's");
+        assertFalse(key(level).entity(), "effects draw through the level's context");
+        assertTrue(key(given.get(0)).entity());
+        assertTrue(key(level.createEmbedding(Vec3i.ZERO)).entity(), "a moving structure is an entity's");
+        VisualizationContext nested = given.get(0).createEmbedding(Vec3i.ZERO).createEmbedding(Vec3i.ZERO);
+        assertEquals(owner, key(nested).visual(), "nested structures keep the contraption's id");
         assertTrue(visualizer.skipVanillaRender(null));
 
         VisualizationContext elsewhere = new FlywheelEngine(null, Fixtures.DARK, failures::add)
@@ -127,10 +222,28 @@ final class FlywheelEngineTest {
         engine.delete();
     }
 
-    private static boolean ownedByEntity(VisualizationContext context) {
+    private static InstancerKey<Dot> key(VisualizationContext context) {
         Instancer<Dot> dots = context.instancerProvider().instancer(new DotType(4),
                 Fixtures.model(Fixtures.mesh(0, 4)), 0);
-        return ((PackedInstancer<Dot>) dots).key.entity();
+        return ((PackedInstancer<Dot>) dots).key;
+    }
+
+    @Test
+    void onlyVisualsWithTheSameIdentityShareAnInstancer() {
+        var level = engine.createVisualizationContext();
+        var type = new DotType(4);
+        var model = Fixtures.model(Fixtures.mesh(0, 4));
+        var block = level.forVisual(VisualOwner.blockEntity(7));
+        assertFalse(key(block).entity());
+        var first = block.instancerProvider().instancer(type, model, 0);
+        var same = level.forVisual(VisualOwner.blockEntity(7));
+        var other = level.forVisual(VisualOwner.blockEntity(8));
+        var entity = level.forVisual(VisualOwner.entity("create:package"));
+        assertSame(first, same.instancerProvider().instancer(type, model, 0));
+        assertNotSame(first, other.instancerProvider().instancer(type, model, 0));
+        assertNotSame(first, entity.instancerProvider().instancer(type, model, 0));
+        assertNotSame(first, level.instancerProvider().instancer(type, model, 0));
+        engine.delete();
     }
 
     @Test

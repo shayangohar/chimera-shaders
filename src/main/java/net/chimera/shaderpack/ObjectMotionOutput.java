@@ -13,8 +13,8 @@ import java.util.regex.Pattern;
 /**
  * DLSS's motion for things that move by themselves, written by a world program as one more output: last frame's
  * clip position minus this frame's, in render pixels, with the depth CameraMotion keeps it by. Last frame's comes
- * from the vertex's move (ChimeraVertexFormats) or, for terrain and water, a copy of the stage run at last frame's
- * time (PreviousFrameCopy).
+ * from the vertex's move (ChimeraVertexFormats), for terrain and water a copy of the stage run at last frame's
+ * time (PreviousFrameCopy), and for Flywheel's instances a second run of the instance at last frame's state.
  */
 public final class ObjectMotionOutput {
     /** The fragment output, an R32G32_UINT attachment after the program's own. */
@@ -128,6 +128,24 @@ public final class ObjectMotionOutput {
     }
 
     /**
+     * The instanced stage evaluates the same vertex twice. Both positions are relative to this frame's render
+     * origin, so both take this frame's camera offset. The previous clip already includes the camera's move.
+     */
+    static Stages addToInstances(String vertex, String fragment, List<PackDescriptorLayout.Field> hostFields,
+                                 int location) {
+        int varying = varyingLocation(vertex, fragment);
+        String block = vertex.contains(TERRAIN_VIEW) ? TERRAIN_VIEW : TRANSFORMS;
+        String declared = LegacyGlslConverter.insertAfterFirstLine(withFields(vertex, block, hostFields, FIELDS),
+                "#define _CHIMERA_MOTION\n" + varyings("out", varying));
+        // the pack declares the clip matrices after Flywheel's main, so supply the function it calls here
+        String moving = declared + "\nvoid _chimera_writeMotion() {\n"
+                + "    " + CURRENT_VARYING + " = " + CLIP + " * vec4(flw_vertexPos.xyz - flw_cameraPos, 1.0);\n"
+                + "    " + PREVIOUS_VARYING + " = " + PREVIOUS_CLIP
+                + " * vec4(_chimera_lastPosition - flw_cameraPos, 1.0);\n}\n";
+        return new Stages(moving, written(fragment, varying, location, false));
+    }
+
+    /**
      * Bound stages of a terrain or water program that also write the output at {@code location} for the vertices
      * the pack moved since last frame. {@code hostFields} are the view block's fields in the pipeline's layout.
      *
@@ -163,8 +181,8 @@ public final class ObjectMotionOutput {
         String moving = copied.jittered()
                 ? copied.source().replace(WorldJitter.SHIFT, motion + "\n    " + WorldJitter.SHIFT)
                 : copied.source() + "\nvoid main() {\n    " + copied.authored() + "();\n    " + motion + "\n}\n";
-        String declared = LegacyGlslConverter.insertAfterFirstLine(withTerrainFields(moving, hostFields),
-                varyings("out", varying));
+        String declared = LegacyGlslConverter.insertAfterFirstLine(
+                withFields(moving, TERRAIN_VIEW, hostFields, TERRAIN_FIELDS), varyings("out", varying));
         return new Stages(declared, written(fragment, varying, location, true));
     }
 
@@ -196,23 +214,24 @@ public final class ObjectMotionOutput {
     }
 
     /**
-     * The view block declaring every field of the layout's, those the stage leaves off included, then the terrain
+     * The host block declaring every field of the layout's, those the stage leaves off included, then the motion
      * fields, so each sits at the offset the host fills.
      */
-    private static String withTerrainFields(String vertex, List<PackDescriptorLayout.Field> hostFields) {
-        int view = vertex.indexOf(TERRAIN_VIEW);
+    private static String withFields(String vertex, String block, List<PackDescriptorLayout.Field> hostFields,
+                                     List<PackDescriptorLayout.Field> motion) {
+        int view = vertex.indexOf(block);
         int viewEnd = view < 0 ? -1 : vertex.indexOf("};", view);
-        if (viewEnd < 0) throw new IllegalArgumentException("not a terrain bridge vertex stage");
+        if (viewEnd < 0) throw new IllegalArgumentException("missing " + block);
         List<String> declared = new ArrayList<>();
         Matcher member = MEMBER.matcher(GlslLexer.stripComments(
-                vertex.substring(view + TERRAIN_VIEW.length(), viewEnd)));
+                vertex.substring(view + block.length(), viewEnd)));
         while (member.find()) declared.add(member.group(1));
         List<String> names = hostFields.stream().map(PackDescriptorLayout.Field::name).toList();
         if (declared.size() > names.size() || !declared.equals(names.subList(0, declared.size()))) {
-            throw new IllegalArgumentException("the view block isn't the layout's");
+            throw new IllegalArgumentException("the host block isn't the layout's");
         }
         List<PackDescriptorLayout.Field> added = new ArrayList<>(hostFields.subList(declared.size(), names.size()));
-        added.addAll(TERRAIN_FIELDS);
+        added.addAll(motion);
         StringBuilder fields = new StringBuilder();
         added.forEach(field -> fields.append("    ").append(field.type()).append(' ').append(field.name())
                 .append(";\n"));

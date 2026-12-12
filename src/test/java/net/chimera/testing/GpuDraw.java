@@ -40,7 +40,7 @@ import static net.chimera.testing.HeadlessVulkan.ok;
 import static org.lwjgl.vulkan.VK10.*;
 
 /**
- * An RGBA8 colour image and a depth image to draw into on a headless device, and the pipelines that do. The
+ * A colour image and a depth image to draw into on a headless device, and the pipelines that do. The
  * viewport is turned over as VulkanMod's is, so clip space has y up; depth is kept where it is nearer or equal.
  */
 public final class GpuDraw implements AutoCloseable {
@@ -56,18 +56,22 @@ public final class GpuDraw implements AutoCloseable {
     private long framebuffer;
 
     public GpuDraw(HeadlessVulkan.Device gpu, int width, int height) {
+        this(gpu, width, height, VK_FORMAT_R8G8B8A8_UNORM);
+    }
+
+    public GpuDraw(HeadlessVulkan.Device gpu, int width, int height, int format) {
         this.gpu = gpu;
         this.device = gpu.device();
         this.width = width;
         this.height = height;
-        colour = new GpuImage(gpu, VK_FORMAT_R8G8B8A8_UNORM, width, height,
+        colour = new GpuImage(gpu, format, width, height,
                 VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT, VK_IMAGE_ASPECT_COLOR_BIT,
                 VK_IMAGE_ASPECT_COLOR_BIT);
         depth = new GpuImage(gpu, VK_FORMAT_D32_SFLOAT, width, height, VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT,
                 VK_IMAGE_ASPECT_DEPTH_BIT, VK_IMAGE_ASPECT_DEPTH_BIT);
         try (MemoryStack stack = MemoryStack.stackPush()) {
             VkAttachmentDescription.Buffer attachments = VkAttachmentDescription.calloc(2, stack);
-            attachments.get(0).format(VK_FORMAT_R8G8B8A8_UNORM).samples(VK_SAMPLE_COUNT_1_BIT)
+            attachments.get(0).format(format).samples(VK_SAMPLE_COUNT_1_BIT)
                     .loadOp(VK_ATTACHMENT_LOAD_OP_CLEAR).storeOp(VK_ATTACHMENT_STORE_OP_STORE)
                     .stencilLoadOp(VK_ATTACHMENT_LOAD_OP_DONT_CARE).stencilStoreOp(VK_ATTACHMENT_STORE_OP_DONT_CARE)
                     .initialLayout(VK_IMAGE_LAYOUT_UNDEFINED).finalLayout(VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);

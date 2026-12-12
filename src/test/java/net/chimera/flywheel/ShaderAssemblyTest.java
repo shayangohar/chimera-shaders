@@ -206,15 +206,7 @@ final class ShaderAssemblyTest {
             invariant gl_Position;
             layout(binding = 0) uniform DynamicTransforms { mat4 ModelViewMat; };
             layout(binding = 1) uniform Projection { mat4 ProjMat; };
-            layout(location = 0) in vec3 Position;
-            layout(location = 1) in vec4 Color;
-            layout(location = 2) in vec2 UV0;
-            layout(location = 3) in ivec2 UV1;
-            layout(location = 4) in ivec2 UV2;
-            layout(location = 5) in vec3 Normal;
-            layout(location = 6) in uvec4 EntityIds;
-            layout(location = 7) in vec2 MidTexCoord;
-            layout(location = 8) in vec4 ChimeraPackedTangent;
+            """ + InstancedStages.ENTITY_INPUTS + """
             #define instance 2
             #define light vec3(1.0)
             #define flw_vertexPos nothing

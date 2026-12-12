@@ -28,11 +28,11 @@ final class InstanceGlsl {
         return glsl.append("};\n").toString();
     }
 
-    /** Reads instance {@code index} of the draw, whose first uint is {@code _chimera_draw.z}. */
+    /** Reads instance {@code index} of the poses starting at uint {@code start}, this frame's or last. */
     static String unpack(Layout layout) {
         int words = (layout.byteSize() + 3) / 4;
-        StringBuilder glsl = new StringBuilder("FlwInstance _flw_unpackInstance(uint index) {\n")
-                .append("    uint base = uint(_chimera_draw.z) + index * ").append(words).append("u;\n");
+        StringBuilder glsl = new StringBuilder("FlwInstance _flw_unpackInstance(uint start, uint index) {\n")
+                .append("    uint base = start + index * ").append(words).append("u;\n");
         for (int word = 0; word < words; word++) {
             glsl.append("    uint u").append(word).append(" = _chimera_instances[base + ").append(word)
                     .append("u];\n");

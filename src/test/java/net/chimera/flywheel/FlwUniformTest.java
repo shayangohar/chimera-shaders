@@ -60,6 +60,8 @@ final class FlwUniformTest {
         }
         // the debug mode is a define here, and order-independent transparency is not built
         assertTrue(flywheels.remove("uint _flw_debugMode") && flywheels.remove("float _flw_oitNoise"));
-        assertEquals(flywheels, members(FlwUniform.glsl(0)));
+        List<String> ours = members(FlwUniform.glsl(0));
+        ours.removeIf(member -> member.contains(" _chimera_"));
+        assertEquals(flywheels, ours);
     }
 }

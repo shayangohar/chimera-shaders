@@ -22,8 +22,13 @@ bool flw_light(vec3 worldPos, vec3 normal, ivec3 renderOrigin, out FlwLightAo li
 bool flw_lightFetch(uint scene, ivec3 blockPos, out vec2 light);
 
 // x: the packed material, y: the mesh's first vertex, z: the instancer's first uint, w: the embedding's matrix slot
+// history: x the first uint of last frame's poses, y how many instances had one
 layout(std140, binding = _CHIMERA_DRAW) uniform _ChimeraDraw {
     ivec4 _chimera_draw;
+    uvec2 _chimera_entityIds;
+    #ifdef _CHIMERA_MOTION
+    uvec2 _chimera_history;
+    #endif
 };
 
 FlwMaterial flw_material;

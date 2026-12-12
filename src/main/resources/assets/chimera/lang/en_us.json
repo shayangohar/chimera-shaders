@@ -104,7 +104,7 @@
   "options.chimera.dlss.objectMotion.off": "Off",
   "options.chimera.dlss.objectMotion.off.tooltip": "Camera motion only: moving things may smear. Saves a little CPU and GPU time.",
   "options.chimera.dlss.objectMotion.entities": "Mobs and Items",
-  "options.chimera.dlss.objectMotion.entities.tooltip": "Tracks mobs, items and particles. Plants and water may smear.",
+  "options.chimera.dlss.objectMotion.entities.tooltip": "Tracks mobs, items, particles and Create's moving parts. Plants and water may smear.",
   "options.chimera.dlss.objectMotion.all": "Everything",
   "options.chimera.dlss.objectMotion.all.tooltip": "Also tracks swaying plants and water. Sharpest in motion, at a small cost.",
   "options.chimera.dlss.mipBias": "Mip Bias Offset",

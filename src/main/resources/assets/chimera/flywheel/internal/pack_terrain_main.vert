@@ -18,22 +18,36 @@ int inMaterialId;
 int inRenderType;
 uvec2 inMidTexCoord;
 int inMidBlock;
-vec4 inTangent;
+vec3 chimeraInstancedNormal;
+vec4 chimeraInstancedTangent;
+
+// remove the component along a smooth normal; with none left, take terrain's reference axis
+vec4 _chimera_terrainTangent(vec3 normal) {
+    vec3 t = _chimera_tangent.xyz - normal * dot(normal, _chimera_tangent.xyz);
+    if (!(dot(t, t) > 1e-8)) {
+        vec3 axis = abs(normal.y) < 0.999 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0);
+        t = cross(axis, normal);
+    }
+    return vec4(normalize(t), _chimera_tangent.w);
+}
 
 void main() {
     _chimera_instancedVertex();
 
     // the material's light shader, per vertex, as in pack_main.vert
     flw_fragColor = flw_vertexColor;
+    #ifdef CHIMERA_SEPARATE_AO
+    // the pack reads brightness in alpha, independent of the instance's opacity
+    flw_fragColor.a = unpackUnorm4x8(uint(_chimera_aSeparateAo)).a;
+    #endif
     flw_fragLight = flw_vertexLight;
     flw_shaderLight();
-    flw_vertexColor = flw_fragColor;
     flw_vertexLight = flw_fragLight;
 
     // camera-relative, as terrain is: the view stays the camera's, and both are near the render origin
     chimeraInstancedPosition = flw_vertexPos.xyz - flw_cameraPos;
     chimeraInstancedTexCoord = flw_vertexTexCoord;
-    inColor = flw_vertexColor;
+    inColor = flw_fragColor;
     // block light then sky light, a byte each in the fourth word, as a terrain vertex packs them
     ivec2 light = flw_material.useLight ? ivec2(clamp(flw_vertexLight * 256.0, 0.0, 255.0)) : ivec2(240);
     inPositionLight = ivec4(0, 0, 0, light.x | (light.y << 8));
@@ -44,8 +58,8 @@ void main() {
     vec2 centre = _chimera_aTextureCentre + (flw_vertexTexCoord - _flw_aTexCoord);
     inMidTexCoord = uvec2(round(clamp(centre, 0.0, 1.0) * 32768.0));
     inMidBlock = _chimera_aMidBlock;
-    // the normal, with the reference tangent, TerrainTangentCodec's code 0
-    inTangent = vec4(flw_vertexNormal, 0.0);
+    chimeraInstancedNormal = flw_vertexNormal;
+    chimeraInstancedTangent = _chimera_terrainTangent(flw_vertexNormal);
 
     chimeraPackMain();
 }

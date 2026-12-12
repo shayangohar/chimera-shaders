@@ -12,6 +12,7 @@ import net.chimera.render.ChimeraHandRenderer;
 import net.chimera.render.ChimeraTextureBindingState;
 import net.chimera.render.vertex.ChimeraVertexFormats;
 import net.chimera.render.vertex.ObjectMotionHistory;
+import net.chimera.shaderpack.PackEntityIdResolver;
 import net.chimera.shaderpack.PackRenderingPhase;
 import net.minecraft.client.particle.ParticleRenderType;
 import net.minecraft.client.renderer.GameRenderer;
@@ -199,6 +200,7 @@ public final class ChimeraEntityBridge {
 
     /** Opens the world window at LevelRenderer.renderLevel's head; world buffers route families inside it. */
     public static void beginWorldWindow() {
+        InstancedPasses.reset();
         // RenderType.draw and ItemRenderer.render have no finally, so a throw can leave their state open
         closeOpenDraw();
         RenderedItemIds.unwind();
@@ -214,6 +216,7 @@ public final class ChimeraEntityBridge {
     }
 
     public static void endWorldWindow() {
+        InstancedPasses.reset();
         worldWindow = false;
         contextDepth = 0;
         currentEntityId = 0;
@@ -320,9 +323,14 @@ public final class ChimeraEntityBridge {
         weatherWindow = false;
     }
 
+    /** The current pack's entity.properties ids, shared with instanced draws. */
+    public static PackEntityIdResolver entityIds() {
+        return lanes.entityIds();
+    }
+
     /** Opens an entity's context for what EntityRenderDispatcher.render draws, with its entity.properties id. */
     public static void beginEntity(String name, Object entity) {
-        push(Family.ENTITY, lanes.entityIds().resolveName(name), 0, entity);
+        push(Family.ENTITY, entityIds().resolveName(name), 0, entity);
     }
 
     /** Opens a block entity's context; its block.properties id is blockEntityId for all it draws, as in Iris. */

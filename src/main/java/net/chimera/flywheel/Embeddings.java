@@ -25,6 +25,8 @@ final class Embeddings {
     private int slots = 1;
     /** The slots the block held at the last flush; an embedding made since has no matrix yet. */
     private int flushed;
+    /** Where last frame's matrices start when the flush kept them, in matrices; otherwise 0. */
+    private int previousOffset;
     private long matrices;
     private int capacity;
 
@@ -33,20 +35,28 @@ final class Embeddings {
     }
 
     /** Any thread may create one. */
-    synchronized Embedding create(Vec3i renderOrigin, Embedding parent) {
+    synchronized Embedding create(Vec3i renderOrigin, Embedding parent, VisualOwner visual) {
         int slot = freed.isEmpty() ? slots++ : freed.removeInt(freed.size() - 1);
-        Embedding embedding = new Embedding(this, renderOrigin, parent, slot);
+        Embedding embedding = new Embedding(this, renderOrigin, parent, slot, visual);
         live.add(embedding);
         return embedding;
     }
 
-    /** Drops deleted embeddings and writes every other one's composed transform; once a frame, render thread. */
-    synchronized void flush() {
+    /**
+     * Drops deleted embeddings and writes every other one's composed transform, after a copy of last frame's when
+     * {@code motion}; once a frame, render thread.
+     */
+    synchronized void flush(boolean motion) {
         live.removeIf(embedding -> {
             if (embedding.deleted()) freed.add(embedding.matrixIndex);
             return embedding.deleted();
         });
-        if (slots > capacity) grow();
+        previousOffset = motion ? slots : 0;
+        if (slots + previousOffset > capacity) grow(slots + previousOffset);
+        if (motion && flushed != 0) {
+            // keep the last composed transforms, including the motion of any parent embeddings
+            MemoryUtil.memCopy(matrices, matrices + (long) slots * MATRIX_BYTES, (long) flushed * MATRIX_BYTES);
+        }
         flushed = slots;
         for (Embedding embedding : live) {
             embedding.compose(pose, normal);
@@ -56,8 +66,8 @@ final class Embeddings {
         }
     }
 
-    private void grow() {
-        int room = Math.max(slots, Math.max(32, capacity * 2));
+    private void grow(int needed) {
+        int room = Math.max(needed, Math.max(32, capacity * 2));
         matrices = MemoryUtil.nmemReallocChecked(matrices, (long) room * MATRIX_BYTES);
         MemoryUtil.memSet(matrices + (long) capacity * MATRIX_BYTES, 0, (long) (room - capacity) * MATRIX_BYTES);
         capacity = room;
@@ -82,7 +92,12 @@ final class Embeddings {
 
     /** The bytes of the block in use as of the last flush. */
     long matrixBytes() {
-        return (long) flushed * MATRIX_BYTES;
+        return (long) (flushed + previousOffset) * MATRIX_BYTES;
+    }
+
+    /** Where last frame's matrices start, in matrices; 0 when this frame kept none. */
+    int previousOffset() {
+        return previousOffset;
     }
 
     synchronized void delete() {
@@ -90,6 +105,7 @@ final class Embeddings {
         matrices = 0;
         capacity = 0;
         flushed = 0;
+        previousOffset = 0;
         live.clear();
     }
 }

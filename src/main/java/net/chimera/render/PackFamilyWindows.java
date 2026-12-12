@@ -71,26 +71,38 @@ final class PackFamilyWindows {
         return runs;
     }
 
-    /** Draws one run inside its window; stored targets return to the sampled layout once it ends, drawn or not. */
+    /** Draws one run inside its window, or discards it when the window cannot open. */
     private void drawRun(List<RenderType> run, GeometryOutputPlan outputs, Consumer<RenderType> draw,
                          Consumer<RenderType> discard) {
-        try {
+        boolean drawn = drawInWindow(() -> {
             for (RenderType batch : run) {
                 if (batch instanceof FamilyRenderType family) {
                     pass.prepareProgramImages(ChimeraEntityBridge.lanePipeline(family.family(), family.format()));
                 }
             }
-            if (outputs != null && !beginPackFamilyWindow(outputs)) {
-                run.forEach(discard);
-                return;
-            }
+        }, outputs, () -> {
             // rendering reopens inside the window before the first batch draws
             if (outputs != null) pass.rebindMainTarget();
+            run.forEach(draw);
+        });
+        if (!drawn) run.forEach(discard);
+    }
+
+    /**
+     * Prepares the programs' images, then runs {@code draw} inside the window for {@code outputs}, or in the host
+     * pass when null. False, with nothing drawn, when the window cannot open. Stored targets return to the sampled
+     * layout once it ends, drawn or not.
+     */
+    boolean drawInWindow(Runnable prepare, GeometryOutputPlan outputs, Runnable draw) {
+        try {
+            prepare.run();
+            if (outputs != null && !beginPackFamilyWindow(outputs)) return false;
             try {
-                run.forEach(draw);
+                draw.run();
             } finally {
                 if (outputs != null) endPackFamilyWindow(outputs);
             }
+            return true;
         } finally {
             pass.images.releaseWorldStorage();
         }

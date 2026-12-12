@@ -310,11 +310,11 @@ public final class ChimeraTerrainPipelines {
                 separateAo ? ChimeraTerrainPipelines::withSeparateAo : UnaryOperator.identity());
     }
 
-    /** Defines CHIMERA_SEPARATE_AO, so the vertex shader folds the alpha brightness back into RGB. */
+    /** Defines CHIMERA_SEPARATE_AO after the #version line; each vertex shader decides what it means. */
     public static String withSeparateAo(String source) {
         int lineEnd = source.indexOf('\n', source.indexOf("#version"));
         if (lineEnd < 0) {
-            throw new IllegalArgumentException("chimera_terrain vertex shader has no #version line");
+            throw new IllegalArgumentException("the vertex shader has no #version line");
         }
         return source.substring(0, lineEnd + 1) + "#define CHIMERA_SEPARATE_AO\n" + source.substring(lineEnd + 1);
     }

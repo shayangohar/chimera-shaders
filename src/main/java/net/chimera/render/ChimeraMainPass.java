@@ -385,11 +385,6 @@ public final class ChimeraMainPass implements MainPass {
                 ? outputs : null;
     }
 
-    /** Ends a run of draws that {@link #prepareProgramImages} opened: its stored targets leave the general layout. */
-    public void releaseWorldStorage() {
-        images.releaseWorldStorage();
-    }
-
     /**
      * A lane's program as other vertex stages draw it; null when the pack installed none, or for water when its
      * targets and depth copies cannot all be bound this frame, as its own layer then falls back.
@@ -411,6 +406,11 @@ public final class ChimeraMainPass implements MainPass {
     public void drawFamilyBatches(List<RenderType> batches, Consumer<RenderType> draw,
                                   Consumer<RenderType> discard) {
         windows.drawFamilyBatches(batches, draw, discard);
+    }
+
+    /** Runs {@code draw} inside the pack's window for {@code outputs} (PackFamilyWindows.drawInWindow). */
+    public boolean drawInFamilyWindow(Runnable prepare, GeometryOutputPlan outputs, Runnable draw) {
+        return windows.drawInWindow(prepare, outputs, draw);
     }
 
     public boolean beginPackFamilyWindow(PackPipelines.PackEntity family) {

@@ -22,9 +22,13 @@ final class Crumbling {
     private Crumbling() {
     }
 
-    /** The overlay's draws for {@code blocks}, their values in {@code slot} after the listed draws', as many as fit. */
+    /**
+     * The overlay's draws for {@code blocks}, their values in {@code slot} after the listed draws', as many as fit;
+     * the slot makes room for the rest from its next copy.
+     */
     static List<DrawCall> calls(FlywheelEngine.Frame frame, List<Engine.CrumblingBlock> blocks, SlotData<?> slot) {
         List<DrawCall> calls = new ArrayList<>();
+        int wanted = 0;
         for (Engine.CrumblingBlock block : blocks) {
             for (Instance instance : block.instances()) {
                 // an instance hidden or added since the last frame has no place in the frame's copy
@@ -35,7 +39,8 @@ final class Crumbling {
                 }
                 for (InstancedDraw draw : frame.draws()) {
                     if (draw.instancer != instancer || !draw.mesh.drawable()) continue;
-                    if (calls.size() == SlotData.EXTRA_DRAWS) return calls;
+                    wanted++;
+                    if (calls.size() == slot.extraDraws()) continue;
                     Material material = material(draw.material);
                     int at = frame.draws().size() + calls.size();
                     slot.writeDraw(at, draw, material);
@@ -45,6 +50,7 @@ final class Crumbling {
                 }
             }
         }
+        slot.wantExtraDraws(wanted);
         return calls;
     }
 

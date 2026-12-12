@@ -9,33 +9,15 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.engine_room.flywheel.api.model.IndexSequence;
 import dev.engine_room.flywheel.api.model.Mesh;
+import dev.engine_room.flywheel.lib.vertex.FullVertexView;
+import net.chimera.render.vertex.ChimeraEntityVertexData;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.lwjgl.system.MemoryUtil;
 
 /** The pool packs each mesh once and tells its draws where it landed. */
 final class MeshPoolTest {
-    /** Block 7 is the pack's 42 and gives off light 3; the ids change when {@code version} does. */
-    private static final class Ids implements BlockIds {
-        Object version = new Object();
-
-        @Override
-        public int id(int block) {
-            return block == 7 ? 42 : -1;
-        }
-
-        @Override
-        public int emission(int block) {
-            return 3;
-        }
-
-        @Override
-        public Object version() {
-            return version;
-        }
-    }
-
-    private final Ids ids = new Ids();
+    private final Fixtures.Ids ids = new Fixtures.Ids();
     private final MeshPool pool = new MeshPool(ids);
 
     @AfterEach
@@ -105,12 +87,15 @@ final class MeshPoolTest {
                 MemoryUtil.memPutFloat(from + (long) i * written + 16, us[i]);
                 MemoryUtil.memPutFloat(from + (long) i * written + 20, vs[i]);
             }
-            MeshPool.widen(from, to, us.length, true);
+            var view = new FullVertexView();
+            view.ptr(from);
+            view.vertexCount(us.length);
+            pool.widen(view, to, true);
             assertEquals(102, MemoryUtil.memGetFloat(to + 2L * MeshPool.VERTEX_BYTES), "the vertex itself is kept");
             assertEquals(0.5F, centre(to, 3, 0));
             assertEquals(1, centre(to, 3, 1));
             assertEquals(0.25F, centre(to, 4, 1), "a quad cut short is its own");
-            MeshPool.widen(from, to, us.length, false);
+            pool.widen(view, to, false);
             assertEquals(2, centre(to, 2, 1), "outside quads, a vertex's own");
         } finally {
             MemoryUtil.nmemFree(from);
@@ -119,9 +104,72 @@ final class MeshPoolTest {
         assertEquals(MeshPool.VERTEX_BYTES, MeshPool.FORMAT.getVertexSize());
     }
 
+    @Test
+    void aTriangleStoredAsAQuadCountsItsRepeatedCornerOnce() {
+        // Create's water wheel is an OBJ of triangles; NeoForge repeats each one's last corner
+        float[] uvs = {0, 0, 0.75F, 0, 0, 0.75F, 0, 0.75F};
+        long from = MemoryUtil.nmemCalloc(4, MeshPool.FLYWHEEL_BYTES);
+        long to = MemoryUtil.nmemCalloc(4, MeshPool.VERTEX_BYTES);
+        try {
+            for (int i = 0; i < 4; i++) {
+                MemoryUtil.memPutFloat(from + (long) i * MeshPool.FLYWHEEL_BYTES + 16, uvs[i * 2]);
+                MemoryUtil.memPutFloat(from + (long) i * MeshPool.FLYWHEEL_BYTES + 20, uvs[i * 2 + 1]);
+            }
+            var view = new FullVertexView();
+            view.ptr(from);
+            view.vertexCount(4);
+            pool.widen(view, to, true);
+            assertEquals(0.25F, centre(to, 0, 0));
+            assertEquals(0.25F, centre(to, 3, 1));
+        } finally {
+            MemoryUtil.nmemFree(from);
+            MemoryUtil.nmemFree(to);
+        }
+    }
+
     private static float centre(long vertices, int vertex, int axis) {
         return MemoryUtil.memGetFloat(vertices + (long) vertex * MeshPool.VERTEX_BYTES + MeshPool.FLYWHEEL_BYTES
                 + axis * Float.BYTES);
+    }
+
+    @Test
+    void theTangentFollowsRotatedAndMirroredUvsOnEachQuad() {
+        var view = new FullVertexView();
+        view.vertexCount(13);
+        view.ptr(MemoryUtil.nmemCalloc(view.vertexCount(), MeshPool.FLYWHEEL_BYTES));
+        long to = MemoryUtil.nmemCalloc(view.vertexCount(), MeshPool.VERTEX_BYTES);
+        try {
+            for (int i = 0; i < 12; i++) {
+                int x = i % 4 == 1 || i % 4 == 2 ? 1 : 0;
+                int y = i % 4 >= 2 ? 1 : 0;
+                view.x(i, x);
+                view.y(i, y);
+                // U runs up on both quads, V changes sign on the second, the third has no UV area
+                view.u(i, i < 8 ? y : 0);
+                view.v(i, i < 4 ? x : i < 8 ? 1 - x : 0);
+            }
+            view.normalX(1, 1);
+            pool.widen(view, to, true);
+            int up = ChimeraEntityVertexData.pack(0, 1, 0, 1);
+            int mirrored = ChimeraEntityVertexData.pack(0, 1, 0, -1);
+            for (int i = 0; i < 4; i++) {
+                assertEquals(up, tangent(to, i));
+                assertEquals(mirrored, tangent(to, 4 + i));
+                assertEquals(ChimeraEntityVertexData.fallbackTangent(0, 0, 1), tangent(to, 8 + i));
+            }
+            assertEquals(127, MemoryUtil.memGetByte(to + 34), "the face fills a missing normal");
+            assertEquals(127, MemoryUtil.memGetByte(to + MeshPool.VERTEX_BYTES + 32), "a smooth normal survives");
+            assertEquals(ChimeraEntityVertexData.FLAT_TANGENT, tangent(to, 12), "an incomplete quad");
+            pool.widen(view, to, false);
+            assertEquals(ChimeraEntityVertexData.FLAT_TANGENT, tangent(to, 0), "unrelated vertices");
+        } finally {
+            MemoryUtil.nmemFree(view.ptr());
+            MemoryUtil.nmemFree(to);
+        }
+    }
+
+    private static int tangent(long vertices, int vertex) {
+        return MemoryUtil.memGetInt(vertices + (long) vertex * MeshPool.VERTEX_BYTES + MeshPool.TANGENT_OFFSET);
     }
 
     @Test
@@ -137,15 +185,18 @@ final class MeshPoolTest {
                 }
             }
             BakedBlocks.Runs runs = new BakedBlocks.Runs(new int[] {4, 5}, new int[] {7, BakedBlocks.NONE},
-                    new float[] {0.5F, 0.5F, 0.5F, 0, 0, 0});
+                    new float[] {0.5F, 0.5F, 0.5F, 0, 0, 0}, new int[] {0x007F20FF, 1, 2, 3, 4});
             MeshPool.writeBlocks(from, to, corners.length, runs, ids);
+            assertEquals(0x007F20FF, MemoryUtil.memGetInt(to + MeshPool.SEPARATE_AO_OFFSET));
             assertEquals(42, block(to, 0), "the pack's id");
             assertEquals(0x03202020, midBlock(to, 0), "half a block to the centre on each axis, then the light");
             assertEquals(0x032020E0, midBlock(to, 1), "the way back on x, in the first byte");
             assertEquals(0x03E0E0E0, midBlock(to, 2));
             assertEquals(-1, block(to, 4), "no block");
             assertEquals(0, midBlock(to, 4));
+            MemoryUtil.memPutInt(from + 12, 0x33114477);
             MeshPool.writeBlocks(from, to, corners.length, null, ids);
+            assertEquals(0xFF114477, MemoryUtil.memGetInt(to + MeshPool.SEPARATE_AO_OFFSET));
             assertEquals(-1, block(to, 0), "a mesh baked without blocks");
         } finally {
             MemoryUtil.nmemFree(from);

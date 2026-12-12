@@ -14,10 +14,15 @@ import java.util.Map;
 import java.util.Queue;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.function.Supplier;
+import net.chimera.render.shader.ChimeraEntityBridge;
+import net.chimera.shaderpack.PackEntityIdResolver;
 
 /** Every instancer of an engine, and the draws they add up to. */
 final class Instancers {
-    final MeshPool meshes = new MeshPool();
+    final MeshPool meshes;
+    final BlockIds blocks;
+    final Supplier<PackEntityIdResolver> entities;
     private final Map<InstancerKey<?>, PackedInstancer<?>> instancers = new ConcurrentHashMap<>();
     /** Instancers no frame has seen yet. */
     private final Queue<PackedInstancer<?>> created = new ConcurrentLinkedQueue<>();
@@ -28,6 +33,17 @@ final class Instancers {
     private long frame;
     private long laidOutAt;
     private int instanceWords;
+    private boolean motion;
+
+    Instancers() {
+        this(BlockIds.PACK, ChimeraEntityBridge::entityIds);
+    }
+
+    Instancers(BlockIds blocks, Supplier<PackEntityIdResolver> entities) {
+        this.blocks = blocks;
+        this.entities = entities;
+        meshes = new MeshPool(blocks);
+    }
 
     /** The instancer for a key, made on first request; any thread may ask. */
     @SuppressWarnings("unchecked")
@@ -56,8 +72,12 @@ final class Instancers {
                 PackedInstancer::compact);
     }
 
-    /** Brings the instancers and the draw list up to date for a frame; render thread, after the frame plan. */
-    List<InstancedDraw> prepare() {
+    /**
+     * Brings the instancers and the draw list up to date for a frame, keeping last frame's poses when
+     * {@code motion}; render thread, after the frame plan.
+     */
+    List<InstancedDraw> prepare(boolean motion) {
+        this.motion = motion;
         frame++;
         for (PackedInstancer<?> instancer = created.poll(); instancer != null; instancer = created.poll()) {
             if (instancer.instanceCount() > 0) addDraws(instancer);
@@ -82,7 +102,10 @@ final class Instancers {
         return draws;
     }
 
-    /** Gives each drawing instancer its span of the shared buffer; a span that moves dates the whole layout. */
+    /**
+     * Gives each drawing instancer its span of the shared buffer, then room for any saved poses after them all; a
+     * span that moves dates the whole layout.
+     */
     private void layOut() {
         int base = 0;
         for (PackedInstancer<?> instancer : drawn) {
@@ -92,7 +115,13 @@ final class Instancers {
             }
             base += instancer.capacityWords();
         }
+        for (PackedInstancer<?> instancer : drawn) base = instancer.layOutPrevious(base);
         instanceWords = base;
+    }
+
+    /** Whether this frame keeps last frame's poses for object motion. */
+    boolean motion() {
+        return motion;
     }
 
     /** The draws as the last {@link #prepare} left them. */

@@ -92,6 +92,10 @@ enum FlwUniform {
 
     /** The block's size, a whole number of vec4s. */
     static final int BYTES;
+    /** Flywheel's clocks, flw_ticks to flw_systemMillis. */
+    static final int CLOCK_BYTES;
+    /** The block, then last frame's clocks and where its embedding matrices start, padded to a vec4. */
+    static final int MOTION_BYTES;
 
     /** Flywheel's names for the three-component reads of a vec4, and its constants for the in-fluid values. */
     private static final String NAMES = """
@@ -128,6 +132,8 @@ enum FlwUniform {
             at += uniform.type.bytes;
         }
         BYTES = (at + 15) & ~15;
+        CLOCK_BYTES = SYSTEM_MILLIS.offset + Integer.BYTES - TICKS.offset;
+        MOTION_BYTES = BYTES + ((CLOCK_BYTES + Integer.BYTES + 15) & ~15);
     }
 
     private final String declaration;
@@ -167,6 +173,16 @@ enum FlwUniform {
             glsl.append("    layout(offset = ").append(uniform.offset).append(") ").append(uniform.declaration)
                     .append(";\n");
         }
-        return glsl.append("};\n\n").append(NAMES).toString();
+        return glsl.append("""
+                #ifdef _CHIMERA_MOTION
+                    layout(offset = %d) uint _chimera_lastTicks;
+                    float _chimera_lastPartial;
+                    float _chimera_lastRenderTicks;
+                    float _chimera_lastRenderSeconds;
+                    float _chimera_lastSystemSeconds;
+                    uint _chimera_lastSystemMillis;
+                    uint _chimera_previousEmbeddings;
+                #endif
+                """.formatted(BYTES)).append("};\n\n").append(NAMES).toString();
     }
 }

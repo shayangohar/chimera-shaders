@@ -1,30 +1,41 @@
 // SPDX-License-Identifier: LGPL-3.0-only
 package net.chimera.render.shader;
 
-/**
- * The instanced draws a shader pack's later passes make room for. The Flywheel backend draws its opaque instances
- * from Flywheel's own hook; its translucent ones and its shadow casters wait for these.
- */
+/** A pack can ask for the level's instances before Flywheel's opaque draw, then draw the see-through parts later. */
 public final class InstancedPasses {
-    /** Draws what its last opaque pass left for these passes. */
+    /** Which instances the pack casts, while the light's matrices are set. */
+    public record Casters(boolean entities, boolean blockEntities) {}
+
+    /** Draws what the opaque passes left for later. */
     public interface Drawer {
         /** After translucent terrain. */
         void drawTranslucent();
-
-        /**
-         * Among the shadow pass's casters, with the light's matrices set: the opaque instances of what entities
-         * draw when the pack casts {@code entities}, and of what block entities draw when it casts
-         * {@code blockEntities}.
-         */
-        void drawShadowCasters(boolean entities, boolean blockEntities);
 
         /** The see-through rest, after the pre-translucent shadow copy, so packs tint the light through them. */
         void drawSeeThroughShadowCasters();
     }
 
+    private static Runnable dispatch;
+    private static Casters casters;
     private static Drawer drawer;
 
     private InstancedPasses() {}
+
+    /** Drops an unused dispatch or a skipped translucent pass with its world window. */
+    static void reset() {
+        dispatch = null;
+        drawer = null;
+    }
+
+    /** Flywheel has started this frame's plan. Its dispatcher waits for the plan before drawing. */
+    public static void offerShadowDraw(Runnable draw) {
+        dispatch = draw;
+    }
+
+    /** Null for Flywheel's ordinary draw. */
+    public static Casters casters() {
+        return casters;
+    }
 
     public static void set(Drawer next) {
         drawer = next;
@@ -40,7 +51,15 @@ public final class InstancedPasses {
     }
 
     public static void drawShadowCasters(boolean entities, boolean blockEntities) {
-        if (drawer != null) drawer.drawShadowCasters(entities, blockEntities);
+        Runnable draw = dispatch;
+        dispatch = null;
+        if (draw == null || !entities && !blockEntities) return;
+        casters = new Casters(entities, blockEntities);
+        try {
+            draw.run();
+        } finally {
+            casters = null;
+        }
     }
 
     public static void drawSeeThroughShadowCasters() {

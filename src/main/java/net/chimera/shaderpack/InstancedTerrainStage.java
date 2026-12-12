@@ -8,14 +8,15 @@ import java.util.List;
 /**
  * A converted terrain or water vertex stage made to draw instances: it reads globals where it read Chimera's terrain
  * vertex, and the stage put in front of it fills them. The position comes camera-relative, not from chunk offsets
- * and the section in the instance index, and the texture coordinate comes unpacked; the other inputs keep their
- * packed forms and the preamble's helpers decode them as before. The text edited is the preamble's own.
+ * and the section in the instance index. Texture coordinates and the transformed tangent frame come unpacked.
+ * The text edited is the preamble's own.
  */
 public final class InstancedTerrainStage {
     private static final List<String> LEGACY = inputs(GlslVertexPreambles.TERRAIN_VERTEX_PREAMBLE);
     private static final List<String> MODERN = inputs(GlslVertexPreambles.MODERN_TERRAIN_VERTEX_PREAMBLE);
     private static final String POSITION = function("vec3 chimeraWorldPosition() {");
     private static final String TEXTURE = function("vec4 chimeraTexCoord0Value() {");
+    private static final String TANGENT = function("vec4 chimeraTangentValue() {");
 
     private InstancedTerrainStage() {
     }
@@ -23,8 +24,18 @@ public final class InstancedTerrainStage {
     /** @throws IllegalStateException when {@code vertex} is not a converted terrain stage */
     public static String fedByGlobals(String vertex) {
         String fed = vertex;
-        for (String input : vertex.contains(MODERN.getLast()) ? MODERN : LEGACY) {
+        boolean modern = vertex.contains(MODERN.getLast());
+        for (String input : modern ? MODERN : LEGACY) {
             fed = GlslVertexPreambles.replaceOnce(fed, input, "");
+        }
+        if (modern) {
+            fed = GlslVertexPreambles.replaceOnce(fed, "return normalize(inTangent.xyz);",
+                    "return chimeraInstancedNormal;");
+            fed = GlslVertexPreambles.replaceOnce(fed, TANGENT, """
+                    vec4 chimeraTangentValue() {
+                        return chimeraInstancedTangent;
+                    }
+                    """);
         }
         fed = GlslVertexPreambles.replaceOnce(fed, POSITION, """
                 vec3 chimeraWorldPosition() {
@@ -43,9 +54,9 @@ public final class InstancedTerrainStage {
                 && line.contains(") in ")).toList();
     }
 
-    /** The legacy preamble's function opened by {@code signature}, up to the line holding only its closing brace. */
+    /** The preamble's function opened by {@code signature}, up to the line holding only its closing brace. */
     private static String function(String signature) {
-        String preamble = GlslVertexPreambles.TERRAIN_VERTEX_PREAMBLE;
+        String preamble = GlslVertexPreambles.MODERN_TERRAIN_VERTEX_PREAMBLE;
         int start = preamble.indexOf(signature);
         return preamble.substring(start, preamble.indexOf("\n}\n", start) + 3);
     }

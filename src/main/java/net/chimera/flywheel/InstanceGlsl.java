@@ -28,7 +28,7 @@ final class InstanceGlsl {
         return glsl.append("};\n").toString();
     }
 
-    /** Reads instance {@code index} at the current or previous draw's first uint. */
+    /** Reads instance {@code index} of the poses starting at uint {@code start}, this frame's or last. */
     static String unpack(Layout layout) {
         int words = (layout.byteSize() + 3) / 4;
         StringBuilder glsl = new StringBuilder("FlwInstance _flw_unpackInstance(uint start, uint index) {\n")

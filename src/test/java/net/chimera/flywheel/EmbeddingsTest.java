@@ -39,7 +39,7 @@ final class EmbeddingsTest {
         Matrix4f turn = new Matrix4f().translation(10, 0, 0).rotateY((float) Math.PI / 2);
         ship.transforms(turn, new Matrix3f().rotateY((float) Math.PI / 2));
         turret.transforms(new Matrix4f().translation(0, 5, 3), new Matrix3f().scaling(2));
-        embeddings.flush();
+        embeddings.flush(false);
 
         assertEquals(10, matrix(ship, 12), 1e-5F, "the pose's translation column");
         assertEquals(13, matrix(turret, 12), 1e-5F, "3 along the ship's z is 3 along the level's x");
@@ -57,13 +57,13 @@ final class EmbeddingsTest {
         Embedding second = embeddings.create(Vec3i.ZERO, null, VisualOwner.NONE);
         assertEquals(1, first.matrixIndex, "slot 0 means no embedding");
         assertEquals(2, second.matrixIndex);
-        embeddings.flush();
+        embeddings.flush(false);
         assertEquals(3L * Embeddings.MATRIX_BYTES, embeddings.matrixBytes());
         embeddings.create(Vec3i.ZERO, null, VisualOwner.NONE).delete();
         assertEquals(3L * Embeddings.MATRIX_BYTES, embeddings.matrixBytes(), "no matrix until the next flush");
 
         first.delete();
-        embeddings.flush();
+        embeddings.flush(false);
         assertEquals(3, embeddings.create(Vec3i.ZERO, null, VisualOwner.NONE).matrixIndex,
                 "the one deleted before it had a matrix");
         assertEquals(1, embeddings.create(Vec3i.ZERO, null, VisualOwner.NONE).matrixIndex);

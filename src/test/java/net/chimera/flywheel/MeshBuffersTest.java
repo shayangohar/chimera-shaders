@@ -46,7 +46,7 @@ final class MeshBuffersTest {
     }
 
     private void frame() {
-        instancers.prepare();
+        instancers.prepare(false);
         meshes.sync(instancers.meshes);
     }
 

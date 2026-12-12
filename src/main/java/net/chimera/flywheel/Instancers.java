@@ -33,7 +33,7 @@ final class Instancers {
     private long frame;
     private long laidOutAt;
     private int instanceWords;
-    boolean motion;
+    private boolean motion;
 
     Instancers() {
         this(BlockIds.PACK, ChimeraEntityBridge::entityIds);
@@ -72,11 +72,10 @@ final class Instancers {
                 PackedInstancer::compact);
     }
 
-    /** Brings the instancers and the draw list up to date for a frame; render thread, after the frame plan. */
-    List<InstancedDraw> prepare() {
-        return prepare(false);
-    }
-
+    /**
+     * Brings the instancers and the draw list up to date for a frame, keeping last frame's poses when
+     * {@code motion}; render thread, after the frame plan.
+     */
     List<InstancedDraw> prepare(boolean motion) {
         this.motion = motion;
         frame++;
@@ -103,7 +102,10 @@ final class Instancers {
         return draws;
     }
 
-    /** Gives each drawing instancer its span of the shared buffer; a span that moves dates the whole layout. */
+    /**
+     * Gives each drawing instancer its span of the shared buffer, then room for any saved poses after them all; a
+     * span that moves dates the whole layout.
+     */
     private void layOut() {
         int base = 0;
         for (PackedInstancer<?> instancer : drawn) {
@@ -113,10 +115,13 @@ final class Instancers {
             }
             base += instancer.capacityWords();
         }
-        if (motion) {
-            for (PackedInstancer<?> instancer : drawn) base = instancer.layOutPrevious(base);
-        }
+        for (PackedInstancer<?> instancer : drawn) base = instancer.layOutPrevious(base);
         instanceWords = base;
+    }
+
+    /** Whether this frame keeps last frame's poses for object motion. */
+    boolean motion() {
+        return motion;
     }
 
     /** The draws as the last {@link #prepare} left them. */

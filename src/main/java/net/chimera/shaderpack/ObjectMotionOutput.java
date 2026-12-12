@@ -13,8 +13,8 @@ import java.util.regex.Pattern;
 /**
  * DLSS's motion for things that move by themselves, written by a world program as one more output: last frame's
  * clip position minus this frame's, in render pixels, with the depth CameraMotion keeps it by. Last frame's comes
- * from the vertex's move (ChimeraVertexFormats) or, for terrain and water, a copy of the stage run at last frame's
- * time (PreviousFrameCopy).
+ * from the vertex's move (ChimeraVertexFormats), for terrain and water a copy of the stage run at last frame's
+ * time (PreviousFrameCopy), and for Flywheel's instances a second run of the instance at last frame's state.
  */
 public final class ObjectMotionOutput {
     /** The fragment output, an R32G32_UINT attachment after the program's own. */
@@ -228,7 +228,7 @@ public final class ObjectMotionOutput {
         while (member.find()) declared.add(member.group(1));
         List<String> names = hostFields.stream().map(PackDescriptorLayout.Field::name).toList();
         if (declared.size() > names.size() || !declared.equals(names.subList(0, declared.size()))) {
-            throw new IllegalArgumentException("the view block isn't the layout's");
+            throw new IllegalArgumentException("the host block isn't the layout's");
         }
         List<PackDescriptorLayout.Field> added = new ArrayList<>(hostFields.subList(declared.size(), names.size()));
         added.addAll(motion);

@@ -9,11 +9,11 @@ import org.lwjgl.system.MemoryUtil;
 final class UniformBlock {
     private long address = MemoryUtil.nmemCallocChecked(1, FlwUniform.MOTION_BYTES);
 
-    /** Before the next frame overwrites Flywheel's clocks. */
-    void previousTime(int embeddings) {
+    /** Copies last frame's clocks after the block, then where last frame's embedding matrices start; before a write. */
+    void keepLastClocks(int previousEmbeddings) {
         long tail = address + FlwUniform.BYTES;
         MemoryUtil.memCopy(address + FlwUniform.TICKS.offset(), tail, FlwUniform.CLOCK_BYTES);
-        MemoryUtil.memPutInt(tail + FlwUniform.CLOCK_BYTES, embeddings);
+        MemoryUtil.memPutInt(tail + FlwUniform.CLOCK_BYTES, previousEmbeddings);
     }
 
     void set(FlwUniform uniform, Matrix4fc matrix) {

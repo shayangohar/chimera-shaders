@@ -477,7 +477,7 @@ final class FlywheelDrawTest {
             boolean motion = motionView != null;
             embeddings.flush(motion);
             if (motion) {
-                block.previousTime(embeddings.previousOffset());
+                block.keepLastClocks(embeddings.previousOffset());
                 block.set(FlwUniform.RENDER_SECONDS, seconds);
             }
             List<InstancedDraw> draws = instancers.prepare(motion);
@@ -506,7 +506,7 @@ final class FlywheelDrawTest {
             }
         }
 
-        /** The actual two half-float pixel moves and raster depth tag consumed by CameraMotion. */
+        /** The two half-float pixel moves and the raster depth tag CameraMotion reads. */
         void assertMotion(float x, float y, float dx, float dy) {
             int at = ((int) ((8 - y) * SIZE / 16) * SIZE + (int) ((x + 8) * SIZE / 16)) * 8;
             assertEquals(0.5F, pixels.mapped.getFloat(at + 4), 0.0001F, "depth");
@@ -611,7 +611,7 @@ final class FlywheelDrawTest {
             scene.render(1);
             scene.assertMotion(0.875F, 0.625F, 0, 0);
             scene.assertMotion(6.5F, 1.5F, 0, 0);
-            // previous clip includes a camera step. A paused rotor moves only by that step.
+            // a stopped rotor moves only by the camera step the previous clip holds
             new Matrix4f().scaling(4, 4, 1).translate(0.5F, 0, 0).get(224, scene.motionView.mapped);
             scene.render(1);
             scene.assertMotion(0.875F, 0.625F, 2, 0);

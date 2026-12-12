@@ -33,10 +33,13 @@ final class PackedInstancer<I extends Instance> implements Instancer<I>, Handle.
     private int capacity;
     private int packedCount;
     private long packedAt;
-    /** The surviving prefix with a previous pose, followed by newly added instances. */
+    /** How many leading instances hold last frame's pose in data; any after them are new. */
     private int matched;
+    /** The instances with a pose last frame, and the uint their old data starts at in the shared buffer. */
     int previousCount;
     int previousBase;
+    /** Whether pack overwrote some of last frame's poses, so they were saved to {@link #previous} first. */
+    private boolean saved;
     private long previous;
     private int previousCapacity;
     private Object idsVersion;
@@ -154,14 +157,12 @@ final class PackedInstancer<I extends Instance> implements Instancer<I>, Handle.
     void pack(long frame) {
         synchronized (lock) {
             int count = instances.size();
-            if (owner.motion) {
-                previousCount = matched;
-                matched = count;
-                if (previousCount > 0 && !changed.isEmpty()) savePrevious();
-            } else if (matched != 0) {
-                matched = 0;
-                previousCount = 0;
-            }
+            previousCount = owner.motion() ? matched : 0;
+            matched = owner.motion() ? count : 0;
+            // instances added after the old poses leave them in place
+            int first = changed.nextSetBit(0);
+            saved = first >= 0 && first < previousCount;
+            if (saved) savePrevious();
             packedCount = count;
             if (changed.isEmpty()) return;
             if (count > capacity) grow(count);
@@ -173,7 +174,7 @@ final class PackedInstancer<I extends Instance> implements Instancer<I>, Handle.
         packedAt = frame;
     }
 
-    /** Only changed batches need two copies. A rotating part can use the same data at two different times. */
+    /** Copies last frame's poses before pack overwrites them. */
     private void savePrevious() {
         if (previousCount > previousCapacity) {
             previousCapacity = capacity;
@@ -182,20 +183,17 @@ final class PackedInstancer<I extends Instance> implements Instancer<I>, Handle.
         MemoryUtil.memCopy(data, previous, (long) previousCount * stride);
     }
 
-    /** Reserves space after the current instances for the old data, or reads the current copy twice. */
+    /**
+     * Reserves room at {@code start} for saved poses and returns the next free uint. Unsaved poses are read in
+     * place: a spinning part reads the same data at both frame times.
+     */
     int layOutPrevious(int start) {
-        if (packedAt == owner.frame() && previousCount != 0) {
-            previousBase = start;
-            return start + previousCount * (stride / Integer.BYTES);
-        }
-        previousBase = base;
-        return start;
+        previousBase = saved ? start : base;
+        return saved ? start + previousCount * (stride / Integer.BYTES) : start;
     }
 
     void copyPrevious(SlotData.Buffer buffer) {
-        if (previousBase != base) {
-            buffer.put(previous, (long) previousBase * Integer.BYTES, (long) previousCount * stride);
-        }
+        if (saved) buffer.put(previous, (long) previousBase * Integer.BYTES, (long) previousCount * stride);
     }
 
     /** The visual's unsigned 16-bit id as FamilyVertexWriter writes it. Resolve once per pack on the render thread. */

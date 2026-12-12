@@ -5,7 +5,7 @@
 
 #define _CHIMERA_PACK
 #ifdef _CHIMERA_MOTION
-// a stationary instance can still spin. Run its own animation at the previous time.
+// last frame's clocks for the instance shader's second run: a part that stays put can still spin
 bool _chimera_previous = false;
 void _chimera_writeMotion();
 vec3 _chimera_lastPosition;

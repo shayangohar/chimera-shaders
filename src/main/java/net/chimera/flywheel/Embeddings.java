@@ -25,6 +25,7 @@ final class Embeddings {
     private int slots = 1;
     /** The slots the block held at the last flush; an embedding made since has no matrix yet. */
     private int flushed;
+    /** Where last frame's matrices start when the flush kept them, in matrices; otherwise 0. */
     private int previousOffset;
     private long matrices;
     private int capacity;
@@ -41,11 +42,10 @@ final class Embeddings {
         return embedding;
     }
 
-    /** Drops deleted embeddings and writes every other one's composed transform; once a frame, render thread. */
-    synchronized void flush() {
-        flush(false);
-    }
-
+    /**
+     * Drops deleted embeddings and writes every other one's composed transform, after a copy of last frame's when
+     * {@code motion}; once a frame, render thread.
+     */
     synchronized void flush(boolean motion) {
         live.removeIf(embedding -> {
             if (embedding.deleted()) freed.add(embedding.matrixIndex);
@@ -95,6 +95,7 @@ final class Embeddings {
         return (long) (flushed + previousOffset) * MATRIX_BYTES;
     }
 
+    /** Where last frame's matrices start, in matrices; 0 when this frame kept none. */
     int previousOffset() {
         return previousOffset;
     }

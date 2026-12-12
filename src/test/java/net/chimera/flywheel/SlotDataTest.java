@@ -88,8 +88,8 @@ final class SlotDataTest {
     }
 
     private void frame(SlotData<Memory> slot) {
-        embeddings.flush();
-        instancers.prepare();
+        embeddings.flush(false);
+        instancers.prepare(false);
         slot.sync(block, instancers, embeddings, light);
     }
 
@@ -143,6 +143,23 @@ final class SlotDataTest {
         frame(even);
         assertEquals(dots.capacityWords(), instancers.instanceWords(), "motion off");
         assertEquals(0, embeddings.previousOffset());
+    }
+
+    @Test
+    void addedInstancesLeaveLastFramesPosesInPlace() {
+        PackedInstancer<Dot> dots = instancer(0);
+        dot(dots, 10);
+        SlotData<Memory> slot = slot();
+        embeddings.flush(true);
+        instancers.prepare(true);
+        slot.sync(block, instancers, embeddings, light);
+        dot(dots, 20);
+        embeddings.flush(true);
+        instancers.prepare(true);
+        slot.sync(block, instancers, embeddings, light);
+        assertEquals(1, slot.draws.word(7));
+        assertEquals(dots.base, slot.draws.word(6), "nothing older was overwritten");
+        assertEquals(dots.capacityWords(), instancers.instanceWords());
     }
 
     @Test
@@ -211,8 +228,8 @@ final class SlotDataTest {
         dot(dots, 1);
         SlotData<Memory> slot = slot();
         Memory copied = slot.instances;
-        embeddings.flush();
-        instancers.prepare();
+        embeddings.flush(false);
+        instancers.prepare(false);
         dot(dots, 2);
         copied.spoil(1);
         slot.sync(block, instancers, embeddings, light);

@@ -92,9 +92,10 @@ enum FlwUniform {
 
     /** The block's size, a whole number of vec4s. */
     static final int BYTES;
-    /** Six clock values from the previous frame and the start of its embedding table, padded to std140. */
+    /** Flywheel's clocks, flw_ticks to flw_systemMillis. */
+    static final int CLOCK_BYTES;
+    /** The block, then last frame's clocks and where its embedding matrices start, padded to a vec4. */
     static final int MOTION_BYTES;
-    static final int CLOCK_BYTES = 6 * Float.BYTES;
 
     /** Flywheel's names for the three-component reads of a vec4, and its constants for the in-fluid values. */
     private static final String NAMES = """
@@ -131,7 +132,8 @@ enum FlwUniform {
             at += uniform.type.bytes;
         }
         BYTES = (at + 15) & ~15;
-        MOTION_BYTES = BYTES + 32;
+        CLOCK_BYTES = SYSTEM_MILLIS.offset + Integer.BYTES - TICKS.offset;
+        MOTION_BYTES = BYTES + ((CLOCK_BYTES + Integer.BYTES + 15) & ~15);
     }
 
     private final String declaration;

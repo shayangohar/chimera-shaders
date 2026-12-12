@@ -71,7 +71,7 @@ final class VulkanDrawer implements FlywheelEngine.Drawer, InstancedPasses.Drawe
     @Override
     public void prepare(FlywheelEngine.Frame frame) {
         Programs.follow(FlywheelSettings.current());
-        if (frame.instancers().motion) block.previousTime(frame.embeddings().previousOffset());
+        if (frame.instancers().motion()) block.keepLastClocks(frame.embeddings().previousOffset());
         // every frame, so the next one's "previous frame" values are this one's
         uniforms.write(frame.context(), frame.renderOrigin());
         translucent = null;

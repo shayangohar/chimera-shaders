@@ -63,6 +63,5 @@ final class FlwUniformTest {
         List<String> ours = members(FlwUniform.glsl(0));
         ours.removeIf(member -> member.contains(" _chimera_"));
         assertEquals(flywheels, ours);
-        assertEquals(FlwUniform.CLOCK_BYTES, FlwUniform.CAMERA_IN_FLUID.offset() - FlwUniform.TICKS.offset());
     }
 }

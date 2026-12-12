@@ -65,7 +65,7 @@ final class SlotData<B extends SlotData.Buffer> {
 
     /** Brings the slot up to the frame just prepared. No buffer is left empty, as a descriptor needs a range. */
     void sync(UniformBlock block, Instancers instancers, Embeddings embeddingData, LightSections light) {
-        int bytes = instancers.motion ? FlwUniform.MOTION_BYTES : FlwUniform.BYTES;
+        int bytes = instancers.motion() ? FlwUniform.MOTION_BYTES : FlwUniform.BYTES;
         uniforms.ensure(bytes);
         uniforms.put(block.address(), 0, bytes);
         syncInstances(instancers);
@@ -105,7 +105,7 @@ final class SlotData<B extends SlotData.Buffer> {
             if (!all && instancer.packedAt() <= syncedAt) continue;
             instances.put(instancer.data(), (long) instancer.base * Integer.BYTES,
                     (long) instancer.packedCount() * instancer.stride);
-            if (instancers.motion) instancer.copyPrevious(instances);
+            instancer.copyPrevious(instances);
         }
         syncedAt = instancers.frame();
     }

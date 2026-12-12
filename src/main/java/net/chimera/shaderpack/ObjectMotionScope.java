@@ -9,7 +9,7 @@ public final class ObjectMotionScope {
 
     private ObjectMotionScope() {}
 
-    /** Set at each pack load: mobs, items and particles, and swaying plants and water. */
+    /** Set at each pack load: mobs, items, particles and Create's moving parts, and swaying plants and water. */
     public static void set(boolean entities, boolean terrain) {
         ObjectMotionScope.entities = entities;
         ObjectMotionScope.terrain = terrain;

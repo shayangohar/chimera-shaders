@@ -593,8 +593,9 @@ public final class PackPipelines {
     private record Created(GraphicsPipeline pipeline, ObjectMotionOutput.Stages stages) {}
 
     /**
-     * Adds the motion writer for this draw's vertex source. A failed build retries without the writer, keeping
-     * the attachment unwritten so all variants can still draw in the same window.
+     * The pipeline with DLSS's object motion when {@code output} asks for it: an instanced variant's writer, a
+     * terrain program's or a moving thing's. A failed build retries without the writer, keeping the attachment
+     * unwritten so all variants can still draw in the same window.
      */
     private static Created createGeometry(ObjectMotionOutput.Stages plain, PackDescriptorLayout layout,
             VertexVariant variant, VertexFormat format, UniformRegistry.Stage stage, GeometryOutputPlan output,
@@ -632,6 +633,7 @@ public final class PackPipelines {
                 && unrefused(ObjectMotionOutput.refusal(plan, attachmentLimit()), pipelineName);
     }
 
+    /** Whether an instanced variant of a {@code stage} program writes DLSS's object motion; a refusal is logged. */
     static boolean takesInstanceMotion(PackProgramPlan plan, UniformRegistry.Stage stage, String name) {
         return drawsInstanceMotion() && writesMoves(stage, plan.familyAdapter().family())
                 && unrefused(ObjectMotionOutput.refusal(plan, attachmentLimit()), name);

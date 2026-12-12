@@ -32,16 +32,16 @@ final class InstancersTest {
         Model model = Fixtures.model(Fixtures.mesh(0, 4));
         PackedInstancer<Dot> empty = instancers.instancer(Fixtures.key(type, model, 0));
         assertSame(empty, instancers.instancer(Fixtures.key(type, model, 0)));
-        assertTrue(instancers.prepare().isEmpty());
+        assertTrue(instancers.prepare(false).isEmpty());
         PackedInstancer<Dot> next = instancers.instancer(Fixtures.key(type, model, 0));
         assertNotSame(empty, next, "an instancer no frame needed is forgotten");
 
         next.createInstance();
-        List<InstancedDraw> draws = instancers.prepare();
+        List<InstancedDraw> draws = instancers.prepare(false);
         assertEquals(1, draws.size());
         assertSame(next, draws.get(0).instancer);
         assertTrue(draws.get(0).mesh.drawable());
-        assertSame(draws, instancers.prepare(), "the list is kept between frames");
+        assertSame(draws, instancers.prepare(false), "the list is kept between frames");
         assertEquals(1, draws.size());
     }
 
@@ -60,7 +60,7 @@ final class InstancersTest {
         glass.createInstance();
         stone.createInstance();
 
-        List<InstancedDraw> draws = instancers.prepare();
+        List<InstancedDraw> draws = instancers.prepare(false);
         assertEquals(4, draws.size());
         assertSame(stone, draws.get(0).instancer, "opaque sorts before translucent");
         assertSame(glass, draws.get(1).instancer);
@@ -73,12 +73,12 @@ final class InstancersTest {
     void anEmptiedInstancerGivesItsDrawsAndMeshesBack() {
         PackedInstancer<Dot> dots = instancers.instancer(Fixtures.key(type, Fixtures.model(Fixtures.mesh(0, 4)), 0));
         Dot dot = dots.createInstance();
-        assertEquals(1, instancers.prepare().size());
+        assertEquals(1, instancers.prepare(false).size());
         assertTrue(instancers.meshes.vertexBytes() > 0);
 
         dot.delete();
         dots.compact();
-        assertTrue(instancers.prepare().isEmpty());
+        assertTrue(instancers.prepare(false).isEmpty());
         assertEquals(0, instancers.meshes.vertexBytes());
     }
 
@@ -89,6 +89,6 @@ final class InstancersTest {
         PackedInstancer<Dot> unfinished = instancers.instancer(Fixtures.key(type, broken, 0));
         hollow.createInstance();
         unfinished.createInstance();
-        assertTrue(instancers.prepare().isEmpty());
+        assertTrue(instancers.prepare(false).isEmpty());
     }
 }

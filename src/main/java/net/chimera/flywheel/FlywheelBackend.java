@@ -52,7 +52,7 @@ public final class FlywheelBackend {
     public static void beginFrame(VisualizationManager manager, RenderContext context) {
         if (!ChimeraEntityBridge.renderingLevel() || context.level() != Minecraft.getInstance().level
                 || backend == null || BackendManager.currentBackend() != backend) return;
-        InstancedPasses.onShadowPass(() -> manager.renderDispatcher().afterEntities(context));
+        InstancedPasses.offerShadowDraw(() -> manager.renderDispatcher().afterEntities(context));
     }
 
     /** Pipelines hold shaders read from the game's resources, so a reload of those drops them. */

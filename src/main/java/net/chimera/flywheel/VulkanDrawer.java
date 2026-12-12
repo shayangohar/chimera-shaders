@@ -60,7 +60,7 @@ final class VulkanDrawer implements FlywheelEngine.Drawer, InstancedPasses.Drawe
     private FlywheelEngine.Frame translucent;
     /** The see-through casters the shadow pass has still to draw after its pre-translucent copy; null once drawn. */
     private SeeThrough seeThrough;
-    /** The slot holding the copy of the frame last drawn, with or without a pack; null when it drew nothing. */
+    /** The slot holding the copy of the frame last prepared, with or without a pack; null when it has nothing. */
     private SlotData<GrownBuffer> current;
 
     @Override
@@ -87,15 +87,14 @@ final class VulkanDrawer implements FlywheelEngine.Drawer, InstancedPasses.Drawe
             // as Flywheel orders them: everything else first, then what asked for order-independent blending
             List<DrawCall> calls = calls(frame, UNORDERED.negate());
             calls.addAll(calls(frame, UNORDERED));
-            drawPlain(current, calls);
+            drawPlain(calls);
             return;
         }
         translucent = frame;
         Matrix4fc view = frame.context().modelView();
         // gbuffers_block stands in for a terrain program that does not build
-        if (!drawPack(List.of(Family.TERRAIN, Family.BLOCK), calls(frame, SOLID.and(BLOCK_GEOMETRY)), frame, view,
-                current) || !drawPack(List.of(Family.BLOCK), calls(frame, SOLID.and(BLOCK_GEOMETRY.negate())), frame,
-                view, current)) {
+        if (!drawPack(List.of(Family.TERRAIN, Family.BLOCK), calls(frame, SOLID.and(BLOCK_GEOMETRY)), frame, view)
+                || !drawPack(List.of(Family.BLOCK), calls(frame, SOLID.and(BLOCK_GEOMETRY.negate())), frame, view)) {
             throw new IllegalStateException("the shader pack has no block-entity program");
         }
     }
@@ -125,10 +124,9 @@ final class VulkanDrawer implements FlywheelEngine.Drawer, InstancedPasses.Drawe
         Matrix4fc view = frame.context().modelView();
         laterPass(() -> {
             // gbuffers_block stands in for gbuffers_water, as Iris draws moving blocks
-            drawPack(List.of(Family.WATER, Family.BLOCK), calls(frame, seeThrough.and(BLOCK_GEOMETRY)), frame, view,
-                    current);
+            drawPack(List.of(Family.WATER, Family.BLOCK), calls(frame, seeThrough.and(BLOCK_GEOMETRY)), frame, view);
             drawPack(List.of(Family.BLOCK_TRANSLUCENT, Family.BLOCK),
-                    calls(frame, seeThrough.and(BLOCK_GEOMETRY.negate())), frame, view, current);
+                    calls(frame, seeThrough.and(BLOCK_GEOMETRY.negate())), frame, view);
         });
     }
 
@@ -138,35 +136,33 @@ final class VulkanDrawer implements FlywheelEngine.Drawer, InstancedPasses.Drawe
         // an entity's instances cast as entities do, contraptions and packages among them; the rest as block entities
         Predicate<InstancedDraw> cast = draw -> draw.instancer.key.entity()
                 ? casters.entities() : casters.blockEntities();
-        drawCasters(frame, cast.and(SOLID), current);
-        seeThrough = new SeeThrough(frame, cast.and(SOLID.negate()), current);
+        drawCasters(frame, cast.and(SOLID));
+        seeThrough = new SeeThrough(frame, cast.and(SOLID.negate()));
     }
 
     @Override
     public void drawSeeThroughShadowCasters() {
         SeeThrough later = seeThrough;
         seeThrough = null;
-        if (later != null) laterPass(() -> drawCasters(later.frame, later.cast, later.slot));
+        if (later != null) laterPass(() -> drawCasters(later.frame, later.cast));
     }
 
     /**
      * Block geometry casts with shadow, or else with shadow_entities as the switch off casts moving blocks; entities
      * cast with shadow_entities, block entities with shadow_block. A pack with none of them casts no shadow.
      */
-    private void drawCasters(FlywheelEngine.Frame frame, Predicate<InstancedDraw> wanted,
-                             SlotData<GrownBuffer> slot) {
+    private void drawCasters(FlywheelEngine.Frame frame, Predicate<InstancedDraw> wanted) {
         drawPack(List.of(Family.SHADOW_TERRAIN, Family.SHADOW_ENTITIES, Family.SHADOW_BLOCK),
-                calls(frame, wanted.and(BLOCK_GEOMETRY)), frame, null, slot);
+                calls(frame, wanted.and(BLOCK_GEOMETRY)), frame, null);
         Predicate<InstancedDraw> rest = wanted.and(BLOCK_GEOMETRY.negate());
         Predicate<InstancedDraw> entity = draw -> draw.instancer.key.entity();
-        drawPack(List.of(Family.SHADOW_ENTITIES, Family.SHADOW_BLOCK), calls(frame, rest.and(entity)), frame, null,
-                slot);
+        drawPack(List.of(Family.SHADOW_ENTITIES, Family.SHADOW_BLOCK), calls(frame, rest.and(entity)), frame, null);
         drawPack(List.of(Family.SHADOW_BLOCK, Family.SHADOW_ENTITIES), calls(frame, rest.and(entity.negate())), frame,
-                null, slot);
+                null);
     }
 
-    /** Casters kept for after the shadow pass's pre-translucent copy, with the slot their frame was copied to. */
-    private record SeeThrough(FlywheelEngine.Frame frame, Predicate<InstancedDraw> cast, SlotData<GrownBuffer> slot) {
+    /** Casters kept for after the shadow pass's pre-translucent copy. */
+    private record SeeThrough(FlywheelEngine.Frame frame, Predicate<InstancedDraw> cast) {
     }
 
     /** A pass outside Flywheel's own hook, where a failure has nobody else to catch it. */
@@ -200,12 +196,12 @@ final class VulkanDrawer implements FlywheelEngine.Drawer, InstancedPasses.Drawe
     }
 
     /** With Flywheel's own programs, into whatever VulkanMod is drawing to. */
-    private void drawPlain(SlotData<GrownBuffer> slot, List<DrawCall> calls) {
+    private void drawPlain(List<DrawCall> calls) {
         begin();
         try {
             for (DrawCall call : calls) {
                 Programs.Program program = Programs.get(call.program());
-                record(slot, call, program.buffers(), program.pipeline(), false);
+                record(call, program.buffers(), program.pipeline(), false);
             }
         } finally {
             end();
@@ -213,10 +209,9 @@ final class VulkanDrawer implements FlywheelEngine.Drawer, InstancedPasses.Drawe
     }
 
     /** With the pack's programs, in its pass; false when the pack installed none of {@code lanes}. */
-    private boolean drawPack(List<Family> lanes, List<DrawCall> calls, FlywheelEngine.Frame frame, Matrix4fc view,
-                             SlotData<GrownBuffer> slot) {
+    private boolean drawPack(List<Family> lanes, List<DrawCall> calls, FlywheelEngine.Frame frame, Matrix4fc view) {
         return PackLanes.draw(lanes, calls, view, frame, this::begin, (call, program) ->
-                record(slot, call, program.buffers(), program.built().pipeline(), true), this::end);
+                record(call, program.buffers(), program.built().pipeline(), true), this::end);
     }
 
     /** Binds the meshes and the game's overlay and light textures for the draws that follow. */
@@ -246,10 +241,9 @@ final class VulkanDrawer implements FlywheelEngine.Drawer, InstancedPasses.Drawe
     }
 
     /** A {@code pack}'s program samples the breaking overlay as its texture; Flywheel's own has a unit for it. */
-    private void record(SlotData<GrownBuffer> slot, DrawCall call, List<UBO> buffers, GraphicsPipeline pipeline,
-                        boolean pack) {
-        Programs.attach(buffers, slot);
-        slot.draws.offset(call.index() * SlotData.DRAW_STEP);
+    private void record(DrawCall call, List<UBO> buffers, GraphicsPipeline pipeline, boolean pack) {
+        Programs.attach(buffers, current);
+        current.draws.offset(call.index() * SlotData.DRAW_STEP);
         Material material = call.material();
         MaterialState.apply(material);
         TextureManager textures = Minecraft.getInstance().getTextureManager();
@@ -285,9 +279,9 @@ final class VulkanDrawer implements FlywheelEngine.Drawer, InstancedPasses.Drawe
         upload(current);
         if (underPack()) {
             // a pack without a program for the overlay draws none over instances
-            drawPack(List.of(Family.DAMAGED_BLOCK), calls, frame, frame.context().modelView(), current);
+            drawPack(List.of(Family.DAMAGED_BLOCK), calls, frame, frame.context().modelView());
         } else {
-            drawPlain(current, calls);
+            drawPlain(calls);
         }
     }
 

@@ -28,7 +28,7 @@ public final class InstancedPasses {
     }
 
     /** Flywheel has started this frame's plan. Its dispatcher waits for the plan before drawing. */
-    public static void onShadowPass(Runnable draw) {
+    public static void offerShadowDraw(Runnable draw) {
         dispatch = draw;
     }
 

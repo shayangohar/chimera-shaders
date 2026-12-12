@@ -21,7 +21,7 @@ int inMidBlock;
 vec3 chimeraInstancedNormal;
 vec4 chimeraInstancedTangent;
 
-// remove the component along a smooth normal, as the entity preamble does
+// remove the component along a smooth normal; with none left, take terrain's reference axis
 vec4 _chimera_terrainTangent(vec3 normal) {
     vec3 t = _chimera_tangent.xyz - normal * dot(normal, _chimera_tangent.xyz);
     if (!(dot(t, t) > 1e-8)) {

@@ -16,7 +16,7 @@ import org.slf4j.LoggerFactory;
 import org.spongepowered.asm.mixin.extensibility.IMixinConfigPlugin;
 import org.spongepowered.asm.mixin.extensibility.IMixinInfo;
 
-/** Gates the optional model baking and shadow hooks to the Flywheel internals they were written against. */
+/** Gates the optional baking, separate AO and shadow-frame hooks to the Flywheel internals they were written for. */
 public final class BakingMixins implements IMixinConfigPlugin {
     private static final Logger LOGGER = LoggerFactory.getLogger("chimera");
     /** 1.0.6 and its patch releases. */
@@ -36,7 +36,7 @@ public final class BakingMixins implements IMixinConfigPlugin {
             throw new IllegalStateException(failure);
         }
         if (!apply) {
-            LOGGER.warn("[chimera] Flywheel {} is loaded; instanced block ids and shadows require Flywheel {}",
+            LOGGER.warn("[chimera] Flywheel {} loaded; instanced block ids, separate AO and shadows need Flywheel {}",
                     version, WRITTEN_FOR);
         }
     }

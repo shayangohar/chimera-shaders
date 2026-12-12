@@ -202,7 +202,7 @@ final class PackedInstancer<I extends Instance> implements Instancer<I>, Handle.
         if (visual.entityName() != null) {
             PackEntityIdResolver ids = owner.entities.get();
             if (ids != idsVersion) {
-                visualId = ids.resolveName(visual.entityName());
+                visualId = ids.resolveName(visual.entityName()) & 0xFFFF;
                 idsVersion = ids;
             }
         } else if (visual.block() != BakedBlocks.NONE) {

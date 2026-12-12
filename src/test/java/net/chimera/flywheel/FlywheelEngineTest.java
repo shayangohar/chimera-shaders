@@ -90,7 +90,7 @@ final class FlywheelEngineTest {
         for (int x = 1; x <= 2; x++) {
             View view = new View();
             int position = x;
-            InstancedPasses.onShadowPass(() -> {
+            InstancedPasses.offerShadowDraw(() -> {
                 // the dispatcher finishes the visual's work before calling the engine
                 train.transforms(new Matrix4f().translation(position, 0, 0), new Matrix3f());
                 dot.value = position;
@@ -118,7 +118,7 @@ final class FlywheelEngineTest {
     @Test
     void skippedCastersLeavePreparationToTheLevelAndNeverReplayAnOldDispatch() {
         View view = new View();
-        InstancedPasses.onShadowPass(() -> engine.render(view));
+        InstancedPasses.offerShadowDraw(() -> engine.render(view));
         InstancedPasses.drawShadowCasters(false, false);
         InstancedPasses.drawShadowCasters(true, false);
         assertTrue(uploads.isEmpty());
@@ -131,7 +131,7 @@ final class FlywheelEngineTest {
     @Test
     void aSkippedLevelDrawCannotLendTheNextFrameItsSlot() {
         View first = new View();
-        InstancedPasses.onShadowPass(() -> engine.render(first));
+        InstancedPasses.offerShadowDraw(() -> engine.render(first));
         InstancedPasses.drawShadowCasters(true, false);
         InstancedPasses.drawShadowCasters(true, false);
         engine.render(new View());

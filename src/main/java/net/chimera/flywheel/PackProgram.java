@@ -6,8 +6,6 @@ import static org.lwjgl.vulkan.VK10.VK_SHADER_STAGE_VERTEX_BIT;
 
 import com.mojang.blaze3d.vertex.VertexFormat;
 import dev.engine_room.flywheel.api.instance.InstanceType;
-import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.List;
 import net.chimera.flywheel.ShaderAssembly.Binding;
 import net.chimera.render.LaneVariants;
@@ -28,8 +26,6 @@ import org.slf4j.LoggerFactory;
  */
 record PackProgram(PackPipelines.RoutedPipeline built, List<UBO> buffers) {
     private static final Logger LOGGER = LoggerFactory.getLogger("chimera");
-    /** How many buffers the instanced stage adds after the pack program's descriptors: {@link Binding}'s first six. */
-    private static final int BUFFERS = Binding.LIGHT_SECTIONS.ordinal() + 1;
 
     /**
      * What tells one build of a lane's program from another: the pack's own fragment stage does the rest. Builds go
@@ -51,10 +47,7 @@ record PackProgram(PackPipelines.RoutedPipeline built, List<UBO> buffers) {
         PackPipelines.RoutedPipeline built = lane.build(new Stage(key, terrain));
         LOGGER.debug("[chimera] flywheel: built the pack's program for {} {} in {} ms", key.instance().vertexShader(),
                 key.context(), (System.nanoTime() - start) / 1_000_000);
-        // the stage's buffers have the highest bindings of all
-        List<UBO> all = built.pipeline().getBuffers().stream().sorted(Comparator.comparingInt(UBO::getBinding))
-                .toList();
-        return new PackProgram(built, all.subList(all.size() - BUFFERS, all.size()));
+        return new PackProgram(built, Programs.buffers(built.pipeline()));
     }
 
     private record Stage(ProgramKey key, boolean terrain) implements PackPipelines.VertexVariant {
@@ -72,28 +65,15 @@ record PackProgram(PackPipelines.RoutedPipeline built, List<UBO> buffers) {
 
         @Override
         public PackDescriptorLayout descriptors(PackDescriptorLayout program, int firstBinding) {
-            List<PackDescriptorLayout.UniformBlock> blocks = new ArrayList<>(program.uniformBlocks());
-            blocks.add(block(firstBinding, Binding.UNIFORMS,
-                    PackPipelines.drawsInstanceMotion() ? FlwUniform.MOTION_BYTES : FlwUniform.BYTES));
-            blocks.add(block(firstBinding, Binding.DRAW, InstancedDraw.UNIFORM_BYTES));
-            List<PackDescriptorLayout.StorageBuffer> storage = new ArrayList<>(program.storageBuffers());
-            for (int i = Binding.INSTANCES.ordinal(); i < BUFFERS; i++) {
-                // bound whole from the buffer attached at the draw; no pack buffer has a negative index
-                storage.add(new PackDescriptorLayout.StorageBuffer(firstBinding + i, VK_SHADER_STAGE_VERTEX_BIT, 0,
-                        -1 - i));
-            }
+            PackDescriptorLayout layout = Programs.withInstanceBuffers(program, firstBinding,
+                    VK_SHADER_STAGE_VERTEX_BIT,
+                    PackPipelines.drawsInstanceMotion() ? FlwUniform.MOTION_BYTES : FlwUniform.BYTES);
             int limit = DeviceManager.deviceProperties.limits().maxDescriptorSetStorageBuffersDynamic();
-            if (storage.size() > limit) {
+            if (layout.storageBuffers().size() > limit) {
                 throw new IllegalStateException("the device binds " + limit + " storage buffers a draw; the pack's "
-                        + "program and the instances need " + storage.size());
+                        + "program and the instances need " + layout.storageBuffers().size());
             }
-            return new PackDescriptorLayout(blocks, storage, program.images(), program.pushConstants());
-        }
-
-        /** A block of {@code bytes} with no fields: its buffer is attached at the draw. */
-        private static PackDescriptorLayout.UniformBlock block(int firstBinding, Binding binding, int bytes) {
-            return new PackDescriptorLayout.UniformBlock(firstBinding + binding.ordinal(),
-                    VK_SHADER_STAGE_VERTEX_BIT, bytes, List.of());
+            return layout;
         }
     }
 }

@@ -148,8 +148,7 @@ final class PerformancePage {
             return new OptionBlock(title, new Option<?>[]{frames,
                     new LibraryOption(LibraryOption.Source.FRAME_GENERATION)});
         }
-        boolean generating = reason == null && GENERATING.get(config.frameGeneration().enabled());
-        return new OptionBlock(title, new Option<?>[]{frames, reflexOption(config, generating)});
+        return new OptionBlock(title, new Option<?>[]{frames, reflexOption(config, generating())});
     }
 
     /** Reflex's mode, a setting of its own; beside Frame Generation, which holds it on, Off isn't offered. */
@@ -261,6 +260,12 @@ final class PerformancePage {
     /** The method picked on this screen before Apply, else the saved one. */
     static Upscaling shown(Upscaling saved) {
         return METHOD.get(saved);
+    }
+
+    /** Whether Frame Generation can run and is on, as picked on this screen before Apply, else as saved. */
+    static boolean generating() {
+        return FrameGeneration.unavailable() == null
+                && GENERATING.get(ChimeraConfig.get().frameGeneration().enabled());
     }
 
     /** Why no upscaling method can run, or null when DLSS can. */

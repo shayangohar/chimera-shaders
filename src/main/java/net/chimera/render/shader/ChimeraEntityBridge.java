@@ -477,7 +477,7 @@ public final class ChimeraEntityBridge {
 
     /**
      * The vertex format a family lane writes for a host format: Iris's attributes appended, and in the world each
-     * vertex's move when the lanes were built for DLSS (PackPipelines.drawnFormat).
+     * vertex's move when the lanes were built to write motion (PackPipelines.drawnFormat).
      */
     static VertexFormat widenedFormat(Family family, VertexFormat format) {
         return switch (family) {
@@ -531,7 +531,7 @@ public final class ChimeraEntityBridge {
         return shader.equals("particle") && particleLayout(format) ? particleLane() : null;
     }
 
-    /** Whether the installed particle lanes read {@code format}: with each vertex's move for DLSS. */
+    /** Whether the installed particle lanes read {@code format}: with each vertex's move when writing motion. */
     static boolean particleLayout(VertexFormat format) {
         return format == (lanes.motion() ? ChimeraVertexFormats.MOVING_PARTICLE : DefaultVertexFormat.PARTICLE);
     }

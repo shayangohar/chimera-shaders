@@ -63,10 +63,12 @@ final class MotionLanesTest {
 
     /** The pipelines are built on the formats the lanes write. */
     @Test
-    void worldProgramsBuildOnTheMoveWhenTheLoadJitters() {
+    void worldProgramsBuildOnTheMoveWhenTheLoadWritesMotion() {
         boolean jitter = WorldJitter.enabled();
         try {
-            WorldJitter.setEnabled(true);
+            // Frame Generation alone loads without the jitter
+            WorldJitter.setEnabled(false);
+            ObjectMotionScope.set(true, true);
             assertSame(moving(EXTENDED_ENTITY), drawn(EXTENDED_ENTITY, "gbuffers_entities"));
             assertSame(EXTENDED_GLYPH, drawn(EXTENDED_GLYPH, "gbuffers_hand"));
             assertSame(EXTENDED_ENTITY, drawn(EXTENDED_ENTITY, "shadow_entities"));
@@ -79,37 +81,33 @@ final class MotionLanesTest {
             assertSame(moving(EXTENDED_ENTITY), drawn(EXTENDED_ENTITY, "gbuffers_entities"), "mobs and items only");
             assertFalse(PackPipelines.drawsTerrainMotion());
             ObjectMotionScope.set(false, false);
-            assertSame(EXTENDED_ENTITY, drawn(EXTENDED_ENTITY, "gbuffers_entities"), "the player turned it off");
-            assertSame(DefaultVertexFormat.PARTICLE, PackPipelines.particleFormat());
-            ObjectMotionScope.set(true, true);
-            WorldJitter.setEnabled(false);
-            assertSame(EXTENDED_ENTITY, drawn(EXTENDED_ENTITY, "gbuffers_entities"));
+            assertSame(EXTENDED_ENTITY, drawn(EXTENDED_ENTITY, "gbuffers_entities"),
+                    "the player turned it off, or neither DLSS nor Frame Generation runs");
             assertSame(DefaultVertexFormat.PARTICLE, PackPipelines.particleFormat());
             assertFalse(PackPipelines.drawsTerrainMotion());
         } finally {
             WorldJitter.setEnabled(jitter);
-            ObjectMotionScope.set(true, true);
+            ObjectMotionScope.set(false, false);
         }
     }
 
     /** A lane writing another layout than its pipeline reads would draw garbage. */
     @Test
     void eachLaneWritesTheLayoutItsProgramBuildsOn() {
-        boolean jitter = WorldJitter.enabled();
         try {
             for (boolean motion : new boolean[] {true, false}) {
-                WorldJitter.setEnabled(motion);
+                ObjectMotionScope.set(motion, motion);
                 install(motion);
                 for (Family family : Family.values()) {
                     VertexFormat written = widened(family, DefaultVertexFormat.NEW_ENTITY);
                     String program = PROGRAMS.get(family);
                     VertexFormat built = program == null ? DefaultVertexFormat.NEW_ENTITY
                             : drawn(EXTENDED_ENTITY, program);
-                    assertSame(built, written, family + (motion ? " for DLSS" : ""));
+                    assertSame(built, written, family + (motion ? " writing motion" : ""));
                 }
             }
         } finally {
-            WorldJitter.setEnabled(jitter);
+            ObjectMotionScope.set(false, false);
         }
     }
 

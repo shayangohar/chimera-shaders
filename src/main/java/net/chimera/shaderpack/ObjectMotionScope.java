@@ -2,10 +2,13 @@
 
 package net.chimera.shaderpack;
 
-/** What a load for DLSS writes its own motion for, as the player set it when the pack loaded. */
+/**
+ * What a load for DLSS or Frame Generation writes its own motion for, as the player set it when the pack loaded;
+ * nothing until a load says.
+ */
 public final class ObjectMotionScope {
-    private static volatile boolean entities = true;
-    private static volatile boolean terrain = true;
+    private static volatile boolean entities;
+    private static volatile boolean terrain;
 
     private ObjectMotionScope() {}
 

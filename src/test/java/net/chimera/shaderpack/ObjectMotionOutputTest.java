@@ -143,7 +143,7 @@ final class ObjectMotionOutputTest {
                 compile(written.fragment(), Shaderc.shaderc_glsl_fragment_shader);
             }
             ObjectMotionScope.set(false, false);
-            assertFalse(PackPipelines.drawsInstanceMotion());
+            assertFalse(PackPipelines.drawsMotion());
         } finally {
             ObjectMotionScope.set(entities, terrain);
             WorldJitter.setEnabled(jitter);

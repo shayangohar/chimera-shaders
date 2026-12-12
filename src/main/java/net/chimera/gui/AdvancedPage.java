@@ -19,7 +19,7 @@ import net.vulkanmod.config.option.SwitchOption;
 import java.util.Locale;
 import java.util.function.Supplier;
 
-/** Chimera's Advanced page: DLSS settings few players need, open while DLSS is the upscaling method. */
+/** Chimera's Advanced page: DLSS and Frame Generation settings few players need, open while they run. */
 final class AdvancedPage {
     private AdvancedPage() {}
 
@@ -49,6 +49,8 @@ final class AdvancedPage {
         post.setImpact(PerformanceImpact.MEDIUM);
         Option<?>[] options = {motion, mipBias, packTaa, post};
         for (Option<?> option : options) option.setActivationFn(dlss);
+        // Frame Generation reads the same motion
+        motion.setActivationFn(() -> dlss.get() || PerformancePage.generating());
         SwitchOption interfaceMask = new SwitchOption(
                 Component.translatable("options.chimera.frameGeneration.interfaceMask"),
                 config::setFrameGenerationInterfaceMask, config::frameGenerationInterfaceMask);

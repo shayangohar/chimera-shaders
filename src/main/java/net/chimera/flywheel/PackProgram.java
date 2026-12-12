@@ -67,7 +67,7 @@ record PackProgram(PackPipelines.RoutedPipeline built, List<UBO> buffers) {
         public PackDescriptorLayout descriptors(PackDescriptorLayout program, int firstBinding) {
             PackDescriptorLayout layout = Programs.withInstanceBuffers(program, firstBinding,
                     VK_SHADER_STAGE_VERTEX_BIT,
-                    PackPipelines.drawsInstanceMotion() ? FlwUniform.MOTION_BYTES : FlwUniform.BYTES);
+                    PackPipelines.drawsMotion() ? FlwUniform.MOTION_BYTES : FlwUniform.BYTES);
             int limit = DeviceManager.deviceProperties.limits().maxDescriptorSetStorageBuffersDynamic();
             if (layout.storageBuffers().size() > limit) {
                 throw new IllegalStateException("the device binds " + limit + " storage buffers a draw; the pack's "

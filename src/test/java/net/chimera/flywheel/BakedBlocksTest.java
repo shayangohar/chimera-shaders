@@ -26,9 +26,8 @@ final class BakedBlocksTest {
     void consecutiveQuadsOfABlockAreOneRun() {
         tessellate(buffer, 7, 2, 4, 4);
         tessellate(buffer, 9, 3, 4);
-        BakedBlocks.built(buffer, true);
         Mesh mesh = Fixtures.mesh(0, 12);
-        BakedBlocks.meshed(mesh);
+        BakedBlocks.meshed(buffer, mesh);
         BakedBlocks.Runs runs = BakedBlocks.of(mesh);
         assertArrayEquals(new int[] {8, 12}, runs.ends());
         assertArrayEquals(new int[] {7, 9}, runs.blocks());
@@ -38,27 +37,16 @@ final class BakedBlocksTest {
     @Test
     void aMeshBakedWithoutBlocksHasNone() {
         tessellate(buffer, BakedBlocks.NONE, 0, 4);
-        BakedBlocks.built(buffer, true);
         Mesh mesh = Fixtures.mesh(0, 4);
-        BakedBlocks.meshed(mesh);
+        BakedBlocks.meshed(buffer, mesh);
         assertNull(BakedBlocks.of(mesh));
     }
 
     @Test
     void runsThatMissVerticesAreDropped() {
         tessellate(buffer, 7, 0, 4);
-        BakedBlocks.built(buffer, true);
         Mesh mesh = Fixtures.mesh(0, 8);
-        BakedBlocks.meshed(mesh);
+        BakedBlocks.meshed(buffer, mesh);
         assertNull(BakedBlocks.of(mesh), "something wrote vertices the hooks did not see");
-    }
-
-    @Test
-    void anEmptyBufferHandsNothingOn() {
-        tessellate(buffer, 7, 0, 4);
-        BakedBlocks.built(buffer, false);
-        Mesh mesh = Fixtures.mesh(0, 4);
-        BakedBlocks.meshed(mesh);
-        assertNull(BakedBlocks.of(mesh));
     }
 }

@@ -4,8 +4,8 @@ package net.chimera.flywheel;
 
 import com.google.common.collect.MapMaker;
 import dev.engine_room.flywheel.api.model.Mesh;
-import java.util.ArrayList;
-import java.util.List;
+import it.unimi.dsi.fastutil.floats.FloatArrayList;
+import it.unimi.dsi.fastutil.ints.IntArrayList;
 import java.util.Map;
 import java.util.WeakHashMap;
 import net.minecraft.world.level.block.Block;
@@ -36,14 +36,11 @@ public final class BakedBlocks {
      * states ({@link #NONE} for none) and the block's centre in the mesh, three floats a run.
      */
     record Runs(int[] ends, int[] blocks, float[] centres) {
-        int vertexCount() {
-            return ends.length == 0 ? 0 : ends[ends.length - 1];
-        }
     }
 
-    /** A block's model is tessellated next, with {@code pose} placing the block; null when there is no block. */
-    public static void begin(@Nullable BlockState block, Matrix4fc pose) {
-        begin(block == null ? NONE : Block.getId(block), pose);
+    /** A block's model is tessellated next, with {@code pose} placing the block; a partial model bakes with air. */
+    public static void begin(BlockState block, Matrix4fc pose) {
+        begin(block.isAir() ? NONE : Block.getId(block), pose);
     }
 
     /** As {@link #begin(BlockState, Matrix4fc)}, with the block's number. */
@@ -66,19 +63,10 @@ public final class BakedBlocks {
                 .add(baking.block, baking.centre, vertices);
     }
 
-    /** {@code buffer} is built; its runs wait for the mesh it becomes, if it held anything. */
-    public static void built(Object buffer, boolean anything) {
-        Baking baking = BAKING.get();
-        RunsBuilder runs = baking.writing.remove(buffer);
-        baking.built = anything && runs != null && runs.anyBlock() ? runs.build() : null;
-    }
-
-    /** The mesh the last built buffer became; its runs count only if they cover every vertex. */
-    public static void meshed(Mesh mesh) {
-        Baking baking = BAKING.get();
-        Runs runs = baking.built;
-        baking.built = null;
-        if (runs != null && runs.vertexCount() == mesh.vertexCount()) MESHES.put(mesh, runs);
+    /** {@code buffer} became {@code mesh}; its runs count if they name a block and cover every vertex. */
+    public static void meshed(Object buffer, Mesh mesh) {
+        RunsBuilder runs = BAKING.get().writing.remove(buffer);
+        if (runs != null && runs.anyBlock && runs.vertices == mesh.vertexCount()) MESHES.put(mesh, runs.build());
     }
 
     /** The blocks {@code mesh}'s vertices came from; null for a mesh baked without them. */
@@ -92,44 +80,35 @@ public final class BakedBlocks {
         final Map<Object, RunsBuilder> writing = new WeakHashMap<>();
         int block = NONE;
         Vector3f centre;
-        Runs built;
     }
 
     private static final class RunsBuilder {
-        private final List<Integer> ends = new ArrayList<>();
-        private final List<Integer> blocks = new ArrayList<>();
-        private final List<Vector3f> centres = new ArrayList<>();
+        private final IntArrayList ends = new IntArrayList();
+        private final IntArrayList blocks = new IntArrayList();
+        private final FloatArrayList centres = new FloatArrayList();
+        /** The last run's centre: one block's quads share it. */
+        private Vector3f lastCentre;
         private int vertices;
         private boolean anyBlock;
 
         void add(int block, @Nullable Vector3f centre, int count) {
             vertices += count;
             int last = blocks.size() - 1;
-            if (last >= 0 && blocks.get(last) == block && centres.get(last) == centre) {
+            if (last >= 0 && blocks.getInt(last) == block && lastCentre == centre) {
                 ends.set(last, vertices);
                 return;
             }
             ends.add(vertices);
             blocks.add(block);
-            centres.add(centre);
+            centres.add(centre == null ? 0 : centre.x);
+            centres.add(centre == null ? 0 : centre.y);
+            centres.add(centre == null ? 0 : centre.z);
+            lastCentre = centre;
             anyBlock |= block != NONE;
         }
 
-        boolean anyBlock() {
-            return anyBlock;
-        }
-
         Runs build() {
-            float[] packed = new float[centres.size() * 3];
-            for (int run = 0; run < centres.size(); run++) {
-                Vector3f centre = centres.get(run);
-                if (centre == null) continue;
-                packed[run * 3] = centre.x;
-                packed[run * 3 + 1] = centre.y;
-                packed[run * 3 + 2] = centre.z;
-            }
-            return new Runs(ends.stream().mapToInt(Integer::intValue).toArray(),
-                    blocks.stream().mapToInt(Integer::intValue).toArray(), packed);
+            return new Runs(ends.toIntArray(), blocks.toIntArray(), centres.toFloatArray());
         }
     }
 }

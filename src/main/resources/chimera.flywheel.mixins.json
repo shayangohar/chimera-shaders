@@ -4,7 +4,6 @@
   "package": "net.chimera.flywheel.mixin",
   "plugin": "net.chimera.flywheel.BakingMixins",
   "compatibilityLevel": "JAVA_21",
-  "mixins": [],
   "client": [
     "BakedModelBuffererMixin",
     "MeshEmitterMixin",

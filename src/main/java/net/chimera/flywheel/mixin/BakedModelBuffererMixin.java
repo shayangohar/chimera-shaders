@@ -35,7 +35,7 @@ abstract class BakedModelBuffererMixin {
                                            VertexConsumer consumer, boolean checkSides, RandomSource random,
                                            long seed, int overlay, ModelData data, RenderType renderType,
                                            Operation<Void> original) {
-        BakedBlocks.begin(state.isAir() ? null : state, poseStack.last().pose());
+        BakedBlocks.begin(state, poseStack.last().pose());
         try {
             original.call(renderer, level, model, state, pos, poseStack, consumer, checkSides, random, seed,
                     overlay, data, renderType);

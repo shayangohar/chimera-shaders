@@ -48,13 +48,11 @@ final class PackLanes {
                         Runnable begin, Recorder recorder, Runnable end) {
         ChimeraMainPass pass = ChimeraRenderer.getMainPass();
         if (pass == null) return false;
-        boolean installed = false;
         RuntimeException failed = null;
         List<DrawCall> left = calls;
         for (Family lane : lanes) {
             LaneVariants variants = pass.laneVariants(lane);
             if (variants == null) continue;
-            installed = true;
             // every program is built before the pack's pass opens: a build may not run inside one
             List<DrawCall> drawn = new ArrayList<>();
             List<PackProgram> programs = new ArrayList<>();
@@ -76,12 +74,12 @@ final class PackLanes {
         if (failed != null) {
             throw new IllegalStateException("no lane's program builds for " + left.size() + " draws", failed);
         }
-        return installed;
+        return false;
     }
 
-    /** The lanes of Colorwheel's fallback, whose programs read terrain vertices and the camera's own view. */
+    /** The lanes whose programs read terrain vertices and the camera's own view. */
     static boolean terrain(Family lane) {
-        return lane == Family.TERRAIN || lane == Family.WATER;
+        return lane == Family.TERRAIN || lane == Family.WATER || lane == Family.SHADOW_TERRAIN;
     }
 
     private static void draw(ChimeraMainPass pass, Family lane, List<DrawCall> calls, List<PackProgram> programs,
@@ -89,8 +87,8 @@ final class PackLanes {
                              Runnable end) {
         try {
             // the lane's builds are one program, so they read the same images and write the same outputs
-            pass.prepareProgramImages(programs.get(0).entity().pipeline());
-            GeometryOutputPlan outputs = programs.get(0).entity().outputPlan();
+            pass.prepareProgramImages(programs.get(0).built().pipeline());
+            GeometryOutputPlan outputs = programs.get(0).built().outputPlan();
             if (outputs != null && !outputs.requiresDynamicAttachments()) outputs = null;
             // a frame whose targets are not ready draws none of the lane, as its own batches draw none
             if (outputs == null || pass.beginPackFamilyWindow(outputs)) {
@@ -135,7 +133,7 @@ final class PackLanes {
 
     private static void record(Family lane, List<DrawCall> calls, List<PackProgram> programs, Recorder recorder) {
         for (int i = 0; i < calls.size(); i++) {
-            GraphicsPipeline pipeline = programs.get(i).entity().pipeline();
+            GraphicsPipeline pipeline = programs.get(i).built().pipeline();
             // the pack's uniforms for this draw are those of the lane's own models
             if (!ChimeraEntityBridge.beginDraw(lane, pipeline, alphaReference(lane, calls.get(i).material()))) {
                 throw new IllegalStateException("the pack's " + lane + " lane is not drawing");
@@ -149,8 +147,8 @@ final class PackLanes {
     }
 
     /**
-     * Block models, on the block atlas: what Create's renderers draw with chunk render types. Colorwheel draws them
-     * with the pack's terrain and water programs; Iris, outside chunks, as moving blocks through gbuffers_block.
+     * Block models, on the block atlas: what Create's renderers draw with chunk render types, and Iris, outside
+     * chunks, draws as moving blocks.
      */
     static boolean blockGeometry(Material material) {
         return material.texture().equals(InventoryMenu.BLOCK_ATLAS);
@@ -164,14 +162,15 @@ final class PackLanes {
 
     /**
      * The alpha a pack's fragment stage discards below: Flywheel's own cutout's, and at least a tenth for block
-     * geometry, as Iris tests moving blocks and, in the shadow pass, solid ones. The terrain lanes test as Chimera's
-     * terrain layers do, by the cutout alone.
+     * geometry, as Iris tests moving blocks and, in the shadow pass, solid ones. The terrain and water lanes test as
+     * Chimera's terrain layers do, by the cutout alone.
      */
     static float alphaReference(Family lane, Material material) {
         float cutout = cutoutReference(material.cutout());
-        boolean shadow = lane == Family.SHADOW_BLOCK || lane == Family.SHADOW_ENTITIES;
-        if (!blockGeometry(material) || terrain(lane) || shadow && seeThrough(material)) return cutout;
-        return Math.max(cutout, 0.1F);
+        if (!blockGeometry(material) || lane == Family.TERRAIN || lane == Family.WATER) return cutout;
+        boolean shadow = lane == Family.SHADOW_BLOCK || lane == Family.SHADOW_ENTITIES
+                || lane == Family.SHADOW_TERRAIN;
+        return shadow && seeThrough(material) ? cutout : Math.max(cutout, 0.1F);
     }
 
     /** For Flywheel's own cutouts; a tenth for any other. */

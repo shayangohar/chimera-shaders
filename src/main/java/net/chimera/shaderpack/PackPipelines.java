@@ -266,6 +266,8 @@ public final class PackPipelines {
 
         GeometryOutputPlan outputPlan();
 
+        ProgramImageBindingManifest imageBindings();
+
         /** True when the authored route differs from the host attachment [0]. */
         default boolean requiresDynamicAttachments() {
             return outputPlan() != null && outputPlan().requiresDynamicAttachments();
@@ -292,8 +294,14 @@ public final class PackPipelines {
 
     /** A built shadow pipeline with its sampler slots. */
     public record PackShadow(GraphicsPipeline pipeline, int[] samplerSlots, String convertedFragment,
-            ProgramImageBindingManifest imageBindings) {
+            ProgramImageBindingManifest imageBindings) implements RoutedPipeline {
         public PackShadow { Objects.requireNonNull(imageBindings); }
+
+        /** None: the shadow map's attachments are the shadow pass's own. */
+        @Override
+        public GeometryOutputPlan outputPlan() {
+            return null;
+        }
     }
 
     /**
@@ -474,9 +482,9 @@ public final class PackPipelines {
     ) {
         BuiltGeometry built = plan == null ? null : buildGeometry(plan, stage, pipelineName, variant.format(),
                 plan.convertedVertex(), advancedResources, storageOwner, variant);
-        return built == null ? null
-                : new PackEntity(built.pipeline(), built.samplerSlots(), built.vertexSource(),
-                built.fragmentSource(), built.outputPlan(), built.imageBindings(), built.readsTangent());
+        if (built == null) throw new IllegalStateException(pipelineName + " has no converted program to build");
+        return new PackEntity(built.pipeline(), built.samplerSlots(), built.vertexSource(), built.fragmentSource(),
+                built.outputPlan(), built.imageBindings(), built.readsTangent());
     }
 
     static BuiltGeometry buildGeometry(
@@ -767,22 +775,14 @@ public final class PackPipelines {
     }
 
     /**
-     * A terrain or water program with its vertex stage rebuilt by {@code variant}, which reads the converted stage;
-     * a program drawn by the fixed terrain stage has none to rebuild.
+     * A terrain or water program with its vertex stage rebuilt by {@code variant}, which reads the converted stage.
      *
-     * @throws IllegalStateException when the build fails; the program itself is left as it was
+     * @throws RuntimeException when the build fails; the program itself is left as it was
      */
-    public static PackEntity buildTerrainVariant(
-            PackProgramPlan plan, TerrainMaterialPlan materialPlan, VertexVariant variant,
-            PackAdvancedResourcePlan advancedResources, PackStorageBufferOwner storageOwner
-    ) {
-        if (plan == null || plan.convertedVertex() == null) {
-            throw new IllegalStateException("no converted terrain vertex stage to build around");
-        }
-        PackTerrain built = buildTerrainLikePlan(plan, null, materialPlan, advancedResources, storageOwner,
-                variant);
-        return built == null ? null : new PackEntity(built.pipeline(), built.samplerSlots(), null,
-                built.convertedFragment(), built.outputPlan(), built.imageBindings(), false);
+    public static PackTerrain buildTerrainVariant(PackProgramPlan plan, VertexVariant variant,
+            PackAdvancedResourcePlan advancedResources, PackStorageBufferOwner storageOwner) {
+        return Objects.requireNonNull(buildTerrainLikePlan(plan, null, null, advancedResources, storageOwner,
+                variant), "no terrain program to build around");
     }
 
     /** Builds the shadow pipeline on the pack-wide terrain format, so its vertices match the terrain builder's. */
@@ -790,6 +790,24 @@ public final class PackPipelines {
             PackProgramPlan plan,
             TerrainMaterialPlan materialPlan,
             PackAdvancedResourcePlan advancedResources, PackStorageBufferOwner storageOwner
+    ) {
+        return buildShadow(plan, materialPlan, advancedResources, storageOwner, null);
+    }
+
+    /**
+     * The shadow program with its vertex stage rebuilt by {@code variant}, which reads the converted stage.
+     *
+     * @throws RuntimeException when the build fails; the program itself is left as it was
+     */
+    public static PackShadow buildShadowVariant(PackProgramPlan plan, VertexVariant variant,
+            PackAdvancedResourcePlan advancedResources, PackStorageBufferOwner storageOwner) {
+        return Objects.requireNonNull(buildShadow(plan, null, advancedResources, storageOwner, variant),
+                "no shadow program to build around");
+    }
+
+    private static PackShadow buildShadow(
+            PackProgramPlan plan, TerrainMaterialPlan materialPlan, PackAdvancedResourcePlan advancedResources,
+            PackStorageBufferOwner storageOwner, VertexVariant variant
     ) {
         if (plan == null || !plan.executable() || plan.convertedFragment() == null
                 || plan.convertedVertex() == null) {
@@ -809,13 +827,17 @@ public final class PackPipelines {
             PackDescriptorContracts.verifyAdvancedLayout(layout, plan.name(), advancedResources, vertexSource,
                     prepared.between(), fragmentSource, storageOwner);
             int[] attachmentFormats = shadowAttachmentFormats(plan);
-            GraphicsPipeline pipeline = createRouted("pack_" + plan.name(),
-                    ChimeraVertexFormats.terrainFormat(materialPlan), layout, vertexSource, prepared.between(),
-                    fragmentSource, prepared.imageBindings(), attachmentFormats,
+            Rebuilt rebuilt = Rebuilt.by(variant, vertexSource, layout);
+            GraphicsPipeline pipeline = createRouted("pack_" + plan.name() + (variant == null ? "" : "_instanced"),
+                    variant != null ? variant.format() : ChimeraVertexFormats.terrainFormat(materialPlan),
+                    rebuilt.descriptors(), rebuilt.vertex(), prepared.between(), fragmentSource,
+                    prepared.imageBindings(), attachmentFormats,
                     plan.blendPlan().shadowAttachments(attachmentFormats.length),
                     blendFuncOverride(plan, UniformRegistry.Stage.SHADOW));
             return new PackShadow(pipeline, slots, fragmentSource, prepared.imageBindings());
         } catch (Exception e) {
+            // a variant's failure is its caller's to report; the program's own is recorded and it falls back
+            if (variant != null) throw new IllegalStateException("pack_" + plan.name() + "_instanced did not build", e);
             handleBuildFailure(plan.name(), e);
             return null;
         }
@@ -861,15 +883,9 @@ public final class PackPipelines {
             UniformRegistry.Stage stage = plan.name().equals("gbuffers_water")
                     ? UniformRegistry.Stage.TRANSLUCENT : UniformRegistry.Stage.GEOMETRY;
             BoundTerrain terrain = bindTerrain(plan, stage, fixedVertexSource, advancedResources, storageOwner);
-            String vertex = terrain.vertex();
-            String fragment = terrain.fragment();
-            BetweenStages between = terrain.between();
-            PackDescriptorLayout descriptors = terrain.descriptors();
-            ProgramImageBindingManifest imageBindings = terrain.imageBindings();
-            int[] slots = terrain.slots();
             String pipelineName = "pack_" + plan.name() + (variant == null ? "" : "_instanced");
             // a variant's stage has no section to sway from, so it writes no motion of its own
-            boolean motion = variant == null && takesTerrainMotion(plan, stage, vertex, pipelineName);
+            boolean motion = variant == null && takesTerrainMotion(plan, stage, terrain.vertex(), pipelineName);
             // an authored route takes its own attachments; otherwise the layer draws in the host pass
             GeometryOutputPlan outputPlan = motion ? plan.geometryOutputPlan().withObjectMotion()
                     : plan.geometryOutputPlan();
@@ -879,17 +895,19 @@ public final class PackPipelines {
             VertexFormat format = variant != null ? variant.format() : ChimeraVertexFormats.terrainFormat(materialPlan);
             PackBlendPlan.Mode programBlend = blendFuncOverride(plan, stage);
             BiFunction<ObjectMotionOutput.Stages, PackDescriptorLayout, GraphicsPipeline> create = (stages, bound) ->
-                    createRouted(pipelineName, format, bound, stages.vertex(), between, stages.fragment(),
-                            imageBindings, attachmentFormats, attachmentBlends, programBlend);
-            Rebuilt rebuilt = Rebuilt.by(variant, vertex, descriptors);
-            ObjectMotionOutput.Stages plain = new ObjectMotionOutput.Stages(rebuilt.vertex(), fragment);
+                    createRouted(pipelineName, format, bound, stages.vertex(), terrain.between(), stages.fragment(),
+                            terrain.imageBindings(), attachmentFormats, attachmentBlends, programBlend);
+            Rebuilt rebuilt = Rebuilt.by(variant, terrain.vertex(), terrain.descriptors());
+            PackDescriptorLayout descriptors = rebuilt.descriptors();
+            ObjectMotionOutput.Stages plain = new ObjectMotionOutput.Stages(rebuilt.vertex(), terrain.fragment());
             Created created = motion ? createWithObjectMotion(plain, descriptors, ObjectMotionOutput.TERRAIN_FIELDS,
                     stages -> ObjectMotionOutput.addToTerrain(stages.vertex(), stages.fragment(),
                             descriptors.fields(UniformRegistry.DYNAMIC_TRANSFORMS_BINDING),
                             outputPlan.objectMotionLocation()), pipelineName, create)
-                    : new Created(create.apply(plain, rebuilt.descriptors()), plain);
+                    : new Created(create.apply(plain, descriptors), plain);
             if (motion) MrtPipelineContext.recordObjectMotion(created.pipeline(), outputPlan.objectMotionLocation());
-            return new PackTerrain(created.pipeline(), slots, fragment, outputPlan, imageBindings);
+            return new PackTerrain(created.pipeline(), terrain.slots(), terrain.fragment(), outputPlan,
+                    terrain.imageBindings());
         } catch (Exception e) {
             // a variant's failure is its caller's to report; the program's own is recorded and it falls back
             if (variant != null) throw new IllegalStateException("pack_" + plan.name() + "_instanced did not build", e);

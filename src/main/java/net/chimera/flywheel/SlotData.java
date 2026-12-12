@@ -2,6 +2,7 @@
 
 package net.chimera.flywheel;
 
+import dev.engine_room.flywheel.api.material.Material;
 import java.util.List;
 import java.util.function.Supplier;
 import org.lwjgl.system.MemoryUtil;
@@ -38,6 +39,12 @@ final class SlotData<B extends SlotData.Buffer> {
         default void wrote(long offset, long bytes) {
         }
 
+        /** Copies {@code bytes} from {@code from} to {@code offset}. */
+        default void put(long from, long offset, long bytes) {
+            MemoryUtil.memCopy(from, address() + offset, bytes);
+            wrote(offset, bytes);
+        }
+
         /** Gives the memory back once the frames using it are done. */
         default void free() {
         }
@@ -59,24 +66,22 @@ final class SlotData<B extends SlotData.Buffer> {
     /** Brings the slot up to the frame just prepared. No buffer is left empty, as a descriptor needs a range. */
     void sync(UniformBlock block, Instancers instancers, Embeddings embeddingData, LightSections light) {
         uniforms.ensure(FlwUniform.BYTES);
-        MemoryUtil.memCopy(block.address(), uniforms.address(), FlwUniform.BYTES);
-        uniforms.wrote(0, FlwUniform.BYTES);
+        uniforms.put(block.address(), 0, FlwUniform.BYTES);
         syncInstances(instancers);
         embeddings.ensure(Math.max(Embeddings.MATRIX_BYTES, embeddingData.matrixBytes()));
-        MemoryUtil.memCopy(embeddingData.matrices(), embeddings.address(), embeddingData.matrixBytes());
-        embeddings.wrote(0, embeddingData.matrixBytes());
+        embeddings.put(embeddingData.matrices(), 0, embeddingData.matrixBytes());
         List<InstancedDraw> listed = instancers.draws();
         draws.ensure((long) (listed.size() + EXTRA_DRAWS) * DRAW_STEP);
         for (int i = 0; i < listed.size(); i++) {
-            listed.get(i).writeUniform(drawAddress(i));
+            writeDraw(i, listed.get(i), listed.get(i).material);
         }
-        draws.wrote(0, (long) listed.size() * DRAW_STEP);
         syncLight(light);
     }
 
-    /** Where the values of the draw at {@code index} lie. */
-    long drawAddress(int index) {
-        return draws.address() + (long) index * DRAW_STEP;
+    /** Writes the values of the draw at {@code index}: {@code draw}'s, in material {@code as}. */
+    void writeDraw(int index, InstancedDraw draw, Material as) {
+        draw.writeUniform(draws.address() + (long) index * DRAW_STEP, as);
+        draws.wrote((long) index * DRAW_STEP, DRAW_STEP);
     }
 
     private void syncLight(LightSections light) {
@@ -87,9 +92,8 @@ final class SlotData<B extends SlotData.Buffer> {
         for (int i = 0; i < table.length; i++) {
             MemoryUtil.memPutInt(lightTable.address() + (long) i * Integer.BYTES, table[i]);
         }
-        MemoryUtil.memCopy(light.data(), lightData.address(), light.dataBytes());
         lightTable.wrote(0, (long) table.length * Integer.BYTES);
-        lightData.wrote(0, light.dataBytes());
+        lightData.put(light.data(), 0, light.dataBytes());
         lightVersion = light.version();
     }
 
@@ -98,10 +102,8 @@ final class SlotData<B extends SlotData.Buffer> {
                 || instancers.laidOutAt() > syncedAt;
         for (PackedInstancer<?> instancer : instancers.drawn()) {
             if (!all && instancer.packedAt() <= syncedAt) continue;
-            long at = (long) instancer.base * Integer.BYTES;
-            long bytes = (long) instancer.packedCount() * instancer.stride;
-            MemoryUtil.memCopy(instancer.data(), instances.address() + at, bytes);
-            instances.wrote(at, bytes);
+            instances.put(instancer.data(), (long) instancer.base * Integer.BYTES,
+                    (long) instancer.packedCount() * instancer.stride);
         }
         syncedAt = instancers.frame();
     }

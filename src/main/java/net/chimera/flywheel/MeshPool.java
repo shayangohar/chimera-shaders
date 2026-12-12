@@ -133,18 +133,18 @@ final class MeshPool {
             view.ptr(written.address);
             view.vertexCount(count);
             entry.mesh.write(view);
-            widen(written.address, vertices.address + (long) base * VERTEX_BYTES, count,
-                    entry.mesh.indexSequence() == QuadIndexSequence.INSTANCE, BakedBlocks.of(entry.mesh), ids);
+            long to = vertices.address + (long) base * VERTEX_BYTES;
+            widen(written.address, to, count, entry.mesh.indexSequence() == QuadIndexSequence.INSTANCE);
+            writeBlocks(written.address, to, count, BakedBlocks.of(entry.mesh), ids);
             base += count;
         }
     }
 
     /**
      * Copies {@code count} of Flywheel's vertices from {@code from} to {@code to}, each followed by its quad's
-     * texture centre (outside a mesh of {@code quads}, its own texture coordinate) and its block from {@code blocks},
-     * if any.
+     * texture centre; outside a mesh of {@code quads}, its own texture coordinate.
      */
-    static void widen(long from, long to, int count, boolean quads, BakedBlocks.Runs blocks, BlockIds ids) {
+    static void widen(long from, long to, int count, boolean quads) {
         int corners = quads ? 4 : 1;
         for (int first = 0; first < count; first += corners) {
             int last = Math.min(first + corners, count);
@@ -162,20 +162,23 @@ final class MeshPool {
                 MemoryUtil.memPutFloat(target + FLYWHEEL_BYTES + 4, v / (last - first));
             }
         }
-        writeBlocks(from, to, count, blocks, ids);
     }
 
-    /** Each vertex's block id and at_midBlock: -1 and nothing without a block, as Iris gives an unknown one. */
-    private static void writeBlocks(long from, long to, int count, BakedBlocks.Runs blocks, BlockIds ids) {
-        int runs = blocks == null ? 0 : blocks.ends().length;
+    /**
+     * Each of the {@code count} widened vertices' block id and at_midBlock from {@code blocks}, which cover them all:
+     * -1 and nothing without a block, as Iris gives an unknown one.
+     */
+    static void writeBlocks(long from, long to, int count, BakedBlocks.Runs blocks, BlockIds ids) {
+        BakedBlocks.Runs runs = blocks != null ? blocks
+                : new BakedBlocks.Runs(new int[] {count}, new int[] {BakedBlocks.NONE}, new float[3]);
         int start = 0;
-        for (int run = 0; run < runs && start < count; run++) {
-            int end = Math.min(blocks.ends()[run], count);
-            int block = blocks.blocks()[run];
+        for (int run = 0; run < runs.ends().length; run++) {
+            int end = runs.ends()[run];
+            int block = runs.blocks()[run];
             boolean none = block == BakedBlocks.NONE;
             int id = none ? -1 : ids.id(block);
             int emission = none ? 0 : ids.emission(block);
-            float[] centres = blocks.centres();
+            float[] centres = runs.centres();
             for (int vertex = start; vertex < end; vertex++) {
                 long position = from + (long) vertex * FLYWHEEL_BYTES;
                 MemoryUtil.memPutInt(to + (long) vertex * VERTEX_BYTES + BLOCK_OFFSET, id);
@@ -186,10 +189,6 @@ final class MeshPool {
                                 centres[run * 3 + 2] - MemoryUtil.memGetFloat(position + 8), emission));
             }
             start = end;
-        }
-        for (int vertex = start; vertex < count; vertex++) {
-            MemoryUtil.memPutInt(to + (long) vertex * VERTEX_BYTES + BLOCK_OFFSET, -1);
-            MemoryUtil.memPutInt(to + (long) vertex * VERTEX_BYTES + BLOCK_OFFSET + 4, 0);
         }
     }
 

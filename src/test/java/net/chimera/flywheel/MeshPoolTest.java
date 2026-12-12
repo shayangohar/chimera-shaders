@@ -105,12 +105,12 @@ final class MeshPoolTest {
                 MemoryUtil.memPutFloat(from + (long) i * written + 16, us[i]);
                 MemoryUtil.memPutFloat(from + (long) i * written + 20, vs[i]);
             }
-            MeshPool.widen(from, to, us.length, true, null, ids);
+            MeshPool.widen(from, to, us.length, true);
             assertEquals(102, MemoryUtil.memGetFloat(to + 2L * MeshPool.VERTEX_BYTES), "the vertex itself is kept");
             assertEquals(0.5F, centre(to, 3, 0));
             assertEquals(1, centre(to, 3, 1));
             assertEquals(0.25F, centre(to, 4, 1), "a quad cut short is its own");
-            MeshPool.widen(from, to, us.length, false, null, ids);
+            MeshPool.widen(from, to, us.length, false);
             assertEquals(2, centre(to, 2, 1), "outside quads, a vertex's own");
         } finally {
             MemoryUtil.nmemFree(from);
@@ -138,14 +138,14 @@ final class MeshPoolTest {
             }
             BakedBlocks.Runs runs = new BakedBlocks.Runs(new int[] {4, 5}, new int[] {7, BakedBlocks.NONE},
                     new float[] {0.5F, 0.5F, 0.5F, 0, 0, 0});
-            MeshPool.widen(from, to, corners.length, true, runs, ids);
+            MeshPool.writeBlocks(from, to, corners.length, runs, ids);
             assertEquals(42, block(to, 0), "the pack's id");
             assertEquals(0x03202020, midBlock(to, 0), "half a block to the centre on each axis, then the light");
             assertEquals(0x032020E0, midBlock(to, 1), "the way back on x, in the first byte");
             assertEquals(0x03E0E0E0, midBlock(to, 2));
             assertEquals(-1, block(to, 4), "no block");
             assertEquals(0, midBlock(to, 4));
-            MeshPool.widen(from, to, corners.length, true, null, ids);
+            MeshPool.writeBlocks(from, to, corners.length, null, ids);
             assertEquals(-1, block(to, 0), "a mesh baked without blocks");
         } finally {
             MemoryUtil.nmemFree(from);

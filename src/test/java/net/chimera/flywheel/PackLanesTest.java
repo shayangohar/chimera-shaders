@@ -41,6 +41,13 @@ final class PackLanesTest {
     }
 
     @Test
+    void shadowTerrainCastsAsTerrainShadowsAre() {
+        assertTrue(PackLanes.terrain(Family.SHADOW_TERRAIN));
+        assertEquals(0.1F, PackLanes.alphaReference(Family.SHADOW_TERRAIN, SOLID), "the opaque and cutout layers");
+        assertEquals(0.0F, PackLanes.alphaReference(Family.SHADOW_TERRAIN, GLASS), "the translucent layer");
+    }
+
+    @Test
     void anEntityModelKeepsItsOwnCutout() {
         assertFalse(PackLanes.blockGeometry(CHEST));
         assertEquals(0.0F, PackLanes.alphaReference(Family.BLOCK, CHEST));

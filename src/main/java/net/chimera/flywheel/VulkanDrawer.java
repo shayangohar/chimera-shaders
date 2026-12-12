@@ -36,8 +36,9 @@ import org.lwjgl.vulkan.VK10;
 
 /**
  * Draws an engine's instances into VulkanMod's passes. Without a shader pack the programs are Flywheel's own
- * material shaders; while a pack renders the level they are the pack's own ({@link PackLanes}): its terrain and
- * water programs for block geometry, its block-entity programs for the rest, drawn in three of its passes.
+ * material shaders; while a pack renders the level they are the pack's own ({@link PackLanes}): as Colorwheel draws
+ * without programs of its own, its terrain, water and shadow programs for block geometry, with block ids, and its
+ * block-entity programs for the rest, drawn in three of its passes.
  * Pipelines and their state are VulkanMod's; the mesh binds and the instanced draws are recorded raw, since
  * VulkanMod's own draw helpers draw one instance.
  */
@@ -88,8 +89,7 @@ final class VulkanDrawer implements FlywheelEngine.Drawer, InstancedPasses.Drawe
         }
         InstancedPasses.set(this);
         Matrix4fc view = frame.context().modelView();
-        // block geometry takes the pack's terrain program, as Colorwheel's fallback has it, the rest its block-entity
-        // program; gbuffers_block stands in for a terrain program that does not build
+        // gbuffers_block stands in for a terrain program that does not build
         if (!drawPack(List.of(Family.TERRAIN, Family.BLOCK), calls(frame, SOLID.and(BLOCK_GEOMETRY)), frame, view,
                 current) || !drawPack(List.of(Family.BLOCK), calls(frame, SOLID.and(BLOCK_GEOMETRY.negate())), frame,
                 view, current)) {
@@ -121,8 +121,7 @@ final class VulkanDrawer implements FlywheelEngine.Drawer, InstancedPasses.Drawe
         Predicate<InstancedDraw> seeThrough = SOLID.negate();
         Matrix4fc view = frame.context().modelView();
         laterPass(() -> {
-            // see-through block geometry, glass among it, takes gbuffers_water as Colorwheel's fallback does, or
-            // gbuffers_block as Iris draws moving blocks
+            // gbuffers_block stands in for gbuffers_water, as Iris draws moving blocks
             drawPack(List.of(Family.WATER, Family.BLOCK), calls(frame, seeThrough.and(BLOCK_GEOMETRY)), frame, view,
                     current);
             drawPack(List.of(Family.BLOCK_TRANSLUCENT, Family.BLOCK),
@@ -153,16 +152,19 @@ final class VulkanDrawer implements FlywheelEngine.Drawer, InstancedPasses.Drawe
     }
 
     /**
-     * As with the switch off, moving blocks and entities cast with shadow_entities, block entities with
-     * shadow_block; a pack with neither casts no shadow from instances.
+     * Block geometry casts with shadow, or else with shadow_entities as the switch off casts moving blocks; entities
+     * cast with shadow_entities, block entities with shadow_block. A pack with none of them casts no shadow.
      */
     private void drawCasters(FlywheelEngine.Frame frame, Predicate<InstancedDraw> wanted,
                              SlotData<GrownBuffer> slot) {
-        Predicate<InstancedDraw> entity = draw -> draw.instancer.key.entity() || PackLanes.blockGeometry(draw.material);
-        drawPack(List.of(Family.SHADOW_ENTITIES, Family.SHADOW_BLOCK), calls(frame, wanted.and(entity)), frame, null,
+        drawPack(List.of(Family.SHADOW_TERRAIN, Family.SHADOW_ENTITIES, Family.SHADOW_BLOCK),
+                calls(frame, wanted.and(BLOCK_GEOMETRY)), frame, null, slot);
+        Predicate<InstancedDraw> rest = wanted.and(BLOCK_GEOMETRY.negate());
+        Predicate<InstancedDraw> entity = draw -> draw.instancer.key.entity();
+        drawPack(List.of(Family.SHADOW_ENTITIES, Family.SHADOW_BLOCK), calls(frame, rest.and(entity)), frame, null,
                 slot);
-        drawPack(List.of(Family.SHADOW_BLOCK, Family.SHADOW_ENTITIES), calls(frame, wanted.and(entity.negate())),
-                frame, null, slot);
+        drawPack(List.of(Family.SHADOW_BLOCK, Family.SHADOW_ENTITIES), calls(frame, rest.and(entity.negate())), frame,
+                null, slot);
     }
 
     /** Casters kept for after the shadow pass's pre-translucent copy, with the slot their frame was copied to. */
@@ -217,7 +219,7 @@ final class VulkanDrawer implements FlywheelEngine.Drawer, InstancedPasses.Drawe
     private boolean drawPack(List<Family> lanes, List<DrawCall> calls, FlywheelEngine.Frame frame, Matrix4fc view,
                              SlotData<GrownBuffer> slot) {
         return PackLanes.draw(lanes, calls, view, frame, this::begin, (call, program) ->
-                record(slot, call, program.buffers(), program.entity().pipeline(), true), this::end);
+                record(slot, call, program.buffers(), program.built().pipeline(), true), this::end);
     }
 
     /** Binds the meshes and the game's overlay and light textures for the draws that follow. */

@@ -73,38 +73,39 @@ public final class InstancedStages {
      * @throws IllegalStateException when the stage is not one instances can be drawn with
      */
     public static Map<String, String> around(String boundVertex, int firstBinding) {
-        ShaderAssembly assembly = new ShaderAssembly(new ShaderSources(files()));
-        Map<String, String> stages = new LinkedHashMap<>();
-        stages.put("stand-in", assembly.packVertex(standIn(Context.LEVEL), boundVertex, firstBinding));
-        stages.put("stand-in on a structure",
-                assembly.packVertex(standIn(Context.EMBEDDED), boundVertex, firstBinding));
-        stages.put("stand-in being broken",
-                assembly.packVertex(standIn(Context.CRUMBLING), boundVertex, firstBinding));
-        for (InstanceType<?> type : shipped) {
-            stages.put(type.vertexShader().toString(), assembly.packVertex(new ProgramKey(type, SHIPPED_MATERIAL,
-                    UNUSED, UNUSED, UNUSED, SHIPPED_LIGHT, Context.EMBEDDED), boundVertex, firstBinding));
-        }
-        return stages;
+        return around(boundVertex, firstBinding, ShaderAssembly::packVertex, Context.values());
     }
 
     /**
-     * A terrain or water program's converted {@code boundVertex} rebuilt around each kind of instance, as block
-     * geometry draws with it: the stand-in in the level and on a structure and, with the Create jar, every shipped
-     * kind on a moving structure.
+     * A converted terrain, water or shadow stage rebuilt the same way for block geometry, which is never broken.
      *
      * @throws IllegalStateException when the stage is not a converted terrain stage
      */
     public static Map<String, String> aroundTerrain(String boundVertex, int firstBinding) {
+        return around(boundVertex, firstBinding, ShaderAssembly::packTerrainVertex, Context.LEVEL, Context.EMBEDDED);
+    }
+
+    private static Map<String, String> around(String boundVertex, int firstBinding, Assembler assembler,
+                                              Context... contexts) {
         ShaderAssembly assembly = new ShaderAssembly(new ShaderSources(files()));
         Map<String, String> stages = new LinkedHashMap<>();
-        stages.put("stand-in", assembly.packTerrainVertex(standIn(Context.LEVEL), boundVertex, firstBinding));
-        stages.put("stand-in on a structure",
-                assembly.packTerrainVertex(standIn(Context.EMBEDDED), boundVertex, firstBinding));
+        for (Context context : contexts) {
+            stages.put(STAND_IN_LABELS.get(context), assembler.assemble(assembly, standIn(context), boundVertex,
+                    firstBinding));
+        }
         for (InstanceType<?> type : shipped) {
-            stages.put(type.vertexShader().toString(), assembly.packTerrainVertex(new ProgramKey(type,
+            stages.put(type.vertexShader().toString(), assembler.assemble(assembly, new ProgramKey(type,
                     SHIPPED_MATERIAL, UNUSED, UNUSED, UNUSED, SHIPPED_LIGHT, Context.EMBEDDED), boundVertex,
                     firstBinding));
         }
         return stages;
+    }
+
+    private static final Map<Context, String> STAND_IN_LABELS = Map.of(Context.LEVEL, "stand-in",
+            Context.EMBEDDED, "stand-in on a structure", Context.CRUMBLING, "stand-in being broken");
+
+    @FunctionalInterface
+    private interface Assembler {
+        String assemble(ShaderAssembly assembly, ProgramKey key, String boundVertex, int firstBinding);
     }
 }

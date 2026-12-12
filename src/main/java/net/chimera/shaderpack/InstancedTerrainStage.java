@@ -12,10 +12,8 @@ import java.util.List;
  * packed forms and the preamble's helpers decode them as before. The text edited is the preamble's own.
  */
 public final class InstancedTerrainStage {
-    private static final List<String> INPUTS = inputs(GlslVertexPreambles.TERRAIN_VERTEX_PREAMBLE);
-    /** The modern preamble's, after the legacy ones. */
-    private static final List<String> MODERN_INPUTS = inputs(GlslVertexPreambles.MODERN_TERRAIN_VERTEX_PREAMBLE)
-            .stream().filter(input -> !INPUTS.contains(input)).toList();
+    private static final List<String> LEGACY = inputs(GlslVertexPreambles.TERRAIN_VERTEX_PREAMBLE);
+    private static final List<String> MODERN = inputs(GlslVertexPreambles.MODERN_TERRAIN_VERTEX_PREAMBLE);
     private static final String POSITION = function("vec3 chimeraWorldPosition() {");
     private static final String TEXTURE = function("vec4 chimeraTexCoord0Value() {");
 
@@ -25,9 +23,9 @@ public final class InstancedTerrainStage {
     /** @throws IllegalStateException when {@code vertex} is not a converted terrain stage */
     public static String fedByGlobals(String vertex) {
         String fed = vertex;
-        List<String> inputs = vertex.contains(MODERN_INPUTS.get(0)) ? MODERN_INPUTS : List.of();
-        for (String input : INPUTS) fed = GlslVertexPreambles.replaceOnce(fed, input, "");
-        for (String input : inputs) fed = GlslVertexPreambles.replaceOnce(fed, input, "");
+        for (String input : vertex.contains(MODERN.getLast()) ? MODERN : LEGACY) {
+            fed = GlslVertexPreambles.replaceOnce(fed, input, "");
+        }
         fed = GlslVertexPreambles.replaceOnce(fed, POSITION, """
                 vec3 chimeraWorldPosition() {
                     return chimeraInstancedPosition;

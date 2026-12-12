@@ -13,6 +13,8 @@ import net.minecraft.world.level.block.state.BlockState;
 import org.jetbrains.annotations.Nullable;
 import org.joml.Matrix4fc;
 import org.joml.Vector3f;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /**
  * The block each vertex of a baked mesh came from, as Colorwheel tags them for a pack's block.properties. Flywheel's
@@ -21,7 +23,10 @@ import org.joml.Vector3f;
  * on its worker threads, each bake on one of them.
  */
 public final class BakedBlocks {
+    private static final Logger LOGGER = LoggerFactory.getLogger("chimera");
     private static final ThreadLocal<Baking> BAKING = ThreadLocal.withInitial(Baking::new);
+    /** Whether runs that missed vertices were reported; once is enough. */
+    private static volatile boolean missed;
     /** By identity, and gone with the mesh. */
     private static final Map<Mesh, Runs> MESHES = new MapMaker().weakKeys().makeMap();
 
@@ -63,10 +68,20 @@ public final class BakedBlocks {
                 .add(baking.block, baking.centre, vertices);
     }
 
-    /** {@code buffer} became {@code mesh}; its runs count if they name a block and cover every vertex. */
+    /**
+     * {@code buffer} became {@code mesh}; its runs count if they name a block and cover every vertex. Runs that miss
+     * vertices mean a hook did not apply, and are reported once.
+     */
     public static void meshed(Object buffer, Mesh mesh) {
         RunsBuilder runs = BAKING.get().writing.remove(buffer);
-        if (runs != null && runs.anyBlock && runs.vertices == mesh.vertexCount()) MESHES.put(mesh, runs.build());
+        if (runs == null || !runs.anyBlock) return;
+        if (runs.vertices == mesh.vertexCount()) {
+            MESHES.put(mesh, runs.build());
+        } else if (!missed) {
+            missed = true;
+            LOGGER.warn("[chimera] flywheel: a baked mesh has {} vertices but its quads {}; meshes like it carry no "
+                    + "block ids", mesh.vertexCount(), runs.vertices);
+        }
     }
 
     /** The blocks {@code mesh}'s vertices came from; null for a mesh baked without them. */

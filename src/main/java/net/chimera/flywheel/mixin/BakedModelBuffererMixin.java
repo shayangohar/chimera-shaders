@@ -29,7 +29,7 @@ abstract class BakedModelBuffererMixin {
                     + "Lcom/mojang/blaze3d/vertex/PoseStack;Lcom/mojang/blaze3d/vertex/VertexConsumer;"
                     + "ZLnet/minecraft/util/RandomSource;JI"
                     + "Lnet/neoforged/neoforge/client/model/data/ModelData;"
-                    + "Lnet/minecraft/client/renderer/RenderType;)V"), require = 2)
+                    + "Lnet/minecraft/client/renderer/RenderType;)V"))
     private static void chimera$tessellate(ModelBlockRenderer renderer, BlockAndTintGetter level, BakedModel model,
                                            BlockState state, BlockPos pos, PoseStack poseStack,
                                            VertexConsumer consumer, boolean checkSides, RandomSource random,

@@ -27,13 +27,12 @@ final class Embedding implements VisualEmbedding {
     private final Matrix3f normal = new Matrix3f();
     private volatile boolean deleted;
 
-    Embedding(Embeddings owner, Vec3i renderOrigin, Embedding parent, int matrixIndex) {
+    Embedding(Embeddings owner, Vec3i renderOrigin, Embedding parent, int matrixIndex, VisualOwner visual) {
         this.owner = owner;
         this.renderOrigin = renderOrigin;
         this.parent = parent;
         this.matrixIndex = matrixIndex;
-        // a moving structure is an entity's, as Create's contraptions are
-        this.provider = new Provider(owner.instancers, this, true);
+        this.provider = new Provider(owner.instancers, this, visual);
     }
 
     @Override
@@ -54,7 +53,7 @@ final class Embedding implements VisualEmbedding {
 
     @Override
     public VisualEmbedding createEmbedding(Vec3i renderOrigin) {
-        return owner.create(renderOrigin, this);
+        return owner.create(renderOrigin, this, provider.visual());
     }
 
     @Override
@@ -78,11 +77,11 @@ final class Embedding implements VisualEmbedding {
         }
     }
 
-    /** Hands out instancers that draw in one place, an embedding or the level (null), for an entity or not. */
-    record Provider(Instancers instancers, Embedding embedding, boolean entity) implements InstancerProvider {
+    /** Hands out a visual's instancers in an embedding or in the level (null). */
+    record Provider(Instancers instancers, Embedding embedding, VisualOwner visual) implements InstancerProvider {
         @Override
         public <I extends Instance> Instancer<I> instancer(InstanceType<I> type, Model model, int bias) {
-            return instancers.instancer(new InstancerKey<>(embedding, entity, type, model, bias));
+            return instancers.instancer(new InstancerKey<>(embedding, visual, type, model, bias));
         }
     }
 }

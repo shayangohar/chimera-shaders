@@ -33,7 +33,7 @@ final class EmbeddingsTest {
 
     @Test
     void aNestedEmbeddingMovesWithItsParent() {
-        Embedding ship = embeddings.create(Vec3i.ZERO, null);
+        Embedding ship = embeddings.create(Vec3i.ZERO, null, VisualOwner.NONE);
         Embedding turret = (Embedding) ship.createEmbedding(Vec3i.ZERO);
         // a quarter turn about y, then 10 along x: the turret's own offset must turn with the ship
         Matrix4f turn = new Matrix4f().translation(10, 0, 0).rotateY((float) Math.PI / 2);
@@ -53,25 +53,26 @@ final class EmbeddingsTest {
 
     @Test
     void aDeletedEmbeddingsSlotIsReused() {
-        Embedding first = embeddings.create(Vec3i.ZERO, null);
-        Embedding second = embeddings.create(Vec3i.ZERO, null);
+        Embedding first = embeddings.create(Vec3i.ZERO, null, VisualOwner.NONE);
+        Embedding second = embeddings.create(Vec3i.ZERO, null, VisualOwner.NONE);
         assertEquals(1, first.matrixIndex, "slot 0 means no embedding");
         assertEquals(2, second.matrixIndex);
         embeddings.flush();
         assertEquals(3L * Embeddings.MATRIX_BYTES, embeddings.matrixBytes());
-        embeddings.create(Vec3i.ZERO, null).delete();
+        embeddings.create(Vec3i.ZERO, null, VisualOwner.NONE).delete();
         assertEquals(3L * Embeddings.MATRIX_BYTES, embeddings.matrixBytes(), "no matrix until the next flush");
 
         first.delete();
         embeddings.flush();
-        assertEquals(3, embeddings.create(Vec3i.ZERO, null).matrixIndex, "the one deleted before it had a matrix");
-        assertEquals(1, embeddings.create(Vec3i.ZERO, null).matrixIndex);
-        assertEquals(4, embeddings.create(Vec3i.ZERO, null).matrixIndex);
+        assertEquals(3, embeddings.create(Vec3i.ZERO, null, VisualOwner.NONE).matrixIndex,
+                "the one deleted before it had a matrix");
+        assertEquals(1, embeddings.create(Vec3i.ZERO, null, VisualOwner.NONE).matrixIndex);
+        assertEquals(4, embeddings.create(Vec3i.ZERO, null, VisualOwner.NONE).matrixIndex);
     }
 
     @Test
     void anEmbeddingsInstancersDrawInIt() {
-        Embedding ship = embeddings.create(new Vec3i(1, 2, 3), null);
+        Embedding ship = embeddings.create(new Vec3i(1, 2, 3), null, VisualOwner.NONE);
         assertEquals(new Vec3i(1, 2, 3), ship.renderOrigin());
         DotType type = new DotType(4);
         var model = Fixtures.model(Fixtures.mesh(0, 4));

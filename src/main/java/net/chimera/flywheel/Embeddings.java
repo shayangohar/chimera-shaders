@@ -33,9 +33,9 @@ final class Embeddings {
     }
 
     /** Any thread may create one. */
-    synchronized Embedding create(Vec3i renderOrigin, Embedding parent) {
+    synchronized Embedding create(Vec3i renderOrigin, Embedding parent, VisualOwner visual) {
         int slot = freed.isEmpty() ? slots++ : freed.removeInt(freed.size() - 1);
-        Embedding embedding = new Embedding(this, renderOrigin, parent, slot);
+        Embedding embedding = new Embedding(this, renderOrigin, parent, slot, visual);
         live.add(embedding);
         return embedding;
     }

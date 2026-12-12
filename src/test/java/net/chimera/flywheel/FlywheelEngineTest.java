@@ -97,7 +97,8 @@ final class FlywheelEngineTest {
     @Test
     void anEntitysVisualsAndEveryStructureDrawAsAnEntitys() {
         List<VisualizationContext> given = new ArrayList<>();
-        EntityVisualizer<Entity> visualizer = EntityVisualizers.owned(new EntityVisualizer<>() {
+        VisualOwner owner = VisualOwner.entity("create:contraption");
+        EntityVisualizer<Entity> visualizer = new EntityVisualizers.Owned<>(new EntityVisualizer<>() {
             @Override
             public EntityVisual<? super Entity> createVisual(VisualizationContext context, Entity entity,
                                                              float partialTick) {
@@ -109,12 +110,14 @@ final class FlywheelEngineTest {
             public boolean skipVanillaRender(Entity entity) {
                 return true;
             }
-        });
+        }, owner);
         VisualizationContext level = engine.createVisualizationContext();
         visualizer.createVisual(level, null, 0);
-        assertFalse(ownedByEntity(level), "block entities and effects draw through the level's context");
-        assertTrue(ownedByEntity(given.get(0)));
-        assertTrue(ownedByEntity(level.createEmbedding(Vec3i.ZERO)), "a moving structure is an entity's");
+        assertFalse(key(level).entity(), "effects draw through the level's context");
+        assertTrue(key(given.get(0)).entity());
+        assertTrue(key(level.createEmbedding(Vec3i.ZERO)).entity(), "a moving structure is an entity's");
+        VisualizationContext nested = given.get(0).createEmbedding(Vec3i.ZERO).createEmbedding(Vec3i.ZERO);
+        assertEquals(owner, key(nested).visual(), "nested structures keep the contraption's id");
         assertTrue(visualizer.skipVanillaRender(null));
 
         VisualizationContext elsewhere = new FlywheelEngine(null, Fixtures.DARK, failures::add)
@@ -127,10 +130,28 @@ final class FlywheelEngineTest {
         engine.delete();
     }
 
-    private static boolean ownedByEntity(VisualizationContext context) {
+    private static InstancerKey<Dot> key(VisualizationContext context) {
         Instancer<Dot> dots = context.instancerProvider().instancer(new DotType(4),
                 Fixtures.model(Fixtures.mesh(0, 4)), 0);
-        return ((PackedInstancer<Dot>) dots).key.entity();
+        return ((PackedInstancer<Dot>) dots).key;
+    }
+
+    @Test
+    void onlyVisualsWithTheSameIdentityShareAnInstancer() {
+        var level = engine.createVisualizationContext();
+        var type = new DotType(4);
+        var model = Fixtures.model(Fixtures.mesh(0, 4));
+        var block = level.forVisual(VisualOwner.blockEntity(7));
+        assertFalse(key(block).entity());
+        var first = block.instancerProvider().instancer(type, model, 0);
+        var same = level.forVisual(VisualOwner.blockEntity(7));
+        var other = level.forVisual(VisualOwner.blockEntity(8));
+        var entity = level.forVisual(VisualOwner.entity("create:package"));
+        assertSame(first, same.instancerProvider().instancer(type, model, 0));
+        assertNotSame(first, other.instancerProvider().instancer(type, model, 0));
+        assertNotSame(first, entity.instancerProvider().instancer(type, model, 0));
+        assertNotSame(first, level.instancerProvider().instancer(type, model, 0));
+        engine.delete();
     }
 
     @Test

@@ -368,7 +368,7 @@ final class FlywheelDrawTest {
         Placed place(Mesh mesh, Material material, Embedding embedding) {
             Model model = models.computeIfAbsent(List.of(mesh, material),
                     key -> Fixtures.model(new Model.ConfiguredMesh(material, mesh)));
-            return instancers.instancer(new InstancerKey<>(embedding, embedding != null, TYPE, model, 0))
+            return instancers.instancer(new InstancerKey<>(embedding, VisualOwner.NONE, TYPE, model, 0))
                     .createInstance();
         }
 
@@ -493,14 +493,14 @@ final class FlywheelDrawTest {
         try (Scene scene = new Scene()) {
             Material material = plain().build();
             Mesh unit = quad(1);
-            Embedding ship = scene.embeddings.create(Vec3i.ZERO, null);
+            Embedding ship = scene.embeddings.create(Vec3i.ZERO, null, VisualOwner.NONE);
             // a quarter turn about z, then 4 up: the block at (2..3, 0..1) lands at (-1..0, 6..7)
             ship.transforms(new Matrix4f().translation(0, 4, 0).rotateZ((float) Math.PI / 2),
                     new Matrix3f().rotateZ((float) Math.PI / 2));
             scene.place(unit, material, ship).at(2, 0, 0, GREEN);
             scene.place(unit, material, null).at(2, 0, 0, RED);
             // a normal matrix that sends the quad's +z normal to (0.6, 0.48, 0.64), which chunk shading makes 0.744
-            Embedding ramp = scene.embeddings.create(Vec3i.ZERO, null);
+            Embedding ramp = scene.embeddings.create(Vec3i.ZERO, null, VisualOwner.NONE);
             ramp.transforms(new Matrix4f().translation(4, -4, 0), new Matrix3f().setColumn(2, 0.6F, 0.48F, 0.64F));
             Material shaded = plain().cardinalLightingMode(CardinalLightingMode.CHUNK).build();
             scene.place(unit, shaded, ramp).at(0, 0, 0, WHITE);

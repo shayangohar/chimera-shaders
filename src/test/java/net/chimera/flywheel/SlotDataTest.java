@@ -226,7 +226,7 @@ final class SlotDataTest {
     @Test
     void uniformsAndEmbeddingsAreCopiedEveryFrame() {
         SlotData<Memory> slot = slot();
-        Embedding ship = embeddings.create(Vec3i.ZERO, null);
+        Embedding ship = embeddings.create(Vec3i.ZERO, null, VisualOwner.NONE);
         ship.transforms(new Matrix4f().translation(7, 0, 0), new Matrix3f());
         block.set(FlwUniform.PARTIAL_TICK, 0.25F);
         frame(slot);

@@ -5,7 +5,6 @@ package net.chimera.flywheel;
 
 import dev.engine_room.flywheel.api.backend.Engine;
 import dev.engine_room.flywheel.api.backend.RenderContext;
-import dev.engine_room.flywheel.api.instance.InstancerProvider;
 import dev.engine_room.flywheel.api.task.Plan;
 import dev.engine_room.flywheel.api.visualization.VisualEmbedding;
 import dev.engine_room.flywheel.api.visualization.VisualizationContext;
@@ -31,8 +30,7 @@ final class FlywheelEngine implements Engine {
     private final Drawer drawer;
     private final Consumer<RuntimeException> onFailure;
     private boolean failed;
-    private final Context levelContext = new Context(new Embedding.Provider(instancers, null, false));
-    private final Context entityContext = new Context(new Embedding.Provider(instancers, null, true));
+    private final Context levelContext = new Context(VisualOwner.NONE);
     private BlockPos renderOrigin = BlockPos.ZERO;
 
     /** What a frame draws, read on the render thread while it draws. */
@@ -60,34 +58,25 @@ final class FlywheelEngine implements Engine {
         this.onFailure = onFailure;
     }
 
-    /**
-     * Flywheel hands this to block entity, entity and effect visuals alike; {@link EntityVisualizers} gives entity
-     * visuals their own.
-     */
+    /** Flywheel shares this across visuals. {@link EntityVisualizers} gives each known owner its own. */
     @Override
-    public VisualizationContext createVisualizationContext() {
+    public Context createVisualizationContext() {
         return levelContext;
     }
 
-    /** The context an entity's visual draws through, given the one Flywheel offers it. */
-    static VisualizationContext forEntity(VisualizationContext context) {
-        return context instanceof Context own ? own.engine().entityContext : context;
-    }
+    final class Context implements VisualizationContext {
+        private final Embedding.Provider provider;
 
-    /** Where visuals draw: the level, through instancers that are an entity's or not. */
-    private final class Context implements VisualizationContext {
-        private final InstancerProvider provider;
-
-        Context(InstancerProvider provider) {
-            this.provider = provider;
+        Context(VisualOwner visual) {
+            provider = new Embedding.Provider(instancers, null, visual);
         }
 
-        FlywheelEngine engine() {
-            return FlywheelEngine.this;
+        Context forVisual(VisualOwner visual) {
+            return new Context(visual);
         }
 
         @Override
-        public InstancerProvider instancerProvider() {
+        public Embedding.Provider instancerProvider() {
             return provider;
         }
 
@@ -98,7 +87,7 @@ final class FlywheelEngine implements Engine {
 
         @Override
         public VisualEmbedding createEmbedding(Vec3i origin) {
-            return embeddings.create(origin, null);
+            return embeddings.create(origin, null, provider.visual());
         }
     }
 

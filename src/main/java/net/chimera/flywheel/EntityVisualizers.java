@@ -2,47 +2,68 @@
 
 package net.chimera.flywheel;
 
+import dev.engine_room.flywheel.api.visual.BlockEntityVisual;
 import dev.engine_room.flywheel.api.visual.EntityVisual;
+import dev.engine_room.flywheel.api.visualization.BlockEntityVisualizer;
 import dev.engine_room.flywheel.api.visualization.EntityVisualizer;
 import dev.engine_room.flywheel.api.visualization.VisualizationContext;
 import dev.engine_room.flywheel.api.visualization.VisualizerRegistry;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraft.world.level.block.entity.BlockEntityType;
 
-/**
- * Flywheel gives block entity, entity and effect visuals one context; each entity type's visualizer is wrapped to
- * hand its visuals the engine's entity context, so their instances follow the pack's entity rules.
- */
+/** Gives each visual its owner's context. Other backends and a contraption's embedded children keep theirs. */
 final class EntityVisualizers {
     private EntityVisualizers() {
     }
 
-    /** Wraps every entity type's visualizer once; run as an engine is made, after mods have set theirs. */
+    /** Wraps each visualizer once as an engine is made, after mods have set theirs. */
     static void wrapAll() {
         for (EntityType<?> type : BuiltInRegistries.ENTITY_TYPE) wrap(type);
+        for (BlockEntityType<?> type : BuiltInRegistries.BLOCK_ENTITY_TYPE) wrap(type);
     }
 
     private static <T extends Entity> void wrap(EntityType<T> type) {
         EntityVisualizer<? super T> visualizer = VisualizerRegistry.getVisualizer(type);
         if (visualizer == null || visualizer instanceof Owned<?>) return;
-        VisualizerRegistry.setVisualizer(type, owned(visualizer));
+        String name = BuiltInRegistries.ENTITY_TYPE.getKey(type).toString();
+        VisualizerRegistry.setVisualizer(type, new Owned<>(visualizer, VisualOwner.entity(name)));
     }
 
-    /** {@code inner}, given its engine's entity context; another backend's context passes unchanged. */
-    static <T extends Entity> EntityVisualizer<T> owned(EntityVisualizer<T> inner) {
-        return new Owned<>(inner);
+    private static <T extends BlockEntity> void wrap(BlockEntityType<T> type) {
+        BlockEntityVisualizer<? super T> visualizer = VisualizerRegistry.getVisualizer(type);
+        if (visualizer == null || visualizer instanceof OwnedBlock<?>) return;
+        VisualizerRegistry.setVisualizer(type, new OwnedBlock<>(visualizer));
     }
 
-    private record Owned<T extends Entity>(EntityVisualizer<T> inner) implements EntityVisualizer<T> {
+    record Owned<T extends Entity>(EntityVisualizer<T> inner, VisualOwner owner) implements EntityVisualizer<T> {
         @Override
         public EntityVisual<? super T> createVisual(VisualizationContext context, T entity, float partialTick) {
-            return inner.createVisual(FlywheelEngine.forEntity(context), entity, partialTick);
+            if (context instanceof FlywheelEngine.Context level) context = level.forVisual(owner);
+            return inner.createVisual(context, entity, partialTick);
         }
 
         @Override
         public boolean skipVanillaRender(T entity) {
             return inner.skipVanillaRender(entity);
+        }
+    }
+
+    record OwnedBlock<T extends BlockEntity>(BlockEntityVisualizer<T> inner) implements BlockEntityVisualizer<T> {
+        @Override
+        public BlockEntityVisual<? super T> createVisual(VisualizationContext context, T block, float partialTick) {
+            if (context instanceof FlywheelEngine.Context level) {
+                context = level.forVisual(VisualOwner.blockEntity(Block.getId(block.getBlockState())));
+            }
+            return inner.createVisual(context, block, partialTick);
+        }
+
+        @Override
+        public boolean skipVanillaRender(T block) {
+            return inner.skipVanillaRender(block);
         }
     }
 }

@@ -39,7 +39,8 @@ public final class FlywheelBackend {
         backend = SimpleBackend.builder()
                 .engineFactory(level -> {
                     EntityVisualizers.wrapAll();
-                    return new FlywheelEngine(new VulkanDrawer(), LightSections.of(level), FlywheelBackend::demote);
+                    return new FlywheelEngine(new VulkanDrawer(), new Instancers(), LightSections.of(level),
+                            FlywheelBackend::idsChanged, FlywheelBackend::demote);
                 })
                 .priority(PRIORITY)
                 .supported(FlywheelBackend::supported)
@@ -79,6 +80,15 @@ public final class FlywheelBackend {
         ChimeraMod.LOGGER.error("[chimera] Flywheel instancing stopped after a failed draw. Create draws without"
                 + " it until the switch is turned off and on again", cause);
         reloadLevel(true);
+    }
+
+    /**
+     * A pack changed ids that visuals were grouped by, with no level reload of its own: two packs without a
+     * block.properties, say, whose entity.properties differ.
+     */
+    private static void idsChanged() {
+        ChimeraMod.LOGGER.debug("[chimera] flywheel: pack ids changed under live visuals, reloading the level");
+        reloadLevel(false);
     }
 
     /** The settings switch changed: a failure is forgiven, a failed build is tried again, Flywheel chooses again. */

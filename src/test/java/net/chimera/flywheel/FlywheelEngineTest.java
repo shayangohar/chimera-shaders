@@ -42,6 +42,8 @@ final class FlywheelEngineTest {
     private RuntimeException fault;
     private LinkageError missing;
     private boolean deleted;
+    private int rebuilds;
+    private final Fixtures.Ids ids = new Fixtures.Ids();
     private final FlywheelEngine engine = new FlywheelEngine(new FlywheelEngine.Drawer() {
         @Override
         public void prepare(FlywheelEngine.Frame frame) {
@@ -71,7 +73,7 @@ final class FlywheelEngineTest {
         public void delete() {
             deleted = true;
         }
-    }, Fixtures.DARK, failures::add);
+    }, new Instancers(ids, () -> ids.entities), Fixtures.DARK, () -> rebuilds++, failures::add);
 
     private record View(LevelRenderer renderer, ClientLevel level, RenderBuffers buffers, Matrix4fc modelView,
                         Matrix4fc projection, Matrix4fc viewProjection, Camera camera, float partialTick)
@@ -83,7 +85,7 @@ final class FlywheelEngineTest {
 
     @Test
     void shadowsAndTheLevelShareTheCurrentContraptionPoseAndUpload() {
-        VisualOwner owner = VisualOwner.entity("create:contraption");
+        VisualOwner owner = engine.instancers.owners.entity("create:contraption");
         Embedding train = engine.embeddings.create(Vec3i.ZERO, null, owner);
         Dot dot = train.instancerProvider().instancer(new DotType(4), Fixtures.model(Fixtures.mesh(0, 4)), 0)
                 .createInstance();
@@ -189,7 +191,6 @@ final class FlywheelEngineTest {
     @Test
     void anEntitysVisualsAndEveryStructureDrawAsAnEntitys() {
         List<VisualizationContext> given = new ArrayList<>();
-        VisualOwner owner = VisualOwner.entity("create:contraption");
         EntityVisualizer<Entity> visualizer = new EntityVisualizers.Owned<>(new EntityVisualizer<>() {
             @Override
             public EntityVisual<? super Entity> createVisual(VisualizationContext context, Entity entity,
@@ -202,18 +203,19 @@ final class FlywheelEngineTest {
             public boolean skipVanillaRender(Entity entity) {
                 return true;
             }
-        }, owner);
+        }, "create:contraption");
         VisualizationContext level = engine.createVisualizationContext();
         visualizer.createVisual(level, null, 0);
         assertFalse(key(level).entity(), "effects draw through the level's context");
         assertTrue(key(given.get(0)).entity());
         assertTrue(key(level.createEmbedding(Vec3i.ZERO)).entity(), "a moving structure is an entity's");
         VisualizationContext nested = given.get(0).createEmbedding(Vec3i.ZERO).createEmbedding(Vec3i.ZERO);
-        assertEquals(owner, key(nested).visual(), "nested structures keep the contraption's id");
+        assertEquals(engine.instancers.owners.entity("create:contraption"), key(nested).visual(),
+                "nested structures keep the contraption's id");
         assertTrue(visualizer.skipVanillaRender(null));
 
-        VisualizationContext elsewhere = new FlywheelEngine(null, Fixtures.DARK, failures::add)
-                .createVisualizationContext();
+        VisualizationContext elsewhere = new FlywheelEngine(null, new Instancers(), Fixtures.DARK, () -> {},
+                failures::add).createVisualizationContext();
         visualizer.createVisual(elsewhere, null, 0);
         assertNotSame(given.get(0), given.get(1), "each engine gives its own entity context");
         VisualizationContext foreign = level.createEmbedding(Vec3i.ZERO);
@@ -229,20 +231,35 @@ final class FlywheelEngineTest {
     }
 
     @Test
-    void onlyVisualsWithTheSameIdentityShareAnInstancer() {
+    void visualsThePackGivesTheSameIdShareAnInstancer() {
         var level = engine.createVisualizationContext();
         var type = new DotType(4);
         var model = Fixtures.model(Fixtures.mesh(0, 4));
-        var block = level.forVisual(VisualOwner.blockEntity(7));
-        assertFalse(key(block).entity());
-        var first = block.instancerProvider().instancer(type, model, 0);
-        var same = level.forVisual(VisualOwner.blockEntity(7));
-        var other = level.forVisual(VisualOwner.blockEntity(8));
-        var entity = level.forVisual(VisualOwner.entity("create:package"));
-        assertSame(first, same.instancerProvider().instancer(type, model, 0));
-        assertNotSame(first, other.instancerProvider().instancer(type, model, 0));
-        assertNotSame(first, entity.instancerProvider().instancer(type, model, 0));
+        var mapped = level.forBlockEntity(7);
+        assertFalse(key(mapped).entity());
+        var first = mapped.instancerProvider().instancer(type, model, 0);
+        assertSame(first, level.forBlockEntity(7).instancerProvider().instancer(type, model, 0));
+        var unmapped = level.forBlockEntity(8).instancerProvider().instancer(type, model, 0);
+        assertNotSame(first, unmapped);
+        assertSame(unmapped, level.forBlockEntity(9).instancerProvider().instancer(type, model, 0),
+                "blocks the pack leaves unnamed share one");
+        var entity = level.forEntity("create:package").instancerProvider().instancer(type, model, 0);
+        assertNotSame(first, entity);
+        assertNotSame(unmapped, entity);
         assertNotSame(first, level.instancerProvider().instancer(type, model, 0));
+        engine.delete();
+    }
+
+    @Test
+    void newIdsForAMadeVisualHaveFlywheelMakeItAgain() {
+        engine.createVisualizationContext().forBlockEntity(7);
+        engine.render(null);
+        ids.blockId = 60000;
+        ids.version = new Object();
+        engine.render(null);
+        assertEquals(1, rebuilds);
+        engine.render(null);
+        assertEquals(1, rebuilds, "once for each change");
         engine.delete();
     }
 

@@ -30,7 +30,7 @@ final class EntityVisualizers {
         EntityVisualizer<? super T> visualizer = VisualizerRegistry.getVisualizer(type);
         if (visualizer == null || visualizer instanceof Owned<?>) return;
         String name = BuiltInRegistries.ENTITY_TYPE.getKey(type).toString();
-        VisualizerRegistry.setVisualizer(type, new Owned<>(visualizer, VisualOwner.entity(name)));
+        VisualizerRegistry.setVisualizer(type, new Owned<>(visualizer, name));
     }
 
     private static <T extends BlockEntity> void wrap(BlockEntityType<T> type) {
@@ -39,10 +39,10 @@ final class EntityVisualizers {
         VisualizerRegistry.setVisualizer(type, new OwnedBlock<>(visualizer));
     }
 
-    record Owned<T extends Entity>(EntityVisualizer<T> inner, VisualOwner owner) implements EntityVisualizer<T> {
+    record Owned<T extends Entity>(EntityVisualizer<T> inner, String name) implements EntityVisualizer<T> {
         @Override
         public EntityVisual<? super T> createVisual(VisualizationContext context, T entity, float partialTick) {
-            if (context instanceof FlywheelEngine.Context level) context = level.forVisual(owner);
+            if (context instanceof FlywheelEngine.Context level) context = level.forEntity(name);
             return inner.createVisual(context, entity, partialTick);
         }
 
@@ -56,7 +56,7 @@ final class EntityVisualizers {
         @Override
         public BlockEntityVisual<? super T> createVisual(VisualizationContext context, T block, float partialTick) {
             if (context instanceof FlywheelEngine.Context level) {
-                context = level.forVisual(VisualOwner.blockEntity(Block.getId(block.getBlockState())));
+                context = level.forBlockEntity(Block.getId(block.getBlockState()));
             }
             return inner.createVisual(context, block, partialTick);
         }

@@ -52,10 +52,9 @@ final class InstancedDraw {
         MemoryUtil.memPutInt(address + 4, mesh.baseVertex());
         MemoryUtil.memPutInt(address + 8, instancer.base);
         MemoryUtil.memPutInt(address + 12, embedding == null ? 0 : embedding.matrixIndex);
-        boolean entity = instancer.key.visual().entityName() != null;
-        int id = instancer.visualId();
-        MemoryUtil.memPutInt(address + 16, entity ? id : 0);
-        MemoryUtil.memPutInt(address + 20, entity ? 0 : id);
+        VisualOwner visual = instancer.key.visual();
+        MemoryUtil.memPutInt(address + 16, visual.entity() ? visual.id() : 0);
+        MemoryUtil.memPutInt(address + 20, visual.entity() ? 0 : visual.id());
         MemoryUtil.memPutInt(address + 24, instancer.previousBase);
         MemoryUtil.memPutInt(address + 28, instancer.previousCount);
     }

@@ -87,7 +87,8 @@ public final class ChimeraEntityBridge {
     }
 
     /** The session's lane pipelines and entity ids, installed and dropped whole. */
-    private static InstalledLanes lanes = InstalledLanes.NONE;
+    // Flywheel's workers read the entity ids
+    private static volatile InstalledLanes lanes = InstalledLanes.NONE;
     /** The pack's lightning_bolt id as Iris's entityId uniform reads it. */
     private static int lightningBoltEntityId;
     /** True while LightningBoltRenderType, the bolt's render type, draws its batch. */

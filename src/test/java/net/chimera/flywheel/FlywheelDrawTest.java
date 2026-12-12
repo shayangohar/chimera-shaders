@@ -564,7 +564,8 @@ final class FlywheelDrawTest {
             scene.packFragment = ID_FRAGMENT;
             scene.ids.readEntities(shaders, "entity.53000=create:package\n");
             var model = Fixtures.model(new Model.ConfiguredMesh(plain().build(), quad(1)));
-            var owners = List.of(VisualOwner.entity("create:package"), VisualOwner.blockEntity(7), VisualOwner.NONE);
+            var owners = List.of(scene.instancers.owners.entity("create:package"),
+                    scene.instancers.owners.blockEntity(7), VisualOwner.NONE);
             for (int i = 0; i < owners.size(); i++) {
                 var key = new InstancerKey<>(null, owners.get(i), TYPE, model, 0);
                 scene.instancers.instancer(key).createInstance().at(i * 2, 0, 0, WHITE);

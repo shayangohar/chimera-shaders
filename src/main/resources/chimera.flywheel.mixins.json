@@ -6,6 +6,8 @@
   "compatibilityLevel": "JAVA_21",
   "client": [
     "BakedModelBuffererMixin",
+    "ChainConveyorRendererMixin",
+    "ChainConveyorVisualMixin",
     "MeshEmitterMixin",
     "NeoforgeMeshEmitterMixin",
     "VisualizationManagerMixin"

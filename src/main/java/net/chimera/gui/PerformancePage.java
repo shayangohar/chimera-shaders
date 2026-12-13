@@ -124,8 +124,13 @@ final class PerformancePage {
             FlywheelBackend.switched();
         }, config::flywheelInstancing);
         instancing.setTooltip(Component.translatable("options.chimera.flywheel.tooltip"));
+        // takes effect on the next game tick: each chain conveyor's visual adds or drops its chains
+        SwitchOption chains = new SwitchOption(Component.translatable("options.chimera.flywheel.chains"),
+                config::setFlywheelChains, config::flywheelChains);
+        chains.setTooltip(Component.translatable("options.chimera.flywheel.chains.tooltip"));
+        chains.setActivationFn(instancing::getNewValue);
         String title = Component.translatable("options.chimera.flywheel.block").getString();
-        return new OptionBlock(title, new Option<?>[]{instancing});
+        return new OptionBlock(title, new Option<?>[]{instancing, chains});
     }
 
     /** The multiplier goes as far as the GPU has said it generates, which it says once Frame Generation has run. */

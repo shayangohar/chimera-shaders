@@ -37,8 +37,12 @@ void main() {
     MidTexCoord = UV0;
     #else
     UV0 = flw_vertexTexCoord;
+    #ifdef _CHIMERA_INSTANCE_MID_TEXCOORD
+    MidTexCoord = _chimera_instanceMidTexCoord;
+    #else
     // moved as far as the instance moved the texture, as a belt scrolls it
     MidTexCoord = _chimera_aTextureCentre + (flw_vertexTexCoord - _flw_aTexCoord);
+    #endif
     #endif
     // the game's value for no overlay, and its brightest light
     UV1 = flw_material.useOverlay ? flw_vertexOverlay : ivec2(0, 10);

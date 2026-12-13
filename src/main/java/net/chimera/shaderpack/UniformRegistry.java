@@ -26,9 +26,9 @@ public final class UniformRegistry {
     public static final String HOST_ENTITY_ID = "chimeraHostEntityId";
     /** DLSS's sub-pixel jitter in clip units, declared into world programs before planning (WorldJitter). */
     public static final String CLIP_JITTER = "chimeraClipJitter";
-    /** gbufferModelView's normal matrix in a mat4's upper left, served once a frame for terrain's gl_NormalMatrix. */
+    /** Terrain's gl_NormalMatrix, in a mat4's upper left. */
     public static final String NORMAL_MATRIX = "chimeraNormalMatrix";
-    /** gbufferModelViewInverse for terrain's gl_ProjectionMatrix, under a name no pack parameter or local takes. */
+    /** gbufferModelViewInverse for terrain's gl_ProjectionMatrix, by a name no pack local takes. */
     public static final String MODEL_VIEW_INVERSE = "chimeraModelViewInverse";
 
     // bindings of the transform blocks (DynamicTransforms, Projection) the converted preambles declare;

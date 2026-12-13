@@ -118,10 +118,7 @@ final class FrameUniformCatalogTest {
                 "projection times inverse is identity");
     }
 
-    /**
-     * The normal matrix keeps a stretched surface's normal at right angles to it, where mat3 of the view would
-     * tilt it; a singular view gives identity.
-     */
+    /** The normal matrix keeps a stretched surface's normal perpendicular; a singular view gives identity. */
     @Test
     void theNormalMatrixKeepsNormalsUpright() {
         Matrix4f view = new Matrix4f().rotateY(0.7F).scale(1.0F, 1.3F, 0.8F).translate(4.0F, -2.0F, 9.0F);

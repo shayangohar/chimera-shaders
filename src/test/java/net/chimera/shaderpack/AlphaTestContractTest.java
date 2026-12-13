@@ -366,7 +366,7 @@ final class AlphaTestContractTest {
             assertTrue(terrain.convertedFragment().contains("textureGrad("),
                     "BSL material terrain lost its explicit gradients");
             String bslFragment = terrain.convertedFragment();
-            // the atlas samples nearest as in Iris, so BSL's explicit-gradient reads stay as it wrote them
+            // BSL's explicit-gradient atlas reads stay as written
             assertTrue(bslFragment.contains("textureGrad(chimeraTexture, newCoord, dcdx, dcdy)")
                             && bslFragment.contains("textureGrad(normals,") && !bslFragment.contains("chimeraAtlas"),
                     "BSL's explicit-gradient atlas reads were rewritten");

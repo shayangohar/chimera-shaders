@@ -179,7 +179,7 @@ public final class InterfacePlanner {
         if (allowUnusedDeclarations) {
             declareReferencedCatalogValues(stripped, stage, declared, deviations);
         }
-        // the bridges serve the legacy matrix built-ins from frame values the pack need not declare
+        // the frame values behind the legacy matrix built-ins, which the pack need not declare
         for (String name : matrixValues(stripped, stage)) {
             if (declared.uniforms().containsKey(name) || isLocallyDeclared(stripped, name)) continue;
             declareImplicit(name, "mat4", declared, deviations);
@@ -238,18 +238,18 @@ public final class InterfacePlanner {
         return referenced;
     }
 
-    /** The shadow matrices ShadowStageBuiltins.matrixReplacements serves each legacy built-in from. */
+    /** ShadowStageBuiltins.matrixReplacements' value for each legacy built-in. */
     private static final Map<String, String> SHADOW_MATRIX_VALUES = Map.of("gl_ModelViewMatrix", "shadowModelView",
             "gl_NormalMatrix", "shadowModelViewInverse", "gl_ProjectionMatrix", "shadowProjection");
 
-    /** The frame value each legacy matrix built-in reads in {@code stage}, by its bridge. */
+    /** Each legacy matrix built-in's frame value in {@code stage}. */
     private static Map<String, String> matrixValues(Stage stage) {
         if (stage == Stage.SHADOW) return SHADOW_MATRIX_VALUES;
         return stage == Stage.GEOMETRY || stage == Stage.TRANSLUCENT
                 ? GlslVertexPreambles.TERRAIN_MATRIX_VALUES : Map.of();
     }
 
-    /** The frame values that stand for the legacy matrix built-ins a source reads. */
+    /** The frame values behind the legacy matrix built-ins {@code stripped} reads. */
     private static Set<String> matrixValues(String stripped, Stage stage) {
         Set<String> values = new TreeSet<>();
         matrixValues(stage).forEach((builtin, value) -> {

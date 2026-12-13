@@ -745,10 +745,7 @@ final class PackTranslationCasesTest {
         assertTrue(compiled.failures().isEmpty(), compiled.failures().toString());
     }
 
-    /**
-     * Terrain's vertex and geometry stages read its normal matrix and its view's inverse as frame values: an
-     * inverse per vertex cost a weak GPU's terrain pass several milliseconds.
-     */
+    /** Terrain's vertex and geometry stages read the normal matrix and view inverse from the frame. */
     @Test
     void terrainReadsItsDerivedMatricesFromTheFrame(@TempDir Path root) throws IOException {
         Path shaders = Files.createDirectories(root.resolve("shaders"));

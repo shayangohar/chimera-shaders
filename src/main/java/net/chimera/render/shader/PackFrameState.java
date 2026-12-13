@@ -1130,10 +1130,7 @@ final class PackFrameState {
         if (!destination.isFinite()) destination.identity();
     }
 
-    /**
-     * Terrain's gl_NormalMatrix, transpose(inverse(mat3(modelView))), in {@code destination}'s upper left; not mat3
-     * of the view, which nausea and the portal warp stretch. Identity when not finite.
-     */
+    /** transpose(inverse(mat3(modelView))) in {@code destination}'s upper left; identity when not finite. */
     static void inverseTranspose(Matrix4f modelView, Matrix3f scratch, Matrix4f destination) {
         modelView.get3x3(scratch).invert().transpose();
         if (scratch.isFinite()) destination.set(scratch);

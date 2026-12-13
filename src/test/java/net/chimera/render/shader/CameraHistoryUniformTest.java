@@ -56,7 +56,7 @@ final class CameraHistoryUniformTest {
         assertEquals(first + 1, state.historyEpoch(), "a resize restarts it");
     }
 
-    /** Terrain's derived matrices follow the view each frame, stretched by nausea as it may be. */
+    /** Terrain's derived matrices follow a stretched view. */
     @Test
     void terrainsDerivedMatricesFollowTheView() {
         Matrix4f view = new Matrix4f().rotateY(0.7F).scale(1.0F, 1.3F, 0.8F).translate(4.0F, -2.0F, 9.0F);

@@ -63,13 +63,14 @@ final class GlslVertexPreambles {
             """;
 
     /**
-     * The legacy matrix built-ins of a terrain or water stage in the host's clip range: the view
-     * from gbufferModelView, the projection from the view block's MVP.
+     * The legacy matrix built-ins of a terrain or water stage in the host's clip range: the view, its inverse and
+     * its normal matrix as the frame serves them, the projection from the view block's MVP. Nothing inverts per
+     * invocation.
      */
     static Map<String, String> terrainMatrixBuiltins() {
         return Map.of("gl_ModelViewMatrix", "gbufferModelView",
-                "gl_NormalMatrix", normalMatrix("gbufferModelView"),
-                "gl_ProjectionMatrix", "(MVP * inverse(gbufferModelView))",
+                "gl_NormalMatrix", "mat3(" + UniformRegistry.NORMAL_MATRIX + ")",
+                "gl_ProjectionMatrix", "(MVP * gbufferModelViewInverse)",
                 "gl_ModelViewProjectionMatrix", "MVP");
     }
 

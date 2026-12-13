@@ -12,7 +12,9 @@ import net.chimera.shaderpack.PackProgramPlan;
 import net.chimera.shaderpack.UniformRegistry;
 import net.chimera.testing.TestPacks;
 import net.vulkanmod.vulkan.util.MappedBuffer;
+import org.joml.Matrix3f;
 import org.joml.Matrix4f;
+import org.joml.Vector3f;
 import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
@@ -114,6 +116,31 @@ final class FrameUniformCatalogTest {
         assertEquals(512.0f, inverse.m00(), 1.0e-3f, "the inverse undoes the projection's scale");
         assertTrue(new Matrix4f(projection).mul(inverse).equals(new Matrix4f(), 1.0e-5f),
                 "projection times inverse is identity");
+    }
+
+    /**
+     * The served normal matrix keeps a stretched surface's normal at right angles to it, where mat3 of the view
+     * would tilt it; it starts as identity and a singular view serves identity.
+     */
+    @Test
+    void theNormalMatrixKeepsNormalsUpright() {
+        Matrix4f view = new Matrix4f().rotateY(0.7F).scale(1.0F, 1.3F, 0.8F).translate(4.0F, -2.0F, 9.0F);
+        Matrix4f normal = new Matrix4f();
+        PackFrameState.inverseTranspose(view, new Matrix3f(), normal);
+        Vector3f surfaceNormal = new Vector3f(1.0F, 1.0F, 0.0F).normalize();
+        Vector3f along = view.transformDirection(new Vector3f(1.0F, -1.0F, 0.0F));
+        assertEquals(0.0F, new Matrix3f(normal).transform(new Vector3f(surfaceNormal)).dot(along), 1.0E-5F,
+                "the normal left the surface");
+        assertTrue(Math.abs(new Matrix3f(view).transform(new Vector3f(surfaceNormal)).dot(along)) > 0.1F,
+                "the stretch is too small to tell mat3 of the view apart");
+        assertEquals(1.0F, normal.m33(), "the rest is identity");
+
+        PackFrameState.inverseTranspose(new Matrix4f().zero(), new Matrix3f(), normal);
+        assertTrue(normal.equals(new Matrix4f(), 0.0F), "a singular view serves identity");
+        MappedBuffer buffer = new MappedBuffer(64);
+        new PackFrameState().write(UniformRegistry.descriptor(UniformRegistry.NORMAL_MATRIX), "mat4", buffer);
+        assertEquals(1.0F, buffer.getFloat(0), "the frame serves the normal matrix from the start");
+        assertEquals(1.0F, buffer.getFloat(60), "the frame serves the normal matrix from the start");
     }
 
     @Test

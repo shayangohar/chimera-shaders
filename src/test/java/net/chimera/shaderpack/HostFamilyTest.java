@@ -114,11 +114,11 @@ final class HostFamilyTest {
 
     /**
      * Iris serves gl_NormalMatrix as the model view's inverse transpose; nausea and the portal warp stretch
-     * the model view, so mat3 of it would tilt normals.
+     * the model view, so mat3 of it would tilt normals. Terrain reads it from the frame (PackFrameState).
      */
     @Test
     void normalMatrixIsTheInverseTranspose() {
-        assertEquals("transpose(inverse(mat3(gbufferModelView)))",
+        assertEquals("mat3(" + UniformRegistry.NORMAL_MATRIX + ")",
                 TerrainVertexBridge.modernTerrainInputReplacements("").get("gl_NormalMatrix"), "terrain and water");
         assertEquals("transpose(inverse(mat3(ModelViewMat)))",
                 EntityVertexBridge.entityShadowMatrixBuiltinReplacements().get("gl_NormalMatrix"), "shadow entities");

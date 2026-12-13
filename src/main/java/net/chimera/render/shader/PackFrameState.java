@@ -28,6 +28,7 @@ import net.minecraft.world.phys.Vec3;
 import net.vulkanmod.vulkan.VRenderSystem;
 import net.vulkanmod.vulkan.shader.PipelineState;
 import net.vulkanmod.vulkan.util.MappedBuffer;
+import org.joml.Matrix3f;
 import org.joml.Matrix4d;
 import org.joml.Matrix4f;
 import org.joml.Vector3f;
@@ -59,6 +60,8 @@ final class PackFrameState {
     private final Matrix4d clipToPlayer = new Matrix4d();
     private final Matrix4d clipToPrevious = new Matrix4d();
     private final Matrix4f modelViewInverse = new Matrix4f();
+    private final Matrix4f normalMatrix = new Matrix4f();
+    private final Matrix3f normalScratch = new Matrix3f();
     private final Matrix4f projectionInverse = new Matrix4f();
     private final Matrix4f previousModelViewInverse = new Matrix4f();
     private final Matrix4f previousProjectionInverse = new Matrix4f();
@@ -254,9 +257,14 @@ final class PackFrameState {
         floats(table, lightDirection0, "Light0_Direction");
         floats(table, lightDirection1, "Light1_Direction");
         floats(table, clipJitter, UniformRegistry.CLIP_JITTER);
+        matrices(table);
+        return Map.copyOf(table);
+    }
 
+    private void matrices(Map<String, FrameValue> table) {
         matrix(table, modelView, "gbufferModelView", "ModelViewMat");
         matrix(table, modelViewInverse, "gbufferModelViewInverse");
+        matrix(table, normalMatrix, UniformRegistry.NORMAL_MATRIX);
         matrix(table, previousModelView, "gbufferPreviousModelView");
         // DHCompat without Distant Horizons serves the gbuffer projections
         matrix(table, projection, "gbufferProjection", "dhProjection");
@@ -269,7 +277,6 @@ final class PackFrameState {
         matrix(table, shadowModelViewInverse, "shadowModelViewInverse");
         matrix(table, shadowProjection, "shadowProjection");
         matrix(table, shadowProjectionInverse, "shadowProjectionInverse");
-        return Map.copyOf(table);
     }
 
     private static void scalar(Map<String, FrameValue> table, DoubleSupplier value, String... names) {
@@ -591,6 +598,7 @@ final class PackFrameState {
 
     private void updateViewMatrices() {
         invertOrIdentity(modelView, modelViewInverse);
+        inverseTranspose(modelView, normalScratch, normalMatrix);
         invertOrIdentity(projection, projectionInverse);
         invertOrIdentity(previousModelView, previousModelViewInverse);
         invertOrIdentity(previousProjection, previousProjectionInverse);
@@ -1097,6 +1105,7 @@ final class PackFrameState {
         previousModelView.identity();
         previousProjection.identity();
         modelViewInverse.identity();
+        normalMatrix.identity();
         projectionInverse.identity();
         previousModelViewInverse.identity();
         previousProjectionInverse.identity();
@@ -1119,6 +1128,16 @@ final class PackFrameState {
     private static void invertOrIdentity(Matrix4f source, Matrix4f destination) {
         source.invert(destination);
         if (!destination.isFinite()) destination.identity();
+    }
+
+    /**
+     * transpose(inverse(mat3(modelView))) in {@code destination}'s upper left, as the terrain shaders built it per
+     * vertex: nausea and the portal warp stretch the model view. Identity when not finite.
+     */
+    static void inverseTranspose(Matrix4f modelView, Matrix3f scratch, Matrix4f destination) {
+        modelView.get3x3(scratch).invert().transpose();
+        if (scratch.isFinite()) destination.set(scratch);
+        else destination.identity();
     }
 
     private static float clamp(float value, float min, float max) {

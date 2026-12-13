@@ -27,9 +27,10 @@ public final class Chains {
         return INSTANCED.contains(conveyor);
     }
 
-    /** Whether a conveyor's visual should draw its chains now. */
+    /** Whether a conveyor's visual should draw its chains now; never under another Flywheel backend. */
     static boolean wanted() {
-        return rendererAsks && ChimeraConfig.get().flywheelChains() && ChainConveyors.readable();
+        ChimeraConfig config = ChimeraConfig.get();
+        return rendererAsks && config.flywheelInstancing() && config.flywheelChains() && ChainConveyors.readable();
     }
 
     static void drawing(BlockEntity conveyor) {

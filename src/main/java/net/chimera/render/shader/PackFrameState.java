@@ -263,7 +263,7 @@ final class PackFrameState {
 
     private void matrices(Map<String, FrameValue> table) {
         matrix(table, modelView, "gbufferModelView", "ModelViewMat");
-        matrix(table, modelViewInverse, "gbufferModelViewInverse");
+        matrix(table, modelViewInverse, "gbufferModelViewInverse", UniformRegistry.MODEL_VIEW_INVERSE);
         matrix(table, normalMatrix, UniformRegistry.NORMAL_MATRIX);
         matrix(table, previousModelView, "gbufferPreviousModelView");
         // DHCompat without Distant Horizons serves the gbuffer projections
@@ -1131,8 +1131,8 @@ final class PackFrameState {
     }
 
     /**
-     * transpose(inverse(mat3(modelView))) in {@code destination}'s upper left, as the terrain shaders built it per
-     * vertex: nausea and the portal warp stretch the model view. Identity when not finite.
+     * Terrain's gl_NormalMatrix, transpose(inverse(mat3(modelView))), in {@code destination}'s upper left; not mat3
+     * of the view, which nausea and the portal warp stretch. Identity when not finite.
      */
     static void inverseTranspose(Matrix4f modelView, Matrix3f scratch, Matrix4f destination) {
         modelView.get3x3(scratch).invert().transpose();

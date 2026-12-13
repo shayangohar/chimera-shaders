@@ -28,6 +28,8 @@ public final class UniformRegistry {
     public static final String CLIP_JITTER = "chimeraClipJitter";
     /** gbufferModelView's normal matrix in a mat4's upper left, served once a frame for terrain's gl_NormalMatrix. */
     public static final String NORMAL_MATRIX = "chimeraNormalMatrix";
+    /** gbufferModelViewInverse for terrain's gl_ProjectionMatrix, under a name no pack parameter or local takes. */
+    public static final String MODEL_VIEW_INVERSE = "chimeraModelViewInverse";
 
     // bindings of the transform blocks (DynamicTransforms, Projection) the converted preambles declare;
     // the host fills their fields by name (HostPipelineLayout)
@@ -416,9 +418,9 @@ public final class UniformRegistry {
      */
     static final Set<String> HOST_ONLY = Set.of(
             "MVP", "ModelViewMat", "ProjMat", "TextureMat", "FogColor", "FogStart", "FogEnd", "AlphaCutout",
-            ENTITY_ALPHA_REFERENCE, GLINT_ALPHA, HOST_ENTITY_ID, CLIP_JITTER, NORMAL_MATRIX, "ScreenSize",
-            "Light0_Direction", "Light1_Direction", "ColorModulator", "LineWidth", "ChunkOffset", "EndPortalLayers",
-            "screenSize");
+            ENTITY_ALPHA_REFERENCE, GLINT_ALPHA, HOST_ENTITY_ID, CLIP_JITTER, NORMAL_MATRIX, MODEL_VIEW_INVERSE,
+            "ScreenSize", "Light0_Direction", "Light1_Direction", "ColorModulator", "LineWidth", "ChunkOffset",
+            "EndPortalLayers", "screenSize");
 
     /**
      * Names Iris serves that Chimera does not, so a program reading one must not run on a zero. A world program's
@@ -773,6 +775,7 @@ public final class UniformRegistry {
         addLive(specs, UniformRegistry.HOST_ENTITY_ID, "int");
         addLive(specs, UniformRegistry.CLIP_JITTER, "vec2");
         addLive(specs, UniformRegistry.NORMAL_MATRIX, "mat4");
+        addLive(specs, UniformRegistry.MODEL_VIEW_INVERSE, "mat4");
         addLive(specs, "ScreenSize", "vec2");
         addLive(specs, "Light0_Direction", "vec3");
         addLive(specs, "Light1_Direction", "vec3");

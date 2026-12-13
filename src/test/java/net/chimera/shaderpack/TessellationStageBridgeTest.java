@@ -164,7 +164,7 @@ final class TessellationStageBridgeTest {
         assertTrue(evaluation.contains("layout(location = 1) out vec2 VertexData_uv_te;")
                 && evaluation.contains("layout(location = 0) flat out int VertexData_blockId_te;"), evaluation);
         assertTrue(evaluation.contains("layout (triangles, fractional_odd_spacing, cw) in;"), evaluation);
-        assertTrue(evaluation.contains("gl_Position = chimeraGlClip((MVP * gbufferModelViewInverse)) * view;")
+        assertTrue(evaluation.contains("gl_Position = chimeraGlClip((MVP * chimeraModelViewInverse)) * view;")
                 && evaluation.contains("uniform ViewUBO")
                 && evaluation.contains("gl_Position.z = 0.5 * (gl_Position.z + gl_Position.w);"), evaluation);
         assertEquals(1, conversion.outputLayout().location("VertexData_uv_te"));

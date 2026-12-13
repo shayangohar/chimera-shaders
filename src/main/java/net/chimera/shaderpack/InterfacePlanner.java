@@ -179,12 +179,8 @@ public final class InterfacePlanner {
         if (allowUnusedDeclarations) {
             declareReferencedCatalogValues(stripped, stage, declared, deviations);
         }
-        // the terrain bridge serves the legacy matrix built-ins from frame values the pack need not declare
-        // (GlslVertexPreambles.terrainMatrixBuiltins), the shadow bridge from the shadow matrices
-        // (ShadowStageBuiltins.matrixReplacements)
-        Set<String> served = new TreeSet<>(terrainMatrixValues(stripped, stage));
-        served.addAll(shadowMatrixValues(stripped, stage));
-        for (String name : served) {
+        // the bridges serve the legacy matrix built-ins from frame values the pack need not declare
+        for (String name : matrixValues(stripped, stage)) {
             if (declared.uniforms().containsKey(name) || isLocallyDeclared(stripped, name)) continue;
             declareImplicit(name, "mat4", declared, deviations);
         }
@@ -238,40 +234,27 @@ public final class InterfacePlanner {
     static Set<String> referencedValues(String stripped, Stage stage) {
         Set<String> referenced = new TreeSet<>(
                 GlslResourceUsage.referencedValueIdentifiers(stripped, UniformRegistry.UNIFORM_SPECS.keySet()));
-        referenced.addAll(terrainMatrixValues(stripped, stage));
-        referenced.addAll(shadowMatrixValues(stripped, stage));
+        referenced.addAll(matrixValues(stripped, stage));
         return referenced;
     }
 
-    /** The frame values that stand for the legacy matrix built-ins a terrain or water source reads. */
-    private static Set<String> terrainMatrixValues(String stripped, Stage stage) {
-        Set<String> values = new TreeSet<>();
-        if (stage != Stage.GEOMETRY && stage != Stage.TRANSLUCENT) return values;
-        if (containsIdentifier(stripped, "gl_ModelViewMatrix")) {
-            values.add("gbufferModelView");
-        }
-        if (containsIdentifier(stripped, "gl_NormalMatrix")) {
-            values.add(UniformRegistry.NORMAL_MATRIX);
-        }
-        if (containsIdentifier(stripped, "gl_ProjectionMatrix")) {
-            values.add("gbufferModelViewInverse");
-        }
-        return values;
+    /** The shadow matrices ShadowStageBuiltins.matrixReplacements serves each legacy built-in from. */
+    private static final Map<String, String> SHADOW_MATRIX_VALUES = Map.of("gl_ModelViewMatrix", "shadowModelView",
+            "gl_NormalMatrix", "shadowModelViewInverse", "gl_ProjectionMatrix", "shadowProjection");
+
+    /** The frame value each legacy matrix built-in reads in {@code stage}, by its bridge. */
+    private static Map<String, String> matrixValues(Stage stage) {
+        if (stage == Stage.SHADOW) return SHADOW_MATRIX_VALUES;
+        return stage == Stage.GEOMETRY || stage == Stage.TRANSLUCENT
+                ? GlslVertexPreambles.TERRAIN_MATRIX_VALUES : Map.of();
     }
 
-    /** The shadow matrices that stand for the legacy matrix built-ins a shadow-pass source reads. */
-    private static Set<String> shadowMatrixValues(String stripped, Stage stage) {
+    /** The frame values that stand for the legacy matrix built-ins a source reads. */
+    private static Set<String> matrixValues(String stripped, Stage stage) {
         Set<String> values = new TreeSet<>();
-        if (stage != Stage.SHADOW) return values;
-        if (containsIdentifier(stripped, "gl_ModelViewMatrix")) {
-            values.add("shadowModelView");
-        }
-        if (containsIdentifier(stripped, "gl_NormalMatrix")) {
-            values.add("shadowModelViewInverse");
-        }
-        if (containsIdentifier(stripped, "gl_ProjectionMatrix")) {
-            values.add("shadowProjection");
-        }
+        matrixValues(stage).forEach((builtin, value) -> {
+            if (containsIdentifier(stripped, builtin)) values.add(value);
+        });
         return values;
     }
 
@@ -597,8 +580,11 @@ public final class InterfacePlanner {
 
     /** Whether the stage reads {@code name}, counting the legacy matrix built-ins its bridge serves from it. */
     static boolean isReferencedForStage(String source, String name, Stage stage) {
-        return isReferenced(source, name) || terrainMatrixValues(source, stage).contains(name)
-                || shadowMatrixValues(source, stage).contains(name);
+        if (isReferenced(source, name)) return true;
+        for (Map.Entry<String, String> served : matrixValues(stage).entrySet()) {
+            if (served.getValue().equals(name) && containsIdentifier(source, served.getKey())) return true;
+        }
+        return false;
     }
 
     static boolean containsIdentifier(String source, String name) {

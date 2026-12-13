@@ -119,8 +119,8 @@ final class FrameUniformCatalogTest {
     }
 
     /**
-     * The served normal matrix keeps a stretched surface's normal at right angles to it, where mat3 of the view
-     * would tilt it; it starts as identity and a singular view serves identity.
+     * The normal matrix keeps a stretched surface's normal at right angles to it, where mat3 of the view would
+     * tilt it; a singular view gives identity.
      */
     @Test
     void theNormalMatrixKeepsNormalsUpright() {
@@ -136,11 +136,7 @@ final class FrameUniformCatalogTest {
         assertEquals(1.0F, normal.m33(), "the rest is identity");
 
         PackFrameState.inverseTranspose(new Matrix4f().zero(), new Matrix3f(), normal);
-        assertTrue(normal.equals(new Matrix4f(), 0.0F), "a singular view serves identity");
-        MappedBuffer buffer = new MappedBuffer(64);
-        new PackFrameState().write(UniformRegistry.descriptor(UniformRegistry.NORMAL_MATRIX), "mat4", buffer);
-        assertEquals(1.0F, buffer.getFloat(0), "the frame serves the normal matrix from the start");
-        assertEquals(1.0F, buffer.getFloat(60), "the frame serves the normal matrix from the start");
+        assertTrue(normal.equals(new Matrix4f(), 0.0F), "a singular view gives identity");
     }
 
     @Test

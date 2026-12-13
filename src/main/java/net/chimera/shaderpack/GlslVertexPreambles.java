@@ -63,14 +63,21 @@ final class GlslVertexPreambles {
             """;
 
     /**
-     * The legacy matrix built-ins of a terrain or water stage in the host's clip range: the view, its inverse and
-     * its normal matrix as the frame serves them, the projection from the view block's MVP. Nothing inverts per
-     * invocation.
+     * The frame value each terrain matrix built-in reads, which InterfacePlanner declares for a stage that uses it;
+     * the derived ones go by Chimera's names, which no pack parameter or local can take.
+     */
+    static final Map<String, String> TERRAIN_MATRIX_VALUES = Map.of("gl_ModelViewMatrix", "gbufferModelView",
+            "gl_NormalMatrix", UniformRegistry.NORMAL_MATRIX,
+            "gl_ProjectionMatrix", UniformRegistry.MODEL_VIEW_INVERSE);
+
+    /**
+     * The legacy matrix built-ins of a terrain or water stage in the host's clip range: the view, its normal matrix
+     * and its inverse as the frame serves them, the projection from the view block's MVP.
      */
     static Map<String, String> terrainMatrixBuiltins() {
-        return Map.of("gl_ModelViewMatrix", "gbufferModelView",
-                "gl_NormalMatrix", "mat3(" + UniformRegistry.NORMAL_MATRIX + ")",
-                "gl_ProjectionMatrix", "(MVP * gbufferModelViewInverse)",
+        return Map.of("gl_ModelViewMatrix", TERRAIN_MATRIX_VALUES.get("gl_ModelViewMatrix"),
+                "gl_NormalMatrix", "mat3(" + TERRAIN_MATRIX_VALUES.get("gl_NormalMatrix") + ")",
+                "gl_ProjectionMatrix", "(MVP * " + TERRAIN_MATRIX_VALUES.get("gl_ProjectionMatrix") + ")",
                 "gl_ModelViewProjectionMatrix", "MVP");
     }
 

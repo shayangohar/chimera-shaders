@@ -26,6 +26,7 @@ import net.vulkanmod.config.gui.OptionBlock;
 import net.vulkanmod.config.option.CyclingOption;
 import net.vulkanmod.config.option.Option;
 import net.vulkanmod.config.option.OptionPage;
+import net.vulkanmod.config.option.PerformanceImpact;
 import net.vulkanmod.config.option.RangeOption;
 import net.vulkanmod.config.option.SwitchOption;
 
@@ -124,10 +125,12 @@ final class PerformancePage {
             FlywheelBackend.switched();
         }, config::flywheelInstancing);
         instancing.setTooltip(Component.translatable("options.chimera.flywheel.tooltip"));
+        instancing.setImpact(PerformanceImpact.HIGH);
         // takes effect on the next game tick: each chain conveyor's visual adds or drops its chains
         SwitchOption chains = new SwitchOption(Component.translatable("options.chimera.flywheel.chains"),
                 config::setFlywheelChains, config::flywheelChains);
         chains.setTooltip(Component.translatable("options.chimera.flywheel.chains.tooltip"));
+        chains.setImpact(PerformanceImpact.MEDIUM);
         chains.setActivationFn(instancing::getNewValue);
         String title = Component.translatable("options.chimera.flywheel.block").getString();
         return new OptionBlock(title, new Option<?>[]{instancing, chains});

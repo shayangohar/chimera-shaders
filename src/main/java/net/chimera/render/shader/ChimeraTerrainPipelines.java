@@ -288,7 +288,7 @@ public final class ChimeraTerrainPipelines {
         }
     }
 
-    private static void rebuildLiveLevel(String reason) {
+    public static void rebuildLiveLevel(String reason) {
         if (heldRebuilds != null) {
             heldRebuilds.add(reason);
             return;

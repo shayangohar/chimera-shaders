@@ -3,7 +3,6 @@
 package net.chimera.render;
 
 import net.chimera.render.vertex.TerrainFaces;
-import net.vulkanmod.Initializer;
 import net.vulkanmod.render.chunk.RenderSection;
 import net.vulkanmod.render.chunk.util.StaticQueue;
 import net.vulkanmod.render.vertex.TerrainRenderType;
@@ -36,7 +35,7 @@ public final class TerrainBatches {
 
     public static boolean enabled(TerrainRenderType type) {
         return type != TerrainRenderType.TRANSLUCENT && type != TerrainRenderType.TRIPWIRE
-                && Initializer.CONFIG.backFaceCulling && VRenderSystem.cull
+                && TerrainFaces.enabled() && VRenderSystem.cull
                 && VRenderSystem.cullFace == VK10.VK_CULL_MODE_BACK_BIT
                 && !ChimeraRenderer.shadowPassActive() && !ShadowSectionQueue.active();
     }

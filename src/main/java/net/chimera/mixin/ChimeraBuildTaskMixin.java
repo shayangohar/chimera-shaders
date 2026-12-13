@@ -9,7 +9,6 @@ import net.chimera.render.vertex.TerrainFaces;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.block.LightBlock;
 import net.minecraft.world.level.block.state.BlockState;
-import net.vulkanmod.Initializer;
 import net.vulkanmod.render.chunk.build.task.BuildTask;
 import net.vulkanmod.render.chunk.build.task.CompileResult;
 import net.vulkanmod.render.chunk.build.thread.BuilderResources;
@@ -30,7 +29,7 @@ public abstract class ChimeraBuildTaskMixin {
     @Inject(method = "setupBufferBuilders", at = @At("RETURN"))
     private void chimera$beginFaces(ThreadBuilderPack builders, CallbackInfo ci) {
         // compactRenderTypes folds solid into cutout_mipped and tripwire into translucent
-        boolean enabled = Initializer.CONFIG.backFaceCulling;
+        boolean enabled = TerrainFaces.enabled();
         ((TerrainFaces.Source) builders.builder(TerrainRenderType.CUTOUT_MIPPED)).chimera$beginFaces(enabled);
         ((TerrainFaces.Source) builders.builder(TerrainRenderType.CUTOUT)).chimera$beginFaces(enabled);
     }

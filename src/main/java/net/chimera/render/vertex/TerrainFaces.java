@@ -2,6 +2,9 @@
 
 package net.chimera.render.vertex;
 
+import net.chimera.config.ChimeraConfig;
+import net.vulkanmod.Initializer;
+
 import java.nio.ByteBuffer;
 import java.util.Arrays;
 
@@ -22,6 +25,11 @@ public final class TerrainFaces {
     private final float[] positions = new float[12];
     private byte[] faces = new byte[256];
     private int size;
+
+    /** Group and skip faces only when the host also culls back faces. */
+    public static boolean enabled() {
+        return Initializer.CONFIG.backFaceCulling && ChimeraConfig.get().terrainFaceCulling();
+    }
 
     public void clear() {
         size = 0;

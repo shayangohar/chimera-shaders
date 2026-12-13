@@ -16,6 +16,7 @@ import net.chimera.framegen.FrameGenerationSettings;
 import net.chimera.framegen.ReflexMode;
 import net.chimera.framegen.StreamlineDownload;
 import net.chimera.render.ChimeraRenderer;
+import net.chimera.render.shader.ChimeraTerrainPipelines;
 import net.chimera.shaderpack.DlssPackOverrides;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
@@ -36,8 +37,8 @@ import java.util.Locale;
 import java.util.stream.IntStream;
 
 /**
- * Chimera's Performance page: upscaling and DLSS, Frame Generation, NVIDIA's libraries while they're missing, and
- * Flywheel instancing where Flywheel is installed.
+ * Chimera's Performance page includes upscaling, Frame Generation, terrain optimisations and optional Flywheel
+ * instancing.
  */
 final class PerformancePage {
     /** A choice made on one screen before Apply; any other screen shows the saved value. */
@@ -93,6 +94,7 @@ final class PerformancePage {
         Upscaling shown = blocked == null ? shown(config.upscaling()) : Upscaling.OFF;
         if (shown == Upscaling.DLSS) blocks.add(dlssBlock(config, method));
         blocks.add(frameGenerationBlock(config));
+        blocks.add(optimisationsBlock(config));
         if (FlywheelMod.installed()) blocks.add(flywheelBlock(config));
         String name = Component.translatable("options.chimera.page.performance").getString();
         return new OptionPage(name, blocks.toArray(OptionBlock[]::new));
@@ -115,6 +117,18 @@ final class PerformancePage {
         sharpness.setTooltip(Component.translatable("options.chimera.dlss.sharpness.tooltip"));
         String title = Component.translatable("options.chimera.upscaling.dlss").getString();
         return new OptionBlock(title, new Option<?>[]{mode, model, sharpness});
+    }
+
+    private static OptionBlock optimisationsBlock(ChimeraConfig config) {
+        SwitchOption faces = new SwitchOption(Component.translatable("options.chimera.terrainFaceCulling"), on -> {
+            if (on == config.terrainFaceCulling()) return;
+            config.setTerrainFaceCulling(on);
+            ChimeraTerrainPipelines.rebuildLiveLevel("terrain face culling changed");
+        }, config::terrainFaceCulling);
+        faces.setTooltip(Component.translatable("options.chimera.terrainFaceCulling.tooltip"));
+        faces.setImpact(PerformanceImpact.HIGH);
+        String title = Component.translatable("options.chimera.optimizations").getString();
+        return new OptionBlock(title, new Option<?>[]{faces});
     }
 
     /** Flywheel's block; changing the switch reloads the level, which is when Flywheel chooses its backend. */

@@ -897,8 +897,6 @@ public final class PackPlanBuilder {
                         .withTerrainLayout(fragmentInputLayout())
                         .withInterfacePlan(interfacePlan.project("fragment", stage))
                         .withGeometryOutputPlan(geometryOutputPlan)
-                        .withAtlasSamplers(PackResourcePlan.terrainAtlasSamplers(name,
-                                interfacePlan.project("fragment", stage), config == null ? null : config.settings()))
                         .convert(), "POST_CONVERTER_UNSUPPORTED");
             } else if (FamilyAdapterRegistry.isShadowFamily(name)) {
                 int[] slots = PackPipelines.shadowSamplerSlots(interfaceSlots(interfacePlan, stage));

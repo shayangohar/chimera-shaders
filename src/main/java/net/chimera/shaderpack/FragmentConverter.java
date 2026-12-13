@@ -7,7 +7,6 @@ import org.slf4j.LoggerFactory;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -42,17 +41,12 @@ public final class FragmentConverter {
             UniformRegistry.ProgramInterface interfacePlan,
             PostTargetPlan targetPlan,
             GeometryOutputPlan geometryOutputPlan,
-            PostVertexBridge.PostVaryingLayout postVaryingLayout,
-            Set<String> atlasSamplers
+            PostVertexBridge.PostVaryingLayout postVaryingLayout
     ) {
-        public FragmentConversionRequest {
-            atlasSamplers = atlasSamplers == null ? Set.of() : atlasSamplers;
-        }
-
         public static FragmentConversionRequest of(String source, Path sourceFile,
                 boolean geometryStage, int[] geometrySamplerSlots) {
             return new FragmentConversionRequest(source, sourceFile, geometryStage, geometrySamplerSlots,
-                    null, null, null, null, null, Set.of());
+                    null, null, null, null, null);
         }
 
         /** Like {@link #of}, with a terrain layout and the interface plan derived from the source. */
@@ -67,37 +61,31 @@ public final class FragmentConverter {
         public FragmentConversionRequest withTerrainLayout(LegacyGlslConverter.TerrainVaryingLayout terrainLayout) {
             return new FragmentConversionRequest(source, sourceFile, geometryStage, geometrySamplerSlots,
                     terrainLayout, interfacePlan, targetPlan, geometryOutputPlan,
-                    postVaryingLayout, atlasSamplers);
+                    postVaryingLayout);
         }
 
         public FragmentConversionRequest withInterfacePlan(UniformRegistry.ProgramInterface interfacePlan) {
             return new FragmentConversionRequest(source, sourceFile, geometryStage, geometrySamplerSlots,
                     terrainLayout, interfacePlan, targetPlan, geometryOutputPlan,
-                    postVaryingLayout, atlasSamplers);
+                    postVaryingLayout);
         }
 
         public FragmentConversionRequest withTargetPlan(PostTargetPlan targetPlan) {
             return new FragmentConversionRequest(source, sourceFile, geometryStage, geometrySamplerSlots,
                     terrainLayout, interfacePlan, targetPlan, geometryOutputPlan,
-                    postVaryingLayout, atlasSamplers);
+                    postVaryingLayout);
         }
 
         public FragmentConversionRequest withGeometryOutputPlan(GeometryOutputPlan geometryOutputPlan) {
             return new FragmentConversionRequest(source, sourceFile, geometryStage, geometrySamplerSlots,
                     terrainLayout, interfacePlan, targetPlan, geometryOutputPlan,
-                    postVaryingLayout, atlasSamplers);
+                    postVaryingLayout);
         }
 
         public FragmentConversionRequest withPostVaryingLayout(PostVertexBridge.PostVaryingLayout postVaryingLayout) {
             return new FragmentConversionRequest(source, sourceFile, geometryStage, geometrySamplerSlots,
                     terrainLayout, interfacePlan, targetPlan, geometryOutputPlan,
-                    postVaryingLayout, atlasSamplers);
-        }
-
-        public FragmentConversionRequest withAtlasSamplers(Set<String> atlasSamplers) {
-            return new FragmentConversionRequest(source, sourceFile, geometryStage, geometrySamplerSlots,
-                    terrainLayout, interfacePlan, targetPlan, geometryOutputPlan,
-                    postVaryingLayout, atlasSamplers);
+                    postVaryingLayout);
         }
 
         /** Runs the conversion; null if it fails. */
@@ -235,13 +223,6 @@ public final class FragmentConverter {
                 src = GlslTokenRewriter.renameSamplerIdentifier(src, "texture", "chimeraTexture");
             }
             src = LegacyGlslConverter.convertTextureCalls(src);
-            if (terrainContract(stage)) {
-                Set<String> emittedAtlasSamplers = new HashSet<>();
-                for (String name : request.atlasSamplers()) {
-                    emittedAtlasSamplers.add(name.equals("texture") ? "chimeraTexture" : name);
-                }
-                src = AtlasSampleRewriter.rewriteTerrainAtlasSamples(src, emittedAtlasSamplers);
-            }
             if (GlslTokenRewriter.containsIdentifier(src, "shadow2DProj")
                     || GlslTokenRewriter.containsIdentifier(src, "shadow2DProjLod")) {
                 throw new IllegalArgumentException("projected shadow lookup is outside the supported bridge");

@@ -16,8 +16,6 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -368,18 +366,10 @@ final class AlphaTestContractTest {
             assertTrue(terrain.convertedFragment().contains("textureGrad("),
                     "BSL material terrain lost its explicit gradients");
             String bslFragment = terrain.convertedFragment();
-            Matcher gradPrefix = Pattern.compile(
-                            "(\\w*Atlas\\w*)SampleGrad\\(chimeraTexture, newCoord, dcdx, dcdy\\)")
-                    .matcher(bslFragment);
-            assertTrue(gradPrefix.find(),
-                    "BSL parallax overwrite missed the explicit-gradient atlas helper");
-            assertTrue(!bslFragment.contains("textureGrad(chimeraTexture, newCoord, dcdx, dcdy)"),
-                    "raw explicit-gradient albedo sample remains outside the helper");
-            // stitched material companions share the atlas layout, so their explicit-gradient reads
-            // take the same atlas helper as albedo
-            assertTrue(bslFragment.contains("chimeraAtlasSampleGrad(normals,")
-                            && !bslFragment.contains("textureGrad(normals,"),
-                    "material normal explicit-gradient reads left the atlas helper");
+            // the atlas samples nearest as in Iris, so BSL's explicit-gradient reads stay as it wrote them
+            assertTrue(bslFragment.contains("textureGrad(chimeraTexture, newCoord, dcdx, dcdy)")
+                            && bslFragment.contains("textureGrad(normals,") && !bslFragment.contains("chimeraAtlas"),
+                    "BSL's explicit-gradient atlas reads were rewritten");
             Set<Integer> bslSlots = new HashSet<>();
             for (UniformRegistry.SamplerBinding binding : terrain.interfacePlan().samplers()) {
                 bslSlots.add(binding.slot());

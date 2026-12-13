@@ -188,30 +188,6 @@ public final class PackResourcePlan {
         }
     }
 
-    /**
-     * The terrain samplers that read the block atlas or its stitched normal and specular maps, after pack texture
-     * overrides. These share the atlas's texels and UVs, so they take the albedo's magnification reconstruction;
-     * Iris samples all three nearest.
-     */
-    static Set<String> terrainAtlasSamplers(String program,
-            UniformRegistry.ProgramInterface iface, PackSettingsPlan settings) {
-        if (iface == null || (iface.stage() != UniformRegistry.Stage.GEOMETRY
-                && iface.stage() != UniformRegistry.Stage.TRANSLUCENT)) return Set.of();
-        PackSettingsPlan resources = settings == null ? PackSettingsPlan.empty() : settings;
-        Set<String> names = new TreeSet<>();
-        for (UniformRegistry.SamplerBinding sampler : iface.samplers()) {
-            if (!sampler.glslType().equals("sampler2D")) continue;
-            PackResourceBinding binding = resolve(program, sampler, declaresWaterShadow(iface.samplers()),
-                    resources.resourceDeclarations(), null, resources.propertyValues(), Set.of(), false);
-            boolean albedo = sampler.slot() == 0
-                    && binding.kind() == PackResourceKind.TARGET
-                    && binding.status() == PackResourceStatus.HOST_ALIAS
-                    && binding.resourceKey().equals("texture");
-            if (albedo || binding.status() == PackResourceStatus.MATERIAL_MAP) names.add(sampler.name());
-        }
-        return Set.copyOf(names);
-    }
-
     private static PackResourceBinding resolve(
             String program,
             UniformRegistry.SamplerBinding sampler,

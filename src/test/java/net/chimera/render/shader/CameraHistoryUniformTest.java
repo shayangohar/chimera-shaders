@@ -4,6 +4,7 @@ package net.chimera.render.shader;
 
 import net.chimera.shaderpack.UniformRegistry;
 import net.vulkanmod.vulkan.util.MappedBuffer;
+import org.joml.Matrix3f;
 import org.joml.Matrix4f;
 import org.junit.jupiter.api.Test;
 
@@ -53,6 +54,16 @@ final class CameraHistoryUniformTest {
         state.updateViewport(1920, 1080);
         state.rotateViewForTest(view, projection);
         assertEquals(first + 1, state.historyEpoch(), "a resize restarts it");
+    }
+
+    /** Terrain's derived matrices follow a stretched view. */
+    @Test
+    void terrainsDerivedMatricesFollowTheView() {
+        Matrix4f view = new Matrix4f().rotateY(0.7F).scale(1.0F, 1.3F, 0.8F).translate(4.0F, -2.0F, 9.0F);
+        PackFrameState state = new PackFrameState();
+        state.rotateViewForTest(view, new Matrix4f().perspective(1.2F, 16.0F / 9.0F, 0.05F, 512.0F));
+        assertServed(state, UniformRegistry.NORMAL_MATRIX, new Matrix4f().set(new Matrix3f(view).invert().transpose()));
+        assertServed(state, UniformRegistry.MODEL_VIEW_INVERSE, new Matrix4f(view).invert());
     }
 
     @Test

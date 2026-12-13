@@ -744,4 +744,61 @@ final class PackTranslationCasesTest {
         var compiled = PackCompileTest.run(root, analysis);
         assertTrue(compiled.failures().isEmpty(), compiled.failures().toString());
     }
+
+    /** Terrain's vertex and geometry stages read the normal matrix and view inverse from the frame. */
+    @Test
+    void terrainReadsItsDerivedMatricesFromTheFrame(@TempDir Path root) throws IOException {
+        Path shaders = Files.createDirectories(root.resolve("shaders"));
+        Files.writeString(shaders.resolve("gbuffers_terrain.vsh"), """
+                #version 450 compatibility
+                out vec2 v_uv;
+                out vec3 v_normal;
+                out vec4 v_clip;
+                void main() {
+                    v_uv = gl_MultiTexCoord0.xy;
+                    v_normal = gl_NormalMatrix * vec3(0.0, 1.0, 0.0);
+                    v_clip = gl_ProjectionMatrix * gl_ModelViewMatrix * gl_Vertex;
+                    gl_Position = ftransform();
+                }
+                """);
+        Files.writeString(shaders.resolve("gbuffers_terrain.gsh"), """
+                #version 450 compatibility
+                layout(triangles) in;
+                layout(triangle_strip, max_vertices = 3) out;
+                in vec2 v_uv[];
+                in vec3 v_normal[];
+                in vec4 v_clip[];
+                out vec2 uv;
+                out vec3 normal;
+                out vec4 clip;
+                void main() {
+                    for (int i = 0; i < 3; ++i) {
+                        uv = v_uv[i];
+                        normal = gl_NormalMatrix * v_normal[i];
+                        clip = gl_ProjectionMatrix * v_clip[i];
+                        gl_Position = gl_in[i].gl_Position;
+                        EmitVertex();
+                    }
+                    EndPrimitive();
+                }
+                """);
+        Files.writeString(shaders.resolve("gbuffers_terrain.fsh"), """
+                #version 450 compatibility
+                uniform sampler2D tex;
+                in vec2 uv;
+                in vec3 normal;
+                in vec4 clip;
+                void main() { gl_FragData[0] = texture(tex, uv) * vec4(normal, 1.0) + clip; }
+                """);
+        PackProbe.Analysis analysis = PackProbe.analyze(root);
+        PackProgramPlan terrain = analysis.plan().program("gbuffers_terrain");
+        assertTrue(terrain.executable(), terrain.deviations().toString());
+        for (String stage : List.of(terrain.convertedVertex(), terrain.convertedGeometry())) {
+            assertTrue(stage.contains("mat3(" + UniformRegistry.NORMAL_MATRIX + ")")
+                    && stage.contains("MVP * " + UniformRegistry.MODEL_VIEW_INVERSE) && !stage.contains("inverse("),
+                    stage);
+        }
+        var compiled = PackCompileTest.run(root, analysis);
+        assertTrue(compiled.failures().isEmpty(), compiled.failures().toString());
+    }
 }

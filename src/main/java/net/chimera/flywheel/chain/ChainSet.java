@@ -40,6 +40,8 @@ public final class ChainSet {
             return;
         }
         List<ChainConveyors.Link> links = ChainConveyors.links(conveyor);
+        // mid-rewrite: the chains stay as they were until the next tick
+        if (links == null) return;
         if (!links.equals(built)) build(conveyor, visualPosition, instancers, links);
         float scroll = Math.abs(ChainConveyors.speed(conveyor)) / 360.0F;
         Level level = conveyor.getLevel();

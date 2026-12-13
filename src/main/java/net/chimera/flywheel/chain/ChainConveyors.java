@@ -31,19 +31,25 @@ final class ChainConveyors {
         return Handles.CONNECTIONS != null;
     }
 
-    /** The chains {@code conveyor} draws, as ChainConveyorRenderer.renderChains walks them. */
+    /**
+     * The chains {@code conveyor} draws, as ChainConveyorRenderer.renderChains walks them; null while Create is
+     * rewriting them, as a sync from the server does on the main thread while Flywheel's workers tick.
+     */
     static List<Link> links(BlockEntity conveyor) {
         try {
             Set<?> connections = (Set<?>) Handles.CONNECTIONS.invoke(conveyor);
             Map<?, ?> stats = (Map<?, ?>) Handles.STATS.invoke(conveyor);
-            List<Link> links = new ArrayList<>(connections.size());
-            for (Object offset : connections) {
+            if (connections == null || stats == null) return null;
+            List<Link> links = new ArrayList<>();
+            for (Object offset : connections.toArray()) {
                 Object stat = stats.get(offset);
                 if (stat == null) continue;
                 links.add(new Link((BlockPos) offset, (Vec3) Handles.START.invoke(stat),
                         (Vec3) Handles.END.invoke(stat), (float) Handles.LENGTH.invoke(stat)));
             }
             return links;
+        } catch (RuntimeException rewritten) {
+            return null;
         } catch (Throwable failure) {
             throw new IllegalStateException("Create's chain conveyor could not be read", failure);
         }

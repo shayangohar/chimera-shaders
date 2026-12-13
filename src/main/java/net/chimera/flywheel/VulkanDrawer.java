@@ -65,7 +65,7 @@ final class VulkanDrawer implements FlywheelEngine.Drawer, InstancedPasses.Drawe
 
     @Override
     public boolean motion() {
-        return PackPipelines.drawsInstanceMotion() && underPack();
+        return PackPipelines.drawsMotion() && underPack();
     }
 
     @Override

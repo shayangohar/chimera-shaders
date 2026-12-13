@@ -572,21 +572,16 @@ public final class PackPipelines {
     }
 
     /**
-     * Whether this load's world family programs draw each vertex's move, for DLSS: a load that takes the jitter, with
-     * mobs' motion on.
+     * Whether this load's world family programs and Flywheel's parts, even on a terrain lane, draw each vertex's
+     * move for DLSS or Frame Generation.
      */
     public static boolean drawsMotion() {
-        return WorldJitter.enabled() && ObjectMotionScope.entities();
-    }
-
-    /** Flywheel parts are objects even on a terrain lane. Frame Generation alone needs them without jitter. */
-    public static boolean drawsInstanceMotion() {
         return ObjectMotionScope.entities();
     }
 
     /** Whether this load's terrain and water programs may write the motion of what they sway. */
     public static boolean drawsTerrainMotion() {
-        return WorldJitter.enabled() && ObjectMotionScope.terrain();
+        return ObjectMotionScope.terrain();
     }
 
     /** A built pipeline and the stages it was built from. */
@@ -635,7 +630,7 @@ public final class PackPipelines {
 
     /** Whether an instanced variant of a {@code stage} program writes DLSS's object motion; a refusal is logged. */
     static boolean takesInstanceMotion(PackProgramPlan plan, UniformRegistry.Stage stage, String name) {
-        return drawsInstanceMotion() && writesMoves(stage, plan.familyAdapter().family())
+        return drawsMotion() && writesMoves(stage, plan.familyAdapter().family())
                 && unrefused(ObjectMotionOutput.refusal(plan, attachmentLimit()), name);
     }
 
@@ -664,8 +659,8 @@ public final class PackPipelines {
     }
 
     /**
-     * Whether a load for DLSS draws a {@code stage} program of {@code family} with each vertex's move: a world draw,
-     * but not the first-person hand, which moves with the camera and keeps DLSS's motion at zero (CameraMotion).
+     * Whether a load writing motion draws a {@code stage} program of {@code family} with each vertex's move: a world
+     * draw, but not the first-person hand, which moves with the camera and keeps its motion at zero (CameraMotion).
      * Crumbling and spider eyes write no depth, so no motion; a beacon beam's scrolling UV never matches.
      */
     public static boolean writesMoves(UniformRegistry.Stage stage, FamilyAdapterPlan.Family family) {
@@ -1162,7 +1157,7 @@ public final class PackPipelines {
     }
 
     /**
-     * The layout particle programs draw vanilla's sheets on: with each vertex's move for a load for DLSS
+     * The layout particle programs draw vanilla's sheets on: with each vertex's move for a load writing motion
      * (ChimeraEntityBridge.movingParticles). Weather shares the host layout but not the move.
      */
     public static VertexFormat particleFormat() {

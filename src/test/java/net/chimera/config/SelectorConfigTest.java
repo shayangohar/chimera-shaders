@@ -64,6 +64,15 @@ final class SelectorConfigTest {
     }
 
     @Test
+    void flywheelChainsStartOnAndAreKept(@TempDir Path root) throws IOException {
+        Path file = root.resolve("config").resolve("chimera.properties");
+        ChimeraConfig fresh = ChimeraConfig.load(file);
+        assertTrue(fresh.flywheelChains(), "on wherever instancing is");
+        fresh.setFlywheelChains(false);
+        assertFalse(ChimeraConfig.load(file).flywheelChains());
+    }
+
+    @Test
     void advancedDlssRoundTrip(@TempDir Path root) throws IOException {
         Path file = root.resolve("config").resolve("chimera.properties");
         ChimeraConfig fresh = ChimeraConfig.load(file);

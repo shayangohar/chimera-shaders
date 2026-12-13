@@ -22,6 +22,7 @@ import java.util.Map;
 import java.util.TreeSet;
 import net.chimera.flywheel.Fixtures.ShapedType;
 import net.chimera.flywheel.ProgramKey.Context;
+import net.chimera.flywheel.chain.ChainInstance;
 import net.chimera.render.shader.GlslCompiler;
 import net.minecraft.resources.ResourceLocation;
 import org.junit.jupiter.api.Test;
@@ -76,6 +77,49 @@ final class ShaderAssemblyTest {
             vertex(assembly, solid);
             assertFalse(fragment(assembly, solid).contains("#define _FLW_USE_DISCARD"), "nothing to discard");
         }
+    }
+
+    /** ChainInstance's layout, element for element; a change there needs one here. */
+    private static Layouts chainLayout() {
+        return new Layouts().vector("light", FloatRepr.UNSIGNED_SHORT, 2)
+                .vector("endLight", FloatRepr.UNSIGNED_SHORT, 2)
+                .matrix("pose", FloatRepr.FLOAT, 4)
+                .vector("middle", FloatRepr.FLOAT, 3)
+                .scalar("span", FloatRepr.FLOAT)
+                .scalar("scroll", FloatRepr.FLOAT);
+    }
+
+    @Test
+    void theChainWriterFollowsItsLayout() {
+        Layout layout = chainLayout().build();
+        Map<String, Layout.Element> elements = layout.asMap();
+        assertEquals(ChainInstance.LIGHT, elements.get("light").byteOffset());
+        assertEquals(ChainInstance.END_LIGHT, elements.get("endLight").byteOffset());
+        assertEquals(ChainInstance.POSE, elements.get("pose").byteOffset());
+        assertEquals(ChainInstance.MIDDLE, elements.get("middle").byteOffset());
+        assertEquals(ChainInstance.SPAN, elements.get("span").byteOffset());
+        assertEquals(ChainInstance.SCROLL, elements.get("scroll").byteOffset());
+        assertEquals(ChainInstance.BYTES, layout.byteSize());
+    }
+
+    @Test
+    void theChainCompilesInEveryContextAndGivesPacksItsTextureCentre() {
+        InstanceType<?> chain = type("chimera:instance/chain.vert", chainLayout());
+        ShaderAssembly plain = new ShaderAssembly(new ShaderSources(standIns()));
+        ShaderAssembly pack = new ShaderAssembly(new ShaderSources(InstancedStages.files()));
+        for (Context context : Context.values()) {
+            vertex(plain, on(chain, standIn(context)));
+            String packed = pack.packVertex(on(chain, InstancedStages.standIn(context)), PACK_STAGE, 2);
+            compiles("chain " + context, packed);
+            assertTrue(packed.indexOf("#define _CHIMERA_INSTANCE_MID_TEXCOORD") < packed.indexOf(
+                    "#ifdef _CHIMERA_INSTANCE_MID_TEXCOORD"), "defined before pack_main.vert asks");
+        }
+    }
+
+    /** {@code key} with another kind of instance. */
+    private static ProgramKey on(InstanceType<?> type, ProgramKey key) {
+        return new ProgramKey(type, key.materialVertex(), key.materialFragment(), key.fog(), key.cutout(), key.light(),
+                key.context());
     }
 
     @Test

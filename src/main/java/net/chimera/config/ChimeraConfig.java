@@ -41,6 +41,7 @@ public final class ChimeraConfig {
     private static final String FRAME_GENERATION_MOST = "frameGenerationMost";
     private static final String FRAME_GENERATION_INTERFACE_MASK = "frameGenerationInterfaceMask";
     private static final String FLYWHEEL_INSTANCING = "flywheelInstancing";
+    private static final String FLYWHEEL_CHAINS = "flywheelChains";
     private static ChimeraConfig instance;
 
     private final Path file;
@@ -62,6 +63,7 @@ public final class ChimeraConfig {
     private volatile int frameGenerationMost = FrameGenerationSettings.MIN_MULTIPLIER;
     private volatile boolean frameGenerationInterfaceMask = true;
     private volatile boolean flywheelInstancing;
+    private volatile boolean flywheelChains = true;
 
     private ChimeraConfig(Path file) {
         this.file = file;
@@ -106,6 +108,7 @@ public final class ChimeraConfig {
             config.frameGenerationInterfaceMask = flag(properties, FRAME_GENERATION_INTERFACE_MASK,
                     config.frameGenerationInterfaceMask, file);
             config.flywheelInstancing = flag(properties, FLYWHEEL_INSTANCING, config.flywheelInstancing, file);
+            config.flywheelChains = flag(properties, FLYWHEEL_CHAINS, config.flywheelChains, file);
             config.frameGenerationMost = clamped(properties, FRAME_GENERATION_MOST,
                     FrameGenerationSettings.MIN_MULTIPLIER, FrameGenerationSettings.MAX_MULTIPLIER,
                     config.frameGenerationMost, file);
@@ -269,6 +272,16 @@ public final class ChimeraConfig {
         save();
     }
 
+    /** Whether Create's chain conveyor chains draw as instances while instancing is on. */
+    public boolean flywheelChains() {
+        return flywheelChains;
+    }
+
+    public synchronized void setFlywheelChains(boolean on) {
+        this.flywheelChains = on;
+        save();
+    }
+
     /** The most frames the GPU last said it shows for each drawn one; NVIDIA's least until it has said. */
     public int frameGenerationMost() {
         return frameGenerationMost;
@@ -308,6 +321,7 @@ public final class ChimeraConfig {
         properties.setProperty(FRAME_GENERATION_MOST, Integer.toString(frameGenerationMost));
         properties.setProperty(FRAME_GENERATION_INTERFACE_MASK, Boolean.toString(frameGenerationInterfaceMask));
         properties.setProperty(FLYWHEEL_INSTANCING, Boolean.toString(flywheelInstancing));
+        properties.setProperty(FLYWHEEL_CHAINS, Boolean.toString(flywheelChains));
         try {
             Files.createDirectories(file.getParent());
             Path temporary = file.resolveSibling(file.getFileName() + ".tmp");

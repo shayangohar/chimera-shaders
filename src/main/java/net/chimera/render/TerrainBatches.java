@@ -45,11 +45,14 @@ public final class TerrainBatches {
                             double x, double y, double z) {
         BATCH.commands.clear();
         BATCH.direct = indirect == null ? Renderer.getCommandBuffer() : null;
+        int cameraX = (int) Math.floor(x);
+        int cameraY = (int) Math.floor(y);
+        int cameraZ = (int) Math.floor(z);
         for (int i = 0; i < queue.size(); i++) {
             RenderSection section = queue.get(i);
             var parameters = (Parameters) section.getDrawParameters(type);
-            int mask = TerrainFaces.mask(x - section.xOffset, y - section.yOffset, z - section.zOffset);
-            parameters.chimera$draw(BATCH, mask);
+            parameters.chimera$draw(BATCH, TerrainFaces.mask(cameraX - section.xOffset, cameraY - section.yOffset,
+                    cameraZ - section.zOffset));
         }
         BATCH.direct = null;
         if (indirect != null && BATCH.commands.position() > 0) {

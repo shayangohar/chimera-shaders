@@ -13,12 +13,13 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 /** From the worker's vertex order through to VkDrawIndexedIndirectCommand. */
 final class TerrainBatchesTest {
     @Test
-    void theCameraKeepsBothSidesInsideAndOnlyTheNearSideOutside() {
+    void bothSidesStayWithinSodiumsMarginAndOnlyTheNearSideBeyondIt() {
         assertEquals(0b1111111, TerrainFaces.mask(0, 0, 0));
-        assertEquals(0b1111111, TerrainFaces.mask(15.999, 15.999, 15.999));
-        assertEquals(0b1000111, TerrainFaces.mask(16, 16, 16));
-        assertEquals(0b1111000, TerrainFaces.mask(-0.01, -0.01, -0.01));
-        assertEquals(0b1010101, TerrainFaces.mask(16, -1, 16));
+        assertEquals(0b1111111, TerrainFaces.mask(-2, -2, -2));
+        assertEquals(0b1111111, TerrainFaces.mask(18, 18, 18));
+        assertEquals(0b1000111, TerrainFaces.mask(19, 19, 19));
+        assertEquals(0b1111000, TerrainFaces.mask(-3, -3, -3));
+        assertEquals(0b1010101, TerrainFaces.mask(19, -3, 19));
     }
 
     @Test
@@ -94,7 +95,7 @@ final class TerrainBatchesTest {
         ByteBuffer commands = ByteBuffer.allocate(512 * 4 * 20);
         var batch = new TerrainBatches(commands);
         int[] ends = {1, 2, 3, 4, 5, 6, 7};
-        for (int i = 0; i < 512; i++) batch.section(ends, TerrainFaces.mask(16, -1, 16), 42, -1, 4, 0);
+        for (int i = 0; i < 512; i++) batch.section(ends, TerrainFaces.mask(19, -3, 19), 42, -1, 4, 0);
         assertEquals(commands.capacity(), commands.position());
 
         commands.clear();

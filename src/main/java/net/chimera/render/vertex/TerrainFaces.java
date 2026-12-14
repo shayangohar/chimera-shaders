@@ -22,6 +22,7 @@ public final class TerrainFaces {
     // Sodium's ModelQuadFacing order. Some packs pick an emitter colour from the last shadow face.
     private static final byte EAST = 0, UP = 1, SOUTH = 2, WEST = 3, DOWN = 4, NORTH = 5, OTHER = 6;
     private static final int GROUPS = 7;
+    private static final int MARGIN = 3;
     private final float[] positions = new float[12];
     private byte[] faces = new byte[256];
     private int size;
@@ -96,15 +97,16 @@ public final class TerrainFaces {
         return ends;
     }
 
-    /** Camera relative to the section. At the upper edge only the positive facing remains. */
-    public static int mask(double x, double y, double z) {
+    /** The groups visible from the camera's block, relative to the section's origin. */
+    public static int mask(int x, int y, int z) {
+        // Sodium's margin: view bobbing moves the drawn eye, and packs wave vertices
         int mask = 1 << OTHER;
-        if (x >= 0) mask |= 1 << EAST;
-        if (y >= 0) mask |= 1 << UP;
-        if (z >= 0) mask |= 1 << SOUTH;
-        if (x < 16) mask |= 1 << WEST;
-        if (z < 16) mask |= 1 << NORTH;
-        if (y < 16) mask |= 1 << DOWN;
+        if (x > -MARGIN) mask |= 1 << EAST;
+        if (y > -MARGIN) mask |= 1 << UP;
+        if (z > -MARGIN) mask |= 1 << SOUTH;
+        if (x < 16 + MARGIN) mask |= 1 << WEST;
+        if (y < 16 + MARGIN) mask |= 1 << DOWN;
+        if (z < 16 + MARGIN) mask |= 1 << NORTH;
         return mask;
     }
 }

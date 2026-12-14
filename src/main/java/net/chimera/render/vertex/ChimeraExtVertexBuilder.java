@@ -51,7 +51,7 @@ public final class ChimeraExtVertexBuilder extends VertexBuilder.CompressedVerte
 
     public ChimeraExtVertexBuilder(TerrainMaterialPlan materialPlan) {
         TerrainMaterialPlan plan = materialPlan == null ? TerrainMaterialPlan.legacy() : materialPlan;
-        this.vertexSize = plan.stride();
+        this.vertexSize = ChimeraVertexFormats.terrainFormat(plan).getVertexSize();
         int[] offsets = new int[TerrainVertexInputs.values().length];
         int offset = 16;
         for (TerrainVertexInputs input : TerrainVertexInputs.values()) {

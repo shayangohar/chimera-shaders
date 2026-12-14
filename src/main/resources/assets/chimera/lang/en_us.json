@@ -32,7 +32,7 @@
   "options.chimera.page.performance": "Performance",
   "options.chimera.optimizations": "Optimizations",
   "options.chimera.terrainFaceCulling": "Terrain Face Culling",
-  "options.chimera.terrainFaceCulling.tooltip": "Skips terrain faces that point away from you. Requires VulkanMod's Back-Face Culling.",
+  "options.chimera.terrainFaceCulling.tooltip": "Skips terrain faces that point away from you. Without shaders, needs VulkanMod's Back-Face Culling.",
   "options.chimera.upscaling": "Upscaling",
   "options.chimera.upscaling.off": "Off",
   "options.chimera.upscaling.off.tooltip": "Renders at full resolution.",

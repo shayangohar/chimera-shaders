@@ -15,7 +15,7 @@ import org.lwjgl.vulkan.VkCommandBuffer;
 
 import java.nio.ByteBuffer;
 
-/** Emits contiguous runs of visible quads against VulkanMod's shared quad index buffer. */
+/** Draws each section's visible faces as runs against VulkanMod's shared quad index buffer. */
 public final class TerrainBatches {
     public interface Parameters extends TerrainFaces.Upload {
         void chimera$setFaceEnds(int[] ends);
@@ -23,16 +23,16 @@ public final class TerrainBatches {
     }
 
     private static final int STRIDE = 5 * Integer.BYTES;
-    // seven groups can form at most four runs. A full area would exhaust the default LWJGL stack.
+    // seven groups make at most four runs; a full area would overflow LWJGL's default stack
     private static final int AREA_BYTES = 512 * 4 * STRIDE;
     private static final TerrainBatches BATCH = new TerrainBatches(BufferUtils.createByteBuffer(AREA_BYTES));
     private final ByteBuffer commands;
-    private VkCommandBuffer direct;
 
     TerrainBatches(ByteBuffer commands) {
         this.commands = commands;
     }
 
+    /** Opaque main-pass layers whose pipeline culls back faces. */
     public static boolean enabled(TerrainRenderType type) {
         return type != TerrainRenderType.TRANSLUCENT && type != TerrainRenderType.TRIPWIRE
                 && TerrainFaces.enabled() && VRenderSystem.cull
@@ -40,11 +40,10 @@ public final class TerrainBatches {
                 && !ChimeraRenderer.shadowPassActive() && !ShadowSectionQueue.active();
     }
 
-    /** One render-thread scratch buffer, copied into the frame's indirect buffer before the next area. */
+    /** Draws an area's sections indirectly, or directly when {@code indirect} is null. */
     public static void draw(StaticQueue<RenderSection> queue, TerrainRenderType type, IndirectBuffer indirect,
                             double x, double y, double z) {
-        BATCH.commands.clear();
-        BATCH.direct = indirect == null ? Renderer.getCommandBuffer() : null;
+        ByteBuffer commands = BATCH.commands.clear();
         int cameraX = (int) Math.floor(x);
         int cameraY = (int) Math.floor(y);
         int cameraZ = (int) Math.floor(z);
@@ -54,16 +53,22 @@ public final class TerrainBatches {
             parameters.chimera$draw(BATCH, TerrainFaces.mask(cameraX - section.xOffset, cameraY - section.yOffset,
                     cameraZ - section.zOffset));
         }
-        BATCH.direct = null;
-        if (indirect != null && BATCH.commands.position() > 0) {
-            int count = BATCH.commands.position() / STRIDE;
-            indirect.recordCopyCmd(BATCH.commands.flip());
-            Renderer.recordRasterWrite();
-            VK10.vkCmdDrawIndexedIndirect(Renderer.getCommandBuffer(), indirect.getId(), indirect.getOffset(),
-                    count, STRIDE);
+        int count = commands.position() / STRIDE;
+        if (count == 0) return;
+        VkCommandBuffer commandBuffer = Renderer.getCommandBuffer();
+        Renderer.recordRasterWrite();
+        if (indirect != null) {
+            indirect.recordCopyCmd(commands.flip());
+            VK10.vkCmdDrawIndexedIndirect(commandBuffer, indirect.getId(), indirect.getOffset(), count, STRIDE);
+            return;
+        }
+        for (int at = 0; at < count * STRIDE; at += STRIDE) {
+            VK10.vkCmdDrawIndexed(commandBuffer, commands.getInt(at), 1, commands.getInt(at + 8),
+                    commands.getInt(at + 12), commands.getInt(at + 16));
         }
     }
 
+    /** One command per run of visible groups; {@code ends} are each group's exclusive end, in quads. */
     public void section(int[] ends, int mask, int count, int first, int vertex, int base) {
         if (count == 0) return;
         if (ends == null || first != -1) {
@@ -84,11 +89,6 @@ public final class TerrainBatches {
     }
 
     private void emit(int count, int first, int vertex, int base) {
-        if (direct != null) {
-            Renderer.recordRasterWrite();
-            VK10.vkCmdDrawIndexed(direct, count, 1, first, vertex, base);
-        } else {
-            commands.putInt(count).putInt(1).putInt(first).putInt(vertex).putInt(base);
-        }
+        commands.putInt(count).putInt(1).putInt(first).putInt(vertex).putInt(base);
     }
 }

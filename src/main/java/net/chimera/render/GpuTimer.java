@@ -19,6 +19,7 @@ import org.lwjgl.vulkan.VkQueueFamilyProperties;
 import java.nio.IntBuffer;
 import java.nio.LongBuffer;
 import java.util.Arrays;
+import java.util.stream.Collectors;
 
 import static org.lwjgl.vulkan.VK10.VK_NOT_READY;
 import static org.lwjgl.vulkan.VK10.VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT;
@@ -60,6 +61,8 @@ public final class GpuTimer {
     }
 
     private static final GpuTimings TIMINGS = new GpuTimings();
+    private static final FramePacing PACING = new FramePacing();
+    private static final StackWalker STACK = StackWalker.getInstance();
     private static final GpuPassStack OPEN = new GpuPassStack();
     private static final long[] TICKS = new long[QUERIES];
     private static Slot[] slots = new Slot[0];
@@ -96,6 +99,7 @@ public final class GpuTimer {
                 discardFrames();
             } else {
                 frameStarts++;
+                PACING.addInterval(now - lastBegin);
             }
             lastBegin = now;
             Slot slot = slot(Renderer.getCurrentFrame());
@@ -109,12 +113,30 @@ public final class GpuTimer {
             frameSlot = slot;
             write(GpuPassStack.ROOT, true);
             if (now - windowStart >= REPORT_NANOS && TIMINGS.frames() > 0) {
-                ChimeraMod.LOGGER.debug(TIMINGS.report(heading, (now - windowStart) / 1e9, frameStarts));
+                ChimeraMod.LOGGER.debug(TIMINGS.report(heading, (now - windowStart) / 1e9, frameStarts)
+                        + PACING.report());
                 startWindow(now, packPlan, swapChain);
             }
         } catch (RuntimeException failure) {
             stop(failure);
         }
+    }
+
+    /** One frame's render-thread waits from VulkanMod's frame diagnostics, just before they clear. */
+    public static void frameWaits(long upload, long frame, long present) {
+        if (started && !stopped) PACING.addWaits(upload, frame, present);
+    }
+
+    /** Names the code that handed VulkanMod's Synchronization a fence to wait on before the next submit. */
+    public static void fenceAdded() {
+        if (!started || stopped) return;
+        PACING.addFenceSource(STACK.walk(frames -> frames
+                .filter(frame -> !frame.getClassName().startsWith(GpuTimer.class.getName())
+                        && !frame.getClassName().equals("net.vulkanmod.vulkan.Synchronization"))
+                .limit(2)
+                .map(frame -> frame.getClassName().substring(frame.getClassName().lastIndexOf('.') + 1)
+                        + "." + frame.getMethodName())
+                .collect(Collectors.joining(" < "))));
     }
 
     public static void push(String name) {
@@ -232,6 +254,7 @@ public final class GpuTimer {
                 + (pack == null ? "no pack" : pack.path().getFileName()) + ", " + windowWidth + "x" + windowHeight
                 + ", terrain " + ChimeraTerrainPipelines.getTerrainVertexFormat().getVertexSize() + " B";
         TIMINGS.reset();
+        PACING.reset();
     }
 
     private static Slot slot(int index) {

@@ -37,6 +37,8 @@
     "ChimeraVisualizedBlockEntityMixin",
     "ChimeraDeferredDrawThreadMixin",
     "ChimeraDrawBuffersMixin",
+    "ChimeraFrameWaitsMixin",
+    "ChimeraFenceSourceMixin",
     "ChimeraDrawParametersMixin",
     "ChimeraTerrainFacesMixin",
     "ChimeraRenderedBufferAccessor",

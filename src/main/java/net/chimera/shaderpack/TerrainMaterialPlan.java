@@ -3,27 +3,41 @@
 package net.chimera.shaderpack;
 
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.EnumSet;
 import java.util.List;
+import java.util.Set;
 
-/** The material vertex inputs the pack's terrain, water and shadow programs read, merged pack-wide. */
+/**
+ * The bridge a terrain, water or shadow program takes and the optional vertex inputs it reads, merged pack-wide
+ * into the one chunk layout.
+ */
 public record TerrainMaterialPlan(
         boolean modern,
-        boolean midTexCoord,
-        boolean midBlock,
-        boolean tangent,
+        Set<TerrainVertexInputs> inputs,
         List<String> deviations
 ) {
     public TerrainMaterialPlan {
+        inputs = inputs == null || inputs.isEmpty() ? Set.of() : Collections.unmodifiableSet(EnumSet.copyOf(inputs));
         deviations = deviations == null ? List.of() : deviations.stream().distinct().sorted().toList();
     }
 
     public static TerrainMaterialPlan legacy() {
-        return new TerrainMaterialPlan(false, false, false, false, List.of());
+        return new TerrainMaterialPlan(false, Set.of(), List.of());
     }
 
-    /** Bytes per vertex: the modern layout adds twelve to the host's 24. */
+    /** Bytes per vertex: the host's 16, then a word per input. */
     public int stride() {
-        return modern ? 24 + 12 : 24;
+        return 16 + 4 * inputs.size();
+    }
+
+    public boolean reads(TerrainVertexInputs input) {
+        return inputs.contains(input);
+    }
+
+    /** This plan reading what its converted vertex stage declares. */
+    public TerrainMaterialPlan reading(Set<TerrainVertexInputs> declared) {
+        return new TerrainMaterialPlan(modern, declared, deviations);
     }
 
     /**
@@ -55,19 +69,19 @@ public record TerrainMaterialPlan(
                 : "MODERN_TERRAIN_VERTEX_BRIDGE");
         deviations.add("TERRAIN_NORMAL_AUTHORITATIVE");
         deviations.add("TERRAIN_TANGENT_DERIVED_FALLBACK");
-        return new TerrainMaterialPlan(true, true, true, true, deviations);
+        return new TerrainMaterialPlan(true, Set.of(), deviations);
     }
 
+    /** Every input either reads; a legacy program adds no deviations. */
     public TerrainMaterialPlan merge(TerrainMaterialPlan other) {
-        if (other == null || !other.modern()) {
+        if (other == null) {
             return this;
         }
+        Set<TerrainVertexInputs> union = EnumSet.noneOf(TerrainVertexInputs.class);
+        union.addAll(inputs);
+        union.addAll(other.inputs());
         List<String> merged = new ArrayList<>(deviations);
-        merged.addAll(other.deviations());
-        return new TerrainMaterialPlan(true,
-                midTexCoord || other.midTexCoord(),
-                midBlock || other.midBlock(),
-                tangent || other.tangent(),
-                merged);
+        if (other.modern()) merged.addAll(other.deviations());
+        return new TerrainMaterialPlan(modern || other.modern(), union, merged);
     }
 }

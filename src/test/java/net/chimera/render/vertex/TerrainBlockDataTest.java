@@ -3,11 +3,14 @@
 package net.chimera.render.vertex;
 
 import net.chimera.shaderpack.TerrainMaterialPlan;
+import net.chimera.shaderpack.TerrainVertexInputs;
 import org.junit.jupiter.api.Test;
 import org.lwjgl.system.MemoryUtil;
 
 import java.util.Arrays;
+import java.util.EnumSet;
 import java.util.List;
+import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -17,7 +20,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * type is 0 for a block model and 1 for a fluid (MixinChunkMeshBuildTask.beginBlock).
  */
 final class TerrainBlockDataTest {
-    private static final TerrainMaterialPlan PLAN = new TerrainMaterialPlan(true, true, true, true, List.of());
+    /** Every input: the entity word at 16, mid-texture 20, mid-block 24, tangent frame 28. */
+    private static final TerrainMaterialPlan PLAN =
+            new TerrainMaterialPlan(true, EnumSet.allOf(TerrainVertexInputs.class), List.of());
 
     @Test
     void blocksAreRenderTypeZeroAndFluidsOne() {
@@ -52,12 +57,11 @@ final class TerrainBlockDataTest {
                 assertEquals(0, MemoryUtil.memGetInt(ptr + 8), "colour");
                 assertEquals(32767, MemoryUtil.memGetShort(ptr + 12), "u as Iris's wrapped word reads");
                 assertEquals(32767, MemoryUtil.memGetShort(ptr + 14), "v as Iris's wrapped word reads");
-                assertEquals(0, MemoryUtil.memGetInt(ptr + 24), "mc_midTexCoord is the raw centroid, 0");
-                assertEquals(42, MemoryUtil.memGetInt(ptr + 16), "the block's id");
-                assertEquals(ChimeraExtVertexBuilder.BLOCK_RENDER_TYPE, MemoryUtil.memGetInt(ptr + 20));
-                assertEquals(15 << 24, MemoryUtil.memGetInt(ptr + 28), "at_midBlock is the emission alone");
+                assertEquals(0, MemoryUtil.memGetInt(ptr + 20), "mc_midTexCoord is the raw centroid, 0");
+                assertEquals((42 + 1) << 1, MemoryUtil.memGetInt(ptr + 16), "the block's id, a block's word");
+                assertEquals(15 << 24, MemoryUtil.memGetInt(ptr + 24), "at_midBlock is the emission alone");
                 assertEquals(ChimeraExtVertexBuilder.LIGHT_BLOCK_NORMAL & 0x00FFFFFF,
-                        MemoryUtil.memGetInt(ptr + 32) & 0x00FFFFFF, "the zero-area quad keeps Iris's +Z normal");
+                        MemoryUtil.memGetInt(ptr + 28) & 0x00FFFFFF, "the zero-area quad keeps Iris's +Z normal");
             }
             builder.setBlockData(7, ChimeraExtVertexBuilder.BLOCK_RENDER_TYPE, 0);
             builder.setBlockPosition(3, 4, 5);
@@ -65,7 +69,7 @@ final class TerrainBlockDataTest {
                 builder.vertex(base + (long) index * stride, 3, 4, 5, 0xFFFFFFFF, 0, 0, 0x00F000F0,
                         ChimeraEntityVertexData.pack(0, 1, 0, 0));
             }
-            assertEquals(32, (byte) MemoryUtil.memGetInt(base + 4L * stride + 28),
+            assertEquals(32, (byte) MemoryUtil.memGetInt(base + 4L * stride + 24),
                     "a later block's vertex points at its centre again");
         } finally {
             MemoryUtil.nmemFree(base);
@@ -116,7 +120,7 @@ final class TerrainBlockDataTest {
             }
             int[][] result = new int[4][4];
             for (int index = 0; index < 4; index++) {
-                int word = MemoryUtil.memGetInt(base + (long) index * stride + 28);
+                int word = MemoryUtil.memGetInt(base + (long) index * stride + 24);
                 for (int lane = 0; lane < 4; lane++) result[index][lane] = (byte) (word >>> (lane * 8));
             }
             return result;
@@ -125,12 +129,39 @@ final class TerrainBlockDataTest {
         }
     }
 
-    /** Writes one vertex and returns its (material id, render type) words. */
+    /** A layout carries only the inputs its pack reads, in order after the host's 16 bytes. */
+    @Test
+    void layoutCarriesOnlyTheInputsRead() {
+        TerrainMaterialPlan midBlock = new TerrainMaterialPlan(true, Set.of(TerrainVertexInputs.MID_BLOCK), List.of());
+        assertEquals(16, TerrainMaterialPlan.legacy().stride());
+        assertEquals(20, midBlock.stride());
+        ChimeraExtVertexBuilder builder = new ChimeraExtVertexBuilder(midBlock);
+        builder.setBlockData(7, ChimeraExtVertexBuilder.BLOCK_RENDER_TYPE, 15);
+        builder.setBlockPosition(4, 7, 9);
+        float[][] eastFace = {{5, 8, 10}, {5, 7, 10}, {5, 7, 9}, {5, 8, 9}};
+        long base = MemoryUtil.nmemCalloc(4, midBlock.stride());
+        try {
+            for (int index = 0; index < 4; index++) {
+                float[] c = eastFace[index];
+                builder.vertex(base + (long) index * midBlock.stride(), c[0], c[1], c[2], 0xFFFFFFFF, 0, 0,
+                        0x00F000F0, ChimeraEntityVertexData.pack(1, 0, 0, 0));
+            }
+            // vertex 0 sits half a block past the centre on every axis
+            int half = -32 & 0xFF;
+            assertEquals(15 << 24 | half << 16 | half << 8 | half,
+                    MemoryUtil.memGetInt(base + 16), "at_midBlock follows the host's bytes");
+        } finally {
+            MemoryUtil.nmemFree(base);
+        }
+    }
+
+    /** Writes one vertex and returns its (material id, render type), decoded as the shader reads the word. */
     private static int[] writeEntity(ChimeraExtVertexBuilder builder) {
         long base = MemoryUtil.nmemCalloc(1, PLAN.stride());
         try {
             builder.vertex(base, 0, 0, 0, 0xFFFFFFFF, 0, 0, 0x00F000F0, ChimeraEntityVertexData.pack(0, 1, 0, 0));
-            return new int[] {MemoryUtil.memGetInt(base + 16), MemoryUtil.memGetInt(base + 20)};
+            int word = MemoryUtil.memGetInt(base + 16);
+            return new int[] {(word >> 1) - 1, word & 1};
         } finally {
             MemoryUtil.nmemFree(base);
         }

@@ -13,6 +13,7 @@ import org.spongepowered.asm.mixin.injection.At;
 /**
  * Supplies Vulkan input descriptions for Chimera's family formats in place of Reforged's
  * translator, which rejects their generic float (MidTexCoord) with "Unknown format: Generic".
+ * Terrain formats keep Reforged's but move each input to its fixed location.
  */
 @Mixin(targets = "net.vulkanmod.vulkan.shader.GraphicsPipeline$VertexInputDescription", remap = false)
 public abstract class ChimeraEntityVertexInputMixin {
@@ -23,6 +24,14 @@ public abstract class ChimeraEntityVertexInputMixin {
             require = 1)
     private VkVertexInputAttributeDescription.Buffer chimera$describeFamilyFormat(VertexFormat format,
             Operation<VkVertexInputAttributeDescription.Buffer> original) {
+        if (ChimeraVertexFormats.isTerrainFormat(format)) {
+            VkVertexInputAttributeDescription.Buffer descriptions = original.call(format);
+            var elements = format.getElements();
+            for (int index = 0; index < elements.size(); index++) {
+                descriptions.get(index).location(ChimeraVertexFormats.terrainLocation(elements.get(index)));
+            }
+            return descriptions;
+        }
         if (!ChimeraVertexFormats.isFamilyFormat(format)) return original.call(format);
         int[] inputs = ChimeraVertexFormats.vulkanInputFormats(format);
         var elements = format.getElements();

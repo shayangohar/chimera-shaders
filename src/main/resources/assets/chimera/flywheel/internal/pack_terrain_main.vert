@@ -14,8 +14,7 @@ vec3 chimeraInstancedPosition;
 vec2 chimeraInstancedTexCoord;
 ivec4 inPositionLight;
 vec4 inColor;
-int inMaterialId;
-int inRenderType;
+int inEntity;
 uvec2 inMidTexCoord;
 int inMidBlock;
 vec3 chimeraInstancedNormal;
@@ -51,9 +50,8 @@ void main() {
     // block light then sky light, a byte each in the fourth word, as a terrain vertex packs them
     ivec2 light = flw_material.useLight ? ivec2(clamp(flw_vertexLight * 256.0, 0.0, 255.0)) : ivec2(240);
     inPositionLight = ivec4(0, 0, 0, light.x | (light.y << 8));
-    inMaterialId = _chimera_aBlock;
-    // a block's, not a fluid's
-    inRenderType = 0;
+    // Iris's packed mc_Entity for a block, not a fluid
+    inEntity = (_chimera_aBlock + 1) << 1;
     // moved as far as the instance moved the texture, as a belt scrolls it
     vec2 centre = _chimera_aTextureCentre + (flw_vertexTexCoord - _flw_aTexCoord);
     inMidTexCoord = uvec2(round(clamp(centre, 0.0, 1.0) * 32768.0));

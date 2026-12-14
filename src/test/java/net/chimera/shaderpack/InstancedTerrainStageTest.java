@@ -102,7 +102,10 @@ public final class InstancedTerrainStageTest {
     private static String[] stages() {
         return new String[] {legacy(), modern(),
                 "#version 460\n" + GlslVertexPreambles.SHADOW_VERTEX_PREAMBLE + LEGACY_BODY,
-                "#version 460\n" + GlslVertexPreambles.MODERN_SHADOW_VERTEX_PREAMBLE + MODERN_BODY};
+                "#version 460\n" + GlslVertexPreambles.MODERN_SHADOW_VERTEX_PREAMBLE + MODERN_BODY,
+                // a modern stage that keeps only the inputs it reads
+                TerrainVertexInputs.trim("#version 460\n" + GlslVertexPreambles.MODERN_TERRAIN_VERTEX_PREAMBLE
+                        + LEGACY_BODY).source()};
     }
 
     @Test

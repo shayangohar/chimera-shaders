@@ -9,6 +9,7 @@ import net.chimera.render.vertex.ChimeraVertexFormats;
 import net.chimera.shaderpack.PackMaterialResolver;
 import net.chimera.shaderpack.TerrainMaterialPlan;
 import net.chimera.shaderpack.TerrainShadingDirectives;
+import net.chimera.shaderpack.TerrainVertexInputs;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.RenderType;
 import net.minecraft.world.level.block.state.BlockState;
@@ -18,7 +19,10 @@ import net.vulkanmod.render.vertex.CustomVertexFormat;
 import net.vulkanmod.render.vertex.TerrainRenderType;
 import net.vulkanmod.vulkan.shader.GraphicsPipeline;
 
+import java.util.HashMap;
 import java.util.LinkedHashSet;
+import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 import java.util.function.UnaryOperator;
 
@@ -31,7 +35,8 @@ public final class ChimeraTerrainPipelines {
     /** Chunk builders read it. */
     private static volatile boolean extendedMode;
     /** Indexed by vertex layout (bit 1: modern) and separateAo (bit 0). */
-    private static final GraphicsPipeline[] fixedPipelines = new GraphicsPipeline[4];
+    /** By name: the layout's stride and inputs, and separateAo. */
+    private static final Map<String, GraphicsPipeline> fixedPipelines = new HashMap<>();
     /** Read by the chunk-build threads; replaced on the render thread. */
     private static volatile PackMaterialResolver materialResolver = PackMaterialResolver.empty();
     private static TerrainMaterialPlan materialPlan = TerrainMaterialPlan.legacy();
@@ -125,10 +130,8 @@ public final class ChimeraTerrainPipelines {
      * pack's pipelines.
      */
     public static void cleanUp() {
-        for (int variant = 0; variant < fixedPipelines.length; variant++) {
-            if (fixedPipelines[variant] != null) fixedPipelines[variant].cleanUp();
-            fixedPipelines[variant] = null;
-        }
+        fixedPipelines.values().forEach(GraphicsPipeline::cleanUp);
+        fixedPipelines.clear();
         initialized = false;
     }
 
@@ -137,13 +140,10 @@ public final class ChimeraTerrainPipelines {
             return;
         }
 
-        fixedPipelines[0] = buildPipeline("chimera_terrain", ChimeraVertexFormats.EXTENDED_COMPRESSED_TERRAIN,
-                "chimera_terrain", false);
+        fixedPipeline();
         initialized = true;
 
-        ChimeraMod.LOGGER.debug("[chimera] terrain pipeline ready: stride={}B attributes={}",
-                ChimeraVertexFormats.EXTENDED_COMPRESSED_TERRAIN.getVertexSize(),
-                ChimeraVertexFormats.EXTENDED_COMPRESSED_TERRAIN.getElementAttributeNames());
+        ChimeraMod.LOGGER.debug("[chimera] terrain pipeline ready: stride={}B", materialPlan.stride());
     }
 
     public static void enable() {
@@ -182,6 +182,7 @@ public final class ChimeraTerrainPipelines {
             return;
         }
         materialPlan = next;
+        ChimeraMod.LOGGER.debug("[chimera] terrain vertex layout {}", layoutName(next));
         if (initialized && extendedMode) {
             fixedPipeline();
             setTerrainMode(true);
@@ -321,16 +322,21 @@ public final class ChimeraTerrainPipelines {
 
     /** Built on first use. */
     private static GraphicsPipeline fixedPipeline() {
-        boolean modern = materialPlan.modern();
         boolean separateAo = shading.separateAo();
-        int variant = (modern ? 2 : 0) | (separateAo ? 1 : 0);
-        GraphicsPipeline pipeline = fixedPipelines[variant];
+        String name = "chimera_terrain_" + layoutName(materialPlan) + (separateAo ? "_separate_ao" : "");
+        GraphicsPipeline pipeline = fixedPipelines.get(name);
         if (pipeline == null) {
-            String name = "chimera_terrain" + (modern ? "_modern" : "") + (separateAo ? "_separate_ao" : "");
             pipeline = buildPipeline(name, ChimeraVertexFormats.terrainFormat(materialPlan), "chimera_terrain",
                     separateAo);
-            fixedPipelines[variant] = pipeline;
+            fixedPipelines.put(name, pipeline);
         }
         return pipeline;
+    }
+
+    /** The stride and the inputs it carries, as in "28B_entity_tangent". */
+    private static String layoutName(TerrainMaterialPlan plan) {
+        StringBuilder name = new StringBuilder().append(plan.stride()).append('B');
+        for (TerrainVertexInputs input : plan.inputs()) name.append('_').append(input.name().toLowerCase(Locale.ROOT));
+        return name.toString();
     }
 }

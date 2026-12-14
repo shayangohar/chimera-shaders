@@ -6,14 +6,18 @@ import com.mojang.blaze3d.vertex.DefaultVertexFormat;
 import com.mojang.blaze3d.vertex.VertexFormat;
 import com.mojang.blaze3d.vertex.VertexFormatElement;
 import net.chimera.shaderpack.TerrainMaterialPlan;
+import net.chimera.shaderpack.TerrainVertexInputs;
 import net.vulkanmod.render.vertex.CustomVertexFormat;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.EnumSet;
+import java.util.HashMap;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import static org.lwjgl.vulkan.VK10.VK_FORMAT_R16G16B16A16_SFLOAT;
 import static org.lwjgl.vulkan.VK10.VK_FORMAT_R16G16B16A16_UINT;
@@ -25,11 +29,9 @@ import static org.lwjgl.vulkan.VK10.VK_FORMAT_R8G8B8A8_UNORM;
 
 /** Chimera's own vertex formats: the extended terrain layouts and the widened family layouts. */
 public final class ChimeraVertexFormats {
-    public static final VertexFormatElement MATERIAL_ID =
+    /** Iris's packed mc_Entity: the block id plus one, shifted up, and 1 for a fluid. */
+    private static final VertexFormatElement TERRAIN_ENTITY =
             new VertexFormatElement(3, 0, VertexFormatElement.Type.INT,
-                    VertexFormatElement.Usage.GENERIC, 1);
-    public static final VertexFormatElement RENDER_TYPE =
-            new VertexFormatElement(4, 0, VertexFormatElement.Type.INT,
                     VertexFormatElement.Usage.GENERIC, 1);
 
     /**
@@ -54,51 +56,70 @@ public final class ChimeraVertexFormats {
                     VertexFormatElement.Usage.GENERIC, 1);
 
     /** Two unsigned words in 1/32768 steps. */
-    public static final VertexFormatElement TERRAIN_MID_TEX_COORD =
+    private static final VertexFormatElement TERRAIN_MID_TEX_COORD =
             new VertexFormatElement(5, 0, VertexFormatElement.Type.USHORT,
                     VertexFormatElement.Usage.UV, 2);
     /** Signed bytes in 1/64 blocks, with the light emission in the fourth byte. */
-    public static final VertexFormatElement TERRAIN_MID_BLOCK =
+    private static final VertexFormatElement TERRAIN_MID_BLOCK =
             new VertexFormatElement(6, 0, VertexFormatElement.Type.INT,
                     VertexFormatElement.Usage.GENERIC, 1);
     /** The packed face normal, with the tangent frame in the fourth byte (TerrainTangentCodec). */
-    public static final VertexFormatElement TERRAIN_TANGENT_FRAME =
+    private static final VertexFormatElement TERRAIN_TANGENT_FRAME =
             new VertexFormatElement(7, 0, VertexFormatElement.Type.BYTE,
                     VertexFormatElement.Usage.NORMAL, 4);
 
-    /** VulkanMod's COMPRESSED_TERRAIN prefix, then the material attributes: 24 bytes. */
-    public static final VertexFormat EXTENDED_COMPRESSED_TERRAIN =
-            VertexFormat.builder()
-                    .add("Position", CustomVertexFormat.ELEMENT_POSITION)
-                    .add("Color", CustomVertexFormat.ELEMENT_COLOR)
-                    .add("UV0", CustomVertexFormat.ELEMENT_UV0)
-                    .add("MaterialId", MATERIAL_ID)
-                    .add("RenderType", RENDER_TYPE)
-                    .build();
-
-    /** 36 bytes; separateAo needs no word, since brightness rides in the colour's alpha. */
-    public static final VertexFormat MODERN_COMPRESSED_TERRAIN =
-            VertexFormat.builder()
-                    .add("Position", CustomVertexFormat.ELEMENT_POSITION)
-                    .add("Color", CustomVertexFormat.ELEMENT_COLOR)
-                    .add("UV0", CustomVertexFormat.ELEMENT_UV0)
-                    .add("MaterialId", MATERIAL_ID)
-                    .add("RenderType", RENDER_TYPE)
-                    .add("MidTexCoord", TERRAIN_MID_TEX_COORD)
-                    .add("MidBlock", TERRAIN_MID_BLOCK)
-                    .add("Tangent", TERRAIN_TANGENT_FRAME)
-                    .build();
+    /** A terrain layout per set of inputs; separateAo needs no word, since brightness rides in the colour's alpha. */
+    private static final Map<Set<TerrainVertexInputs>, VertexFormat> TERRAIN_FORMATS = terrainFormats();
+    /** Each terrain element's shader location; Reforged would number them in order. */
+    private static final Map<VertexFormatElement, Integer> TERRAIN_LOCATIONS = Map.of(
+            CustomVertexFormat.ELEMENT_POSITION, 0, CustomVertexFormat.ELEMENT_COLOR, 1,
+            CustomVertexFormat.ELEMENT_UV0, 2,
+            TERRAIN_ENTITY, TerrainVertexInputs.ENTITY.location(),
+            TERRAIN_MID_TEX_COORD, TerrainVertexInputs.MID_TEX_COORD.location(),
+            TERRAIN_MID_BLOCK, TerrainVertexInputs.MID_BLOCK.location(),
+            TERRAIN_TANGENT_FRAME, TerrainVertexInputs.TANGENT.location());
 
     public static final VertexFormat EXTENDED_ENTITY = extendedEntityFormat();
 
     public static final VertexFormat EXTENDED_PARTICLE = extendedParticleFormat();
 
+    /** VulkanMod's COMPRESSED_TERRAIN prefix, then a word for each input the plan reads. */
     public static VertexFormat terrainFormat(TerrainMaterialPlan plan) {
-        return plan != null && plan.modern() ? MODERN_COMPRESSED_TERRAIN : EXTENDED_COMPRESSED_TERRAIN;
+        return TERRAIN_FORMATS.get(plan == null ? Set.of() : plan.inputs());
     }
 
     public static boolean isTerrainFormat(VertexFormat format) {
-        return format == EXTENDED_COMPRESSED_TERRAIN || format == MODERN_COMPRESSED_TERRAIN;
+        return TERRAIN_FORMATS.containsValue(format);
+    }
+
+    /** The shader location of a terrain format's element. */
+    public static int terrainLocation(VertexFormatElement element) {
+        return TERRAIN_LOCATIONS.get(element);
+    }
+
+    private static Map<Set<TerrainVertexInputs>, VertexFormat> terrainFormats() {
+        Map<Set<TerrainVertexInputs>, VertexFormat> formats = new HashMap<>();
+        TerrainVertexInputs[] inputs = TerrainVertexInputs.values();
+        for (int mask = 0; mask < 1 << inputs.length; mask++) {
+            Set<TerrainVertexInputs> read = EnumSet.noneOf(TerrainVertexInputs.class);
+            VertexFormat.Builder builder = VertexFormat.builder()
+                    .add("Position", CustomVertexFormat.ELEMENT_POSITION)
+                    .add("Color", CustomVertexFormat.ELEMENT_COLOR)
+                    .add("UV0", CustomVertexFormat.ELEMENT_UV0);
+            for (TerrainVertexInputs input : inputs) {
+                if ((mask & 1 << input.ordinal()) == 0) continue;
+                read.add(input);
+                switch (input) {
+                    case ENTITY -> builder.add("Entity", TERRAIN_ENTITY);
+                    case MID_TEX_COORD -> builder.add("MidTexCoord", TERRAIN_MID_TEX_COORD);
+                    case MID_BLOCK -> builder.add("MidBlock", TERRAIN_MID_BLOCK);
+                    case TANGENT -> builder.add("Tangent", TERRAIN_TANGENT_FRAME);
+                }
+            }
+            // keyed as TerrainMaterialPlan normalises its inputs
+            formats.put(read.isEmpty() ? Set.of() : Collections.unmodifiableSet(read), builder.build());
+        }
+        return Map.copyOf(formats);
     }
 
     private static VertexFormat extendedEntityFormat() {

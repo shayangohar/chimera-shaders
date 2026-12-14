@@ -6,6 +6,7 @@ import net.chimera.dlss.Dlss;
 import net.chimera.framegen.FrameGeneration;
 import net.chimera.render.ChimeraDevice;
 import net.chimera.render.DeviceFeatureChain;
+import net.chimera.render.GpuTimer;
 import net.chimera.render.ProvokingVertex;
 import net.chimera.shaderpack.PackDevice;
 import net.vulkanmod.vulkan.device.Device;
@@ -73,6 +74,8 @@ public abstract class ChimeraDeviceFeaturesMixin {
         VkPhysicalDeviceFeatures available = device == null || device.availableFeatures == null
                 ? null : device.availableFeatures.features();
         if (available == null) return enabled;
+        if (GpuTimer.ENABLED && available.pipelineStatisticsQuery()) enabled.pipelineStatisticsQuery(true);
+        if (enabled.pipelineStatisticsQuery()) chimera$features.add("pipelineStatisticsQuery");
         try (MemoryStack stack = MemoryStack.stackPush()) {
             VkPhysicalDeviceVulkan12Features vulkan12 = VkPhysicalDeviceVulkan12Features.calloc(stack).sType$Default();
             VkPhysicalDeviceVulkan11Features vulkan11 = VkPhysicalDeviceVulkan11Features.calloc(stack).sType$Default()

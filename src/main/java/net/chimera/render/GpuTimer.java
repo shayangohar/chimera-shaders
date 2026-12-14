@@ -3,6 +3,9 @@
 package net.chimera.render;
 
 import net.chimera.ChimeraMod;
+import net.chimera.shaderpack.PackDevice;
+import net.chimera.shaderpack.PackPlan;
+import net.vulkanmod.render.vertex.TerrainRenderType;
 import net.vulkanmod.vulkan.Renderer;
 import net.vulkanmod.vulkan.Vulkan;
 import net.vulkanmod.vulkan.device.DeviceManager;
@@ -34,7 +37,8 @@ import static org.lwjgl.vulkan.VK10.vkGetQueryPoolResults;
  * buffer, read back when the frame's slot comes round again, and logged per pass to debug.log every 5 s.
  */
 public final class GpuTimer {
-    public static final boolean ENABLED = ChimeraRenderer.debugFlag("chimera.gpuTimer");
+    private static final boolean ORDER_TEST = ChimeraRenderer.debugFlag("chimera.terrainOrderTest");
+    public static final boolean ENABLED = ORDER_TEST || ChimeraRenderer.debugFlag("chimera.gpuTimer");
     private static final int QUERIES = 1024;
     private static final long REPORT_NANOS = 5_000_000_000L;
     // a longer pause, such as a pack load, starts a new window
@@ -46,6 +50,8 @@ public final class GpuTimer {
         final String[] paths = new String[QUERIES];
         final boolean[] opens = new boolean[QUERIES];
         final int[] draws = new int[QUERIES];
+        final TerrainStatistics terrain = new TerrainStatistics(Vulkan.getVkDevice(),
+                PackDevice.current().features().contains("pipelineStatisticsQuery"));
         int count;
         boolean complete;
 
@@ -72,6 +78,7 @@ public final class GpuTimer {
     private static int windowWidth;
     private static int windowHeight;
     private static String heading;
+    private static TerrainOrder order;
 
     private GpuTimer() {}
 
@@ -79,7 +86,7 @@ public final class GpuTimer {
      * Reads back the slot's last frame and opens this one, outside any rendering. A new {@code packPlan}, as on
      * every pack load, starts a new report.
      */
-    static void beginFrame(VkCommandBuffer commands, Object packPlan) {
+    static void beginFrame(VkCommandBuffer commands, PackPlan packPlan) {
         if (!ENABLED || stopped) return;
         try {
             if (!started && !start()) return;
@@ -87,7 +94,7 @@ public final class GpuTimer {
             SwapChain swapChain = Vulkan.getSwapChain();
             if (lastBegin == 0 || now - lastBegin > GAP_NANOS || packPlan != windowPlan
                     || swapChain.getWidth() != windowWidth || swapChain.getHeight() != windowHeight) {
-                startWindow(now, packPlan, swapChain);
+                startWindow(now, packPlan, swapChain, false);
                 discardFrames();
             } else {
                 frameStarts++;
@@ -96,6 +103,7 @@ public final class GpuTimer {
             Slot slot = slot(Renderer.getCurrentFrame());
             if (slot.complete) read(slot);
             vkCmdResetQueryPool(commands, slot.pool, 0, QUERIES);
+            slot.terrain.reset(commands);
             slot.count = 0;
             slot.complete = false;
             OPEN.reset();
@@ -104,7 +112,9 @@ public final class GpuTimer {
             write(GpuPassStack.ROOT, true);
             if (now - windowStart >= REPORT_NANOS && TIMINGS.frames() > 0) {
                 ChimeraMod.LOGGER.debug(TIMINGS.report(heading, (now - windowStart) / 1e9, frameStarts));
-                startWindow(now, packPlan, swapChain);
+                startWindow(now, packPlan, swapChain, order == null);
+                // outstanding slots were recorded with the previous order
+                if (ORDER_TEST) discardFrames();
             }
         } catch (RuntimeException failure) {
             stop(failure);
@@ -124,6 +134,22 @@ public final class GpuTimer {
     static void terrainDraws(int count) {
         if (frameCommands == null || Renderer.getCommandBuffer() != frameCommands) return;
         frameSlot.draws[frameSlot.count - 1] += count;
+    }
+
+    /** Only main-view opaque layers, inside their attachment windows. */
+    public static boolean beginOpaque(TerrainRenderType type, double x, double y, double z) {
+        if (frameCommands == null || Renderer.getCommandBuffer() != frameCommands
+                || (type != TerrainLayers.OPAQUE && type != TerrainRenderType.CUTOUT)
+                || ChimeraRenderer.shadowPassActive() || ShadowSectionQueue.active()) return false;
+        frameSlot.terrain.begin(frameCommands);
+        if (order != null) order.begin(x, y, z);
+        return true;
+    }
+
+    public static void endOpaque() {
+        TerrainOrder.end();
+        if (order != null) frameSlot.terrain.moves += order.moves;
+        frameSlot.terrain.end(frameCommands);
     }
 
     /** Closes the innermost pass named {@code name} and any inside it. */
@@ -165,16 +191,25 @@ public final class GpuTimer {
         }
     }
 
+    /** StaticQueue.clear retains the last level's sections. Drop the trial queues with the level. */
+    static void leaveLevel() {
+        order = null;
+        windowPlan = null;
+        lastBegin = 0;
+    }
+
     /** Destroys the query pools; the device must be idle. */
     static void destroy() {
         for (Slot slot : slots) {
-            if (slot != null) vkDestroyQueryPool(Vulkan.getVkDevice(), slot.pool, null);
+            if (slot == null) continue;
+            slot.terrain.destroy(Vulkan.getVkDevice());
+            vkDestroyQueryPool(Vulkan.getVkDevice(), slot.pool, null);
         }
         slots = new Slot[0];
+        leaveLevel();
         started = false;
         frameCommands = null;
         frameSlot = null;
-        lastBegin = 0;
     }
 
     private static boolean start() {
@@ -199,7 +234,7 @@ public final class GpuTimer {
         return true;
     }
 
-    private static void startWindow(long now, Object packPlan, SwapChain swapChain) {
+    private static void startWindow(long now, PackPlan packPlan, SwapChain swapChain, boolean nearFirst) {
         ChimeraRenderer.LoadedPack pack = ChimeraRenderer.loadedPack();
         windowStart = now;
         frameStarts = 0;
@@ -208,6 +243,12 @@ public final class GpuTimer {
         windowHeight = swapChain.getHeight();
         heading = DeviceManager.device.deviceName + ", driver " + DeviceManager.device.driverVersion + ", "
                 + (pack == null ? "no pack" : pack.path().getFileName()) + ", " + windowWidth + "x" + windowHeight;
+        order = null;
+        if (ORDER_TEST) {
+            boolean eligible = TerrainOrder.eligible(packPlan);
+            if (eligible && nearFirst) order = new TerrainOrder();
+            heading += !eligible ? ", order test skipped" : nearFirst ? ", order near-first" : ", order host";
+        }
         TIMINGS.reset();
     }
 
@@ -235,6 +276,7 @@ public final class GpuTimer {
         if (result == VK_NOT_READY) return;
         if (result != VK_SUCCESS) throw new IllegalStateException("vkGetQueryPoolResults returned " + result);
         TIMINGS.addFrame(TICKS, slot.paths, slot.opens, slot.draws, slot.count, nanosPerTick, tickMask);
+        TIMINGS.addTerrain(slot.terrain.cpuNanos, slot.terrain.moves, slot.terrain.read(Vulkan.getVkDevice()));
     }
 
     private static void write(String path, boolean opens) {

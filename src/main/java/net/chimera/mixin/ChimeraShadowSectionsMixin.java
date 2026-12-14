@@ -3,6 +3,7 @@
 package net.chimera.mixin;
 
 import net.chimera.render.ShadowSectionQueue;
+import net.chimera.render.TerrainOrder;
 import net.vulkanmod.render.chunk.ChunkArea;
 import net.vulkanmod.render.chunk.RenderSection;
 import net.vulkanmod.render.chunk.WorldRenderer;
@@ -16,7 +17,7 @@ import org.spongepowered.asm.mixin.injection.Redirect;
 
 /**
  * Lets the shadow pass draw the sections {@link ShadowSectionQueue} chose from the light's view, through
- * VulkanMod's ordinary section drawing. Outside the shadow pass both reads return the camera's queues.
+ * VulkanMod's ordinary section drawing. The opaque order trial reads copies of the camera queues.
  */
 @Mixin(value = WorldRenderer.class, remap = false)
 public abstract class ChimeraShadowSectionsMixin {
@@ -25,13 +26,14 @@ public abstract class ChimeraShadowSectionsMixin {
                     + "getChunkAreaQueue()Lnet/vulkanmod/render/chunk/util/AreaSetQueue;"),
             require = 1)
     private AreaSetQueue chimera$shadowAreas(SectionGraph graph) {
-        return ShadowSectionQueue.active() ? ShadowSectionQueue.areas() : graph.getChunkAreaQueue();
+        return ShadowSectionQueue.active() ? ShadowSectionQueue.areas() : TerrainOrder.areas(graph.getChunkAreaQueue());
     }
 
     @Redirect(method = "renderSectionLayer", at = @At(value = "FIELD",
             target = "Lnet/vulkanmod/render/chunk/ChunkArea;sectionQueue:Lnet/vulkanmod/render/chunk/util/StaticQueue;",
             opcode = Opcodes.GETFIELD), require = 1)
     private StaticQueue<RenderSection> chimera$shadowSections(ChunkArea area) {
-        return ShadowSectionQueue.active() ? ShadowSectionQueue.sections(area) : area.sectionQueue;
+        if (ShadowSectionQueue.active()) return ShadowSectionQueue.sections(area);
+        return TerrainOrder.sections(area.sectionQueue);
     }
 }

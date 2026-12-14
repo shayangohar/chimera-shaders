@@ -19,6 +19,21 @@ final class GpuTimings {
     private final Map<String, Pass> passes = new LinkedHashMap<>();
     private double gpuNanos;
     private int frames;
+    private long terrainCpuNanos;
+    private long terrainMoves;
+    private long terrainFragments;
+    private int terrainFrames;
+    private int fragmentSamples;
+
+    void addTerrain(long cpuNanos, int moves, long fragments) {
+        if (cpuNanos == 0) return;
+        terrainFrames++;
+        terrainCpuNanos += cpuNanos;
+        terrainMoves += moves;
+        if (fragments < 0) return;
+        fragmentSamples++;
+        terrainFragments += fragments;
+    }
 
     /**
      * Adds one frame: {@code paths[i]} is the pass open from timestamp {@code i} to the next, opened at
@@ -57,6 +72,12 @@ final class GpuTimings {
         addSubtree(GpuPassStack.ROOT, children, order);
         for (String path : order) row(out, path, path.substring(path.lastIndexOf('/') + 1), gpuMs);
         if (passes.containsKey(GpuPassStack.ROOT)) row(out, GpuPassStack.ROOT, "other", gpuMs);
+        if (terrainFrames > 0) {
+            out.append(String.format(Locale.ROOT, "\n  opaque terrain: CPU %.3f ms, %.1f moves, ",
+                    terrainCpuNanos / 1e6 / terrainFrames, (double) terrainMoves / terrainFrames));
+            out.append(fragmentSamples > 0 ? Math.round((double) terrainFragments / fragmentSamples) : "n/a");
+            out.append(" fragment invocations/frame (samples=").append(fragmentSamples).append(')');
+        }
         return out.toString();
     }
 
@@ -64,6 +85,8 @@ final class GpuTimings {
         passes.clear();
         gpuNanos = 0;
         frames = 0;
+        terrainCpuNanos = terrainMoves = terrainFragments = 0;
+        terrainFrames = fragmentSamples = 0;
     }
 
     private static void addSubtree(String path, Map<String, List<String>> children, List<String> order) {

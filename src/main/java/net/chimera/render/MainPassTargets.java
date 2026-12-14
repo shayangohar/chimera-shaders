@@ -368,8 +368,9 @@ final class MainPassTargets {
 
     /** The output passes again over the swapchain and its depth, which the hand and the GUI split and resume. */
     private void createScreenRenderPasses() {
+        // final's flip covers the whole image, so its old contents are neither loaded nor cleared
         RenderPass.Builder b = RenderPass.builder(Vulkan.getSwapChain());
-        b.getColorAttachmentInfo().setOps(VK_ATTACHMENT_LOAD_OP_CLEAR, VK_ATTACHMENT_STORE_OP_STORE);
+        b.getColorAttachmentInfo().setOps(VK_ATTACHMENT_LOAD_OP_DONT_CARE, VK_ATTACHMENT_STORE_OP_STORE);
         b.getDepthAttachmentInfo().setOps(VK_ATTACHMENT_LOAD_OP_CLEAR, VK_ATTACHMENT_STORE_OP_STORE);
         b.getColorAttachmentInfo().setFinalLayout(VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
         this.screenRenderPass = b.build();

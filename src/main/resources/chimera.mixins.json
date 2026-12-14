@@ -110,6 +110,8 @@
     "ChimeraSpriteTransparentTexelsMixin",
     "ChimeraEmitterOcclusionMixin",
     "ChimeraModelCubeColorMixin",
+    "ChimeraItemQuadColorMixin",
+    "ChimeraBlockQuadColorMixin",
     "ChimeraBulkNormalMixin",
     "ChimeraGlobalBlockEntityMixin"
   ],

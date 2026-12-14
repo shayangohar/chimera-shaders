@@ -45,6 +45,7 @@ public final class GpuTimer {
         final long pool;
         final String[] paths = new String[QUERIES];
         final boolean[] opens = new boolean[QUERIES];
+        final int[] draws = new int[QUERIES];
         int count;
         boolean complete;
 
@@ -117,6 +118,12 @@ public final class GpuTimer {
 
     public static void push(String prefix, String name) {
         if (frameCommands != null) push(prefix + " " + name);
+    }
+
+    /** Count indexed commands, including each command in an indirect batch, with the same frame's timestamps. */
+    static void terrainDraws(int count) {
+        if (frameCommands == null || Renderer.getCommandBuffer() != frameCommands) return;
+        frameSlot.draws[frameSlot.count - 1] += count;
     }
 
     /** Closes the innermost pass named {@code name} and any inside it. */
@@ -227,7 +234,7 @@ public final class GpuTimer {
                 VK_QUERY_RESULT_64_BIT);
         if (result == VK_NOT_READY) return;
         if (result != VK_SUCCESS) throw new IllegalStateException("vkGetQueryPoolResults returned " + result);
-        TIMINGS.addFrame(TICKS, slot.paths, slot.opens, slot.count, nanosPerTick, tickMask);
+        TIMINGS.addFrame(TICKS, slot.paths, slot.opens, slot.draws, slot.count, nanosPerTick, tickMask);
     }
 
     private static void write(String path, boolean opens) {
@@ -243,6 +250,7 @@ public final class GpuTimer {
         vkCmdWriteTimestamp(frameCommands, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, slot.pool, slot.count);
         slot.paths[slot.count] = path;
         slot.opens[slot.count] = opens;
+        slot.draws[slot.count] = 0;
         slot.count++;
     }
 

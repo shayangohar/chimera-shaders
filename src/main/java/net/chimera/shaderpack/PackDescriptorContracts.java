@@ -233,7 +233,7 @@ final class PackDescriptorContracts {
         if (FamilyAdapterRegistry.stageFor(name) == UniformRegistry.Stage.SHADOW_ENTITY) {
             return UniformRegistry.Stage.SHADOW_ENTITY;
         }
-        if (name.equals("gbuffers_terrain")) return UniformRegistry.Stage.GEOMETRY;
+        if (FamilyAdapterRegistry.isTerrain(name)) return UniformRegistry.Stage.GEOMETRY;
         if (name.equals("gbuffers_water")) return UniformRegistry.Stage.TRANSLUCENT;
         if (FamilyAdapterRegistry.isParticleLike(name)) return UniformRegistry.Stage.PARTICLE;
         if (FamilyAdapterRegistry.isSkyFamily(name)) return UniformRegistry.Stage.SKY;

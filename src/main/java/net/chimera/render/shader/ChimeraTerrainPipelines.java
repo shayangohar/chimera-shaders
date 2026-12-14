@@ -4,6 +4,7 @@ package net.chimera.render.shader;
 
 import com.mojang.blaze3d.vertex.VertexFormat;
 import net.chimera.ChimeraMod;
+import net.chimera.render.TerrainLayers;
 import net.chimera.render.vertex.ChimeraExtTerrainBuilder;
 import net.chimera.render.vertex.ChimeraVertexFormats;
 import net.chimera.shaderpack.PackMaterialResolver;
@@ -35,7 +36,7 @@ public final class ChimeraTerrainPipelines {
     /** Read by the chunk-build threads; replaced on the render thread. */
     private static volatile PackMaterialResolver materialResolver = PackMaterialResolver.empty();
     private static TerrainMaterialPlan materialPlan = TerrainMaterialPlan.legacy();
-    /** The pack's gbuffers_terrain pipeline, for every layer but translucent. */
+    /** The pack's base gbuffers_terrain pipeline. */
     private static GraphicsPipeline geometryOverride;
     /** The pack's water pipeline, for the translucent layer only. */
     private static GraphicsPipeline translucentOverride;
@@ -168,7 +169,9 @@ public final class ChimeraTerrainPipelines {
                 && !translucentOverrideSuspended) {
             return translucentOverride;
         }
-        return renderType == TerrainRenderType.TRANSLUCENT ? fixedPipeline() : getTerrainPipeline();
+        if (renderType == TerrainRenderType.TRANSLUCENT) return fixedPipeline();
+        GraphicsPipeline layer = TerrainLayers.splitPipeline(renderType);
+        return layer != null ? layer : getTerrainPipeline();
     }
 
     public static VertexFormat getTerrainVertexFormat() {

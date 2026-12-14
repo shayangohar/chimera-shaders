@@ -73,6 +73,34 @@ final class TerrainBatchesTest {
     }
 
     @Test
+    void splitDrawsPartitionTheSameMeshIncludingLightBlocksAndUnsortedFallbacks() {
+        var faces = new TerrainFaces();
+        faces.splitLayers();
+        faces.solid(true);
+        quad(faces, 0, 0, false, 1);
+        quad(faces, 2, 1, false, 2);
+        faces.solid(false);
+        quad(faces, 3, 2, false, 3);
+        var ends = faces.copy(ByteBuffer.allocate(16), ByteBuffer.allocate(16), 4);
+        assertArrayEquals(new int[]{0, 0, 1, 1, 1, 1, 2, 3, 4, 4, 4, 4, 4, 4}, ends);
+        ByteBuffer commands = ByteBuffer.allocate(60);
+        var batch = new TerrainBatches(commands);
+        int solid = TerrainFaces.layerMask(TerrainFaces.ALL, true, true);
+        int cutout = TerrainFaces.layerMask(TerrainFaces.ALL, true, false);
+        batch.section(ends, solid, 24, -1, 20, 1);
+        batch.section(ends, cutout, 24, -1, 20, 1);
+        batch.section(ends, TerrainFaces.layerMask(1, true, true), 24, -1, 20, 1);
+        int[] draws = new int[15];
+        commands.flip().asIntBuffer().get(draws);
+        assertArrayEquals(new int[]{12, 1, 0, 28, 1, 12, 1, 0, 20, 1, 6, 1, 0, 28, 1}, draws);
+        commands.clear();
+        batch.section(null, solid, 24, -1, 20, 1);
+        batch.section(null, cutout, 24, -1, 20, 1);
+        assertEquals(20, commands.position());
+        assertEquals(24, commands.getInt(0));
+    }
+
+    @Test
     void everyVisibleQuadAppearsOnceAndAdjacentRunsCoalesceEvenAcrossEmptyGroups() {
         ByteBuffer commands = ByteBuffer.allocate(4 * 20);
         var batch = new TerrainBatches(commands);

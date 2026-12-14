@@ -63,6 +63,9 @@ final class SelectorConfigTest {
         ChimeraConfig config = ChimeraConfig.load(file);
         assertTrue(config.terrainFaceCulling(), "existing settings without the switch");
         assertTrue(config.terrainDistanceCulling());
+        assertTrue(config.splitSolidTerrain());
+        config.setSplitSolidTerrain(false);
+        assertFalse(ChimeraConfig.load(file).splitSolidTerrain());
         config.setTerrainFaceCulling(false);
         assertFalse(ChimeraConfig.load(file).terrainFaceCulling());
         assertTrue(ChimeraConfig.load(file).terrainDistanceCulling());

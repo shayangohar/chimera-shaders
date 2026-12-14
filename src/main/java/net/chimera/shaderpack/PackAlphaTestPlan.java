@@ -88,7 +88,8 @@ record PackAlphaTestPlan(
                 || LANE_REFERENCE_FAMILIES.contains(FamilyAdapterRegistry.forProgram(name).family())) {
             return new PackAlphaTestPlan(Mode.DYNAMIC_ENTITY, "DYNAMIC", 0.0F, false, List.of());
         }
-        if (name.equals("gbuffers_terrain") || name.equals("gbuffers_water")) {
+        if (name.equals("gbuffers_terrain_solid")) return off(false);
+        if (FamilyAdapterRegistry.isTerrainOrWater(name)) {
             return new PackAlphaTestPlan(Mode.DYNAMIC_TERRAIN, "DYNAMIC", 0.0F, false, List.of());
         }
         if (name.equals("gbuffers_skybasic")) {

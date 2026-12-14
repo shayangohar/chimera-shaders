@@ -168,7 +168,7 @@ final class PackPipelineInstaller {
             installShadowEntities(name, programPlan);
         } else if (PostTargetPlan.isFullscreenProgramName(name)) {
             installPost(name, programPlan, fixedVertex);
-        } else if (name.equals("gbuffers_terrain")) {
+        } else if (FamilyAdapterRegistry.isTerrain(name)) {
             installTerrain(program, name, programPlan);
         } else if (name.equals("gbuffers_water")) {
             installWater(name, programPlan);
@@ -307,8 +307,14 @@ final class PackPipelineInstaller {
         }
     }
 
-    /** gbuffers_terrain, which replaces Chimera's terrain pipeline for solid and cutout layers. */
+    /** Only the base program supplies the instanced terrain variants. */
     void installTerrain(PackProgram program, String name, PackProgramPlan programPlan) {
+        // the base program already has the cutout test
+        if (name.equals("gbuffers_terrain_cutout") && plan != null && plan.isProgramAlias(name)
+                && pipelines.terrainRoute != null) {
+            markFamilyPipelineInstalled(name, null);
+            return;
+        }
         PackPipelines.PackTerrain terrain = PackPipelines.buildTerrain(programPlan,
                 ChimeraShaderLoader.loadSource("chimera_terrain/chimera_terrain.vsh"),
                 terrainMaterial(), advancedResources(), storage);
@@ -326,26 +332,29 @@ final class PackPipelineInstaller {
             logBuildFallback(name, "build failed");
             return;
         }
-        pipelines.terrainRoute = terrain;
-        pipelines.terrainPipeline = terrain.pipeline();
         if (!attachPackStoragePipeline(name, terrain.pipeline(), terrain.imageBindings())) {
             terrain.pipeline().cleanUp();
-            pipelines.terrainRoute = null;
-            pipelines.terrainPipeline = null;
             return;
         }
-        ChimeraTerrainPipelines.setGeometryOverride(terrain.pipeline());
-        putTerrainVariants(ChimeraEntityBridge.Family.TERRAIN, name, programPlan);
+        switch (name) {
+            case "gbuffers_terrain_solid" -> pipelines.solidRoute = terrain;
+            case "gbuffers_terrain_cutout" -> pipelines.cutoutRoute = terrain;
+            default -> {
+                pipelines.terrainRoute = terrain;
+                pipelines.terrainPipeline = terrain.pipeline();
+                ChimeraTerrainPipelines.setGeometryOverride(terrain.pipeline());
+                putTerrainVariants(ChimeraEntityBridge.Family.TERRAIN, name, programPlan);
+            }
+        }
         if (report != null) {
             report.markRuntime(name,
                     ConformanceReport.RuntimeDisposition.INSTALLED, null);
         }
-        LOGGER.debug("[chimera] pack gbuffers_terrain: ok (geometry, samplers={})",
-                Arrays.toString(terrain.samplerSlots()));
+        LOGGER.debug("[chimera] pack {}: ok (geometry, samplers={})", name, Arrays.toString(terrain.samplerSlots()));
         if (TRACE_TRANSITIONS) {
-            LOGGER.info("[chimera] pack gbuffers_terrain converted fragment:\n{}", terrain.convertedFragment());
+            LOGGER.info("[chimera] pack {} converted fragment:\n{}", name, terrain.convertedFragment());
         }
-        LOGGER.debug("[chimera] pack gbuffers_terrain: outputs={} dynamicAttachments={}",
+        LOGGER.debug("[chimera] pack {}: outputs={} dynamicAttachments={}", name,
                 terrain.outputPlan() == null ? List.of(0) : terrain.outputPlan().targetSlots(),
                 terrain.requiresDynamicAttachments());
     }

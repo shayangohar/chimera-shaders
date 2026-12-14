@@ -1,7 +1,7 @@
 {
   "fixtures": {
     "live_uniforms": {
-      "reportSha256": "87073cfb5a4ca9eccc9162b4172b278454aba8a6d0b4277b5988c5a80e4cbb0f",
+      "reportSha256": "a8a8b248e6c80857808dd02f81ad7d301e9088dbb4b51e7bb2a1df0672438295",
       "sourceHashes": {
         "composite.fsh": "c307e9b3f3576832132ae6829f30959eaa6ff1f896f33f35d957b1ea8d57c9fe",
         "final.fsh": "5cb9494a788a703d7b8dfd8db593b8387def022fe3b0acd726270d748689b097",
@@ -33,6 +33,12 @@
         "gbuffers_terrain": [
           "fragment"
         ],
+        "gbuffers_terrain_cutout": [
+          "fragment"
+        ],
+        "gbuffers_terrain_solid": [
+          "fragment"
+        ],
         "gbuffers_water": [
           "fragment"
         ]
@@ -60,6 +66,12 @@
           "PROGRAM_ALIAS_RECORDED:gbuffers_damagedblock->gbuffers_terrain"
         ],
         "gbuffers_terrain": [],
+        "gbuffers_terrain_cutout": [
+          "PROGRAM_ALIAS_RECORDED:gbuffers_terrain_cutout->gbuffers_terrain"
+        ],
+        "gbuffers_terrain_solid": [
+          "PROGRAM_ALIAS_RECORDED:gbuffers_terrain_solid->gbuffers_terrain"
+        ],
         "gbuffers_water": [
           "FIXED_VERTEX_SUBSTITUTION",
           "PROGRAM_ALIAS_RECORDED:gbuffers_water->gbuffers_terrain",
@@ -68,7 +80,7 @@
       }
     },
     "unsupported_uniform": {
-      "reportSha256": "dc40831419f4e7e7306ab394d8f708739ca47a04f1e0a5cc21c0d48a5d7116d3",
+      "reportSha256": "63b679938b29db4ff340997e77ede18a8e26407ea6441c82de79d15cfe702f23",
       "sourceHashes": {
         "composite.fsh": "398fcc335a0ed8520929824c9696fa04202a2573500a634ad1f0f7c5635e6b38",
         "final.fsh": "5cb9494a788a703d7b8dfd8db593b8387def022fe3b0acd726270d748689b097",
@@ -99,6 +111,12 @@
         "gbuffers_terrain": [
           "fragment"
         ],
+        "gbuffers_terrain_cutout": [
+          "fragment"
+        ],
+        "gbuffers_terrain_solid": [
+          "fragment"
+        ],
         "gbuffers_water": [
           "fragment"
         ]
@@ -126,6 +144,12 @@
           "PROGRAM_ALIAS_RECORDED:gbuffers_damagedblock->gbuffers_terrain"
         ],
         "gbuffers_terrain": [],
+        "gbuffers_terrain_cutout": [
+          "PROGRAM_ALIAS_RECORDED:gbuffers_terrain_cutout->gbuffers_terrain"
+        ],
+        "gbuffers_terrain_solid": [
+          "PROGRAM_ALIAS_RECORDED:gbuffers_terrain_solid->gbuffers_terrain"
+        ],
         "gbuffers_water": [
           "FIXED_VERTEX_SUBSTITUTION",
           "PROGRAM_ALIAS_RECORDED:gbuffers_water->gbuffers_terrain",

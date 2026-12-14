@@ -25,8 +25,8 @@ public final class TerrainBatches {
     }
 
     private static final int STRIDE = 5 * Integer.BYTES;
-    // seven groups make at most four runs; a full area would overflow LWJGL's default stack
-    private static final int AREA_BYTES = 512 * 4 * STRIDE;
+    // a fallback may draw both sets of seven face groups together
+    private static final int AREA_BYTES = 512 * 7 * STRIDE;
     private static final TerrainBatches BATCH = new TerrainBatches(BufferUtils.createByteBuffer(AREA_BYTES));
     private final ByteBuffer commands;
 
@@ -52,9 +52,12 @@ public final class TerrainBatches {
                                   double x, double y, double z) {
         if (ChimeraRenderer.shadowPassActive() || ShadowSectionQueue.active()) return false;
         boolean faces = cullFaces(type);
+        boolean solid = type == TerrainRenderType.SOLID;
+        TerrainRenderType mesh = TerrainLayers.mesh(type);
+        boolean split = mesh == TerrainLayers.OPAQUE && TerrainLayers.split();
         int radius = ChimeraConfig.get().terrainDistanceCulling() && !ChimeraRenderer.packDisablesFrustumCulling()
                 ? WorldRenderer.getInstance().getRenderDistance() * 16 : 0;
-        if (!faces && radius <= 0) return false;
+        if (!split && !faces && radius <= 0) return false;
 
         ByteBuffer commands = BATCH.commands.clear();
         int cameraX = (int) Math.floor(x);
@@ -66,10 +69,10 @@ public final class TerrainBatches {
             RenderSection section = queue.get(reverse ? size - 1 - i : i);
             if (radius > 0 && !withinDistance(x - section.xOffset, y - section.yOffset, z - section.zOffset,
                     radius)) continue;
-            var parameters = (Parameters) section.getDrawParameters(type);
+            var parameters = (Parameters) section.getDrawParameters(mesh);
             int mask = faces ? TerrainFaces.mask(cameraX - section.xOffset, cameraY - section.yOffset,
-                    cameraZ - section.zOffset) : -1;
-            parameters.chimera$draw(BATCH, mask);
+                    cameraZ - section.zOffset) : TerrainFaces.ALL;
+            parameters.chimera$draw(BATCH, TerrainFaces.layerMask(mask, split, solid));
         }
         submit(commands, indirect);
         return true;
@@ -78,6 +81,7 @@ public final class TerrainBatches {
     private static void submit(ByteBuffer commands, IndirectBuffer indirect) {
         int count = commands.position() / STRIDE;
         if (count == 0) return;
+        if (GpuTimer.ENABLED) GpuTimer.terrainDraws(count);
         VkCommandBuffer commandBuffer = Renderer.getCommandBuffer();
         Renderer.recordRasterWrite();
         if (indirect != null) {
@@ -95,6 +99,7 @@ public final class TerrainBatches {
     public void section(int[] ends, int mask, int count, int first, int vertex, int base) {
         if (count == 0) return;
         if (ends == null || first != -1) {
+            if (mask != 0 && (mask & TerrainFaces.ALL) == 0) return;
             emit(count, Math.max(0, first), vertex, base);
             return;
         }

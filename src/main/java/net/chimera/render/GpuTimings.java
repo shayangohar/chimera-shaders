@@ -13,6 +13,7 @@ final class GpuTimings {
     private static final class Pass {
         double nanos;
         long opens;
+        long draws;
     }
 
     private final Map<String, Pass> passes = new LinkedHashMap<>();
@@ -23,12 +24,14 @@ final class GpuTimings {
      * Adds one frame: {@code paths[i]} is the pass open from timestamp {@code i} to the next, opened at
      * {@code i} when {@code opens[i]}. Ticks wrap at the queue's valid bits, so each step is masked.
      */
-    void addFrame(long[] ticks, String[] paths, boolean[] opens, int count, double nanosPerTick, long mask) {
+    void addFrame(long[] ticks, String[] paths, boolean[] opens, int[] draws, int count,
+                  double nanosPerTick, long mask) {
         if (count < 2) return;
         for (int i = 0; i + 1 < count; i++) {
             Pass pass = passes.computeIfAbsent(paths[i], path -> new Pass());
             pass.nanos += ((ticks[i + 1] - ticks[i]) & mask) * nanosPerTick;
             if (opens[i]) pass.opens++;
+            pass.draws += draws[i];
         }
         gpuNanos += ((ticks[count - 1] - ticks[0]) & mask) * nanosPerTick;
         frames++;
@@ -76,6 +79,7 @@ final class GpuTimings {
         int depth = Math.max(0, (int) path.chars().filter(c -> c == '/').count() - 1);
         out.append(String.format(Locale.ROOT, "\n  %8.3f %5.1f%% %6.1f  %s%s", ms, gpuMs > 0 ? 100 * ms / gpuMs : 0,
                 frames > 0 ? (double) pass.opens / frames : 0, "  ".repeat(depth), name));
+        if (pass.draws > 0) out.append(String.format(Locale.ROOT, " [%.1f draws/frame]", (double) pass.draws / frames));
     }
 
     private static String parent(String path) {

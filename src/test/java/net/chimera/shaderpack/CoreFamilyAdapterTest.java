@@ -143,7 +143,7 @@ final class CoreFamilyAdapterTest {
     }
 
     /**
-     * A world program with no lane names why: VulkanMod draws solid terrain in cutout_mipped, and Iris
+     * A world program with no lane names why. Iris
      * draws gbuffers_textured_lit under no key of its own (ShaderKey). gbuffers_textured keeps its lanes
      * (MixinGameRenderer, TEXTURED and TEXTURED_COLOR).
      */
@@ -170,8 +170,8 @@ final class CoreFamilyAdapterTest {
         }
         String textured = plan.program("gbuffers_textured").convertedFragment();
         assertTrue(textured.contains(UniformRegistry.ENTITY_ALPHA_REFERENCE), "TEXTURED tests the lane's reference");
-        assertTrue(report.program("gbuffers_terrain_solid").deviations()
-                .contains("TERRAIN_LAYER_MERGED_BY_HOST:gbuffers_terrain_solid"), "terrain_solid reason");
+        assertTrue(report.shouldAttempt("gbuffers_terrain_solid"));
+        assertTrue(plan.program("gbuffers_terrain_solid").executable());
         assertTrue(report.program("gbuffers_textured_lit").deviations().contains("IRIS_FALLBACK_SOURCE_ONLY"),
                 "textured_lit reason");
     }

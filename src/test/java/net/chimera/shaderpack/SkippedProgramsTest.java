@@ -20,8 +20,8 @@ final class SkippedProgramsTest {
         assertTrue(SkippedPrograms.expected("physics_ocean", List.of("IRIS_PROGRAM_UNUSED:physics_ocean")));
         assertTrue(SkippedPrograms.expected("gbuffers_textured_lit", List.of("IRIS_FALLBACK_SOURCE_ONLY",
                 "PLAN_INELIGIBLE:gbuffers_textured_lit")));
-        assertTrue(SkippedPrograms.expected("gbuffers_terrain_solid",
-                List.of("TERRAIN_LAYER_MERGED_BY_HOST:gbuffers_terrain_solid")));
+        assertTrue(SkippedPrograms.expected("shadow_solid",
+                List.of("TERRAIN_LAYER_MERGED_BY_HOST:shadow_solid")));
         assertTrue(SkippedPrograms.expected("composite1", List.of("MISSING_FRAGMENT_SOURCE", "NOT_RUNTIME_INSTALLED")));
         assertTrue(SkippedPrograms.expected("dh_terrain", List.of("FAMILY_LANE_UNSUPPORTED:dh_terrain",
                 "PLAN_INELIGIBLE:dh_terrain")), "Chimera hosts no Distant Horizons");

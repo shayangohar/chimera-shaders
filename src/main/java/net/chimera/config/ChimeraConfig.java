@@ -42,6 +42,7 @@ public final class ChimeraConfig {
     private static final String FRAME_GENERATION_INTERFACE_MASK = "frameGenerationInterfaceMask";
     private static final String TERRAIN_FACE_CULLING = "terrainFaceCulling";
     private static final String TERRAIN_DISTANCE_CULLING = "terrainDistanceCulling";
+    private static final String SPLIT_SOLID_TERRAIN = "splitSolidTerrain";
     private static final String FLYWHEEL_INSTANCING = "flywheelInstancing";
     private static final String FLYWHEEL_CHAINS = "flywheelChains";
     private static ChimeraConfig instance;
@@ -66,6 +67,7 @@ public final class ChimeraConfig {
     private volatile boolean frameGenerationInterfaceMask = true;
     private volatile boolean terrainFaceCulling = true;
     private volatile boolean terrainDistanceCulling = true;
+    private volatile boolean splitSolidTerrain = true;
     private volatile boolean flywheelInstancing;
     private volatile boolean flywheelChains = true;
 
@@ -112,6 +114,7 @@ public final class ChimeraConfig {
             config.frameGenerationInterfaceMask = flag(properties, FRAME_GENERATION_INTERFACE_MASK,
                     config.frameGenerationInterfaceMask, file);
             config.terrainFaceCulling = flag(properties, TERRAIN_FACE_CULLING, config.terrainFaceCulling, file);
+            config.splitSolidTerrain = flag(properties, SPLIT_SOLID_TERRAIN, config.splitSolidTerrain, file);
             config.terrainDistanceCulling = flag(properties, TERRAIN_DISTANCE_CULLING, config.terrainDistanceCulling,
                     file);
             config.flywheelInstancing = flag(properties, FLYWHEEL_INSTANCING, config.flywheelInstancing, file);
@@ -278,6 +281,15 @@ public final class ChimeraConfig {
         save();
     }
 
+    public boolean splitSolidTerrain() {
+        return splitSolidTerrain;
+    }
+
+    public synchronized void setSplitSolidTerrain(boolean on) {
+        splitSolidTerrain = on;
+        save();
+    }
+
     public boolean terrainDistanceCulling() {
         return terrainDistanceCulling;
     }
@@ -349,6 +361,7 @@ public final class ChimeraConfig {
         properties.setProperty(FRAME_GENERATION_INTERFACE_MASK, Boolean.toString(frameGenerationInterfaceMask));
         properties.setProperty(TERRAIN_FACE_CULLING, Boolean.toString(terrainFaceCulling));
         properties.setProperty(TERRAIN_DISTANCE_CULLING, Boolean.toString(terrainDistanceCulling));
+        properties.setProperty(SPLIT_SOLID_TERRAIN, Boolean.toString(splitSolidTerrain));
         properties.setProperty(FLYWHEEL_INSTANCING, Boolean.toString(flywheelInstancing));
         properties.setProperty(FLYWHEEL_CHAINS, Boolean.toString(flywheelChains));
         try {

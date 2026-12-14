@@ -131,8 +131,15 @@ final class PerformancePage {
                 config::setTerrainDistanceCulling, config::terrainDistanceCulling);
         distance.setTooltip(Component.translatable("options.chimera.terrainDistanceCulling.tooltip"));
         distance.setImpact(PerformanceImpact.MEDIUM);
+        SwitchOption solids = new SwitchOption(Component.translatable("options.chimera.splitSolidTerrain"), on -> {
+            if (on == config.splitSolidTerrain()) return;
+            config.setSplitSolidTerrain(on);
+            ChimeraTerrainPipelines.rebuildLiveLevel("split solid terrain changed to " + on);
+        }, config::splitSolidTerrain);
+        solids.setTooltip(Component.translatable("options.chimera.splitSolidTerrain.tooltip"));
+        solids.setImpact(PerformanceImpact.MEDIUM);
         String title = Component.translatable("options.chimera.optimizations").getString();
-        return new OptionBlock(title, new Option<?>[]{faces, distance});
+        return new OptionBlock(title, new Option<?>[]{faces, distance, solids});
     }
 
     /** Flywheel's block; changing the switch reloads the level, which is when Flywheel chooses its backend. */

@@ -23,6 +23,7 @@ import org.joml.Matrix4f;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.ModifyArg;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 /**
@@ -32,6 +33,27 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
  */
 @Mixin(value = WorldRenderer.class, remap = false)
 public abstract class WorldRendererMixin {
+
+    // Minecraft calls solid first. Reforged skips it because the vertices live in cutout_mipped.
+    @ModifyArg(method = "renderSectionLayer", at = @At(value = "INVOKE",
+            target = "Ljava/util/Set;contains(Ljava/lang/Object;)Z"), index = 0)
+    private Object chimera$allowSolid(Object layer) {
+        return layer == TerrainRenderType.SOLID && TerrainLayers.split() ? TerrainLayers.OPAQUE : layer;
+    }
+
+    @ModifyArg(method = "renderSectionLayer", at = @At(value = "INVOKE",
+            target = "Lnet/vulkanmod/render/chunk/buffer/DrawBuffers;getAreaBuffer("
+                    + "Lnet/vulkanmod/render/vertex/TerrainRenderType;)Lnet/vulkanmod/render/chunk/buffer/AreaBuffer;"))
+    private TerrainRenderType chimera$areaMesh(TerrainRenderType layer) {
+        return TerrainLayers.mesh(layer);
+    }
+
+    @ModifyArg(method = "renderSectionLayer", at = @At(value = "INVOKE",
+            target = "Lnet/vulkanmod/render/chunk/buffer/DrawBuffers;bindBuffers(Lorg/lwjgl/vulkan/VkCommandBuffer;"
+                    + "Lnet/vulkanmod/vulkan/shader/Pipeline;Lnet/vulkanmod/render/vertex/TerrainRenderType;DDD)V"))
+    private TerrainRenderType chimera$bindMesh(TerrainRenderType layer) {
+        return TerrainLayers.mesh(layer);
+    }
 
     @WrapMethod(method = "renderSectionLayer")
     private void chimera$terrainLayer(RenderType renderType, double camX, double camY, double camZ,

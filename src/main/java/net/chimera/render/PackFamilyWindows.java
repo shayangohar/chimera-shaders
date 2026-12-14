@@ -178,11 +178,7 @@ final class PackFamilyWindows {
     /** Prepares the terrain or water program's images before a terrain layer draws (prepareProgramImages). */
     void beginPackResourceWindow(TerrainRenderType renderType) {
         if (pass.shadowPass.shadowPassActive || !ChimeraRenderer.segmentsActive()) return;
-        PackPipelines.PackTerrain terrain = switch (renderType) {
-            case SOLID, CUTOUT_MIPPED, CUTOUT -> pass.pipelines.terrainRoute;
-            case TRANSLUCENT -> pass.pipelines.waterRoute;
-            default -> null;
-        };
+        PackPipelines.PackTerrain terrain = pass.pipelines.terrain(renderType);
         if (terrain == null) return;
         pass.images.prepareProgramImages(terrain.pipeline());
     }
@@ -191,7 +187,7 @@ final class PackFamilyWindows {
     public void bindTerrainImagesAfterSelector(TerrainRenderType renderType) {
         if (pass.shadowPass.shadowPassActive) return;
         boolean translucent = renderType == TerrainRenderType.TRANSLUCENT;
-        PackPipelines.PackTerrain terrain = translucent ? pass.pipelines.waterRoute : pass.pipelines.terrainRoute;
+        PackPipelines.PackTerrain terrain = pass.pipelines.terrain(renderType);
         if (terrain == null || translucent && pass.packTranslucentSuspended) {
             // the fixed pipeline draws this layer; Reforged has just rebound unit 3, the shadow map slot, to the
             // missing texture

@@ -15,4 +15,24 @@ public final class ChimeraTextures {
         GlTexture gl = texture == null ? null : GlTexture.getTexture(texture.getId());
         return gl == null ? null : gl.getVulkanImage();
     }
+
+    /**
+     * Records {@code upload} into one submitted batch that leaves the texture shader-readable, as VulkanMod's
+     * sprite ticks do. Alone, the upload and the later layout change each add a fence the next submit waits on.
+     */
+    public static void uploadInBatch(AbstractTexture texture, Runnable upload) {
+        VulkanImage image = image(texture);
+        if (image == null) {
+            upload.run();
+            return;
+        }
+        TextureUploadBatch<VulkanImage> batch = new TextureUploadBatch<>(TextureUploadBatch.GRAPHICS_QUEUE);
+        batch.open();
+        try {
+            batch.beforeUpload(image);
+            upload.run();
+        } finally {
+            batch.close();
+        }
+    }
 }

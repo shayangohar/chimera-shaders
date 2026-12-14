@@ -39,6 +39,7 @@
     "ChimeraDrawBuffersMixin",
     "ChimeraFrameWaitsMixin",
     "ChimeraFenceSourceMixin",
+    "ChimeraLightTextureMixin",
     "ChimeraDrawParametersMixin",
     "ChimeraTerrainFacesMixin",
     "ChimeraRenderedBufferAccessor",

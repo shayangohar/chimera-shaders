@@ -56,14 +56,34 @@ final class PackFinalUpscaleTest {
         }
     }
 
-    /** Without final, the output already holds the world image, so it is drawn again only when DLSS runs. */
+    /** Without final, the world image reaches the output once: through DLSS when it runs, else stretched. */
     @Test
-    void withoutFinalTheWorldResolvesAgainOnlyThroughDlss() throws IOException {
+    void withoutFinalTheWorldResolvesOnce() throws IOException {
         List<AbstractInsnNode> code = ownCode(POST_CHAIN, "upscaleWorldWithoutFinal");
         int runs = firstCall(code, 0, UPSCALE, "runs");
         assertEquals(Opcodes.IFEQ, code.get(runs + 1).getOpcode());
         assertTrue(code.subList(0, runs).stream().noneMatch(instruction -> calls(instruction, UPSCALE, "upscale")
                 || calls(instruction, PASS, "resolveWorldToOutput")));
+        int upscaled = firstCall(code, runs, PASS, "resolveWorldToOutput");
+        firstCall(code, upscaled, PASS, "resolvePackWorldToOutput");
+    }
+
+    /** The world image reaches the output only in frames whose final doesn't draw it. */
+    @Test
+    void theWorldResolvesOnlyWhereFinalDoesNot() throws IOException {
+        List<AbstractInsnNode> level = ownCode(PASS, "resolveLevel");
+        int finish = firstCall(level, 0, POST_CHAIN, "finishPackFinalBeforeHand");
+        assertTrue(level.subList(0, finish).stream().noneMatch(instruction -> resolves(instruction)
+                || calls(instruction, PASS, "resolveWorldToOutput")), "a resolve before final");
+        List<AbstractInsnNode> code = ownCode(POST_CHAIN, "finishPackFinalBeforeHand");
+        int rendered = firstCall(code, 0, POST_CHAIN, "renderPackFinal");
+        // the post chain off and a skipped final
+        assertEquals(2, code.subList(0, rendered).stream().filter(PackFinalUpscaleTest::resolves).count());
+        assertTrue(code.subList(rendered, code.size()).stream().noneMatch(PackFinalUpscaleTest::resolves));
+    }
+
+    private static boolean resolves(AbstractInsnNode instruction) {
+        return calls(instruction, PASS, "resolvePackWorldToOutput");
     }
 
     /** DLSS takes only an image at the size the targets were made for, while it still runs. */

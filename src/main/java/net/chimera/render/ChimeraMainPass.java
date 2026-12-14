@@ -374,9 +374,6 @@ public final class ChimeraMainPass implements MainPass {
 
             if (this.session.packPostChainActive && this.packPostTargets.isConfigured()) {
                 postChain.runWorldPostWindows(commandBuffer, hdrColor);
-                GpuTimer.push("resolve");
-                resolvePackWorldToOutput(commandBuffer, hdrColor);
-                GpuTimer.pop("resolve");
                 this.packWorldResolved = true;
                 this.currentFramebuffer = this.targets.compositeFramebuffer;
                 // pack final must finish before vanilla submits the hand, or hand and GUI draws are lost
@@ -485,7 +482,7 @@ public final class ChimeraMainPass implements MainPass {
             finishLevelSegment();
         }
         if (this.packWorldResolved && !this.packFinalApplied) {
-            // pack final did not run at renderLevel's return; keep the resolved image under the hand and GUI
+            // pack final did not run by renderLevel's return
             if (this.session.packFinalExecution != null) {
                 postChain.markPostStageIdentityBoundary(this.session.packFinalExecution,
                         "level boundary not reached");
@@ -562,8 +559,11 @@ public final class ChimeraMainPass implements MainPass {
         }
     }
 
-    private void resolvePackWorldToOutput(VkCommandBuffer commandBuffer, VulkanImage hdrColor) {
-        resolveWorldToOutput(commandBuffer, packWorldImage(hdrColor));
+    /** Stretches the pack's world image over the output, in a frame whose final doesn't draw it. */
+    void resolvePackWorldToOutput(VkCommandBuffer commandBuffer) {
+        GpuTimer.push("resolve");
+        resolveWorldToOutput(commandBuffer, packWorldImage(this.targets.hdrFramebuffer.getColorAttachment()));
+        GpuTimer.pop("resolve");
     }
 
     /** The pack's world image before final: colortex0 after the post passes, else {@code hdrColor}. */

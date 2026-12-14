@@ -2,8 +2,10 @@
 
 package net.chimera.render;
 
+import net.chimera.config.ChimeraConfig;
 import net.chimera.render.vertex.TerrainFaces;
 import net.vulkanmod.render.chunk.RenderSection;
+import net.vulkanmod.render.chunk.WorldRenderer;
 import net.vulkanmod.render.chunk.util.StaticQueue;
 import net.vulkanmod.render.vertex.TerrainRenderType;
 import net.vulkanmod.vulkan.Renderer;
@@ -15,7 +17,7 @@ import org.lwjgl.vulkan.VkCommandBuffer;
 
 import java.nio.ByteBuffer;
 
-/** Draws each section's visible faces as runs against VulkanMod's shared quad index buffer. */
+/** Builds the main view's terrain draws, keeping translucent sections in back-to-front order. */
 public final class TerrainBatches {
     public interface Parameters extends TerrainFaces.Upload {
         void chimera$setFaceEnds(int[] ends);
@@ -32,27 +34,48 @@ public final class TerrainBatches {
         this.commands = commands;
     }
 
-    /** Opaque main-pass layers whose pipeline culls back faces. */
-    public static boolean enabled(TerrainRenderType type) {
+    private static boolean cullFaces(TerrainRenderType type) {
         return type != TerrainRenderType.TRANSLUCENT && type != TerrainRenderType.TRIPWIRE
                 && TerrainFaces.enabled() && VRenderSystem.cull
-                && VRenderSystem.cullFace == VK10.VK_CULL_MODE_BACK_BIT
-                && !ChimeraRenderer.shadowPassActive() && !ShadowSectionQueue.active();
+                && VRenderSystem.cullFace == VK10.VK_CULL_MODE_BACK_BIT;
     }
 
-    /** Draws an area's sections indirectly, or directly when {@code indirect} is null. */
-    public static void draw(StaticQueue<RenderSection> queue, TerrainRenderType type, IndirectBuffer indirect,
-                            double x, double y, double z) {
+    /** Sodium's render cylinder against a section padded by one block. The camera is section-relative. */
+    static boolean withinDistance(double x, double y, double z, int radius) {
+        double dx = Math.max(0, Math.abs(x - 8) - 9);
+        double dz = Math.max(0, Math.abs(z - 8) - 9);
+        return dx * dx + dz * dz < radius * radius && Math.abs(y - 8) < radius + 9;
+    }
+
+    /** Returns false to leave the original draw to VulkanMod. */
+    public static boolean tryDraw(StaticQueue<RenderSection> queue, TerrainRenderType type, IndirectBuffer indirect,
+                                  double x, double y, double z) {
+        if (ChimeraRenderer.shadowPassActive() || ShadowSectionQueue.active()) return false;
+        boolean faces = cullFaces(type);
+        int radius = ChimeraConfig.get().terrainDistanceCulling() && !ChimeraRenderer.packDisablesFrustumCulling()
+                ? WorldRenderer.getInstance().getRenderDistance() * 16 : 0;
+        if (!faces && radius <= 0) return false;
+
         ByteBuffer commands = BATCH.commands.clear();
         int cameraX = (int) Math.floor(x);
         int cameraY = (int) Math.floor(y);
         int cameraZ = (int) Math.floor(z);
-        for (int i = 0; i < queue.size(); i++) {
-            RenderSection section = queue.get(i);
+        boolean reverse = type == TerrainRenderType.TRANSLUCENT;
+        int size = queue.size();
+        for (int i = 0; i < size; i++) {
+            RenderSection section = queue.get(reverse ? size - 1 - i : i);
+            if (radius > 0 && !withinDistance(x - section.xOffset, y - section.yOffset, z - section.zOffset,
+                    radius)) continue;
             var parameters = (Parameters) section.getDrawParameters(type);
-            parameters.chimera$draw(BATCH, TerrainFaces.mask(cameraX - section.xOffset, cameraY - section.yOffset,
-                    cameraZ - section.zOffset));
+            int mask = faces ? TerrainFaces.mask(cameraX - section.xOffset, cameraY - section.yOffset,
+                    cameraZ - section.zOffset) : -1;
+            parameters.chimera$draw(BATCH, mask);
         }
+        submit(commands, indirect);
+        return true;
+    }
+
+    private static void submit(ByteBuffer commands, IndirectBuffer indirect) {
         int count = commands.position() / STRIDE;
         if (count == 0) return;
         VkCommandBuffer commandBuffer = Renderer.getCommandBuffer();

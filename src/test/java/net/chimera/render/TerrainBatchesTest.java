@@ -9,9 +9,23 @@ import java.nio.ByteBuffer;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** From the worker's vertex order through to VkDrawIndexedIndirectCommand. */
 final class TerrainBatchesTest {
+    @Test
+    void distanceUsesTheNearestPaddedCornerAndAnIndependentHeightLimit() {
+        assertTrue(TerrainBatches.withinDistance(8, 8, 8, 16));
+        assertTrue(TerrainBatches.withinDistance(-160.99, 176.99, 8, 160));
+        assertFalse(TerrainBatches.withinDistance(177, 8, 8, 160));
+        assertFalse(TerrainBatches.withinDistance(8, -161, 8, 160));
+        assertFalse(TerrainBatches.withinDistance(8, 8, -161, 160));
+        // 96 and 128 blocks from the padded corner put the camera exactly on the 160-block radius
+        assertFalse(TerrainBatches.withinDistance(-97, 8, 145, 160));
+        assertTrue(TerrainBatches.withinDistance(-97, 8, 144.99, 160));
+    }
+
     @Test
     void bothSidesStayWithinSodiumsMarginAndOnlyTheNearSideBeyondIt() {
         assertEquals(0b1111111, TerrainFaces.mask(0, 0, 0));

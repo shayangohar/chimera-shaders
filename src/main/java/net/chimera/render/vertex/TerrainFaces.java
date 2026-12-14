@@ -26,7 +26,7 @@ public final class TerrainFaces {
     private byte[] faces = new byte[256];
     private int size;
 
-    /** Drawing also needs a pipeline that culls back faces (TerrainBatches.enabled). */
+    /** Drawing also needs a pipeline that culls back faces. */
     public static boolean enabled() {
         return ChimeraConfig.get().terrainFaceCulling();
     }

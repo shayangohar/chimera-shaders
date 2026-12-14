@@ -38,7 +38,7 @@ import java.util.stream.IntStream;
 
 /**
  * Chimera's Performance page: upscaling and DLSS, Frame Generation, NVIDIA's libraries while they're missing,
- * terrain face culling, and Flywheel instancing where Flywheel is installed.
+ * terrain culling, and Flywheel instancing where Flywheel is installed.
  */
 final class PerformancePage {
     /** A choice made on one screen before Apply; any other screen shows the saved value. */
@@ -127,8 +127,12 @@ final class PerformancePage {
         }, config::terrainFaceCulling);
         faces.setTooltip(Component.translatable("options.chimera.terrainFaceCulling.tooltip"));
         faces.setImpact(PerformanceImpact.HIGH);
+        SwitchOption distance = new SwitchOption(Component.translatable("options.chimera.terrainDistanceCulling"),
+                config::setTerrainDistanceCulling, config::terrainDistanceCulling);
+        distance.setTooltip(Component.translatable("options.chimera.terrainDistanceCulling.tooltip"));
+        distance.setImpact(PerformanceImpact.MEDIUM);
         String title = Component.translatable("options.chimera.optimizations").getString();
-        return new OptionBlock(title, new Option<?>[]{faces});
+        return new OptionBlock(title, new Option<?>[]{faces, distance});
     }
 
     /** Flywheel's block; changing the switch reloads the level, which is when Flywheel chooses its backend. */

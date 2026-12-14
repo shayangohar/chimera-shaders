@@ -29,8 +29,8 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 /**
  * Keeps VulkanMod's section buffers on the live terrain format: DrawBuffers reads stride and bias once at
- * class load, but Chimera changes the format per pack. Opaque main-pass layers draw only their visible
- * faces (TerrainBatches); shadow draws are recorded for storage-buffer ordering.
+ * class load, but Chimera changes the format per pack. TerrainBatches culls main-view sections and
+ * opaque faces. Shadow draws are recorded for storage-buffer ordering.
  */
 @Mixin(value = DrawBuffers.class, remap = false)
 public abstract class ChimeraDrawBuffersMixin {
@@ -55,18 +55,14 @@ public abstract class ChimeraDrawBuffersMixin {
     }
 
     @Inject(method = "buildDrawBatchesIndirect", at = @At("HEAD"), cancellable = true)
-    private void chimera$indirectFaces(IndirectBuffer indirect, StaticQueue<RenderSection> queue,
-                                       TerrainRenderType type, CallbackInfo ci) {
-        if (!TerrainBatches.enabled(type)) return;
-        TerrainBatches.draw(queue, type, indirect, chimera$camX, chimera$camY, chimera$camZ);
-        ci.cancel();
+    private void chimera$indirectTerrain(IndirectBuffer indirect, StaticQueue<RenderSection> queue,
+                                         TerrainRenderType type, CallbackInfo ci) {
+        if (TerrainBatches.tryDraw(queue, type, indirect, chimera$camX, chimera$camY, chimera$camZ)) ci.cancel();
     }
 
     @Inject(method = "buildDrawBatchesDirect", at = @At("HEAD"), cancellable = true)
-    private void chimera$directFaces(StaticQueue<RenderSection> queue, TerrainRenderType type, CallbackInfo ci) {
-        if (!TerrainBatches.enabled(type)) return;
-        TerrainBatches.draw(queue, type, null, chimera$camX, chimera$camY, chimera$camZ);
-        ci.cancel();
+    private void chimera$directTerrain(StaticQueue<RenderSection> queue, TerrainRenderType type, CallbackInfo ci) {
+        if (TerrainBatches.tryDraw(queue, type, null, chimera$camX, chimera$camY, chimera$camZ)) ci.cancel();
     }
 
     @ModifyExpressionValue(method = {"stageUpload", "initialVertexBufferElementCount",

@@ -421,15 +421,20 @@ final class PackShadowPass {
 
         VkCommandBuffer cmd = Renderer.getCommandBuffer();
         InterruptedGeometry interrupted = InterruptedGeometry.capture();
-        Renderer.getInstance().endRenderPass(cmd);
-        if (interrupted.terrain()) {
-            // close the pack geometry scope, or the shadow draws and clear land in the world target
-            PackGeometryContext.close();
-        }
+        GpuTimer.push("shadow");
         try {
-            this.renderShadowMap(cameraX, cameraY, cameraZ);
+            Renderer.getInstance().endRenderPass(cmd);
+            if (interrupted.terrain()) {
+                // close the pack geometry scope, or the shadow draws and clear land in the world target
+                PackGeometryContext.close();
+            }
+            try {
+                this.renderShadowMap(cameraX, cameraY, cameraZ);
+            } finally {
+                resumeAfterShadow(interrupted);
+            }
         } finally {
-            resumeAfterShadow(interrupted);
+            GpuTimer.pop("shadow");
         }
     }
 

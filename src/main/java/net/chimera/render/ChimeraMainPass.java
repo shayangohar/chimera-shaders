@@ -245,6 +245,7 @@ public final class ChimeraMainPass implements MainPass {
 
     public void openLevelSegment(double cameraX, double cameraY, double cameraZ, float[] fogColor) {
         GpuTimer.push("world");
+        GpuTimer.push("open");
         targets.ensureWorldResources();
         Renderer.getInstance().endRenderPass();
         if (this.packStorageBufferOwner != null) {
@@ -283,11 +284,15 @@ public final class ChimeraMainPass implements MainPass {
         this.upscale.beginLevel(Renderer.getCommandBuffer(), this.targets.hdrFramebuffer.getWidth(),
                 this.targets.hdrFramebuffer.getHeight());
         if (this.packPostTargets.isConfigured()) {
+            GpuTimer.push("targets");
             postChain.beginPostFrame(Renderer.getCommandBuffer(),
                     PackConfig.targetSettings(this.packConfig, 0).irisClearColor(0, fogColor));
+            GpuTimer.pop("targets");
         }
         shadowPass.beginShadowFrame(cameraX, cameraY, cameraZ);
+        GpuTimer.pop("open");
 
+        GpuTimer.push("clear");
         VkCommandBuffer commandBuffer = Renderer.getCommandBuffer();
         try (MemoryStack stack = MemoryStack.stackPush()) {
             VulkanImage hdrColor = this.targets.hdrFramebuffer.getColorAttachment();
@@ -299,6 +304,7 @@ public final class ChimeraMainPass implements MainPass {
             this.levelPhase = true;
             this.pendingDepthClear = false;
         }
+        GpuTimer.pop("clear");
         if (this.session.packPostChainActive && postChain.hasOpeningWork()) {
             postChain.runOpeningWindows(commandBuffer);
         }
@@ -361,12 +367,16 @@ public final class ChimeraMainPass implements MainPass {
             trace("resolveWorld", "hdrColor", hdrColor, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
             hdrColor.transitionImageLayout(stack, commandBuffer, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
             if (this.packNeedsHdrDepth) {
+                GpuTimer.push("depth");
                 depth.captureWorldDepth(stack, commandBuffer);
+                GpuTimer.pop("depth");
             }
 
             if (this.session.packPostChainActive && this.packPostTargets.isConfigured()) {
                 postChain.runWorldPostWindows(commandBuffer, hdrColor);
+                GpuTimer.push("resolve");
                 resolvePackWorldToOutput(commandBuffer, hdrColor);
+                GpuTimer.pop("resolve");
                 this.packWorldResolved = true;
                 this.currentFramebuffer = this.targets.compositeFramebuffer;
                 // pack final must finish before vanilla submits the hand, or hand and GUI draws are lost
@@ -484,6 +494,7 @@ public final class ChimeraMainPass implements MainPass {
         }
         Renderer.getInstance().endRenderPass(commandBuffer);
 
+        GpuTimer.pop("gui");
         GpuTimer.push("present");
         try (MemoryStack stack = MemoryStack.stackPush()) {
             VulkanImage outputColor = this.targets.compositeFramebuffer.getColorAttachment();

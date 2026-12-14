@@ -37,6 +37,7 @@ import static org.lwjgl.vulkan.VK10.vkCmdSetViewport;
 
 /** Owns the pack's depthtex0/1/2 snapshots, converted from the world depth into colour images, for one variant. */
 public final class PackDepthTargets {
+    private static final String[] TIMER_NAMES = {"depthtex0", "depthtex1", "depthtex2"};
     private final VulkanImage[] images = new VulkanImage[3];
     private final boolean[] valid = new boolean[3];
     private final boolean[] previousValid = new boolean[3];
@@ -123,7 +124,16 @@ public final class PackDepthTargets {
         System.arraycopy(this.valid, 0, this.previousValid, 0, this.valid.length);
     }
 
-    private boolean convert(
+    private boolean convert(VkCommandBuffer commandBuffer, VulkanImage rawDepth, int index, boolean restore) {
+        GpuTimer.push(TIMER_NAMES[index]);
+        try {
+            return recordConversion(commandBuffer, rawDepth, index, restore);
+        } finally {
+            GpuTimer.pop(TIMER_NAMES[index]);
+        }
+    }
+
+    private boolean recordConversion(
             VkCommandBuffer commandBuffer,
             VulkanImage rawDepth,
             int index,

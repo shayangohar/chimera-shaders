@@ -106,9 +106,11 @@ final class OpaqueDepthCapture {
             return;
         }
         VkCommandBuffer commandBuffer = Renderer.getCommandBuffer();
+        GpuTimer.push("centre depth");
         Renderer.getInstance().endRenderPass(commandBuffer);
         pass.packCenterDepth.sample(commandBuffer, pass.targets.hdrFramebuffer.getDepthAttachment());
         pass.rebindMainTarget();
+        GpuTimer.pop("centre depth");
     }
 
     /** Whether to capture depthtex2 here, as Iris's beginHand does, unless a solid hand already captured it. */

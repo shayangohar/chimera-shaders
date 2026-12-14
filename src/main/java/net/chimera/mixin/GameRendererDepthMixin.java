@@ -9,6 +9,7 @@ import net.chimera.render.ChimeraHandRenderer;
 import net.chimera.render.ChimeraMainPass;
 import net.chimera.render.ChimeraRenderer;
 import net.chimera.render.ChimeraShadowCasters;
+import net.chimera.render.GpuTimer;
 import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.client.renderer.GameRenderer;
@@ -47,6 +48,7 @@ public abstract class GameRendererDepthMixin {
             target = "Lcom/mojang/blaze3d/pipeline/RenderTarget;bindWrite(Z)V"), require = 1)
     private void chimera$afterLevel(DeltaTracker timer, boolean renderLevel, CallbackInfo callback) {
         ChimeraRenderer.afterLevel();
+        GpuTimer.push("gui");
     }
 
     /** The hand and shadow-caster renderers close with the game renderer. */

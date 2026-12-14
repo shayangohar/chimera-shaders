@@ -90,6 +90,7 @@ final class PackShadowPass {
         ProgramImageBindingTransaction<ChimeraTextureBindingState.Snapshot> shadowBindings = null;
         try {
             // receivers keep the last committed map state until this pass commits its own (commitRenderedMap)
+            GpuTimer.push("setup");
             try (MemoryStack stack = MemoryStack.stackPush()) {
                 ChimeraMainPass.trace("shadowPre", "shadowColor", shadowColor,
                         VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
@@ -107,6 +108,7 @@ final class PackShadowPass {
                     shadowBindings = bindPackShadowImages(layerPipeline(TerrainLayers.OPAQUE));
                 }
                 beginShadowDraw(frame);
+                GpuTimer.pop("setup");
                 ShadowCasterDirectives casters = packShadow && pass.packPlan != null
                         ? pass.packPlan.shadowCasters() : ShadowCasterDirectives.DEFAULTS;
                 if (casters.terrain()) drawShadowTerrain(frame);
@@ -117,7 +119,9 @@ final class PackShadowPass {
             } finally {
                 endShadowRecording(frame, shadowBindings);
             }
+            GpuTimer.push("finish");
             publishShadowMap(frame);
+            GpuTimer.pop("finish");
         } catch (RuntimeException failure) {
             recoverShadowMap(frame, failure);
         } finally {
@@ -157,7 +161,9 @@ final class PackShadowPass {
         if (Renderer.getInstance().getBoundRenderPass() != null) {
             Renderer.getInstance().endRenderPass(frame.cmd());
         }
+        GpuTimer.push("shadowtex1");
         this.shadowMap.captureOpaqueDepth(frame.cmd());
+        GpuTimer.pop("shadowtex1");
         if (!draw) return bindings;
         ProgramImageBindingTransaction<ChimeraTextureBindingState.Snapshot> open = bindings;
         GraphicsPipeline translucent = layerPipeline(TerrainRenderType.TRANSLUCENT);
@@ -431,7 +437,9 @@ final class PackShadowPass {
             try {
                 this.renderShadowMap(cameraX, cameraY, cameraZ);
             } finally {
+                GpuTimer.push("resume");
                 resumeAfterShadow(interrupted);
+                GpuTimer.pop("resume");
             }
         } finally {
             GpuTimer.pop("shadow");

@@ -37,8 +37,8 @@ import java.util.Locale;
 import java.util.stream.IntStream;
 
 /**
- * Chimera's Performance page includes upscaling, Frame Generation, terrain optimisations and optional Flywheel
- * instancing.
+ * Chimera's Performance page: upscaling and DLSS, Frame Generation, NVIDIA's libraries while they're missing,
+ * terrain face culling, and Flywheel instancing where Flywheel is installed.
  */
 final class PerformancePage {
     /** A choice made on one screen before Apply; any other screen shows the saved value. */

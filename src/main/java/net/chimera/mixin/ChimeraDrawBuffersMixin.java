@@ -29,8 +29,8 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 /**
  * Keeps VulkanMod's section buffers on the live terrain format: DrawBuffers reads stride and bias once at
- * class load, but Chimera changes the format per pack. Shadows keep VulkanMod's whole-section draws and
- * record them for storage-buffer ordering.
+ * class load, but Chimera changes the format per pack. Opaque main-pass layers draw only their visible
+ * faces (TerrainBatches); shadow draws are recorded for storage-buffer ordering.
  */
 @Mixin(value = DrawBuffers.class, remap = false)
 public abstract class ChimeraDrawBuffersMixin {

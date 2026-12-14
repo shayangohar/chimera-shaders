@@ -15,7 +15,7 @@ import org.spongepowered.asm.mixin.injection.At;
 
 import java.nio.ByteBuffer;
 
-/** Replaces the vertex clone only for opaque section meshes using the shared quad indices. */
+/** Copies an opaque mesh grouped by facing, in place of VulkanMod's plain clone. */
 @Mixin(value = UploadBuffer.class, remap = false)
 public abstract class ChimeraUploadBufferMixin implements TerrainFaces.Upload {
     @Unique private int[] chimera$faceEnds;

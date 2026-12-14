@@ -11,7 +11,7 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/** Classifies geometry before the current pack's vertex writer packs it. */
+/** Classifies each quad from its float positions, before the vertex writer packs them. */
 @Mixin(value = TerrainBufferBuilder.class, remap = false)
 public abstract class ChimeraTerrainFacesMixin implements TerrainFaces.Source {
     @Shadow private int vertexCount;

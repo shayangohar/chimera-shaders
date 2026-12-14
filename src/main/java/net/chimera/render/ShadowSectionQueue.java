@@ -14,8 +14,8 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * The light can see casters outside VulkanMod's camera queues. The shadow pass uses these sections
- * and bypasses Chimera's camera-facing test so that each section casts with its whole mesh.
+ * The chunk sections the shadow pass draws, chosen from the light's view, since VulkanMod's queues are
+ * culled from the camera. Shadow draws keep every face.
  */
 public final class ShadowSectionQueue {
     private static final int SECTIONS_PER_AREA = 512;

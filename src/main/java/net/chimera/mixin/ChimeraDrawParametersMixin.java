@@ -11,7 +11,7 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/** Publish face offsets with the staged segment, only when its section revision commits. */
+/** Face offsets ride the staged parameters and go live when the section commits. */
 @Mixin(value = DrawBuffers.DrawParameters.class, remap = false)
 public abstract class ChimeraDrawParametersMixin implements TerrainBatches.Parameters {
     @Shadow int indexCount;

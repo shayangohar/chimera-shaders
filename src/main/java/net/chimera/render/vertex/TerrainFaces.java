@@ -7,7 +7,7 @@ import net.chimera.config.ChimeraConfig;
 import java.nio.ByteBuffer;
 import java.util.Arrays;
 
-/** Groups whole quads during the worker's upload copy, before the builder is reused. */
+/** Sorts a section's quads into Sodium's facing groups as the worker copies its mesh. */
 public final class TerrainFaces {
     public interface Source {
         void chimera$beginFaces(boolean enabled);
@@ -18,7 +18,7 @@ public final class TerrainFaces {
         int[] chimera$faceEnds();
     }
 
-    // Sodium's ModelQuadFacing order. Some packs pick an emitter colour from the last shadow face.
+    // Sodium's ModelQuadFacing order; some packs' emitter colours follow face order
     private static final byte EAST = 0, UP = 1, SOUTH = 2, WEST = 3, DOWN = 4, NORTH = 5, OTHER = 6;
     private static final int GROUPS = 7;
     private static final int MARGIN = 3;
@@ -35,7 +35,7 @@ public final class TerrainFaces {
         size = 0;
     }
 
-    /** Both block and fluid writers pass section-local coordinates in final winding order. */
+    /** Block and fluid writers pass section-local positions in winding order. */
     public void vertex(int index, float x, float y, float z) {
         int corner = index & 3;
         positions[corner * 3] = x;
@@ -47,7 +47,7 @@ public final class TerrainFaces {
         }
     }
 
-    // light blocks write straight into the builder, bypassing vertex()
+    // light-block quads bypass vertex()
     private void fillTo(int quad) {
         if (quad >= faces.length) faces = Arrays.copyOf(faces, Math.max(quad + 1, 2 * faces.length));
         while (size < quad) faces[size++] = OTHER;
@@ -66,7 +66,7 @@ public final class TerrainFaces {
                 && v == positions[axis + 9];
     }
 
-    /** Both triangles must face the same way. Keep folded and degenerate quads from either side. */
+    /** Both triangles must agree; folded and degenerate quads stay in OTHER. */
     private byte winding(int u, int v, byte positive, byte negative) {
         float du = positions[u + 6] - positions[u];
         float dv = positions[v + 6] - positions[v];
@@ -77,7 +77,7 @@ public final class TerrainFaces {
         return OTHER;
     }
 
-    /** The copy cursors finish as exclusive quad offsets, relative to the section's single vertex segment. */
+    /** Copies quads grouped by facing and returns each group's exclusive end, in quads. */
     public int[] copy(ByteBuffer source, ByteBuffer target, int quadBytes) {
         int quads = source.remaining() / quadBytes;
         fillTo(quads);

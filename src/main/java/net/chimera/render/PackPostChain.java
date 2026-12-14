@@ -130,8 +130,15 @@ final class PackPostChain {
             if (setup && pass.packPassComputes != null && pass.packPassComputes.setupDue()
                     && pass.packPostFrameStarted) {
                 // Iris's setup computes, after a full clear of new targets and before the begin passes
-                pass.packPassComputes.dispatchSetup(commandBuffer, computeSources(commandBuffer));
-                if (pass.packAdvancedImageOwner != null) pass.packAdvancedImageOwner.afterImageWrites(commandBuffer);
+                GpuTimer.push("setup");
+                try {
+                    pass.packPassComputes.dispatchSetup(commandBuffer, computeSources(commandBuffer));
+                    if (pass.packAdvancedImageOwner != null) {
+                        pass.packAdvancedImageOwner.afterImageWrites(commandBuffer);
+                    }
+                } finally {
+                    GpuTimer.pop("setup");
+                }
             }
             if (windowDue(window)) runPackPostWindow(commandBuffer, hdrColor, window);
             if (pass.session.packPostChainActive) {
@@ -171,6 +178,8 @@ final class PackPostChain {
             return;
         }
         ChimeraMainPass.PackRenderState previousState = pass.capturePackRenderState();
+        String label = timerLabel(window);
+        GpuTimer.push(label);
         try {
             if (!pass.packPostFrameStarted) {
                 throw new IllegalStateException("PACK_TARGET_FRAME_NOT_STARTED:post window " + window);
@@ -187,6 +196,7 @@ final class PackPostChain {
             abortPostWindow(commandBuffer, window, e);
         } finally {
             pass.restorePackRenderState(previousState);
+            GpuTimer.pop(label);
         }
         if (pass.conformanceReport != null) {
             pass.conformanceReport.addDeviation("PING_PONG_TARGETS_APPLIED");
@@ -210,6 +220,17 @@ final class PackPostChain {
     void runTailStage(VkCommandBuffer commandBuffer, PackPostTargets targets, VulkanImage hdrColor,
                       PackPostExecution stage) {
         if (stageRunnable(targets, stage)) runPostStage(commandBuffer, targets, hdrColor, stage);
+    }
+
+    /** The GPU timer's name for a window, after the programs it runs. */
+    private static String timerLabel(PackFrameSchedulePlan.PostWindow window) {
+        return switch (window) {
+            case BEGIN -> "begin passes";
+            case PREPARE -> "prepare passes";
+            case EARLY -> "deferred passes";
+            case LATE -> "composite passes";
+            case FINAL -> "final pass";
+        };
     }
 
     /** True when the frame schedule runs this non-final stage in the window. */
@@ -245,6 +266,7 @@ final class PackPostChain {
 
     /** Runs a pass with computes and no program, then Iris's barrier; nothing is drawn or flipped. */
     private void runComputeOnlyStage(VkCommandBuffer commandBuffer, VulkanImage hdrColor, PackPostExecution stage) {
+        GpuTimer.push(stage.name());
         try {
             pass.packPostTargets.beginStep(commandBuffer, stage.name());
             pass.packPassComputes.dispatchBefore(stage.name(), commandBuffer, computeSources(commandBuffer),
@@ -258,6 +280,8 @@ final class PackPostChain {
                         "POST_RUNTIME_STAGE_FAILED:" + stage.name() + ":" + reason);
             }
             isolateOrRethrow(stage.name(), failure);
+        } finally {
+            GpuTimer.pop(stage.name());
         }
     }
 
@@ -289,6 +313,7 @@ final class PackPostChain {
         PackPipelines.PackPost post = stage.post();
         ProgramImageBindingTransaction<ChimeraTextureBindingState.Snapshot> previous = null;
         boolean attempted = false;
+        GpuTimer.push(post.name());
         try {
             // the sides the pass reads and writes, as planned; earlier steps that did not run pass through
             targets.beginStep(commandBuffer, post.name());
@@ -314,6 +339,7 @@ final class PackPostChain {
             isolateOrRethrow(post.name(), stageFailure);
         } finally {
             if (previous != null) previous.close();
+            GpuTimer.pop(post.name());
         }
     }
 
@@ -383,12 +409,13 @@ final class PackPostChain {
             return;
         }
 
+        String finalName = pass.pipelines.finalPost.name();
+        GpuTimer.push(finalName);
         try {
             VulkanImage finalColor = renderPackFinal(commandBuffer);
             pass.resolveWorldToOutput(commandBuffer, pass.upscale.upscale(commandBuffer, finalColor));
             pass.packFinalApplied = true;
         } catch (RuntimeException failure) {
-            String finalName = pass.pipelines.finalPost.name();
             markPostStageFailure(pass.pipelines.finalPost, failure);
             try {
                 Renderer.getInstance().endRenderPass(commandBuffer);
@@ -406,6 +433,8 @@ final class PackPostChain {
                         + ChimeraMainPass.runtimeFailureReason("post-stage:" + finalName, failure), finalName, failure);
                 pass.logPackRuntimeFailure("final", failure);
             }
+        } finally {
+            GpuTimer.pop(finalName);
         }
     }
 

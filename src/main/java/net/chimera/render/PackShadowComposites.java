@@ -70,13 +70,20 @@ final class PackShadowComposites {
         passes.addAll(programs.keySet());
         if (pass.packPassComputes != null) passes.addAll(pass.packPassComputes.shadowcompPasses());
         for (String name : passes) {
-            if (pass.packPassComputes != null) {
-                pass.packPassComputes.dispatchBefore(name, commandBuffer, pass.postChain.computeSources(commandBuffer),
-                        screenWidth, screenHeight);
-                if (pass.packAdvancedImageOwner != null) pass.packAdvancedImageOwner.afterImageWrites(commandBuffer);
+            GpuTimer.push(name);
+            try {
+                if (pass.packPassComputes != null) {
+                    pass.packPassComputes.dispatchBefore(name, commandBuffer,
+                            pass.postChain.computeSources(commandBuffer), screenWidth, screenHeight);
+                    if (pass.packAdvancedImageOwner != null) {
+                        pass.packAdvancedImageOwner.afterImageWrites(commandBuffer);
+                    }
+                }
+                PackPipelines.PackPost program = programs.get(name);
+                if (program != null && !draw(commandBuffer, program)) return;
+            } finally {
+                GpuTimer.pop(name);
             }
-            PackPipelines.PackPost program = programs.get(name);
-            if (program != null && !draw(commandBuffer, program)) return;
         }
     }
 

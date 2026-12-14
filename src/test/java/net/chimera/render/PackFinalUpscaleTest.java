@@ -105,7 +105,8 @@ final class PackFinalUpscaleTest {
         for (int index = 0; index < code.size(); index++) {
             if (!calls(code.get(index), UPSCALE, "upscale")) continue;
             upscales++;
-            assertTrue(calls(code.get(index + 1), PASS, "resolveWorldToOutput"), method + " at " + index);
+            assertTrue(calls(code.get(index + 1), PASS, "resolveWorldToOutput")
+                    || calls(code.get(index + 1), PASS, "showFinal"), method + " at " + index);
         }
         return upscales;
     }

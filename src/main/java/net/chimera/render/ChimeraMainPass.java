@@ -3,6 +3,7 @@
 package net.chimera.render;
 
 import net.chimera.config.ChimeraConfig;
+import net.chimera.framegen.FrameGeneration;
 import net.chimera.mixin.ChimeraRendererAccessor;
 import net.chimera.render.shader.ChimeraEntityBridge;
 import net.chimera.render.shader.ChimeraPostPipelines;
@@ -23,6 +24,7 @@ import net.chimera.shaderpack.ProgramImageBindingManifest;
 import net.chimera.shaderpack.ScreenOverlayDirectives;
 import net.chimera.shaderpack.SkyDirectives;
 import net.chimera.shaderpack.WeatherDirectives;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.RenderType;
 import net.vulkanmod.render.vertex.TerrainRenderType;
 import net.vulkanmod.vulkan.Renderer;
@@ -494,15 +496,11 @@ public final class ChimeraMainPass implements MainPass {
         GpuTimer.pop("gui");
         GpuTimer.push("present");
         try (MemoryStack stack = MemoryStack.stackPush()) {
-            VulkanImage outputColor = this.targets.compositeFramebuffer.getColorAttachment();
-            trace("presentRead", "outputColor", outputColor, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
-            outputColor.transitionImageLayout(stack, commandBuffer, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
-            this.frameFeed.finish(stack, commandBuffer, outputColor);
-            if (this.packNeedsHdrDepth) {
-                depth.transitionHdrDepthForSampling(stack, commandBuffer);
+            if (this.currentFramebuffer instanceof SwapChain swapChain) {
+                releaseScreen(stack, commandBuffer, swapChain);
+            } else {
+                presentOutput(stack, commandBuffer);
             }
-            VTextureSelector.bindTexture(outputColor);
-            presentToSwapChain(commandBuffer, stack, outputColor);
         }
 
         this.levelPhase = false;
@@ -510,6 +508,51 @@ public final class ChimeraMainPass implements MainPass {
         int result = vkEndCommandBuffer(commandBuffer);
         if (result != VK_SUCCESS) {
             throw new RuntimeException("Failed to record command buffer: " + result);
+        }
+    }
+
+    /** Hands the output to Frame Generation where it runs, then draws it onto the swapchain image. */
+    private void presentOutput(MemoryStack stack, VkCommandBuffer commandBuffer) {
+        VulkanImage outputColor = this.targets.compositeFramebuffer.getColorAttachment();
+        trace("presentRead", "outputColor", outputColor, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+        outputColor.transitionImageLayout(stack, commandBuffer, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+        this.frameFeed.finish(stack, commandBuffer, outputColor);
+        if (this.packNeedsHdrDepth) {
+            depth.transitionHdrDepthForSampling(stack, commandBuffer);
+        }
+        VTextureSelector.bindTexture(outputColor);
+        presentToSwapChain(commandBuffer, stack, outputColor);
+    }
+
+    /** In a frame whose final drew onto the swapchain image, leaves that image ready to present. */
+    private void releaseScreen(MemoryStack stack, VkCommandBuffer commandBuffer, SwapChain swapChain) {
+        if (this.packNeedsHdrDepth) {
+            depth.transitionHdrDepthForSampling(stack, commandBuffer);
+        }
+        // slot 0 may still hold hdrColor, and the next world target rebuild would hand the host a dead image
+        VTextureSelector.bindTexture(VTextureSelector.getWhiteTexture());
+        trace("presentSrc", "swapchain", swapChain.getColorAttachment(), VK_IMAGE_LAYOUT_PRESENT_SRC_KHR);
+        swapChain.getColorAttachment().transitionImageLayout(stack, commandBuffer, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR);
+    }
+
+    /**
+     * Whether final may draw straight onto the swapchain image, which then serves as the output, as under
+     * VulkanMod's own main pass; not while Frame Generation takes the output, or a screen or a spectator effect
+     * samples it.
+     */
+    boolean finalDrawsToScreen() {
+        Minecraft minecraft = Minecraft.getInstance();
+        return this.targets.screenRenderPass != null && Vulkan.getSwapChain().getId() != VK_NULL_HANDLE
+                && !FrameGeneration.active() && minecraft.screen == null
+                && minecraft.gameRenderer.currentEffect() == null;
+    }
+
+    /** Draws final's image into the output, or straight onto the swapchain image where nothing reads the output. */
+    void showFinal(VkCommandBuffer commandBuffer, VulkanImage image) {
+        if (finalDrawsToScreen()) {
+            resolveWorldToScreen(commandBuffer, image);
+        } else {
+            resolveWorldToOutput(commandBuffer, image);
         }
     }
 
@@ -587,6 +630,35 @@ public final class ChimeraMainPass implements MainPass {
                     DrawMaterialContext.captureLive());
             Renderer.getInstance().beginRendering(this.targets.compositeRenderPass, this.targets.compositeFramebuffer);
             drawFullscreen(commandBuffer, resolvePipeline);
+        } finally {
+            if (previous != null) previous.close();
+            restorePackRenderState(previousState);
+        }
+    }
+
+    /**
+     * Draws {@code source} through the host resolve straight onto the swapchain image, which the hand and the GUI
+     * then draw over; the frame skips the present copy.
+     */
+    private void resolveWorldToScreen(VkCommandBuffer commandBuffer, VulkanImage source) {
+        SwapChain swapChain = Vulkan.getSwapChain();
+        GraphicsPipeline resolvePipeline = outputResolvePipeline();
+        PackRenderState previousState = capturePackRenderState();
+        preparePackFullscreenState();
+        ProgramImageBindingTransaction<ChimeraTextureBindingState.Snapshot> previous = null;
+        try (MemoryStack stack = MemoryStack.stackPush()) {
+            images.prepareProgramImages(resolvePipeline);
+            previous = images.bindProgramImages(resolvePipeline, null, source,
+                    DrawMaterialContext.captureLive());
+            trace("screenOutput", "swapchain", swapChain.getColorAttachment(),
+                    VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
+            swapChain.getColorAttachment().transitionImageLayout(stack, commandBuffer,
+                    VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
+            Renderer.getInstance().beginRendering(this.targets.screenRenderPass, swapChain);
+            Renderer.setViewport(0, 0, swapChain.getWidth(), swapChain.getHeight(), stack);
+            VK10.vkCmdSetScissor(commandBuffer, 0, swapChain.scissor(stack));
+            drawFullscreen(commandBuffer, resolvePipeline);
+            this.currentFramebuffer = swapChain;
         } finally {
             if (previous != null) previous.close();
             restorePackRenderState(previousState);
@@ -691,6 +763,9 @@ public final class ChimeraMainPass implements MainPass {
         if (target == this.targets.hdrFramebuffer) {
             pass = forceDepthClear ? this.targets.hdrAuxClearDepthRenderPass : this.targets.hdrAuxRenderPass;
             imageName = "hdrColor";
+        } else if (target instanceof SwapChain) {
+            pass = forceDepthClear ? this.targets.screenAuxClearDepthRenderPass : this.targets.screenAuxRenderPass;
+            imageName = "swapchain";
         } else {
             pass = forceDepthClear ? this.targets.compositeAuxClearDepthRenderPass
                     : this.targets.compositeAuxRenderPass;
@@ -730,9 +805,13 @@ public final class ChimeraMainPass implements MainPass {
         return currentFramebuffer().getDepthAttachment();
     }
 
-    /** The OpenGL name Minecraft's main target reads the current phase's color image through. */
+    /**
+     * The OpenGL name Minecraft's main target reads the current phase's color image through; the swapchain's, as
+     * under VulkanMod's own main pass, once final has drawn onto it.
+     */
     @Override
     public int getColorAttachmentGlId() {
+        if (this.currentFramebuffer instanceof SwapChain swapChain) return swapChain.getColorAttachmentGlId();
         return this.currentFramebuffer == this.targets.hdrFramebuffer
                 ? this.targets.hdrColorGlId
                 : this.targets.compositeColorGlId;
@@ -740,6 +819,7 @@ public final class ChimeraMainPass implements MainPass {
 
     @Override
     public int getDepthAttachmentGlId() {
+        if (this.currentFramebuffer instanceof SwapChain swapChain) return swapChain.getDepthAttachmentGlId();
         return this.currentFramebuffer == this.targets.hdrFramebuffer
                 ? this.targets.hdrDepthGlId
                 : this.targets.compositeDepthGlId;

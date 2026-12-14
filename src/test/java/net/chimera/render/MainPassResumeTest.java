@@ -37,8 +37,8 @@ final class MainPassResumeTest {
                 .map(FieldInsnNode.class::cast).toList();
         // resumePass compares the bound pass with each clearing pass and answers with its twin
         Set<String> clearing = Set.of("hdrRenderPass", "hdrAuxClearDepthRenderPass", "compositeRenderPass",
-                "compositeAuxClearDepthRenderPass");
-        Set<String> twins = Set.of("hdrAuxRenderPass", "compositeAuxRenderPass");
+                "compositeAuxClearDepthRenderPass", "screenRenderPass", "screenAuxClearDepthRenderPass");
+        Set<String> twins = Set.of("hdrAuxRenderPass", "compositeAuxRenderPass", "screenAuxRenderPass");
         Set<String> read = reads.stream().map(field -> field.name).collect(Collectors.toSet());
         assertTrue(read.containsAll(clearing) && read.containsAll(twins), read.toString());
         assertEquals(Set.of(), read.stream().filter(name -> !clearing.contains(name) && !twins.contains(name))

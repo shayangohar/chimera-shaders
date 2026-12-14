@@ -418,7 +418,7 @@ final class PackPostChain {
         GpuTimer.push(finalName);
         try {
             VulkanImage finalColor = renderPackFinal(commandBuffer);
-            pass.resolveWorldToOutput(commandBuffer, pass.upscale.upscale(commandBuffer, finalColor));
+            pass.showFinal(commandBuffer, pass.upscale.upscale(commandBuffer, finalColor));
             pass.packFinalApplied = true;
         } catch (RuntimeException failure) {
             markPostStageFailure(pass.pipelines.finalPost, failure);

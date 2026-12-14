@@ -69,8 +69,7 @@ public final class ChimeraVertexFormats {
                     VertexFormatElement.Usage.NORMAL, 4);
 
     /** A terrain layout per set of inputs; separateAo needs no word, since brightness rides in the colour's alpha. */
-    private static final Map<Set<TerrainVertexInputs>, VertexFormat> TERRAIN_FORMATS = terrainFormats(false);
-    private static final Map<Set<TerrainVertexInputs>, VertexFormat> PADDED_TERRAIN_FORMATS = terrainFormats(true);
+    private static final Map<Set<TerrainVertexInputs>, VertexFormat> TERRAIN_FORMATS = terrainFormats();
     /** Each terrain element's shader location; Reforged would number them in order. */
     private static final Map<VertexFormatElement, Integer> TERRAIN_LOCATIONS = Map.of(
             CustomVertexFormat.ELEMENT_POSITION, 0, CustomVertexFormat.ELEMENT_COLOR, 1,
@@ -86,12 +85,11 @@ public final class ChimeraVertexFormats {
 
     /** VulkanMod's COMPRESSED_TERRAIN prefix, then a word for each input the plan reads. */
     public static VertexFormat terrainFormat(TerrainMaterialPlan plan) {
-        Set<TerrainVertexInputs> inputs = plan == null ? Set.of() : plan.inputs();
-        return (TerrainStrideAlternation.padded() ? PADDED_TERRAIN_FORMATS : TERRAIN_FORMATS).get(inputs);
+        return TERRAIN_FORMATS.get(plan == null ? Set.of() : plan.inputs());
     }
 
     public static boolean isTerrainFormat(VertexFormat format) {
-        return TERRAIN_FORMATS.containsValue(format) || PADDED_TERRAIN_FORMATS.containsValue(format);
+        return TERRAIN_FORMATS.containsValue(format);
     }
 
     /** The shader location of a terrain format's element. */
@@ -99,7 +97,7 @@ public final class ChimeraVertexFormats {
         return TERRAIN_LOCATIONS.get(element);
     }
 
-    private static Map<Set<TerrainVertexInputs>, VertexFormat> terrainFormats(boolean padded) {
+    private static Map<Set<TerrainVertexInputs>, VertexFormat> terrainFormats() {
         Map<Set<TerrainVertexInputs>, VertexFormat> formats = new HashMap<>();
         TerrainVertexInputs[] inputs = TerrainVertexInputs.values();
         for (int mask = 0; mask < 1 << inputs.length; mask++) {
@@ -117,10 +115,6 @@ public final class ChimeraVertexFormats {
                     case MID_BLOCK -> builder.add("MidBlock", TERRAIN_MID_BLOCK);
                     case TANGENT -> builder.add("Tangent", TERRAIN_TANGENT_FRAME);
                 }
-            }
-            int words = 16 + 4 * read.size();
-            if (padded && words < TerrainStrideAlternation.PADDED_STRIDE) {
-                builder.padding(TerrainStrideAlternation.PADDED_STRIDE - words);
             }
             // keyed as TerrainMaterialPlan normalises its inputs
             formats.put(read.isEmpty() ? Set.of() : Collections.unmodifiableSet(read), builder.build());

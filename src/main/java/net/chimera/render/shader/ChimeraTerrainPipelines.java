@@ -40,7 +40,6 @@ public final class ChimeraTerrainPipelines {
     /** Read by the chunk-build threads; replaced on the render thread. */
     private static volatile PackMaterialResolver materialResolver = PackMaterialResolver.empty();
     private static TerrainMaterialPlan materialPlan = TerrainMaterialPlan.legacy();
-    private static VertexFormat materialFormat = ChimeraVertexFormats.terrainFormat(materialPlan);
     /** The pack's gbuffers_terrain pipeline, for every layer but translucent. */
     private static GraphicsPipeline geometryOverride;
     /** The pack's water pipeline, for the translucent layer only. */
@@ -144,7 +143,7 @@ public final class ChimeraTerrainPipelines {
         fixedPipeline();
         initialized = true;
 
-        ChimeraMod.LOGGER.debug("[chimera] terrain pipeline ready: {}", layoutName(materialPlan));
+        ChimeraMod.LOGGER.debug("[chimera] terrain pipeline ready: stride={}B", materialPlan.stride());
     }
 
     public static void enable() {
@@ -179,12 +178,10 @@ public final class ChimeraTerrainPipelines {
     /** While Chimera owns terrain, a new format rebuilds the level. */
     public static void setMaterialPlan(TerrainMaterialPlan plan) {
         TerrainMaterialPlan next = plan == null ? TerrainMaterialPlan.legacy() : plan;
-        VertexFormat format = ChimeraVertexFormats.terrainFormat(next);
-        if (materialPlan.equals(next) && format == materialFormat) {
+        if (materialPlan.equals(next)) {
             return;
         }
         materialPlan = next;
-        materialFormat = format;
         ChimeraMod.LOGGER.debug("[chimera] terrain vertex layout {}", layoutName(next));
         if (initialized && extendedMode) {
             fixedPipeline();
@@ -338,8 +335,7 @@ public final class ChimeraTerrainPipelines {
 
     /** The stride and the inputs it carries, as in "28B_entity_tangent". */
     private static String layoutName(TerrainMaterialPlan plan) {
-        StringBuilder name = new StringBuilder()
-                .append(ChimeraVertexFormats.terrainFormat(plan).getVertexSize()).append('B');
+        StringBuilder name = new StringBuilder().append(plan.stride()).append('B');
         for (TerrainVertexInputs input : plan.inputs()) name.append('_').append(input.name().toLowerCase(Locale.ROOT));
         return name.toString();
     }

@@ -10,7 +10,6 @@ import net.chimera.render.shader.ChimeraSkyBridge;
 import net.chimera.render.shader.ChimeraTerrainPipelines;
 import net.chimera.render.shader.PackUniformProvider;
 import net.chimera.render.shader.RenderedItemIds;
-import net.chimera.render.vertex.TerrainStrideAlternation;
 import net.chimera.shaderpack.ConformanceReport;
 import net.chimera.shaderpack.DlssPackOverrides;
 import net.chimera.shaderpack.HandLightDirectives;
@@ -547,7 +546,6 @@ final class PackSessionLifecycle {
             pass.packNeedsHdrDepth = false;
             return;
         }
-        TerrainStrideAlternation.nextLoad();
         PackSource.LoadResult result = loadPackPlan(dir);
         installTerrainDirectives();
         pass.screenOverlays = pass.packPlan.screenOverlays();

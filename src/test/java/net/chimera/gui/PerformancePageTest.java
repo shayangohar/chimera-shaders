@@ -107,7 +107,6 @@ final class PerformancePageTest {
                 "options.chimera.optimizations", "options.chimera.terrainFaceCulling",
                 "options.chimera.terrainFaceCulling.tooltip",
                 "options.chimera.terrainDistanceCulling", "options.chimera.terrainDistanceCulling.tooltip",
-                "options.chimera.splitSolidTerrain", "options.chimera.splitSolidTerrain.tooltip",
                 "options.chimera.dlss.mode.auto.now", "options.chimera.dlss.model.auto.fp8",
                 "options.chimera.dlss.model.auto.older", "options.chimera.dlss.failed",
                 "options.chimera.dlss.sharpness", "options.chimera.dlss.sharpness.tooltip",

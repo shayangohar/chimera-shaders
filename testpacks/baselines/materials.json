@@ -2,7 +2,7 @@
   "formatVersion": 1,
   "fixtures": {
     "material": {
-      "reportSha256": "794c39bb0d19aec2f3008843f262a10ec840dfb88d7a8a22823c70c0a4eca772",
+      "reportSha256": "636d2be99a77e14ca61a5ea6b1ebe241188b987a5c95f1b96abe9714e0d26c88",
       "expectedPassInventory": [
         "composite",
         "final",
@@ -28,14 +28,6 @@
           "vertex"
         ],
         "gbuffers_terrain": [
-          "fragment",
-          "vertex"
-        ],
-        "gbuffers_terrain_cutout": [
-          "fragment",
-          "vertex"
-        ],
-        "gbuffers_terrain_solid": [
           "fragment",
           "vertex"
         ],
@@ -80,16 +72,6 @@
           "LEGACY_TERRAIN_VERTEX_BRIDGE",
           "LIVE_UNIFORM_BRIDGE"
         ],
-        "gbuffers_terrain_cutout": [
-          "ALPHA_TEST_DYNAMIC:gbuffers_terrain_cutout",
-          "LEGACY_TERRAIN_VERTEX_BRIDGE",
-          "LIVE_UNIFORM_BRIDGE",
-          "PROGRAM_ALIAS_RECORDED:gbuffers_terrain_cutout->gbuffers_terrain"
-        ],
-        "gbuffers_terrain_solid": [
-          "LEGACY_TERRAIN_VERTEX_BRIDGE",
-          "PROGRAM_ALIAS_RECORDED:gbuffers_terrain_solid->gbuffers_terrain"
-        ],
         "gbuffers_water": [
           "ALPHA_TEST_DYNAMIC:gbuffers_water",
           "LIVE_UNIFORM_BRIDGE",
@@ -109,7 +91,7 @@
       }
     },
     "unsupported_vertex": {
-      "reportSha256": "b255ef3c86efe447b8b36f91f67bbb89433064bb3b4fa4314c63bbcb24d8b456",
+      "reportSha256": "b777e2bad398c56cb19c89bd0a760356aedfb6ce5060bf8c6463e654bd1335da",
       "expectedPassInventory": [
         "composite",
         "final",
@@ -135,14 +117,6 @@
           "vertex"
         ],
         "gbuffers_terrain": [
-          "fragment",
-          "vertex"
-        ],
-        "gbuffers_terrain_cutout": [
-          "fragment",
-          "vertex"
-        ],
-        "gbuffers_terrain_solid": [
           "fragment",
           "vertex"
         ],
@@ -184,17 +158,6 @@
         ],
         "gbuffers_terrain": [
           "LIVE_UNIFORM_BRIDGE",
-          "TERRAIN_VERTEX_BRIDGE_UNSUPPORTED",
-          "TERRAIN_VERTEX_CONVERSION_FAILED:unsupported_terrain_vertex_feature_gl_Normal"
-        ],
-        "gbuffers_terrain_cutout": [
-          "LIVE_UNIFORM_BRIDGE",
-          "PROGRAM_ALIAS_RECORDED:gbuffers_terrain_cutout->gbuffers_terrain",
-          "TERRAIN_VERTEX_BRIDGE_UNSUPPORTED",
-          "TERRAIN_VERTEX_CONVERSION_FAILED:unsupported_terrain_vertex_feature_gl_Normal"
-        ],
-        "gbuffers_terrain_solid": [
-          "PROGRAM_ALIAS_RECORDED:gbuffers_terrain_solid->gbuffers_terrain",
           "TERRAIN_VERTEX_BRIDGE_UNSUPPORTED",
           "TERRAIN_VERTEX_CONVERSION_FAILED:unsupported_terrain_vertex_feature_gl_Normal"
         ],

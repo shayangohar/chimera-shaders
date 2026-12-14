@@ -35,8 +35,6 @@
   "options.chimera.terrainFaceCulling.tooltip": "Skips terrain faces that point away from you. Without shaders, needs VulkanMod's Back-Face Culling.",
   "options.chimera.terrainDistanceCulling": "Terrain Distance Culling",
   "options.chimera.terrainDistanceCulling.tooltip": "Skips terrain sections entirely beyond your render distance.",
-  "options.chimera.splitSolidTerrain": "Solid Terrain First",
-  "options.chimera.splitSolidTerrain.tooltip": "Draws solid blocks before foliage with shaders. Rebuilds terrain.",
   "options.chimera.upscaling": "Upscaling",
   "options.chimera.upscaling.off": "Off",
   "options.chimera.upscaling.off.tooltip": "Renders at full resolution.",

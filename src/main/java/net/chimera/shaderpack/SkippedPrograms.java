@@ -16,7 +16,7 @@ public final class SkippedPrograms {
             "PROGRAM_DISABLED:",             // the pack switched the program off
             "IRIS_PROGRAM_UNUSED:",          // another mod's program; Iris never runs it
             "IRIS_FALLBACK_SOURCE_ONLY",     // Iris reads it only as another program's fallback source
-            "TERRAIN_LAYER_MERGED_BY_HOST:", // shadow_solid shares the cutout shadow draw
+            "TERRAIN_LAYER_MERGED_BY_HOST:", // the host draws the layer with gbuffers_terrain
             "MISSING_FRAGMENT_SOURCE",       // no fragment stage, so Iris builds no program from it
             PackProgramPlan.CLOUD_AUTHORED_NO_OUTPUT); // a cloud program that draws nothing, in Iris too
     /** Words of a deviation that says why a program could not run, the most telling first. */

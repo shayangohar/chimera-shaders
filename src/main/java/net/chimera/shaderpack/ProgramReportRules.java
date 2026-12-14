@@ -372,8 +372,7 @@ final class ProgramReportRules {
             }
             boolean modern = plan.terrainMaterial().modern();
             String bridge = switch (name) {
-                case "gbuffers_terrain", "gbuffers_terrain_solid", "gbuffers_terrain_cutout" ->
-                        modern ? bridge("MODERN_TERRAIN", converted)
+                case "gbuffers_terrain" -> modern ? bridge("MODERN_TERRAIN", converted)
                         : converted ? "LEGACY_TERRAIN_VERTEX_BRIDGE" : "TERRAIN_VERTEX_BRIDGE_UNSUPPORTED";
                 case "gbuffers_water" -> bridge(modern ? "MODERN_WATER" : "TRANSLUCENT", converted);
                 default -> {
@@ -517,7 +516,7 @@ final class ProgramReportRules {
 
     /** The slot map a program without a plan binds its samplers by, chosen by its family. */
     static Map<String, Integer> unplannedSamplerSlots(String name) {
-        if (FamilyAdapterRegistry.isTerrain(name)) return UniformRegistry.GEOMETRY_NAME_TO_SLOT;
+        if (name.equals("gbuffers_terrain")) return UniformRegistry.GEOMETRY_NAME_TO_SLOT;
         if (FamilyAdapterRegistry.isShadowFamily(name)) return UniformRegistry.SHADOW_NAME_TO_SLOT;
         if (name.equals("gbuffers_water")) return UniformRegistry.TRANSLUCENT_NAME_TO_SLOT;
         if (entityStage(name) || FamilyAdapterRegistry.isSkyFamily(name) || FamilyAdapterRegistry.isCloudFamily(name)) {

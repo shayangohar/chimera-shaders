@@ -12,7 +12,6 @@ import org.junit.jupiter.api.io.TempDir;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.List;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -82,40 +81,8 @@ final class AlphaTestReferenceTest {
         }
         assertTrue(analysis.plan().program("gbuffers_terrain").convertedFragment()
                 .contains(UniformRegistry.ENTITY_ALPHA_REFERENCE), "terrain reads the per-layer reference");
-        var solid = analysis.plan().program("gbuffers_terrain_solid");
-        var cutout = analysis.plan().program("gbuffers_terrain_cutout");
-        assertTrue(solid.executable() && !solid.convertedFragment().contains(UniformRegistry.ENTITY_ALPHA_REFERENCE));
-        assertTrue(cutout.executable() && cutout.convertedFragment().contains(UniformRegistry.ENTITY_ALPHA_REFERENCE));
-        assertTrue(solid.convertedFragment().contains("discard"), "keep the pack's own test");
-        var override = PackAlphaTestPlan.forProgram("gbuffers_terrain_solid", "gbuffers_terrain",
-                settings(Map.of("alphaTest.gbuffers_terrain", "GREATER 0.5")));
-        assertTrue(override.injectDrawTest(READER).contains(".a > 0.5"), "honour the selected source's directive");
         assertTrue(analysis.plan().program("composite").deviations()
                 .contains("UNIFORM_NAME_UNSUPPORTED:alphaTestRef"), "a post program keeps refusing it");
-        var compiled = PackCompileTest.run(root, analysis);
-        assertTrue(compiled.failures().isEmpty(), compiled.failures().toString());
-    }
-
-    @Test
-    void authoredTerrainProgramsKeepTheirOwnOutputsAndTests(@TempDir Path root) throws IOException {
-        Path shaders = Files.createDirectory(root.resolve("shaders"));
-        String vertex = "#version 120\nvarying vec2 uv;\n"
-                + "void main() { uv = gl_MultiTexCoord0.xy; gl_Position = ftransform(); }\n";
-        String fragment = READER.replace("if (color.a < alphaTestRef) discard;", "");
-        for (String layer : new String[]{"solid", "cutout"}) {
-            String program = "gbuffers_terrain_" + layer;
-            Files.writeString(shaders.resolve(program + ".vsh"), vertex);
-            String targets = layer.equals("solid") ? "/* DRAWBUFFERS:1 */" : "/* DRAWBUFFERS:2 */";
-            Files.writeString(shaders.resolve(program + ".fsh"),
-                    fragment.replace("void main", targets + "\nvoid main"));
-        }
-        var analysis = PackProbe.analyze(root);
-        var solid = analysis.plan().program("gbuffers_terrain_solid");
-        var cutout = analysis.plan().program("gbuffers_terrain_cutout");
-        assertEquals(List.of(1), solid.geometryOutputPlan().targetSlots());
-        assertEquals(List.of(2), cutout.geometryOutputPlan().targetSlots());
-        assertTrue(solid.executable() && !solid.convertedFragment().contains("discard"));
-        assertTrue(cutout.executable() && cutout.convertedFragment().contains("discard"));
         var compiled = PackCompileTest.run(root, analysis);
         assertTrue(compiled.failures().isEmpty(), compiled.failures().toString());
     }

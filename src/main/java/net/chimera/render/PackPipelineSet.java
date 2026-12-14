@@ -8,7 +8,6 @@ import net.chimera.render.shader.InstalledLanes;
 import net.chimera.shaderpack.GeometryOutputPlan;
 import net.chimera.shaderpack.PackEntityIdResolver;
 import net.chimera.shaderpack.PackPipelines;
-import net.vulkanmod.render.vertex.TerrainRenderType;
 import net.vulkanmod.vulkan.shader.GraphicsPipeline;
 
 import java.util.ArrayList;
@@ -21,19 +20,7 @@ import java.util.stream.Stream;
 /** The pipelines one pack session installed, by family; a null family keeps its host draw. */
 final class PackPipelineSet {
     PackPipelines.PackTerrain terrainRoute;
-    PackPipelines.PackTerrain solidRoute;
-    PackPipelines.PackTerrain cutoutRoute;
     PackPipelines.PackTerrain waterRoute;
-
-    /** Pipeline, attachments and sampled images must all follow the same layer. */
-    PackPipelines.PackTerrain terrain(TerrainRenderType type) {
-        return switch (type) {
-            case SOLID -> TerrainLayers.split() ? solidRoute : terrainRoute;
-            case CUTOUT_MIPPED, CUTOUT -> cutoutRoute != null && TerrainLayers.split() ? cutoutRoute : terrainRoute;
-            case TRANSLUCENT -> waterRoute;
-            case TRIPWIRE -> null;
-        };
-    }
 
     /** Built post programs, sorted into pass order at load. */
     final List<PackPipelines.PackPost> postStages = new ArrayList<>();
@@ -43,7 +30,7 @@ final class PackPipelineSet {
     /** The final pass, also in postStages, kept apart because it runs before the hand and GUI draw. */
     PackPipelines.PackPost finalPost;
 
-    /** gbuffers_terrain for merged draws and the cutout fallback. */
+    /** gbuffers_terrain for solid and cutout terrain; null keeps Chimera's terrain pipeline. */
     GraphicsPipeline terrainPipeline;
 
     /** gbuffers_water on the host translucent terrain path; null keeps the default pipeline. */
@@ -112,15 +99,11 @@ final class PackPipelineSet {
 
     /** Destroys every installed pipeline. */
     void destroy() {
-        if (solidRoute != null) solidRoute.pipeline().cleanUp();
-        if (cutoutRoute != null) cutoutRoute.pipeline().cleanUp();
         postStages.forEach(post -> post.pipeline().cleanUp());
         shadowcompStages.forEach(post -> post.pipeline().cleanUp());
         Stream.of(terrainPipeline, waterPipeline, shadowPipeline, shadowWaterPipeline, shadowCutoutPipeline)
                 .filter(Objects::nonNull).forEach(GraphicsPipeline::cleanUp);
         terrainRoute = null;
-        solidRoute = null;
-        cutoutRoute = null;
         waterRoute = null;
         laneVariants.values().forEach(LaneVariants::cleanUp);
         laneVariants.clear();
@@ -145,8 +128,6 @@ final class PackPipelineSet {
         finalPost = null;
         terrainPipeline = null;
         terrainRoute = null;
-        solidRoute = null;
-        cutoutRoute = null;
         waterPipeline = null;
         waterRoute = null;
         shadowPipeline = null;

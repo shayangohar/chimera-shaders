@@ -14,10 +14,6 @@ public final class FamilyAdapterRegistry {
     private static final Map<String, FamilyAdapterPlan> CONTRACTS = Stream.of(
             plan("gbuffers_terrain", FamilyAdapterPlan.Family.TERRAIN,
                     UniformRegistry.Stage.GEOMETRY, FamilyAdapterPlan.VertexContract.FIXED_TERRAIN),
-            plan("gbuffers_terrain_solid", FamilyAdapterPlan.Family.TERRAIN,
-                    UniformRegistry.Stage.GEOMETRY, FamilyAdapterPlan.VertexContract.FIXED_TERRAIN),
-            plan("gbuffers_terrain_cutout", FamilyAdapterPlan.Family.TERRAIN,
-                    UniformRegistry.Stage.GEOMETRY, FamilyAdapterPlan.VertexContract.FIXED_TERRAIN),
             plan("gbuffers_water", FamilyAdapterPlan.Family.WATER,
                     UniformRegistry.Stage.TRANSLUCENT, FamilyAdapterPlan.VertexContract.FIXED_TERRAIN),
             plan("shadow", FamilyAdapterPlan.Family.SHADOW,
@@ -150,22 +146,14 @@ public final class FamilyAdapterRegistry {
                 && plan.vertexContract() == FamilyAdapterPlan.VertexContract.FIXED_TERRAIN;
     }
 
-    public static boolean isTerrain(String name) {
-        return forProgram(name).family() == FamilyAdapterPlan.Family.TERRAIN;
-    }
-
-    static boolean isTerrainOrWater(String name) {
-        return isTerrain(name) || name.equals("gbuffers_water");
-    }
-
     /** Terrain, water and the shadow terrain programs: the programs the terrain vertex bridge converts. */
     static boolean isTerrainLike(String name) {
-        return isTerrainOrWater(name) || isShadowTerrain(name);
+        return name.equals("gbuffers_terrain") || name.equals("gbuffers_water") || isShadowTerrain(name);
     }
 
     /** Programs whose modern sources are normalised like terrain: terrain, water and every shadow program. */
     static boolean isTerrainMaterialFamily(String name) {
-        return isTerrainOrWater(name) || isShadowFamily(name);
+        return name.equals("gbuffers_terrain") || name.equals("gbuffers_water") || isShadowFamily(name);
     }
 
     /**
@@ -175,18 +163,23 @@ public final class FamilyAdapterRegistry {
     static boolean isGeometryOutputFamily(String name) {
         return isEntityLike(name) || isParticleLike(name) || isWeatherFamily(name) || isHostLayoutFamily(name)
                 || isSkyFamily(name) || isCloudFamily(name)
-                || isTerrainOrWater(name);
+                || name.equals("gbuffers_terrain") || name.equals("gbuffers_water");
     }
 
-    /** Terrain layer variants share the base program's vertex bridge. */
+    /** The program whose lane {@code name} runs on: a shadow terrain program on shadow's; any other on its own. */
     public static String laneProgram(String name) {
-        if (isTerrain(name)) return "gbuffers_terrain";
         return isShadowTerrain(name) ? "shadow" : name;
     }
 
-    /** Shadow draws still read the whole cutout_mipped mesh. */
+    /**
+     * Iris's per-layer terrain programs for layers VulkanMod does not draw apart: it builds solid blocks into
+     * cutout_mipped, so gbuffers_terrain and shadow_cutout (or shadow) draw both.
+     */
+    private static final Set<String> MERGED_LAYER_PROGRAMS = Set.of(
+            "gbuffers_terrain_solid", "gbuffers_terrain_cutout", "shadow_solid");
+
     public static boolean isMergedLayerProgram(String name) {
-        return "shadow_solid".equals(name);
+        return MERGED_LAYER_PROGRAMS.contains(name);
     }
 
     public static UniformRegistry.Stage stageFor(String name) {

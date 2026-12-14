@@ -3,7 +3,6 @@
 package net.chimera.mixin;
 
 import com.llamalad7.mixinextras.sugar.Local;
-import net.chimera.config.ChimeraConfig;
 import net.chimera.render.shader.ChimeraTerrainPipelines;
 import net.chimera.render.vertex.ChimeraExtTerrainBuilder;
 import net.chimera.render.vertex.TerrainFaces;
@@ -29,22 +28,10 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 public abstract class ChimeraBuildTaskMixin {
     @Inject(method = "setupBufferBuilders", at = @At("RETURN"))
     private void chimera$beginFaces(ThreadBuilderPack builders, CallbackInfo ci) {
+        // solid builds into cutout_mipped, tripwire into translucent
         boolean enabled = TerrainFaces.enabled();
-        var builder = builders.builder(TerrainRenderType.CUTOUT_MIPPED);
-        var opaque = (TerrainFaces.Source) builder;
-        boolean split = builder instanceof ChimeraExtTerrainBuilder && ChimeraConfig.get().splitSolidTerrain();
-        opaque.chimera$beginFaces(enabled || split);
-        if (split) opaque.chimera$faces().splitLayers();
+        ((TerrainFaces.Source) builders.builder(TerrainRenderType.CUTOUT_MIPPED)).chimera$beginFaces(enabled);
         ((TerrainFaces.Source) builders.builder(TerrainRenderType.CUTOUT)).chimera$beginFaces(enabled);
-    }
-
-    /** Read the layer before compactRenderTypes overwrites the argument. */
-    @Inject(method = "getBufferBuilder", at = @At("HEAD"))
-    private void chimera$sourceLayer(ThreadBuilderPack builders, TerrainRenderType source,
-                                     CallbackInfoReturnable<?> ci) {
-        var opaque = (TerrainFaces.Source) builders.builder(TerrainRenderType.CUTOUT_MIPPED);
-        TerrainFaces faces = opaque.chimera$faces();
-        if (faces != null) faces.solid(source == TerrainRenderType.SOLID);
     }
 
     @Inject(method = "compile", at = @At(value = "INVOKE",

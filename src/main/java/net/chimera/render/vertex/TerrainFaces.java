@@ -21,13 +21,10 @@ public final class TerrainFaces {
     // Sodium's ModelQuadFacing order; some packs' emitter colours follow face order
     private static final byte EAST = 0, UP = 1, SOUTH = 2, WEST = 3, DOWN = 4, NORTH = 5, OTHER = 6;
     private static final int GROUPS = 7;
-    public static final int ALL = (1 << GROUPS) - 1;
     private static final int MARGIN = 3;
     private final float[] positions = new float[12];
     private byte[] faces = new byte[256];
     private int size;
-    private boolean split;
-    private int layer;
 
     /** Drawing also needs a pipeline that culls back faces. */
     public static boolean enabled() {
@@ -36,23 +33,6 @@ public final class TerrainFaces {
 
     public void clear() {
         size = 0;
-        split = false;
-        layer = 0;
-    }
-
-    /** Cutouts keep the low seven groups. Direct light-block writes also land there. */
-    public void splitLayers() {
-        split = true;
-    }
-
-    public void solid(boolean solid) {
-        layer = split && solid ? GROUPS : 0;
-    }
-
-    /** Selects one half of a split mesh, or both when drawing with the base program. */
-    public static int layerMask(int faces, boolean split, boolean solid) {
-        int solids = faces << GROUPS;
-        return split ? (solid ? solids : faces) : faces | solids;
     }
 
     /** Block and fluid writers pass section-local positions in winding order. */
@@ -63,7 +43,7 @@ public final class TerrainFaces {
         positions[corner * 3 + 2] = z;
         if (corner == 3) {
             fillTo(index >> 2);
-            faces[size++] = (byte) (layer + facing());
+            faces[size++] = facing();
         }
     }
 
@@ -101,10 +81,10 @@ public final class TerrainFaces {
     public int[] copy(ByteBuffer source, ByteBuffer target, int quadBytes) {
         int quads = source.remaining() / quadBytes;
         fillTo(quads);
-        int[] ends = new int[split ? GROUPS * 2 : GROUPS];
+        int[] ends = new int[GROUPS];
         for (int i = 0; i < quads; i++) ends[faces[i]]++;
         int offset = 0;
-        for (int i = 0; i < ends.length; i++) {
+        for (int i = 0; i < GROUPS; i++) {
             int count = ends[i];
             ends[i] = offset;
             offset += count;

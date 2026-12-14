@@ -609,7 +609,7 @@ public final class PackPlanBuilder {
 
         /** The terrain or water lane, drawn after a modern vertex stage. */
         private boolean modernWorldTerrain() {
-            return terrainMaterial.modern() && FamilyAdapterRegistry.isTerrainOrWater(name);
+            return terrainMaterial.modern() && (name.equals("gbuffers_terrain") || name.equals("gbuffers_water"));
         }
 
         /**
@@ -890,7 +890,7 @@ public final class PackPlanBuilder {
             }
             if (PostTargetPlan.isFullscreenProgramName(name)) {
                 convertPost();
-            } else if (FamilyAdapterRegistry.isTerrainOrWater(name)) {
+            } else if (name.equals("gbuffers_terrain") || name.equals("gbuffers_water")) {
                 int[] slots = PackPipelines.interleaveLightmap(interfaceSlots(interfacePlan, stage));
                 acceptFragment(FragmentConverter.FragmentConversionRequest
                         .of(fragment, fragmentFile(), true, slots)
@@ -1043,7 +1043,7 @@ public final class PackPlanBuilder {
         }
 
         private void addAlphaTestDeviation() {
-            if (!FamilyAdapterRegistry.isTerrainOrWater(name)) {
+            if (!name.equals("gbuffers_terrain") && !name.equals("gbuffers_water")) {
                 return;
             }
             if (executable && vertex != null) {

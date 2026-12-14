@@ -31,7 +31,11 @@ final class TerrainLayerWindows {
             return;
         }
         pass.windows.beginPackResourceWindow(renderType);
-        PackPipelines.PackTerrain terrain = pass.pipelines.terrain(renderType);
+        PackPipelines.PackTerrain terrain = switch (renderType) {
+            case SOLID, CUTOUT_MIPPED, CUTOUT -> pass.pipelines.terrainRoute;
+            case TRANSLUCENT -> pass.pipelines.waterRoute;
+            default -> null;
+        };
         if (terrain == null || !terrain.requiresDynamicAttachments()
                 || !pass.session.packTargetResourcesReady || pass.shadowPass.shadowPassActive
                 || pass.targets.hdrFramebuffer == null || pass.targets.hdrFramebuffer.getDepthAttachment() == null) {
@@ -84,7 +88,8 @@ final class TerrainLayerWindows {
             return;
         }
         if (PackGeometryContext.active()) {
-            PackPipelines.PackTerrain terrain = pass.pipelines.terrain(renderType);
+            PackPipelines.PackTerrain terrain = renderType == TerrainRenderType.TRANSLUCENT
+                    ? pass.pipelines.waterRoute : pass.pipelines.terrainRoute;
             if (terrain == null || terrain.outputPlan() == null) {
                 PackGeometryContext.close();
                 pass.windows.restorePackResourceWindow();

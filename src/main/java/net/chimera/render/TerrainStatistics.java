@@ -26,7 +26,6 @@ final class TerrainStatistics {
     private int count;
     private long start;
     long cpuNanos;
-    int moves;
 
     TerrainStatistics(VkDevice device, boolean supported) {
         pool = supported ? createPool(device) : 0;
@@ -49,7 +48,6 @@ final class TerrainStatistics {
         if (pool != 0) vkCmdResetQueryPool(commands, pool, 0, fragments.length);
         count = 0;
         cpuNanos = 0;
-        moves = 0;
     }
 
     void begin(VkCommandBuffer commands) {

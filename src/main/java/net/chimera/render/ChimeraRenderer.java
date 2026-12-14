@@ -506,7 +506,6 @@ public final class ChimeraRenderer {
     /** A level unloading under an open screen hands the frame to the host until a live level returns. */
     public static void onLevelUnloaded() {
         ShadowSectionQueue.release();
-        GpuTimer.leaveLevel();
         // its owners would keep the level alive
         ObjectMotionHistory.shared().clear();
         if (!screenOpen || screenMode || !installed) {

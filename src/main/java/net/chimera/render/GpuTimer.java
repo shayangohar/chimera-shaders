@@ -18,8 +18,9 @@ import org.lwjgl.vulkan.VkQueueFamilyProperties;
 
 import java.nio.IntBuffer;
 import java.nio.LongBuffer;
+import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.stream.Collectors;
+import java.util.List;
 
 import static org.lwjgl.vulkan.VK10.VK_NOT_READY;
 import static org.lwjgl.vulkan.VK10.VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT;
@@ -127,16 +128,29 @@ public final class GpuTimer {
         if (started && !stopped) PACING.addWaits(upload, frame, present);
     }
 
-    /** Names the code that handed VulkanMod's Synchronization a fence to wait on before the next submit. */
+    /**
+     * Names the code that handed VulkanMod's Synchronization a fence to wait on before the next submit, and the
+     * first caller outside VulkanMod and Blaze3D.
+     */
     public static void fenceAdded() {
         if (!started || stopped) return;
-        PACING.addFenceSource(STACK.walk(frames -> frames
+        List<String> classes = new ArrayList<>();
+        List<String> names = STACK.walk(frames -> frames
                 .filter(frame -> !frame.getClassName().startsWith(GpuTimer.class.getName())
                         && !frame.getClassName().equals("net.vulkanmod.vulkan.Synchronization"))
-                .limit(2)
+                .limit(16)
+                .peek(frame -> classes.add(frame.getClassName()))
                 .map(frame -> frame.getClassName().substring(frame.getClassName().lastIndexOf('.') + 1)
                         + "." + frame.getMethodName())
-                .collect(Collectors.joining(" < "))));
+                .toList());
+        if (names.isEmpty()) return;
+        String origin = null;
+        for (int i = 1; i < names.size() && origin == null; i++) {
+            if (!classes.get(i).startsWith("net.vulkanmod.") && !classes.get(i).startsWith("com.mojang.blaze3d.")) {
+                origin = names.get(i);
+            }
+        }
+        PACING.addFenceSource(names.getFirst() + (origin == null ? "" : " from " + origin));
     }
 
     public static void push(String name) {

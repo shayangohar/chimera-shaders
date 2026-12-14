@@ -10,7 +10,7 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
-/** Supplies Chimera's depth-only view only while a pack depth conversion binds it. */
+/** Supplies Chimera's depth-only views for sampled depth-stencil images: a conversion's, or a registered one. */
 @Mixin(value = ImageDescriptor.class, remap = false)
 public abstract class ChimeraImageDescriptorMixin {
     @Inject(method = "getImageView(Lnet/vulkanmod/vulkan/texture/VulkanImage;)J",

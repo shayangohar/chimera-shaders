@@ -933,7 +933,7 @@ final class PackPostChain {
 
             @Override
             public VulkanImage depth(String name) {
-                // a snapshot; only a program's draw binds a depth-only view of the live depth-stencil
+                // a snapshot, or after the level the world depth, read through its registered depth-only view
                 return pass.packDepthTargets.sampledImage(name);
             }
 

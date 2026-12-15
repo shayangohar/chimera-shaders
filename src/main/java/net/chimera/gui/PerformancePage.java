@@ -16,7 +16,6 @@ import net.chimera.framegen.FrameGenerationSettings;
 import net.chimera.framegen.ReflexMode;
 import net.chimera.framegen.StreamlineDownload;
 import net.chimera.render.ChimeraRenderer;
-import net.chimera.render.shader.ChimeraTerrainPipelines;
 import net.chimera.shaderpack.DlssPackOverrides;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
@@ -120,11 +119,8 @@ final class PerformancePage {
     }
 
     private static OptionBlock optimisationsBlock(ChimeraConfig config) {
-        SwitchOption faces = new SwitchOption(Component.translatable("options.chimera.terrainFaceCulling"), on -> {
-            if (on == config.terrainFaceCulling()) return;
-            config.setTerrainFaceCulling(on);
-            ChimeraTerrainPipelines.rebuildLiveLevel("terrain face culling changed");
-        }, config::terrainFaceCulling);
+        SwitchOption faces = new SwitchOption(Component.translatable("options.chimera.terrainFaceCulling"),
+                config::setTerrainFaceCulling, config::terrainFaceCulling);
         faces.setTooltip(Component.translatable("options.chimera.terrainFaceCulling.tooltip"));
         faces.setImpact(PerformanceImpact.HIGH);
         SwitchOption distance = new SwitchOption(Component.translatable("options.chimera.terrainDistanceCulling"),

@@ -18,9 +18,8 @@ public abstract class ChimeraTerrainFacesMixin implements TerrainFaces.Source {
     @Unique private TerrainFaces chimera$faces;
 
     @Override
-    public void chimera$beginFaces(boolean enabled) {
-        if (!enabled) chimera$faces = null;
-        else if (chimera$faces == null) chimera$faces = new TerrainFaces();
+    public void chimera$beginFaces() {
+        if (chimera$faces == null) chimera$faces = new TerrainFaces();
         else chimera$faces.clear();
     }
 

@@ -28,10 +28,9 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 public abstract class ChimeraBuildTaskMixin {
     @Inject(method = "setupBufferBuilders", at = @At("RETURN"))
     private void chimera$beginFaces(ThreadBuilderPack builders, CallbackInfo ci) {
-        // solid builds into cutout_mipped, tripwire into translucent
-        boolean enabled = TerrainFaces.enabled();
-        ((TerrainFaces.Source) builders.builder(TerrainRenderType.CUTOUT_MIPPED)).chimera$beginFaces(enabled);
-        ((TerrainFaces.Source) builders.builder(TerrainRenderType.CUTOUT)).chimera$beginFaces(enabled);
+        // grouped whatever the switch says, as Sodium groups; solid builds into cutout_mipped
+        ((TerrainFaces.Source) builders.builder(TerrainRenderType.CUTOUT_MIPPED)).chimera$beginFaces();
+        ((TerrainFaces.Source) builders.builder(TerrainRenderType.CUTOUT)).chimera$beginFaces();
     }
 
     @Inject(method = "compile", at = @At(value = "INVOKE",

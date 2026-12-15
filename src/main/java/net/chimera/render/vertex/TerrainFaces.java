@@ -10,7 +10,7 @@ import java.util.Arrays;
 /** Sorts a section's quads into Sodium's facing groups as the worker copies its mesh. */
 public final class TerrainFaces {
     public interface Source {
-        void chimera$beginFaces(boolean enabled);
+        void chimera$beginFaces();
         TerrainFaces chimera$faces();
     }
 
@@ -26,7 +26,7 @@ public final class TerrainFaces {
     private byte[] faces = new byte[256];
     private int size;
 
-    /** Drawing also needs a pipeline that culls back faces. */
+    /** Whether draws skip faces turned away; that also needs a pipeline that culls back faces. */
     public static boolean enabled() {
         return ChimeraConfig.get().terrainFaceCulling();
     }

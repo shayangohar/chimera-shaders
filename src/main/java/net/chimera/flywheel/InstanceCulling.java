@@ -53,8 +53,8 @@ final class InstanceCulling implements AutoCloseable {
     private static final int INSTANCER_WORDS = 8;
     private static final int SWEEP_PLANES = 16;
     private static final int VALUE_BYTES = (4 + SWEEP_PLANES + 3) * 16;
-    /** Added to every sphere's radius, in blocks. */
-    private static final float MARGIN = 1.0F / 16.0F;
+    /** Added to every sphere's radius, in blocks, as vanilla pads an entity's culling box; covers a pack's waving. */
+    static final float MARGIN = 0.5F;
     /** How much wider than the view the frustum is, for DLSS's jitter and rounding at the edges. */
     private static final float VIEW_SLACK = 1.02F;
     private static final int[] CULL_BUFFERS = {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,

@@ -148,7 +148,7 @@ final class InstanceCullingTest {
         for (int index = 0; index < PER_INSTANCER; index++) {
             Matrix4f placed = scene.placed(instancer, index);
             Vector3f centre = placed.transformPosition(new Vector3f(SPHERE.x, SPHERE.y, SPHERE.z));
-            float radius = SPHERE.w * scale(placed) + 1.0F / 16.0F;
+            float radius = SPHERE.w * scale(placed) + InstanceCulling.MARGIN;
             float edge = edge(scene.planes(), centre, radius);
             String name = "instancer " + instancer + " instance " + index;
             if (Math.abs(edge) > EDGE) assertEquals(edge > 0.0F, view.contains(index), name + " in view");

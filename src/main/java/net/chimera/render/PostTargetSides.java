@@ -53,6 +53,8 @@ final class PostTargetSides {
     private boolean fullClearDue = true;
     /** Targets that swap sides at frame open instead of copying alt back. */
     private int swapped;
+    /** Per plan step, the draw buffers it overwrites in full. */
+    private int[] overwritten = new int[0];
     /** Per graph side, the targets whose mip chain was built from what level 0 holds now. */
     private final int[] mipsCurrent = new int[2];
 
@@ -80,9 +82,23 @@ final class PostTargetSides {
         return allocated(target) && (cleared & (1 << target)) != 0;
     }
 
-    /** Picks the targets whose alt a pass rewrites before use, which swap sides at frame open instead. */
+    /**
+     * Takes the draw buffers each step overwrites in full. A pass need not load those, and the targets whose alt a
+     * pass rewrites before use swap sides at frame open instead.
+     */
     void confirmFullWrites(ToIntFunction<PackFlipPlan.Step> fullWrites) {
         swapped = fullWrites == null ? 0 : plan.altRewrittenFirst(fullWrites);
+        overwritten = new int[steps.size()];
+        for (int index = 0; fullWrites != null && index < steps.size(); index++) {
+            overwritten[index] = fullWrites.applyAsInt(steps.get(index));
+        }
+    }
+
+    /** Whether {@code step} overwrites every pixel and channel of its draw buffer {@code target}. */
+    boolean overwrites(PackFlipPlan.Step step, int target) {
+        int index = steps.indexOf(step);
+        return index >= 0 && index < overwritten.length && target >= 0 && target < TARGET_COUNT
+                && (overwritten[index] & (1 << target)) != 0;
     }
 
     /** Whether {@code target} swaps sides at frame open instead of copying alt back. */

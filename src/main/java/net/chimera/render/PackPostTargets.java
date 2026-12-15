@@ -38,6 +38,7 @@ import static org.lwjgl.vulkan.KHRDynamicRendering.VK_STRUCTURE_TYPE_RENDERING_A
 import static org.lwjgl.vulkan.KHRDynamicRendering.VK_STRUCTURE_TYPE_RENDERING_INFO_KHR;
 import static org.lwjgl.vulkan.KHRDynamicRendering.vkCmdBeginRenderingKHR;
 import static org.lwjgl.vulkan.KHRDynamicRendering.vkCmdEndRenderingKHR;
+import static org.lwjgl.vulkan.VK10.VK_ATTACHMENT_LOAD_OP_DONT_CARE;
 import static org.lwjgl.vulkan.VK10.VK_ATTACHMENT_LOAD_OP_LOAD;
 import static org.lwjgl.vulkan.VK10.VK_ATTACHMENT_STORE_OP_STORE;
 import static org.lwjgl.vulkan.VK10.VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
@@ -503,7 +504,10 @@ public final class PackPostTargets {
         return ((long) image.width << 32) | (image.height & 0xFFFFFFFFL);
     }
 
-    /** Moves the plan's attachment targets to attachment layout and describes them in slot order. */
+    /**
+     * Moves the plan's attachment targets to attachment layout and describes them in slot order. A draw buffer
+     * the pass overwrites in full is not loaded.
+     */
     private PostAttachments colorAttachments(MemoryStack stack, VkCommandBuffer commandBuffer,
                                              PostTargetPlan plan, TargetStep step) {
         List<Integer> attachmentTargets = plan.targetSlots();
@@ -524,7 +528,8 @@ public final class PackPostTargets {
             attachment.sType(VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO_KHR);
             attachment.imageView(attachmentView(destination));
             attachment.imageLayout(VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
-            attachment.loadOp(VK_ATTACHMENT_LOAD_OP_LOAD);
+            attachment.loadOp(this.sides.overwrites(this.currentFlipStep, target)
+                    ? VK_ATTACHMENT_LOAD_OP_DONT_CARE : VK_ATTACHMENT_LOAD_OP_LOAD);
             attachment.storeOp(VK_ATTACHMENT_STORE_OP_STORE);
             if (i == 0) {
                 first = destination;

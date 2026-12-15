@@ -616,24 +616,9 @@ public final class ChimeraMainPass implements MainPass {
     }
 
     /** Draws {@code source} into the output target through the host resolve pipeline, never a pack program. */
-    void resolveWorldToOutput(
-            VkCommandBuffer commandBuffer,
-            VulkanImage source
-    ) {
-        GraphicsPipeline resolvePipeline = outputResolvePipeline();
-        PackRenderState previousState = capturePackRenderState();
-        preparePackFullscreenState();
-        ProgramImageBindingTransaction<ChimeraTextureBindingState.Snapshot> previous = null;
-        try {
-            images.prepareProgramImages(resolvePipeline);
-            previous = images.bindProgramImages(resolvePipeline, null, source,
-                    DrawMaterialContext.captureLive());
-            Renderer.getInstance().beginRendering(this.targets.compositeRenderPass, this.targets.compositeFramebuffer);
-            drawFullscreen(commandBuffer, resolvePipeline);
-        } finally {
-            if (previous != null) previous.close();
-            restorePackRenderState(previousState);
-        }
+    void resolveWorldToOutput(VkCommandBuffer commandBuffer, VulkanImage source) {
+        resolveWorld(commandBuffer, source, () -> Renderer.getInstance().beginRendering(
+                this.targets.compositeRenderPass, this.targets.compositeFramebuffer));
     }
 
     /**
@@ -642,23 +627,32 @@ public final class ChimeraMainPass implements MainPass {
      */
     private void resolveWorldToScreen(VkCommandBuffer commandBuffer, VulkanImage source) {
         SwapChain swapChain = Vulkan.getSwapChain();
+        resolveWorld(commandBuffer, source, () -> {
+            try (MemoryStack stack = MemoryStack.stackPush()) {
+                trace("screenOutput", "swapchain", swapChain.getColorAttachment(),
+                        VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
+                swapChain.getColorAttachment().transitionImageLayout(stack, commandBuffer,
+                        VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
+                Renderer.getInstance().beginRendering(this.targets.screenRenderPass, swapChain);
+                Renderer.setViewport(0, 0, swapChain.getWidth(), swapChain.getHeight(), stack);
+                VK10.vkCmdSetScissor(commandBuffer, 0, swapChain.scissor(stack));
+            }
+        });
+        this.currentFramebuffer = swapChain;
+    }
+
+    /** Draws {@code source} through the host resolve into whatever {@code begin} starts rendering to. */
+    private void resolveWorld(VkCommandBuffer commandBuffer, VulkanImage source, Runnable begin) {
         GraphicsPipeline resolvePipeline = outputResolvePipeline();
         PackRenderState previousState = capturePackRenderState();
         preparePackFullscreenState();
         ProgramImageBindingTransaction<ChimeraTextureBindingState.Snapshot> previous = null;
-        try (MemoryStack stack = MemoryStack.stackPush()) {
+        try {
             images.prepareProgramImages(resolvePipeline);
             previous = images.bindProgramImages(resolvePipeline, null, source,
                     DrawMaterialContext.captureLive());
-            trace("screenOutput", "swapchain", swapChain.getColorAttachment(),
-                    VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
-            swapChain.getColorAttachment().transitionImageLayout(stack, commandBuffer,
-                    VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
-            Renderer.getInstance().beginRendering(this.targets.screenRenderPass, swapChain);
-            Renderer.setViewport(0, 0, swapChain.getWidth(), swapChain.getHeight(), stack);
-            VK10.vkCmdSetScissor(commandBuffer, 0, swapChain.scissor(stack));
+            begin.run();
             drawFullscreen(commandBuffer, resolvePipeline);
-            this.currentFramebuffer = swapChain;
         } finally {
             if (previous != null) previous.close();
             restorePackRenderState(previousState);

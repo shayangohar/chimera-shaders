@@ -4,6 +4,7 @@ package net.chimera.flywheel;
 
 import dev.engine_room.flywheel.api.material.Material;
 import java.util.List;
+import java.util.function.Predicate;
 import java.util.function.Supplier;
 import org.lwjgl.system.MemoryUtil;
 
@@ -16,18 +17,26 @@ final class SlotData<B extends SlotData.Buffer> {
     final B uniforms;
     final B instances;
     final B embeddings;
-    /** Each draw's values, {@link #DRAW_STEP} apart in the order the draws are listed. */
+    /** Each draw's values, {@link #DRAW_STEP} apart in the frame's draw order. */
     final B draws;
     final B lightTable;
     final B lightData;
+    /** The cull pass's work groups, each an instancer and its first instance. */
+    final B cullJobs;
+    /** Each drawing instancer's model sphere, span and lists, for the cull pass. */
+    final B cullInstancers;
+    /** How many instances each instancer's main and shadow lists hold; only the GPU writes them. */
+    final B cullCounts;
+    /** Each draw's indirect commands: the main view's, then the shadow pass's. */
+    final B drawCommands;
     /** The distance between two draws' values: a multiple of every device's uniform buffer offset alignment. */
     static final int DRAW_STEP = 256;
-    /** Room after the listed draws' values for those of the breaking overlay's draws, at first. */
+    /** Room after the frame's draw values for those of the breaking overlay's draws, at first. */
     static final int EXTRA_DRAWS = 32;
     /** The frame this slot last copied instances in. */
     private long syncedAt;
     private long lightVersion = -1;
-    /** The overlay draws the room after the listed draws holds; grows when the overlay wants more. */
+    /** The overlay draws the room after the frame's draws holds; grows when the overlay wants more. */
     private int extraDraws = EXTRA_DRAWS;
 
     /** Memory the CPU writes for the GPU, grown by being replaced. */
@@ -59,29 +68,43 @@ final class SlotData<B extends SlotData.Buffer> {
         this.draws = buffers.get();
         this.lightTable = buffers.get();
         this.lightData = buffers.get();
+        this.cullJobs = buffers.get();
+        this.cullInstancers = buffers.get();
+        this.cullCounts = buffers.get();
+        this.drawCommands = buffers.get();
     }
 
     List<B> buffers() {
-        return List.of(uniforms, instances, embeddings, draws, lightTable, lightData);
+        return List.of(uniforms, instances, embeddings, draws, lightTable, lightData, cullJobs, cullInstancers,
+                cullCounts, drawCommands);
     }
 
-    /** Brings the slot up to the frame just prepared. No buffer is left empty, as a descriptor needs a range. */
+    /** Brings the slot up to the frame just prepared. No buffer a draw binds is left empty. */
     void sync(UniformBlock block, Instancers instancers, Embeddings embeddingData, LightSections light) {
+        sync(block, instancers, embeddingData, light, 0, draw -> false);
+    }
+
+    /**
+     * As the sync above, with {@code listWords} uints after the instances for the cull pass's lists, and the
+     * {@code listed} draws drawing through them.
+     */
+    void sync(UniformBlock block, Instancers instancers, Embeddings embeddingData, LightSections light,
+              int listWords, Predicate<InstancedDraw> listed) {
         int bytes = instancers.motion() ? FlwUniform.MOTION_BYTES : FlwUniform.BYTES;
         uniforms.ensure(bytes);
         uniforms.put(block.address(), 0, bytes);
-        syncInstances(instancers);
+        syncInstances(instancers, listWords);
         embeddings.ensure(Math.max(Embeddings.MATRIX_BYTES, embeddingData.matrixBytes()));
         embeddings.put(embeddingData.matrices(), 0, embeddingData.matrixBytes());
-        List<InstancedDraw> listed = instancers.draws();
-        draws.ensure((long) (listed.size() + extraDraws) * DRAW_STEP);
-        for (int i = 0; i < listed.size(); i++) {
-            writeDraw(i, listed.get(i), listed.get(i).material);
+        List<InstancedDraw> drawn = instancers.draws();
+        draws.ensure((long) (drawn.size() + extraDraws) * DRAW_STEP);
+        for (int i = 0; i < drawn.size(); i++) {
+            writeDraw(i, drawn.get(i), drawn.get(i).material, listed.test(drawn.get(i)));
         }
         syncLight(light);
     }
 
-    /** How many overlay draws fit after the listed ones. */
+    /** How many overlay draws fit after the frame's draws. */
     int extraDraws() {
         return extraDraws;
     }
@@ -92,8 +115,8 @@ final class SlotData<B extends SlotData.Buffer> {
     }
 
     /** Writes the values of the draw at {@code index}: {@code draw}'s, in material {@code as}. */
-    void writeDraw(int index, InstancedDraw draw, Material as) {
-        draw.writeUniform(draws.address() + (long) index * DRAW_STEP, as);
+    void writeDraw(int index, InstancedDraw draw, Material as, boolean listed) {
+        draw.writeUniform(draws.address() + (long) index * DRAW_STEP, as, listed);
         draws.wrote((long) index * DRAW_STEP, DRAW_STEP);
     }
 
@@ -110,8 +133,9 @@ final class SlotData<B extends SlotData.Buffer> {
         lightVersion = light.version();
     }
 
-    private void syncInstances(Instancers instancers) {
-        boolean all = instances.ensure(Math.max(Integer.BYTES, (long) instancers.instanceWords() * Integer.BYTES))
+    private void syncInstances(Instancers instancers, int listWords) {
+        long words = (long) instancers.instanceWords() + listWords;
+        boolean all = instances.ensure(Math.max(Integer.BYTES, words * Integer.BYTES))
                 || instancers.laidOutAt() > syncedAt;
         for (PackedInstancer<?> instancer : instancers.drawn()) {
             if (!all && instancer.packedAt() <= syncedAt) continue;

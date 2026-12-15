@@ -3,7 +3,10 @@
 package net.chimera.render;
 
 import net.chimera.ChimeraMod;
+import net.vulkanmod.render.PipelineManager;
+import net.vulkanmod.render.vertex.TerrainRenderType;
 import net.vulkanmod.vulkan.Renderer;
+import net.vulkanmod.vulkan.Synchronization;
 import net.vulkanmod.vulkan.Vulkan;
 import net.vulkanmod.vulkan.device.DeviceManager;
 import net.vulkanmod.vulkan.framebuffer.SwapChain;
@@ -16,6 +19,7 @@ import org.lwjgl.vulkan.VkQueueFamilyProperties;
 import java.nio.IntBuffer;
 import java.nio.LongBuffer;
 import java.util.Arrays;
+import java.util.List;
 
 import static org.lwjgl.vulkan.VK10.VK_NOT_READY;
 import static org.lwjgl.vulkan.VK10.VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT;
@@ -45,6 +49,10 @@ public final class GpuTimer {
         final long pool;
         final String[] paths = new String[QUERIES];
         final boolean[] opens = new boolean[QUERIES];
+        final int[] draws = new int[QUERIES];
+        /** The CPU time the main view's opaque terrain took to record. */
+        long terrainNanos;
+        long terrainStart;
         int count;
         boolean complete;
 
@@ -54,6 +62,8 @@ public final class GpuTimer {
     }
 
     private static final GpuTimings TIMINGS = new GpuTimings();
+    private static final FramePacing PACING = new FramePacing();
+    private static final StackWalker STACK = StackWalker.getInstance();
     private static final GpuPassStack OPEN = new GpuPassStack();
     private static final long[] TICKS = new long[QUERIES];
     private static Slot[] slots = new Slot[0];
@@ -90,11 +100,13 @@ public final class GpuTimer {
                 discardFrames();
             } else {
                 frameStarts++;
+                PACING.addInterval(now - lastBegin);
             }
             lastBegin = now;
             Slot slot = slot(Renderer.getCurrentFrame());
             if (slot.complete) read(slot);
             vkCmdResetQueryPool(commands, slot.pool, 0, QUERIES);
+            slot.terrainNanos = 0;
             slot.count = 0;
             slot.complete = false;
             OPEN.reset();
@@ -102,12 +114,45 @@ public final class GpuTimer {
             frameSlot = slot;
             write(GpuPassStack.ROOT, true);
             if (now - windowStart >= REPORT_NANOS && TIMINGS.frames() > 0) {
-                ChimeraMod.LOGGER.debug(TIMINGS.report(heading, (now - windowStart) / 1e9, frameStarts));
+                ChimeraMod.LOGGER.debug(TIMINGS.report(heading, (now - windowStart) / 1e9, frameStarts)
+                        + PACING.report());
                 startWindow(now, packPlan, swapChain);
             }
         } catch (RuntimeException failure) {
             stop(failure);
         }
+    }
+
+    /** One frame's render-thread waits from VulkanMod's frame diagnostics, just before they clear. */
+    public static void frameWaits(long upload, long frame, long present) {
+        if (started && !stopped) PACING.addWaits(upload, frame, present);
+    }
+
+    /**
+     * Names the code that handed VulkanMod's Synchronization a fence to wait on before the next submit, and the
+     * first caller outside VulkanMod and Blaze3D.
+     */
+    public static void fenceAdded() {
+        if (!started || stopped) return;
+        List<StackWalker.StackFrame> frames = STACK.walk(stream -> stream
+                .filter(frame -> !frame.getClassName().startsWith(GpuTimer.class.getName())
+                        && !frame.getClassName().equals(Synchronization.class.getName()))
+                .limit(16)
+                .toList());
+        if (frames.isEmpty()) return;
+        String origin = null;
+        for (int i = 1; i < frames.size() && origin == null; i++) {
+            String owner = frames.get(i).getClassName();
+            if (!owner.startsWith("net.vulkanmod.") && !owner.startsWith("com.mojang.blaze3d.")) {
+                origin = frameName(frames.get(i));
+            }
+        }
+        PACING.addFenceSource(frameName(frames.getFirst()) + (origin == null ? "" : " from " + origin));
+    }
+
+    private static String frameName(StackWalker.StackFrame frame) {
+        String owner = frame.getClassName();
+        return owner.substring(owner.lastIndexOf('.') + 1) + "." + frame.getMethodName();
     }
 
     public static void push(String name) {
@@ -117,6 +162,25 @@ public final class GpuTimer {
 
     public static void push(String prefix, String name) {
         if (frameCommands != null) push(prefix + " " + name);
+    }
+
+    /** Adds {@code count} indexed draws to the pass open now, counting each command of an indirect batch. */
+    public static void terrainDraws(int count) {
+        if (frameCommands == null || Renderer.getCommandBuffer() != frameCommands) return;
+        frameSlot.draws[frameSlot.count - 1] += count;
+    }
+
+    /** Starts measuring a main-view opaque layer inside its attachment window; false for any other. */
+    public static boolean beginOpaque(TerrainRenderType type) {
+        if (frameCommands == null || Renderer.getCommandBuffer() != frameCommands
+                || (type != TerrainLayers.OPAQUE && type != TerrainRenderType.CUTOUT)
+                || ChimeraRenderer.shadowPassActive() || ShadowSectionQueue.active()) return false;
+        frameSlot.terrainStart = System.nanoTime();
+        return true;
+    }
+
+    public static void endOpaque() {
+        frameSlot.terrainNanos += System.nanoTime() - frameSlot.terrainStart;
     }
 
     /** Closes the innermost pass named {@code name} and any inside it. */
@@ -161,13 +225,15 @@ public final class GpuTimer {
     /** Destroys the query pools; the device must be idle. */
     static void destroy() {
         for (Slot slot : slots) {
-            if (slot != null) vkDestroyQueryPool(Vulkan.getVkDevice(), slot.pool, null);
+            if (slot == null) continue;
+            vkDestroyQueryPool(Vulkan.getVkDevice(), slot.pool, null);
         }
         slots = new Slot[0];
+        windowPlan = null;
+        lastBegin = 0;
         started = false;
         frameCommands = null;
         frameSlot = null;
-        lastBegin = 0;
     }
 
     private static boolean start() {
@@ -200,8 +266,10 @@ public final class GpuTimer {
         windowWidth = swapChain.getWidth();
         windowHeight = swapChain.getHeight();
         heading = DeviceManager.device.deviceName + ", driver " + DeviceManager.device.driverVersion + ", "
-                + (pack == null ? "no pack" : pack.path().getFileName()) + ", " + windowWidth + "x" + windowHeight;
+                + (pack == null ? "no pack" : pack.path().getFileName()) + ", " + windowWidth + "x" + windowHeight
+                + ", terrain " + PipelineManager.TERRAIN_VERTEX_FORMAT.getVertexSize() + " B";
         TIMINGS.reset();
+        PACING.reset();
     }
 
     private static Slot slot(int index) {
@@ -227,7 +295,8 @@ public final class GpuTimer {
                 VK_QUERY_RESULT_64_BIT);
         if (result == VK_NOT_READY) return;
         if (result != VK_SUCCESS) throw new IllegalStateException("vkGetQueryPoolResults returned " + result);
-        TIMINGS.addFrame(TICKS, slot.paths, slot.opens, slot.count, nanosPerTick, tickMask);
+        TIMINGS.addFrame(TICKS, slot.paths, slot.opens, slot.draws, slot.count, nanosPerTick, tickMask);
+        TIMINGS.addTerrain(slot.terrainNanos);
     }
 
     private static void write(String path, boolean opens) {
@@ -243,6 +312,7 @@ public final class GpuTimer {
         vkCmdWriteTimestamp(frameCommands, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, slot.pool, slot.count);
         slot.paths[slot.count] = path;
         slot.opens[slot.count] = opens;
+        slot.draws[slot.count] = 0;
         slot.count++;
     }
 

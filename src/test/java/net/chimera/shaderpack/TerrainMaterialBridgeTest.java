@@ -7,6 +7,7 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import com.mojang.blaze3d.vertex.VertexFormat;
 import com.mojang.blaze3d.vertex.VertexFormatElement;
 import net.chimera.render.vertex.ChimeraVertexFormats;
 import net.chimera.testing.TestPacks;
@@ -17,6 +18,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.EnumSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -37,9 +39,12 @@ final class TerrainMaterialBridgeTest {
         assertTrue(plan.terrainMaterial().modern(), "modern terrain material plan was not selected");
         // Iris carries separateAo in the colour's alpha, so it does not widen the layout
         assertTrue(plan.terrainShading().separateAo(), "the fixture's separateAo was not read");
-        assertTrue(plan.terrainMaterial().stride() == 36, "modern stride is not 36 bytes under separateAo");
-        assertTrue(ChimeraVertexFormats.terrainFormat(plan.terrainMaterial()).getVertexSize() == 36,
-                "modern vertex format is not 36 bytes under separateAo");
+        // at_midBlock and at_tangent are declared but never read, so they go, as Iris drops dead attributes
+        assertEquals(EnumSet.of(TerrainVertexInputs.ENTITY, TerrainVertexInputs.MID_TEX_COORD),
+                plan.terrainMaterial().inputs(), "the inputs the fixture reads");
+        assertEquals(24, plan.terrainMaterial().stride(), "two inputs under separateAo");
+        assertEquals(24, ChimeraVertexFormats.terrainFormat(plan.terrainMaterial()).getVertexSize(),
+                "two inputs' format under separateAo");
 
         verifyModernProgram(plan, "gbuffers_terrain");
         verifyModernProgram(plan, "gbuffers_water");
@@ -162,10 +167,12 @@ final class TerrainMaterialBridgeTest {
                 name + " modern vertex was not normalized");
         assertEquals(1, countVersionDirectives(program.convertedVertex()),
                 name + " modern vertex contains duplicate version directives");
-        assertTrue(program.convertedVertex().contains("inMidTexCoord")
-                        && program.convertedVertex().contains("inMidBlock")
-                        && program.convertedVertex().contains("inTangent"),
+        assertTrue(program.convertedVertex().contains("in int inEntity;")
+                        && program.convertedVertex().contains("in uvec2 inMidTexCoord;"),
                 name + " material inputs are missing from the vertex bridge");
+        assertTrue(!program.convertedVertex().contains("inMidBlock")
+                        && !program.convertedVertex().contains("inTangent"),
+                name + " kept inputs it never reads");
         assertTrue(program.convertedVertex().contains("layout(location = 0) out"),
                 name + " shared varying locations were not emitted");
         assertTrue(program.convertedFragment() != null
@@ -182,17 +189,24 @@ final class TerrainMaterialBridgeTest {
 
     @Test
     void formatWidths() {
-        TerrainMaterialPlan modern = new TerrainMaterialPlan(true, true, true, true, List.of());
-        assertTrue(ChimeraVertexFormats.terrainFormat(modern).getVertexSize() == 36,
-                "modern terrain format is not 36 bytes");
-        assertTrue(ChimeraVertexFormats.terrainFormat(modern)
-                        .getElementAttributeNames().contains("MidBlock"),
-                "modern format omitted MidBlock");
-        var modernElements = ChimeraVertexFormats.terrainFormat(modern).getElements();
-        assertEquals(VertexFormatElement.Type.INT,
-                modernElements.get(6).type(), "modern midpoint is not a VulkanMod scalar INT");
-        assertEquals(VertexFormatElement.Type.BYTE,
-                modernElements.get(7).type(), "modern normal frame is not a packed BYTE word");
+        TerrainMaterialPlan every = new TerrainMaterialPlan(true, EnumSet.allOf(TerrainVertexInputs.class), List.of());
+        VertexFormat format = ChimeraVertexFormats.terrainFormat(every);
+        assertEquals(32, format.getVertexSize(), "every input's terrain format");
+        assertTrue(format.getElementAttributeNames().contains("MidBlock"), "the format omitted MidBlock");
+        var elements = format.getElements();
+        assertEquals(VertexFormatElement.Type.INT, elements.get(5).type(), "the midpoint is a VulkanMod scalar INT");
+        assertEquals(VertexFormatElement.Type.BYTE, elements.get(6).type(), "the normal frame is a packed BYTE word");
+        assertTrue(ChimeraVertexFormats.isTerrainFormat(format));
+    }
+
+    /** Each input keeps its shader location whatever the layout leaves out. */
+    @Test
+    void sizedFormatKeepsFixedLocations() {
+        TerrainMaterialPlan tangent = new TerrainMaterialPlan(true, Set.of(TerrainVertexInputs.TANGENT), List.of());
+        VertexFormat format = ChimeraVertexFormats.terrainFormat(tangent);
+        assertEquals(20, format.getVertexSize());
+        assertEquals(List.of(0, 1, 2, 6), format.getElements().stream()
+                .map(ChimeraVertexFormats::terrainLocation).toList());
     }
 
     private static int countVersionDirectives(String source) {
@@ -205,8 +219,8 @@ final class TerrainMaterialBridgeTest {
 
     @Test
     void legacyWidth() {
-        assertTrue(ChimeraVertexFormats.terrainFormat(TerrainMaterialPlan.legacy()).getVertexSize() == 24,
-                "legacy terrain format changed from 24 bytes");
+        assertEquals(16, ChimeraVertexFormats.terrainFormat(TerrainMaterialPlan.legacy()).getVertexSize(),
+                "a pack that reads no input keeps the host's 16 bytes");
     }
 
     private static PackProgramPlan require(PackPlan plan, String name) {

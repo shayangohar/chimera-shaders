@@ -211,7 +211,7 @@ final class FixturePackTest {
         assertTrue(converted != null, "material vertex conversion failed");
         assertTrue(converted.source().contains("layout(location = 0) out"),
                 "material varying layout was not emitted");
-        assertTrue(converted.source().contains("inMaterialId"),
+        assertTrue(converted.source().contains("in int inEntity;"),
                 "material input attribute was not emitted");
         String convertedFragment = FragmentConverter.FragmentConversionRequest.withAutoPlan(
                 terrainProgram.fragmentSource(), terrainProgram.fragmentPath(), true,
@@ -745,10 +745,8 @@ final class FixturePackTest {
         assertTrue(!vertex.source().contains("LightMVP"), "pack shadow bridge retained the fixed LightMVP name");
         assertTrue(vertex.source().contains("layout(push_constant) uniform Push"),
                 "shadow chunk offset push constant is missing");
-        assertTrue(vertex.source().contains("layout(location = 3) in int inMaterialId"),
+        assertTrue(vertex.source().contains("layout(location = 3) in int inEntity"),
                 "shadow material input is missing");
-        assertTrue(vertex.source().contains("layout(location = 4) in int inRenderType"),
-                "shadow render-type input is missing");
 
         String convertedFragment = FragmentConverter.FragmentConversionRequest
                 .of(shadowProgram.fragmentSource(), shadowProgram.fragmentPath(), true, new int[] {0, 2})

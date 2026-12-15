@@ -2,14 +2,16 @@
 
 package net.chimera.render.vertex;
 
+import com.mojang.blaze3d.vertex.VertexFormat;
 import net.chimera.shaderpack.TerrainMaterialPlan;
+import net.chimera.shaderpack.TerrainVertexInputs;
 import net.vulkanmod.render.vertex.VertexBuilder;
 import org.lwjgl.system.MemoryUtil;
 
 import java.util.Arrays;
 
 /**
- * VulkanMod's compressed terrain vertex writer, extended with mc_Entity and, in the modern layout, Iris's
+ * VulkanMod's compressed terrain vertex writer, extended with the inputs the pack reads: mc_Entity and Iris's
  * mid-texture, mid-block and tangent attributes.
  */
 public final class ChimeraExtVertexBuilder extends VertexBuilder.CompressedVertexBuilder {
@@ -23,8 +25,12 @@ public final class ChimeraExtVertexBuilder extends VertexBuilder.CompressedVerte
      */
     static final int LIGHT_BLOCK_NORMAL = ChimeraEntityVertexData.pack(0.0F, 0.0F, 1.0F, 0.0F);
 
-    private final TerrainMaterialPlan materialPlan;
     private final int vertexSize;
+    /** Each input's byte offset, or -1 when the layout leaves it out. */
+    private final int entityOffset;
+    private final int midTexCoordOffset;
+    private final int midBlockOffset;
+    private final int tangentOffset;
     private int materialId = -1;
     private int renderType = BLOCK_RENDER_TYPE;
     private int blockEmission;
@@ -45,9 +51,13 @@ public final class ChimeraExtVertexBuilder extends VertexBuilder.CompressedVerte
     }
 
     public ChimeraExtVertexBuilder(TerrainMaterialPlan materialPlan) {
-        this.materialPlan = materialPlan == null
-                ? TerrainMaterialPlan.legacy() : materialPlan;
-        this.vertexSize = this.materialPlan.stride();
+        TerrainMaterialPlan plan = materialPlan == null ? TerrainMaterialPlan.legacy() : materialPlan;
+        VertexFormat format = ChimeraVertexFormats.terrainFormat(plan);
+        this.vertexSize = format.getVertexSize();
+        this.entityOffset = ChimeraVertexFormats.terrainOffset(format, TerrainVertexInputs.ENTITY);
+        this.midTexCoordOffset = ChimeraVertexFormats.terrainOffset(format, TerrainVertexInputs.MID_TEX_COORD);
+        this.midBlockOffset = ChimeraVertexFormats.terrainOffset(format, TerrainVertexInputs.MID_BLOCK);
+        this.tangentOffset = ChimeraVertexFormats.terrainOffset(format, TerrainVertexInputs.TANGENT);
     }
 
     /** As Iris's BlockContextHolder.setBlockData. */
@@ -91,16 +101,12 @@ public final class ChimeraExtVertexBuilder extends VertexBuilder.CompressedVerte
         }
         lastPointer = ptr;
         super.vertex(ptr, x, y, z, color, u, v, light, packedNormal);
-        MemoryUtil.memPutInt(ptr + 16, materialId);
-        MemoryUtil.memPutInt(ptr + 20, renderType);
-        if (materialPlan.modern()) {
-            // write every modern field, so a reused chunk builder leaves no stale data
-            MemoryUtil.memPutShort(ptr + 24, (short) 0);
-            MemoryUtil.memPutShort(ptr + 26, (short) 0);
-            MemoryUtil.memPutInt(ptr + 28, encodeMidBlock(x, y, z));
-            // the fourth byte takes the quad tangent once the polygon closes
-            MemoryUtil.memPutInt(ptr + 32, packedNormal & 0x00FFFFFF);
-        }
+        // write every field, so a reused chunk builder leaves no stale data
+        if (entityOffset >= 0) MemoryUtil.memPutInt(ptr + entityOffset, packEntity(materialId, renderType));
+        if (midTexCoordOffset >= 0) MemoryUtil.memPutInt(ptr + midTexCoordOffset, 0);
+        if (midBlockOffset >= 0) MemoryUtil.memPutInt(ptr + midBlockOffset, encodeMidBlock(x, y, z));
+        // the fourth byte takes the quad tangent once the polygon closes
+        if (tangentOffset >= 0) MemoryUtil.memPutInt(ptr + tangentOffset, packedNormal & 0x00FFFFFF);
 
         int index = polygonVertices++;
         if (index < 4) {
@@ -139,7 +145,7 @@ public final class ChimeraExtVertexBuilder extends VertexBuilder.CompressedVerte
             MemoryUtil.memPutShort(ptr + 12, encodeTexture(midU, polygonValues[into + 3]));
             MemoryUtil.memPutShort(ptr + 14, encodeTexture(midV, polygonValues[into + 4]));
         }
-        if (materialPlan.modern()) finishMaterialAttributes(midU, midV);
+        finishMaterialAttributes(midU, midV);
         polygonVertices = 0;
         Arrays.fill(polygonPointers, 0L);
     }
@@ -156,6 +162,20 @@ public final class ChimeraExtVertexBuilder extends VertexBuilder.CompressedVerte
     }
 
     private void finishMaterialAttributes(float midU, float midV) {
+        for (int index = 0; index < 4; index++) {
+            long ptr = polygonPointers[index];
+            if (midTexCoordOffset >= 0) {
+                MemoryUtil.memPutShort(ptr + midTexCoordOffset, (short) Math.round(midU * 32768.0F));
+                MemoryUtil.memPutShort(ptr + midTexCoordOffset + 2, (short) Math.round(midV * 32768.0F));
+            }
+            int into = index * 5;
+            if (midBlockOffset >= 0) MemoryUtil.memPutInt(ptr + midBlockOffset, encodeMidBlock(
+                    polygonValues[into], polygonValues[into + 1], polygonValues[into + 2]));
+        }
+        if (tangentOffset >= 0) finishTangentFrame();
+    }
+
+    private void finishTangentFrame() {
         // Iris derives the normal from the diagonals; VulkanMod passes unscaled unit bytes, and none for fluids
         // a degenerate quad keeps the host's word
         if (ChimeraEntityVertexData.faceNormal(faceNormal,
@@ -176,15 +196,15 @@ public final class ChimeraExtVertexBuilder extends VertexBuilder.CompressedVerte
                 polygonValues[5], polygonValues[6], polygonValues[7], polygonValues[8], polygonValues[9],
                 polygonValues[10], polygonValues[11], polygonValues[12], polygonValues[13], polygonValues[14]);
         for (int index = 0; index < 4; index++) {
-            long ptr = polygonPointers[index];
-            MemoryUtil.memPutShort(ptr + 24, (short) Math.round(midU * 32768.0F));
-            MemoryUtil.memPutShort(ptr + 26, (short) Math.round(midV * 32768.0F));
-            int into = index * 5;
-            MemoryUtil.memPutInt(ptr + 28, encodeMidBlock(
-                    polygonValues[into], polygonValues[into + 1], polygonValues[into + 2]));
             // the tangent frame goes in the normal's spare byte
-            MemoryUtil.memPutInt(ptr + 32, TerrainTangentCodec.encode(polygonNormals[index], tangent));
+            MemoryUtil.memPutInt(polygonPointers[index] + tangentOffset,
+                    TerrainTangentCodec.encode(polygonNormals[index], tangent));
         }
+    }
+
+    /** Iris's mc_Entity word: the block id plus one, shifted up, and the fluid bit. */
+    static int packEntity(int materialId, int renderType) {
+        return (materialId + 1) << 1 | renderType & 1;
     }
 
     private static float clamp01(float value) {

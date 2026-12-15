@@ -95,8 +95,6 @@ final class GlslVertexPreambles {
             layout(location = 0) in ivec4 inPositionLight;
             layout(location = 1) in vec4 inColor;
             layout(location = 2) in uvec2 inUV;
-            layout(location = 3) in int inMaterialId;
-            layout(location = 4) in int inRenderType;
 
             const float CHIMERA_UV_SCALE = 1.0 / 32768.0;
             const vec3 CHIMERA_POSITION_SCALE = vec3(1.0 / 2048.0);
@@ -145,64 +143,16 @@ final class GlslVertexPreambles {
                 return vec4(float(light & 0xFFu), float((light >> 8u) & 0xFFu), 0.0, 1.0);
             }
 
-            vec2 chimeraMcEntityValue() {
-                return vec2(float(inMaterialId), float(inRenderType));
-            }
-
             vec4 chimeraFtransform() {
                 return MVP * chimeraVertexValue();
             }
 
-            """;
+            """ + TerrainVertexInputs.ENTITY.section();
 
-    /** The terrain preamble plus the material attributes appended after its inputs. */
-    static final String MODERN_TERRAIN_VERTEX_PREAMBLE = TERRAIN_VERTEX_PREAMBLE + """
-            layout(location = 5) in uvec2 inMidTexCoord;
-            layout(location = 6) in int inMidBlock;
-            layout(location = 7) in vec4 inTangent;
-
-            vec2 chimeraMidTexCoordValue() {
-                return vec2(inMidTexCoord) / 32768.0;
-            }
-
-            uvec2 chimeraMidTexCoordRawValue() {
-                return inMidTexCoord;
-            }
-
-            ivec4 chimeraMidBlockRawValue() {
-                return ivec4(
-                        bitfieldExtract(inMidBlock, 0, 8),
-                        bitfieldExtract(inMidBlock, 8, 8),
-                        bitfieldExtract(inMidBlock, 16, 8),
-                        bitfieldExtract(inMidBlock, 24, 8));
-            }
-
-            // Iris's at_midBlock: four unnormalised signed bytes, the offset from the vertex to its
-            // block's centre in 1/64 blocks, then the block's light emission; packs divide by 64
-            vec4 chimeraMidBlockValue() {
-                return vec4(chimeraMidBlockRawValue());
-            }
-
-            // Iris's at_tangent from the quad's UVs, stored as a turn around the normal plus
-            // handedness in the normal word's spare byte (TerrainTangentCodec); 0 is the plain
-            // reference tangent
-            vec4 chimeraTangentValue() {
-                vec3 normal = normalize(inTangent.xyz);
-                vec3 axis = abs(normal.y) < 0.999
-                        ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0);
-                vec3 reference = normalize(cross(axis, normal));
-                int code = int(round(inTangent.w * 127.0));
-                if (code == 0) return vec4(reference, 1.0);
-                float angle = 6.28318530718 * float(abs(code) - 1) / 64.0;
-                vec3 tangent = cos(angle) * reference + sin(angle) * cross(normal, reference);
-                return vec4(tangent, code < 0 ? -1.0 : 1.0);
-            }
-
-            vec3 chimeraNormalValue() {
-                return normalize(inTangent.xyz);
-            }
-
-            """;
+    /** The terrain preamble plus the material attributes. */
+    static final String MODERN_TERRAIN_VERTEX_PREAMBLE = TERRAIN_VERTEX_PREAMBLE
+            + TerrainVertexInputs.MID_TEX_COORD.section() + TerrainVertexInputs.MID_BLOCK.section()
+            + TerrainVertexInputs.TANGENT.section();
 
     /**
      * A preamble derived from another by exact edits. Each target must occur exactly once, or the class fails

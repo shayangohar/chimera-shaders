@@ -55,6 +55,19 @@ final class SelectorConfigTest {
     }
 
     @Test
+    void terrainCullingOptionsDefaultOnAndPersistIndependently(@TempDir Path root) throws IOException {
+        Path file = root.resolve("chimera.properties");
+        assertTrue(ChimeraConfig.load(file).terrainFaceCulling());
+        Files.writeString(file, "enableShaders=false\n");
+        ChimeraConfig config = ChimeraConfig.load(file);
+        assertTrue(config.terrainFaceCulling(), "existing settings without the switch");
+        config.setTerrainFaceCulling(false);
+        assertFalse(ChimeraConfig.load(file).terrainFaceCulling());
+        config.setTerrainFaceCulling(true);
+        assertTrue(ChimeraConfig.load(file).terrainFaceCulling());
+    }
+
+    @Test
     void flywheelInstancingStartsOffAndIsKept(@TempDir Path root) throws IOException {
         Path file = root.resolve("config").resolve("chimera.properties");
         ChimeraConfig fresh = ChimeraConfig.load(file);
@@ -70,6 +83,15 @@ final class SelectorConfigTest {
         assertTrue(fresh.flywheelChains(), "on wherever instancing is");
         fresh.setFlywheelChains(false);
         assertFalse(ChimeraConfig.load(file).flywheelChains());
+    }
+
+    @Test
+    void flywheelCullingStartsOnAndIsKept(@TempDir Path root) throws IOException {
+        Path file = root.resolve("config").resolve("chimera.properties");
+        ChimeraConfig fresh = ChimeraConfig.load(file);
+        assertTrue(fresh.flywheelCulling());
+        fresh.setFlywheelCulling(false);
+        assertFalse(ChimeraConfig.load(file).flywheelCulling());
     }
 
     @Test

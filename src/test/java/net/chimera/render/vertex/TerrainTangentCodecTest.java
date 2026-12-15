@@ -3,10 +3,12 @@
 package net.chimera.render.vertex;
 
 import net.chimera.shaderpack.TerrainMaterialPlan;
+import net.chimera.shaderpack.TerrainVertexInputs;
 import org.junit.jupiter.api.Test;
 import org.lwjgl.system.MemoryUtil;
 
 import java.util.List;
+import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -68,8 +70,8 @@ final class TerrainTangentCodecTest {
     }
 
     private static void checkStoredNormal(float[][] corners, int hostNormal, float[] expected) {
-        TerrainMaterialPlan plan = new TerrainMaterialPlan(
-                true, true, true, true, List.of());
+        // the tangent frame alone follows the host's 16 bytes
+        TerrainMaterialPlan plan = new TerrainMaterialPlan(true, Set.of(TerrainVertexInputs.TANGENT), List.of());
         ChimeraExtVertexBuilder builder = new ChimeraExtVertexBuilder(plan);
         int stride = plan.stride();
         long base = MemoryUtil.nmemCalloc(4, stride);
@@ -80,7 +82,7 @@ final class TerrainTangentCodecTest {
                         index >= 2 ? 1 : 0, index == 1 || index == 2 ? 1 : 0, 0x00F000F0, hostNormal);
             }
             for (int index = 0; index < 4; index++) {
-                int word = MemoryUtil.memGetInt(base + (long) index * stride + 32);
+                int word = MemoryUtil.memGetInt(base + (long) index * stride + 16);
                 for (int axis = 0; axis < 3; axis++) {
                     assertTrue(Math.abs(ChimeraEntityVertexData.unpack(word, axis) - expected[axis]) < 0.01f,
                             "vertex " + index + " stored normal " + Integer.toHexString(word));

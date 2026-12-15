@@ -9,6 +9,7 @@ import com.mojang.blaze3d.vertex.MeshData;
 import com.mojang.blaze3d.vertex.VertexFormat;
 import net.chimera.render.shader.ChimeraEntityBridge;
 import net.chimera.render.shader.RenderedItemIds;
+import net.chimera.render.vertex.BulkQuadColor;
 import net.chimera.render.vertex.FamilyVertexWriter;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
@@ -16,6 +17,7 @@ import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.ModifyVariable;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
@@ -61,6 +63,12 @@ public abstract class ChimeraBufferBuilderMixin {
                     ChimeraEntityBridge.currentOwner());
         }
         return vertex;
+    }
+
+    /** A family format takes vanilla's ARGB path, where Reforged's bulk quads pass RGBA (BulkQuadColor). */
+    @ModifyVariable(method = "addVertex(FFFIFFIIFFF)V", at = @At("HEAD"), argsOnly = true, ordinal = 0)
+    private int chimera$bulkColor(int color) {
+        return chimera$family == null ? color : BulkQuadColor.forFamily(color);
     }
 
     @Inject(method = "build", at = @At("HEAD"))

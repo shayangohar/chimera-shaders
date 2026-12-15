@@ -106,9 +106,11 @@ final class OpaqueDepthCapture {
             return;
         }
         VkCommandBuffer commandBuffer = Renderer.getCommandBuffer();
+        GpuTimer.push("centre depth");
         Renderer.getInstance().endRenderPass(commandBuffer);
         pass.packCenterDepth.sample(commandBuffer, pass.targets.hdrFramebuffer.getDepthAttachment());
         pass.rebindMainTarget();
+        GpuTimer.pop("centre depth");
     }
 
     /** Whether to capture depthtex2 here, as Iris's beginHand does, unless a solid hand already captured it. */
@@ -139,19 +141,23 @@ final class OpaqueDepthCapture {
         }
     }
 
-    /** At level end, captures the missing depth snapshots and makes the HDR depth readable. */
+    /**
+     * At level end, captures the missing depth snapshots and makes the HDR depth readable. Post samples that depth
+     * as depthtex0, except where DLSS's window-size tail needs a colour copy to scale.
+     */
     void captureWorldDepth(MemoryStack stack, VkCommandBuffer commandBuffer) {
+        VulkanImage worldDepth = pass.targets.hdrFramebuffer.getDepthAttachment();
         if (pass.packDepthTargets.isConfigured()
                 && pass.packDepthTargets.plan().depthtex2()
                 && !pass.packDepthTargets.currentAvailable("depthtex2")
-                && !pass.packDepthTargets.capturePreHand(
-                        commandBuffer, pass.targets.hdrFramebuffer.getDepthAttachment())) {
+                && !pass.packDepthTargets.capturePreHand(commandBuffer, worldDepth)) {
             LOGGER.warn("[chimera] pack depth graph: fallback=IDENTITY (pre-hand depth conversion failed)");
         }
         transitionHdrDepthForSampling(stack, commandBuffer);
-        if (pass.packDepthTargets.isConfigured()
-                && !pass.packDepthTargets.captureScene(
-                commandBuffer, pass.targets.hdrFramebuffer.getDepthAttachment())) {
+        if (!pass.packDepthTargets.isConfigured()) return;
+        boolean live = this.hdrDepthReadable && !pass.postTail.active()
+                && pass.packDepthTargets.serveLiveScene(worldDepth);
+        if (!live && !pass.packDepthTargets.captureScene(commandBuffer, worldDepth)) {
             LOGGER.warn("[chimera] pack depth graph: fallback=IDENTITY (depth conversion failed)");
         }
     }

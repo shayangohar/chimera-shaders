@@ -66,7 +66,12 @@ public abstract class WorldRendererMixin {
                     if (!ChimeraRenderer.shadowPassActive()) {
                         PackUniformProvider.updateDrawAlphaReference(TerrainLayers.irisAlphaReference(type));
                     }
-                    original.call(renderType, camX, camY, camZ, view, projection);
+                    boolean measure = GpuTimer.ENABLED && GpuTimer.beginOpaque(type);
+                    try {
+                        original.call(renderType, camX, camY, camZ, view, projection);
+                    } finally {
+                        if (measure) GpuTimer.endOpaque();
+                    }
                 } finally {
                     pass.endTerrainLayerWindow(type);
                 }

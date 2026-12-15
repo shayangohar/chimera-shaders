@@ -14,9 +14,8 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * The chunk sections the shadow pass draws, chosen from the light's view. VulkanMod's own queues are culled and
- * face-masked from the camera, so replayed from the light they would drop off-screen and back-facing casters.
- * While active, renderSectionLayer reads this queue and DrawBuffers draws every facing, as Iris's shadow pass does.
+ * The chunk sections the shadow pass draws, chosen from the light's view, since VulkanMod's queues are
+ * culled from the camera. Shadow draws keep every face.
  */
 public final class ShadowSectionQueue {
     private static final int SECTIONS_PER_AREA = 512;

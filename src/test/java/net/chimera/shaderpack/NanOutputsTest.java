@@ -49,10 +49,15 @@ final class NanOutputsTest {
                         && converted.contains("vec3 chimeraNoNan(vec3 value)")
                         && converted.contains("float chimeraNoNan(float value) { return mix(value, float(0), "
                                 + "isnan(value)); }")
-                        && converted.contains("    colortex1 = chimeraNoNan(colortex1);\n")
-                        && converted.contains("colortex3 = chimeraNoNan(colortex3);")
-                        && converted.contains("colortex4 = chimeraNoNan(colortex4);")
+                        && converted.contains("    if (chimeraNanGuard0) colortex1 = chimeraNoNan(colortex1);\n")
+                        && converted.contains("if (chimeraNanGuard2) colortex3 = chimeraNoNan(colortex3);")
+                        && converted.contains("if (chimeraNanGuard3) colortex4 = chimeraNoNan(colortex4);")
                         && !converted.contains("chimeraNoNan(colortex2)"),
+                converted);
+        // each located output's guard is a switch pipeline creation can turn off, on unless it does
+        assertTrue(converted.contains("layout(constant_id = 100) const bool chimeraNanGuard0 = true;")
+                        && converted.contains("layout(constant_id = 103) const bool chimeraNanGuard3 = true;")
+                        && !converted.contains("chimeraNanGuard1") && !converted.contains("chimeraNanGuard4"),
                 converted);
         // an unwritten output stays unwritten: RenderPearl's undefined gl_FragDepth would break every depth test
         assertTrue(!converted.contains("chimeraNoNan(gl_FragDepth)") && !converted.contains("chimeraNoNan(colortex5)"),
@@ -71,6 +76,18 @@ final class NanOutputsTest {
                 PackDevice.set(before);
             }
         }
+    }
+
+    /** An output without a location has no switch, so its guard always runs. */
+    @Test
+    void anUnlocatedOutputIsAlwaysGuarded() {
+        String converted = FragmentConverter.withoutNanOutputs("""
+                #version 460
+                out vec4 color;
+                void main() { color = vec4(1.0) / 0.0; }
+                """);
+        assertTrue(converted.contains("    color = chimeraNoNan(color);\n") && !converted.contains("constant_id"),
+                converted);
     }
 
     /** Post passes write what they compute: only geometry programs take the epilogue. */

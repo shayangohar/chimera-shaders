@@ -379,7 +379,10 @@ final class PackPostChain {
         PackFailureNotices.publish();
     }
 
-    /** Runs final after the world's post passes and before the host hand, upscaled by DLSS when on. */
+    /**
+     * Runs final after the world's post passes and before the host hand, upscaled by DLSS when on. Where final
+     * can't run, the output shows the world image the post passes left.
+     */
     public void finishPackFinalBeforeHand() {
         if (!pass.packWorldResolved || pass.packFinalApplied) {
             return;
@@ -390,6 +393,7 @@ final class PackPostChain {
             pass.packDepthTargets.commitFrame();
         }
         if (!pass.session.packPostChainActive) {
+            pass.resolvePackWorldToOutput(commandBuffer);
             pass.packFinalApplied = true;
             return;
         }
@@ -405,6 +409,7 @@ final class PackPostChain {
         }
         if (!finalStageRunnable()) {
             // colortex0 before final may not be the display-ready colour DLSS's LDR mode needs, so it stays stretched
+            pass.resolvePackWorldToOutput(commandBuffer);
             pass.packFinalApplied = true;
             return;
         }
@@ -413,7 +418,7 @@ final class PackPostChain {
         GpuTimer.push(finalName);
         try {
             VulkanImage finalColor = renderPackFinal(commandBuffer);
-            pass.resolveWorldToOutput(commandBuffer, pass.upscale.upscale(commandBuffer, finalColor));
+            pass.showFinal(commandBuffer, pass.upscale.upscale(commandBuffer, finalColor));
             pass.packFinalApplied = true;
         } catch (RuntimeException failure) {
             markPostStageFailure(pass.pipelines.finalPost, failure);
@@ -468,11 +473,13 @@ final class PackPostChain {
         }
     }
 
-    /** Without final, the output shows the world image the post passes left; DLSS redraws it when on. */
+    /** Without final, the output shows the world image the post passes left, upscaled by DLSS when on. */
     private void upscaleWorldWithoutFinal(VkCommandBuffer commandBuffer) {
         VulkanImage world = pass.packWorldImage(pass.targets.hdrFramebuffer.getColorAttachment());
         if (pass.upscale.runs(world)) {
             pass.resolveWorldToOutput(commandBuffer, pass.upscale.upscale(commandBuffer, world));
+        } else {
+            pass.resolvePackWorldToOutput(commandBuffer);
         }
     }
 
@@ -926,7 +933,7 @@ final class PackPostChain {
 
             @Override
             public VulkanImage depth(String name) {
-                // a snapshot; only a program's draw binds a depth-only view of the live depth-stencil
+                // a snapshot, or after the level the world depth, read through its registered depth-only view
                 return pass.packDepthTargets.sampledImage(name);
             }
 

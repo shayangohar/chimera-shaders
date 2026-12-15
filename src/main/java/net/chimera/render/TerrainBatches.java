@@ -1,0 +1,117 @@
+// SPDX-License-Identifier: LGPL-3.0-only
+
+package net.chimera.render;
+
+import net.chimera.render.vertex.TerrainFaces;
+import net.vulkanmod.render.chunk.RenderSection;
+import net.vulkanmod.render.chunk.WorldRenderer;
+import net.vulkanmod.render.chunk.util.StaticQueue;
+import net.vulkanmod.render.vertex.TerrainRenderType;
+import net.vulkanmod.vulkan.Renderer;
+import net.vulkanmod.vulkan.VRenderSystem;
+import net.vulkanmod.vulkan.memory.IndirectBuffer;
+import org.lwjgl.BufferUtils;
+import org.lwjgl.vulkan.VK10;
+import org.lwjgl.vulkan.VkCommandBuffer;
+
+import java.nio.ByteBuffer;
+
+/** The main view's terrain draws without far sections or faces turned away; translucent sections stay back to front. */
+public final class TerrainBatches {
+    public interface Parameters extends TerrainFaces.Upload {
+        void chimera$setFaceEnds(int[] ends);
+        void chimera$draw(TerrainBatches batch, int mask);
+    }
+
+    private static final int STRIDE = 5 * Integer.BYTES;
+    // seven groups make at most four runs; a full area would overflow LWJGL's default stack
+    private static final int AREA_BYTES = 512 * 4 * STRIDE;
+    private static final TerrainBatches BATCH = new TerrainBatches(BufferUtils.createByteBuffer(AREA_BYTES));
+    private final ByteBuffer commands;
+
+    TerrainBatches(ByteBuffer commands) {
+        this.commands = commands;
+    }
+
+    private static boolean cullFaces(TerrainRenderType type) {
+        return type != TerrainRenderType.TRANSLUCENT && type != TerrainRenderType.TRIPWIRE
+                && TerrainFaces.enabled() && VRenderSystem.cull
+                && VRenderSystem.cullFace == VK10.VK_CULL_MODE_BACK_BIT;
+    }
+
+    /** Sodium's render cylinder against a section padded by one block. The camera is section-relative. */
+    static boolean withinDistance(double x, double y, double z, int radius) {
+        double dx = Math.max(0, Math.abs(x - 8) - 9);
+        double dz = Math.max(0, Math.abs(z - 8) - 9);
+        return dx * dx + dz * dz < radius * radius && Math.abs(y - 8) < radius + 9;
+    }
+
+    /** Returns false to leave the original draw to VulkanMod. */
+    public static boolean tryDraw(StaticQueue<RenderSection> queue, TerrainRenderType type, IndirectBuffer indirect,
+                                  double x, double y, double z) {
+        if (ChimeraRenderer.shadowPassActive() || ShadowSectionQueue.active()) return false;
+        boolean faces = cullFaces(type);
+        int radius = ChimeraRenderer.packDisablesFrustumCulling() ? 0
+                : WorldRenderer.getInstance().getRenderDistance() * 16;
+        if (!faces && radius <= 0) return false;
+
+        ByteBuffer commands = BATCH.commands.clear();
+        int cameraX = (int) Math.floor(x);
+        int cameraY = (int) Math.floor(y);
+        int cameraZ = (int) Math.floor(z);
+        boolean reverse = type == TerrainRenderType.TRANSLUCENT;
+        int size = queue.size();
+        for (int i = 0; i < size; i++) {
+            RenderSection section = queue.get(reverse ? size - 1 - i : i);
+            if (radius > 0 && !withinDistance(x - section.xOffset, y - section.yOffset, z - section.zOffset,
+                    radius)) continue;
+            var parameters = (Parameters) section.getDrawParameters(type);
+            int mask = faces ? TerrainFaces.mask(cameraX - section.xOffset, cameraY - section.yOffset,
+                    cameraZ - section.zOffset) : -1;
+            parameters.chimera$draw(BATCH, mask);
+        }
+        submit(commands, indirect);
+        return true;
+    }
+
+    private static void submit(ByteBuffer commands, IndirectBuffer indirect) {
+        int count = commands.position() / STRIDE;
+        if (count == 0) return;
+        if (GpuTimer.ENABLED) GpuTimer.terrainDraws(count);
+        VkCommandBuffer commandBuffer = Renderer.getCommandBuffer();
+        Renderer.recordRasterWrite();
+        if (indirect != null) {
+            indirect.recordCopyCmd(commands.flip());
+            VK10.vkCmdDrawIndexedIndirect(commandBuffer, indirect.getId(), indirect.getOffset(), count, STRIDE);
+            return;
+        }
+        for (int at = 0; at < count * STRIDE; at += STRIDE) {
+            VK10.vkCmdDrawIndexed(commandBuffer, commands.getInt(at), 1, commands.getInt(at + 8),
+                    commands.getInt(at + 12), commands.getInt(at + 16));
+        }
+    }
+
+    /** One command per run of visible groups; {@code ends} are each group's exclusive end, in quads. */
+    public void section(int[] ends, int mask, int count, int first, int vertex, int base) {
+        if (count == 0) return;
+        if (ends == null || first != -1) {
+            emit(count, Math.max(0, first), vertex, base);
+            return;
+        }
+        int start = 0;
+        int end = 0;
+        for (int i = 0; i < ends.length; i++) {
+            if (ends[i] == end) continue;
+            if ((mask & 1 << i) == 0) {
+                if (end > start) emit((end - start) * 6, 0, vertex + start * 4, base);
+                start = ends[i];
+            }
+            end = ends[i];
+        }
+        if (end > start) emit((end - start) * 6, 0, vertex + start * 4, base);
+    }
+
+    private void emit(int count, int first, int vertex, int base) {
+        commands.putInt(count).putInt(1).putInt(first).putInt(vertex).putInt(base);
+    }
+}

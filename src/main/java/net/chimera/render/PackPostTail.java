@@ -165,6 +165,7 @@ final class PackPostTail {
                             pass.packPostTargets.activeTarget(target));
                 }
             }
+            pass.packPostTargets.mipsStale();
         } catch (RuntimeException failure) {
             this.targets.abort(command);
             throw failure;

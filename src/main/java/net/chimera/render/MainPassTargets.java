@@ -41,6 +41,10 @@ final class MainPassTargets {
     RenderPass compositeAuxRenderPass;
     RenderPass compositeAuxClearDepthRenderPass;
     RenderPass presentRenderPass;
+    /** The composite passes' counterparts over the swapchain, for a frame whose final draws straight onto it. */
+    RenderPass screenRenderPass;
+    RenderPass screenAuxRenderPass;
+    RenderPass screenAuxClearDepthRenderPass;
     // OpenGL names aliasing the HDR world images, 0 when none
     int hdrColorGlId;
     int hdrDepthGlId;
@@ -255,6 +259,7 @@ final class MainPassTargets {
     RenderPass resumePass(RenderPass bound) {
         if (bound == hdrRenderPass || bound == hdrAuxClearDepthRenderPass) return hdrAuxRenderPass;
         if (bound == compositeRenderPass || bound == compositeAuxClearDepthRenderPass) return compositeAuxRenderPass;
+        if (bound == screenRenderPass || bound == screenAuxClearDepthRenderPass) return screenAuxRenderPass;
         return bound;
     }
 
@@ -358,6 +363,29 @@ final class MainPassTargets {
         b.getColorAttachmentInfo().setOps(VK_ATTACHMENT_LOAD_OP_CLEAR, VK_ATTACHMENT_STORE_OP_STORE);
         b.getDepthAttachmentInfo().setOps(VK_ATTACHMENT_LOAD_OP_DONT_CARE, VK_ATTACHMENT_STORE_OP_DONT_CARE);
         this.presentRenderPass = b.build();
+        createScreenRenderPasses();
+    }
+
+    /** The output passes again over the swapchain and its depth, which the hand and the GUI split and resume. */
+    private void createScreenRenderPasses() {
+        // final's flip covers the whole image, so its old contents are neither loaded nor cleared
+        RenderPass.Builder b = RenderPass.builder(Vulkan.getSwapChain());
+        b.getColorAttachmentInfo().setOps(VK_ATTACHMENT_LOAD_OP_DONT_CARE, VK_ATTACHMENT_STORE_OP_STORE);
+        b.getDepthAttachmentInfo().setOps(VK_ATTACHMENT_LOAD_OP_CLEAR, VK_ATTACHMENT_STORE_OP_STORE);
+        b.getColorAttachmentInfo().setFinalLayout(VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
+        this.screenRenderPass = b.build();
+
+        b = RenderPass.builder(Vulkan.getSwapChain());
+        b.getColorAttachmentInfo().setOps(VK_ATTACHMENT_LOAD_OP_LOAD, VK_ATTACHMENT_STORE_OP_STORE);
+        b.getDepthAttachmentInfo().setOps(VK_ATTACHMENT_LOAD_OP_LOAD, VK_ATTACHMENT_STORE_OP_STORE);
+        b.getColorAttachmentInfo().setFinalLayout(VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
+        this.screenAuxRenderPass = b.build();
+
+        b = RenderPass.builder(Vulkan.getSwapChain());
+        b.getColorAttachmentInfo().setOps(VK_ATTACHMENT_LOAD_OP_LOAD, VK_ATTACHMENT_STORE_OP_STORE);
+        b.getDepthAttachmentInfo().setOps(VK_ATTACHMENT_LOAD_OP_CLEAR, VK_ATTACHMENT_STORE_OP_STORE);
+        b.getColorAttachmentInfo().setFinalLayout(VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
+        this.screenAuxClearDepthRenderPass = b.build();
     }
 
     void createHdrInteropTextures() {
@@ -418,6 +446,9 @@ final class MainPassTargets {
         if (this.compositeAuxRenderPass != null) this.compositeAuxRenderPass.cleanUp();
         if (this.compositeAuxClearDepthRenderPass != null) this.compositeAuxClearDepthRenderPass.cleanUp();
         if (this.presentRenderPass != null) this.presentRenderPass.cleanUp();
+        if (this.screenRenderPass != null) this.screenRenderPass.cleanUp();
+        if (this.screenAuxRenderPass != null) this.screenAuxRenderPass.cleanUp();
+        if (this.screenAuxClearDepthRenderPass != null) this.screenAuxClearDepthRenderPass.cleanUp();
         this.hdrFramebuffer = null;
         this.compositeFramebuffer = null;
         this.packFinalFramebuffer = null;
@@ -432,6 +463,9 @@ final class MainPassTargets {
         this.compositeAuxRenderPass = null;
         this.compositeAuxClearDepthRenderPass = null;
         this.presentRenderPass = null;
+        this.screenRenderPass = null;
+        this.screenAuxRenderPass = null;
+        this.screenAuxClearDepthRenderPass = null;
     }
 
     private static boolean live(Framebuffer framebuffer, int colorGlId, int depthGlId) {

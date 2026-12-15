@@ -45,10 +45,15 @@ void _chimera_applyInstance(FlwInstance instance, vec3 position) {
     flw_instanceVertex(instance);
 }
 
+// the instance drawn, as its instancer numbers it
+uint _chimera_instance;
+
 // Flywheel's vertex stage, up to where the vertex stands in the level
 void _chimera_instancedVertex() {
     // the instance index includes the draw's first instance, which the breaking overlay uses to pick one
     uint index = uint(gl_InstanceIndex);
+    if (_chimera_listed != 0u) index = _chimera_instances[index];
+    _chimera_instance = index;
     #ifdef _CHIMERA_MOTION
     bool matched = index < _chimera_history.y;
     if (matched) {

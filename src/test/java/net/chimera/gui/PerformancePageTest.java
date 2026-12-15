@@ -104,6 +104,8 @@ final class PerformancePageTest {
             assertTrue(names.has(key), key);
         }
         for (String key : List.of("options.chimera.page.performance", "options.chimera.upscaling",
+                "options.chimera.optimizations", "options.chimera.terrainFaceCulling",
+                "options.chimera.terrainFaceCulling.tooltip",
                 "options.chimera.dlss.mode.auto.now", "options.chimera.dlss.model.auto.fp8",
                 "options.chimera.dlss.model.auto.older", "options.chimera.dlss.failed",
                 "options.chimera.dlss.sharpness", "options.chimera.dlss.sharpness.tooltip",

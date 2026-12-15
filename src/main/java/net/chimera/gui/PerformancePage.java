@@ -36,8 +36,8 @@ import java.util.Locale;
 import java.util.stream.IntStream;
 
 /**
- * Chimera's Performance page: upscaling and DLSS, Frame Generation, NVIDIA's libraries while they're missing, and
- * Flywheel instancing where Flywheel is installed.
+ * Chimera's Performance page: upscaling and DLSS, Frame Generation, NVIDIA's libraries while they're missing,
+ * terrain culling, and Flywheel instancing where Flywheel is installed.
  */
 final class PerformancePage {
     /** A choice made on one screen before Apply; any other screen shows the saved value. */
@@ -93,6 +93,7 @@ final class PerformancePage {
         Upscaling shown = blocked == null ? shown(config.upscaling()) : Upscaling.OFF;
         if (shown == Upscaling.DLSS) blocks.add(dlssBlock(config, method));
         blocks.add(frameGenerationBlock(config));
+        blocks.add(optimisationsBlock(config));
         if (FlywheelMod.installed()) blocks.add(flywheelBlock(config));
         String name = Component.translatable("options.chimera.page.performance").getString();
         return new OptionPage(name, blocks.toArray(OptionBlock[]::new));
@@ -117,6 +118,15 @@ final class PerformancePage {
         return new OptionBlock(title, new Option<?>[]{mode, model, sharpness});
     }
 
+    private static OptionBlock optimisationsBlock(ChimeraConfig config) {
+        SwitchOption faces = new SwitchOption(Component.translatable("options.chimera.terrainFaceCulling"),
+                config::setTerrainFaceCulling, config::terrainFaceCulling);
+        faces.setTooltip(Component.translatable("options.chimera.terrainFaceCulling.tooltip"));
+        faces.setImpact(PerformanceImpact.HIGH);
+        String title = Component.translatable("options.chimera.optimizations").getString();
+        return new OptionBlock(title, new Option<?>[]{faces});
+    }
+
     /** Flywheel's block; changing the switch reloads the level, which is when Flywheel chooses its backend. */
     private static OptionBlock flywheelBlock(ChimeraConfig config) {
         SwitchOption instancing = new SwitchOption(Component.translatable("options.chimera.flywheel"), on -> {
@@ -132,11 +142,17 @@ final class PerformancePage {
         chains.setTooltip(Component.translatable("options.chimera.flywheel.chains.tooltip"));
         chains.setImpact(PerformanceImpact.MEDIUM);
         chains.setActivationFn(instancing::getNewValue);
+        // takes effect on the next frame
+        SwitchOption culling = new SwitchOption(Component.translatable("options.chimera.flywheel.culling"),
+                config::setFlywheelCulling, config::flywheelCulling);
+        culling.setTooltip(Component.translatable("options.chimera.flywheel.culling.tooltip"));
+        culling.setImpact(PerformanceImpact.HIGH);
+        culling.setActivationFn(instancing::getNewValue);
         // chains follow instancing off; back on, they return to what was applied, or on
         instancing.setOnChange(() -> chains.setNewValue(instancing.getNewValue()
                 && (!instancing.getAppliedValue() || chains.getAppliedValue())));
         String title = Component.translatable("options.chimera.flywheel.block").getString();
-        return new OptionBlock(title, new Option<?>[]{instancing, chains});
+        return new OptionBlock(title, new Option<?>[]{instancing, chains, culling});
     }
 
     /** The multiplier goes as far as the GPU has said it generates, which it says once Frame Generation has run. */

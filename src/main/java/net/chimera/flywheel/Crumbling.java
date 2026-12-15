@@ -43,7 +43,7 @@ final class Crumbling {
                     if (calls.size() == slot.extraDraws()) continue;
                     Material material = material(draw.material);
                     int at = frame.draws().size() + calls.size();
-                    slot.writeDraw(at, draw, material);
+                    slot.writeDraw(at, draw, material, false);
                     calls.add(new DrawCall(at, draw,
                             ProgramKey.of(instancer.key.type(), material, ProgramKey.Context.CRUMBLING), material,
                             handle.index, 1, block.progress()));

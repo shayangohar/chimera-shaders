@@ -10,6 +10,7 @@ import com.mojang.blaze3d.vertex.PoseStack;
 import net.chimera.render.ChimeraHandRenderer;
 import net.chimera.render.ChimeraMainPass;
 import net.chimera.render.ChimeraRenderer;
+import net.chimera.render.GpuTimer;
 import net.chimera.render.NonCullingFrustum;
 import net.chimera.render.PreSkyPasses;
 import net.chimera.render.shader.ChimeraEntityBridge;
@@ -130,12 +131,14 @@ public abstract class ChimeraLevelRendererMixin {
         }
         var previous = PackUniformProvider.setRenderingPhase(PackRenderingPhase.SKY);
         ChimeraSkyBridge.beginSky();
+        GpuTimer.push("horizon");
         try {
             // the state VulkanMod sets for the world at the head of renderSky
             TerrainRenderState.prepareWorldTerrainState();
             pass.rebindMainTarget();
             pass.drawPackHorizon(modelView, projection);
         } finally {
+            GpuTimer.pop("horizon");
             ChimeraSkyBridge.endSky();
             PackUniformProvider.setRenderingPhase(previous);
         }
@@ -177,7 +180,9 @@ public abstract class ChimeraLevelRendererMixin {
         ChimeraMainPass pass = ChimeraRenderer.segmentsActive() ? ChimeraRenderer.getMainPass() : null;
         FamilyBufferSource.endLevelBatchesAtBoundary(pass);
         if (pass != null) pass.sampleCenterDepthBeforeHand();
+        GpuTimer.push("hand");
         ChimeraHandRenderer.drawSolid();
+        GpuTimer.pop("hand");
     }
 
     /** The Fabulous path's particle call, which Iris leaves in place too. */
@@ -225,9 +230,11 @@ public abstract class ChimeraLevelRendererMixin {
                                               float partialTick, Frustum frustum,
                                               Predicate<ParticleRenderType> types, Operation<Void> original) {
         ChimeraEntityBridge.beginParticles();
+        GpuTimer.push("particles");
         try {
             original.call(particles, lightTexture, camera, partialTick, frustum, types);
         } finally {
+            GpuTimer.pop("particles");
             ChimeraEntityBridge.endParticles();
             ChimeraMainPass pass = ChimeraRenderer.segmentsActive() ? ChimeraRenderer.getMainPass() : null;
             if (pass != null) pass.markWorldDrawn();
@@ -240,9 +247,11 @@ public abstract class ChimeraLevelRendererMixin {
     private void chimera$weatherLane(LevelRenderer renderer, LightTexture lightTexture, float partialTick,
                                      double x, double y, double z, Operation<Void> original) {
         ChimeraEntityBridge.beginWeather();
+        GpuTimer.push("weather");
         try {
             original.call(renderer, lightTexture, partialTick, x, y, z);
         } finally {
+            GpuTimer.pop("weather");
             ChimeraEntityBridge.endWeather();
         }
     }
@@ -265,7 +274,9 @@ public abstract class ChimeraLevelRendererMixin {
             // family batches a mod's render-stage drawing left behind, crumbling included
             FamilyBufferSource.endHeldLevelBatches(pass);
             if (pass != null) {
+                GpuTimer.push("hand");
                 ChimeraHandRenderer.drawTranslucent();
+                GpuTimer.pop("hand");
                 pass.finishLevelSegment();
             }
             ChimeraEntityBridge.endWorldWindow();

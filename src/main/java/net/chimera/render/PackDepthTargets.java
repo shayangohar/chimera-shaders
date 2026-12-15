@@ -35,8 +35,12 @@ import static org.lwjgl.vulkan.VK10.VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
 import static org.lwjgl.vulkan.VK10.vkCmdDraw;
 import static org.lwjgl.vulkan.VK10.vkCmdSetViewport;
 
-/** Owns the pack's depthtex0/1/2 snapshots, converted from the world depth into colour images, for one variant. */
+/**
+ * Owns the pack's depthtex0/1/2 snapshots, converted from the world depth into colour images, for one variant.
+ * After the level, depthtex0 can be the world depth itself.
+ */
 public final class PackDepthTargets {
+    private static final String[] TIMER_NAMES = {"depthtex0", "depthtex1", "depthtex2"};
     private final VulkanImage[] images = new VulkanImage[3];
     private final boolean[] valid = new boolean[3];
     private final boolean[] previousValid = new boolean[3];
@@ -46,6 +50,10 @@ public final class PackDepthTargets {
     private GraphicsPipeline conversionPipeline;
     private final DepthSampleView depthSampleView = new DepthSampleView();
     private boolean configured;
+    /** depthtex0 after the level: the world depth itself, until the next frame; null otherwise. */
+    private VulkanImage liveScene;
+    /** The world depth whose depth-only view every sampled binding of it uses. */
+    private VulkanImage registeredDepth;
 
     public boolean configure(int width, int height, DepthGraphPlan plan) {
         cleanUp();
@@ -81,6 +89,21 @@ public final class PackDepthTargets {
         return !required(0) || convert(commandBuffer, rawDepth, 0, false);
     }
 
+    /**
+     * Serves depthtex0 from the readable world depth itself, through its depth-only view, as Iris samples its live
+     * depth texture; false when depthtex0 isn't read or has no view.
+     */
+    public boolean serveLiveScene(VulkanImage rawDepth) {
+        if (!this.configured || rawDepth == null || !required(0)) return false;
+        long view = this.depthSampleView.ensure(rawDepth);
+        if (view == 0L) return false;
+        if (this.registeredDepth != rawDepth) ChimeraDepthViewOverride.unregisterOwned(this.registeredDepth);
+        ChimeraDepthViewOverride.registerOwned(rawDepth, view);
+        this.registeredDepth = rawDepth;
+        this.liveScene = rawDepth;
+        return true;
+    }
+
     /** Captures depthtex0 mid-world and gives the depth back to the world pass; the level-end capture replaces it. */
     public boolean captureDrawnScene(VkCommandBuffer commandBuffer, VulkanImage rawDepth) {
         return configured && rawDepth != null && required(0)
@@ -101,6 +124,7 @@ public final class PackDepthTargets {
 
     /** Starts a world frame; a never-captured target is cleared to the far plane so it reads defined depth. */
     public void beginFrame(VkCommandBuffer commandBuffer) {
+        this.liveScene = null;
         System.arraycopy(this.valid, 0, this.previousValid, 0, this.valid.length);
         Arrays.fill(this.valid, false);
         for (int index = 0; index < images.length; index++) {
@@ -123,7 +147,16 @@ public final class PackDepthTargets {
         System.arraycopy(this.valid, 0, this.previousValid, 0, this.valid.length);
     }
 
-    private boolean convert(
+    private boolean convert(VkCommandBuffer commandBuffer, VulkanImage rawDepth, int index, boolean restore) {
+        GpuTimer.push(TIMER_NAMES[index]);
+        try {
+            return recordConversion(commandBuffer, rawDepth, index, restore);
+        } finally {
+            GpuTimer.pop(TIMER_NAMES[index]);
+        }
+    }
+
+    private boolean recordConversion(
             VkCommandBuffer commandBuffer,
             VulkanImage rawDepth,
             int index,
@@ -237,7 +270,7 @@ public final class PackDepthTargets {
 
     public VulkanImage image(String name) {
         return switch (name) {
-            case "depthtex0" -> valid[0] ? images[0] : null;
+            case "depthtex0" -> liveScene != null ? liveScene : valid[0] ? images[0] : null;
             case "depthtex1" -> valid[1] ? images[1] : null;
             case "depthtex2" -> valid[2] ? images[2] : null;
             default -> null;
@@ -255,6 +288,7 @@ public final class PackDepthTargets {
             case "depthtex2" -> 2;
             default -> -1;
         };
+        if (index == 0 && liveScene != null) return liveScene;
         return index >= 0 && defined[index] ? images[index] : null;
     }
 
@@ -263,7 +297,7 @@ public final class PackDepthTargets {
 
     public boolean currentAvailable(String name) {
         return switch (name) {
-            case "depthtex0" -> valid[0];
+            case "depthtex0" -> valid[0] || liveScene != null;
             case "depthtex1" -> valid[1];
             case "depthtex2" -> valid[2];
             default -> false;
@@ -282,6 +316,9 @@ public final class PackDepthTargets {
     public void cleanUp() {
         for (VulkanImage image : images) if (image != null) image.free();
         if (conversionPipeline != null) conversionPipeline.cleanUp();
+        ChimeraDepthViewOverride.unregisterOwned(this.registeredDepth);
+        this.registeredDepth = null;
+        this.liveScene = null;
         // Chimera's own raw handle; HandleRetirement destroys it once no frame can sample it
         this.depthSampleView.destroy();
         Arrays.fill(images, null);

@@ -134,7 +134,8 @@ public final class PackPlanBuilder {
         private final UniformRegistry.Stage stage;
         /** Whether this load shifts the program by DLSS's jitter. */
         private final boolean jittered;
-        private final TerrainMaterialPlan terrainMaterial;
+        /** The bridge chosen before conversion; the inputs come from the converted vertex stage. */
+        private TerrainMaterialPlan terrainMaterial;
         private final PostTargetPlan targetPlan;
         private GeometryOutputPlan geometryOutputPlan;
         private final String directiveProgram;
@@ -237,6 +238,7 @@ public final class PackPlanBuilder {
                 executable = false;
             }
             rewriteStorageBuffers();
+            trimTerrainInputs();
             applyResolution();
             addAlphaTestDeviation();
             PackBlendPlan blendPlan = blendPlan();
@@ -997,6 +999,14 @@ public final class PackPlanBuilder {
             acceptFragment(FragmentConverter.convertParticleFragment(fragment, fragmentFile(), entitySlots(),
                             vertexLayout, interfacePlan.project("fragment", stage), geometryOutputPlan),
                     label + "_FRAGMENT_BRIDGE_UNSUPPORTED");
+        }
+
+        /** Drops the terrain inputs the converted vertex stage never reads; the chunk layout carries the rest. */
+        private void trimTerrainInputs() {
+            if (convertedVertex == null) return;
+            TerrainVertexInputs.Trimmed trimmed = TerrainVertexInputs.trim(convertedVertex);
+            convertedVertex = trimmed.source();
+            terrainMaterial = terrainMaterial.reading(trimmed.inputs());
         }
 
         private void rewriteStorageBuffers() {

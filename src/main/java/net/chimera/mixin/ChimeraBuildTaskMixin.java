@@ -5,6 +5,7 @@ package net.chimera.mixin;
 import com.llamalad7.mixinextras.sugar.Local;
 import net.chimera.render.shader.ChimeraTerrainPipelines;
 import net.chimera.render.vertex.ChimeraExtTerrainBuilder;
+import net.chimera.render.vertex.TerrainFaces;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.block.LightBlock;
 import net.minecraft.world.level.block.state.BlockState;
@@ -16,6 +17,7 @@ import net.vulkanmod.render.vertex.TerrainRenderType;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 /**
@@ -24,6 +26,13 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
  */
 @Mixin(value = BuildTask.class, remap = false)
 public abstract class ChimeraBuildTaskMixin {
+    @Inject(method = "setupBufferBuilders", at = @At("RETURN"))
+    private void chimera$beginFaces(ThreadBuilderPack builders, CallbackInfo ci) {
+        // grouped whatever the switch says, as Sodium groups; solid builds into cutout_mipped
+        ((TerrainFaces.Source) builders.builder(TerrainRenderType.CUTOUT_MIPPED)).chimera$beginFaces();
+        ((TerrainFaces.Source) builders.builder(TerrainRenderType.CUTOUT)).chimera$beginFaces();
+    }
+
     @Inject(method = "compile", at = @At(value = "INVOKE",
             target = "Lnet/minecraft/world/level/block/state/BlockState;"
                     + "isSolidRender(Lnet/minecraft/world/level/BlockGetter;Lnet/minecraft/core/BlockPos;)Z"),

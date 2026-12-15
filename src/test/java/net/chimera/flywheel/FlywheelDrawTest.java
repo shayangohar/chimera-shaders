@@ -54,6 +54,7 @@ import org.joml.Matrix3f;
 import org.joml.Matrix4f;
 import org.joml.Vector4f;
 import org.joml.Vector4fc;
+import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.lwjgl.system.MemoryStack;
@@ -226,10 +227,25 @@ final class FlywheelDrawTest {
                 .cardinalLightingMode(CardinalLightingMode.OFF);
     }
 
-    /** One frame slot of an engine's data on a real device, drawn as VulkanDrawer draws it. */
+    /**
+     * One device for the class: NVIDIA's driver frees a new device's worker-thread state on vkDestroyDevice even
+     * if a worker has not run yet, and on a busy machine that worker later crashes the JVM.
+     */
+    private static HeadlessVulkan.Device device;
+
+    private static HeadlessVulkan.Device device() {
+        if (device == null) device = new HeadlessVulkan.Device("Chimera Flywheel draw test", VK_QUEUE_GRAPHICS_BIT);
+        return device;
+    }
+
+    @AfterAll
+    static void closeDevice() {
+        if (device != null) device.close();
+    }
+
+    /** One frame slot of an engine's data on the class's device, drawn as VulkanDrawer draws it. */
     private static final class Scene implements AutoCloseable {
-        private final HeadlessVulkan.Device gpu = new HeadlessVulkan.Device("Chimera Flywheel draw test",
-                VK_QUEUE_GRAPHICS_BIT);
+        private final HeadlessVulkan.Device gpu = device();
         private final GpuDraw target;
         private final HostBuffer motionView;
         private final List<Runnable> closers = new ArrayList<>();
@@ -474,6 +490,11 @@ final class FlywheelDrawTest {
         }
 
         void render(float seconds) {
+            render(seconds, null);
+        }
+
+        /** As {@link #render(float)}, but each draw takes only the instances {@code list} names, as culled. */
+        void render(float seconds, int[] list) {
             boolean motion = motionView != null;
             embeddings.flush(motion);
             if (motion) {
@@ -481,10 +502,21 @@ final class FlywheelDrawTest {
                 block.set(FlwUniform.RENDER_SECONDS, seconds);
             }
             List<InstancedDraw> draws = instancers.prepare(motion);
-            slot.sync(block, instancers, embeddings, light);
+            boolean listed = list != null;
+            // the list where the cull pass would put the first instancer's
+            int listStart = instancers.instanceWords();
+            slot.sync(block, instancers, embeddings, light, listed ? InstanceCulling.listWords(instancers) : 0,
+                    draw -> listed);
+            for (int i = 0; listed && i < list.length; i++) {
+                MemoryUtil.memPutInt(slot.instances.address() + 4L * (listStart + i), list[i]);
+            }
             meshes.sync(instancers.meshes);
             List<DrawCall> calls = new ArrayList<>();
-            for (int i = 0; i < draws.size(); i++) calls.add(DrawCall.of(i, draws.get(i)));
+            for (int i = 0; i < draws.size(); i++) {
+                InstancedDraw draw = draws.get(i);
+                calls.add(listed ? new DrawCall(i, draw, draw.program(), draw.material, listStart, list.length,
+                        DrawCall.WHOLE) : DrawCall.of(i, draw));
+            }
             calls.addAll(Crumbling.calls(new FlywheelEngine.Frame(null, Vec3i.ZERO, draws, instancers, embeddings,
                     light), breaking, slot));
             List<GpuDraw.Pipeline> used = calls.stream().map(this::pipeline).toList();
@@ -523,13 +555,14 @@ final class FlywheelDrawTest {
 
         @Override
         public void close() {
+            // a test that failed mid-recording leaves the shared command buffer recording
+            vkResetCommandBuffer(gpu.command(), 0);
             light.delete();
             block.free();
             embeddings.delete();
             instancers.delete();
             target.close();
             closers.forEach(Runnable::run);
-            gpu.close();
         }
     }
 
@@ -616,6 +649,38 @@ final class FlywheelDrawTest {
             new Matrix4f().scaling(4, 4, 1).translate(0.5F, 0, 0).get(224, scene.motionView.mapped);
             scene.render(1);
             scene.assertMotion(0.875F, 0.625F, 2, 0);
+        }
+    }
+
+    @Test
+    void aListedDrawDrawsOnlyTheInstancesItsListNames() {
+        HeadlessVulkan.assumeEnabled();
+        try (Scene scene = new Scene()) {
+            Mesh mesh = quad(1);
+            Material material = plain().build();
+            scene.place(mesh, material, null).at(0, 0, 0, RED);
+            scene.place(mesh, material, null).at(2, 0, 0, GREEN);
+            scene.place(mesh, material, null).at(4, 0, 0, BLUE);
+            scene.render(0, new int[] {2, 0});
+            assertColour(RED, scene.colourAt(0.5F, 0.5F), "listed second");
+            assertColour(0x404040, scene.colourAt(2.5F, 0.5F), "not listed");
+            assertColour(BLUE, scene.colourAt(4.5F, 0.5F), "listed first");
+        }
+    }
+
+    @Test
+    void aListedInstanceMovesFromItsOwnLastPose() {
+        HeadlessVulkan.assumeEnabled();
+        try (Scene scene = new Scene(true)) {
+            Mesh mesh = quad(1);
+            Material material = plain().build();
+            scene.place(mesh, material, null).at(0, 0, 0, WHITE);
+            Placed moving = scene.place(mesh, material, null).at(2, 0, 0, WHITE);
+            scene.render(0, new int[] {1});
+            moving.at(3, 0, 0, WHITE);
+            scene.render(1, new int[] {1});
+            // the first list slot holds instance 1, whose last pose was a block to the left
+            scene.assertMotion(3.5F, 0.5F, -4, 0);
         }
     }
 

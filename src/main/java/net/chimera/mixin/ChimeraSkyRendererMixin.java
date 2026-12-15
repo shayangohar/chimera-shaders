@@ -12,6 +12,7 @@ import com.mojang.blaze3d.vertex.VertexBuffer;
 import com.mojang.math.Axis;
 import net.chimera.render.ChimeraCloudRenderer;
 import net.chimera.render.ChimeraRenderer;
+import net.chimera.render.GpuTimer;
 import net.chimera.render.shader.ChimeraSkyBridge;
 import net.chimera.render.shader.PackUniformProvider;
 import net.chimera.shaderpack.PackRenderingPhase;
@@ -64,9 +65,11 @@ public abstract class ChimeraSkyRendererMixin {
         }
         var previous = PackUniformProvider.setRenderingPhase(PackRenderingPhase.CUSTOM_SKY);
         ChimeraSkyBridge.beginSky();
+        GpuTimer.push("sky");
         try {
             original.call(frustum, projection, partialTick, camera, false, skyFog);
         } finally {
+            GpuTimer.pop("sky");
             ChimeraSkyBridge.endSky();
             PackUniformProvider.setRenderingPhase(previous);
         }
@@ -170,6 +173,7 @@ public abstract class ChimeraSkyRendererMixin {
             return;
         }
         var previous = PackUniformProvider.setRenderingPhase(PackRenderingPhase.CLOUDS);
+        GpuTimer.push("clouds");
         try {
             int ticks = ((LevelRenderer) (Object) this).getTicks();
             if (!ChimeraSkyBridge.drawsPackClouds() || this.level == null) {
@@ -180,6 +184,7 @@ public abstract class ChimeraSkyRendererMixin {
                         cameraX, cameraY, cameraZ);
             }
         } finally {
+            GpuTimer.pop("clouds");
             PackUniformProvider.setRenderingPhase(previous);
         }
     }

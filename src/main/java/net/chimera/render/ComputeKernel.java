@@ -71,7 +71,7 @@ import static org.lwjgl.vulkan.VK10.vkUpdateDescriptorSets;
  * One compute pipeline with a descriptor set and uniform block per frame in flight, since values written while
  * a frame records could change under an earlier frame's dispatch. The uniform block takes the last binding.
  */
-final class ComputeKernel implements AutoCloseable {
+public final class ComputeKernel implements AutoCloseable {
     private static final Logger LOGGER = LoggerFactory.getLogger("chimera");
     /** The work group edge of Chimera's own image kernels. */
     static final int IMAGE_GROUP = 8;
@@ -88,7 +88,7 @@ final class ComputeKernel implements AutoCloseable {
     private FrameSlot[] frames = new FrameSlot[0];
 
     /** One frame in flight's descriptor set and uniform block. */
-    static final class FrameSlot {
+    public static final class FrameSlot {
         long descriptorSet;
         long uniformBuffer;
         long uniformAllocation;
@@ -103,7 +103,7 @@ final class ComputeKernel implements AutoCloseable {
     }
 
     /** Compiles the source and builds the pipeline; null, with the reason logged, when a step fails. */
-    static ComputeKernel create(String label, String source, int[] descriptorTypes, int uniformBufferSize) {
+    public static ComputeKernel create(String label, String source, int[] descriptorTypes, int uniformBufferSize) {
         ByteBuffer code = compileSpirv(label, source);
         if (code == null) return null;
         ComputeKernel kernel = new ComputeKernel(label, descriptorTypes, uniformBufferSize);
@@ -148,7 +148,7 @@ final class ComputeKernel implements AutoCloseable {
     int[] localSize() { return localSize == null ? null : localSize.clone(); }
 
     /** The current frame's slot; its fence has signalled, so its set and block are free to rewrite. */
-    FrameSlot currentFrame() { return frames[currentFrameIndex()]; }
+    public FrameSlot currentFrame() { return frames[currentFrameIndex()]; }
 
     int currentFrameIndex() { return Renderer.getCurrentFrame() % frames.length; }
 
@@ -166,7 +166,7 @@ final class ComputeKernel implements AutoCloseable {
     }
 
     /** Points one buffer binding of a frame slot's set, with its declared type, at a buffer from offset 0. */
-    void writeBuffer(FrameSlot frame, int binding, long buffer, long range) {
+    public void writeBuffer(FrameSlot frame, int binding, long buffer, long range) {
         writeBuffer(frame, binding, descriptorTypes[binding], buffer, range);
     }
 
@@ -184,7 +184,7 @@ final class ComputeKernel implements AutoCloseable {
     }
 
     /** Binds the pipeline and the frame slot's set, and lets {@code values} write the frame's block from zero. */
-    void bind(VkCommandBuffer commandBuffer, MemoryStack stack, FrameSlot frame, Consumer<ByteBuffer> values) {
+    public void bind(VkCommandBuffer commandBuffer, MemoryStack stack, FrameSlot frame, Consumer<ByteBuffer> values) {
         vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, pipeline);
         vkCmdBindDescriptorSets(commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE,
                 pipelineLayout, 0, stack.longs(frame.descriptorSet), null);

@@ -12,6 +12,14 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
 
+import static org.lwjgl.vulkan.VK10.VK_ACCESS_SHADER_READ_BIT;
+import static org.lwjgl.vulkan.VK10.VK_ACCESS_TRANSFER_WRITE_BIT;
+import static org.lwjgl.vulkan.VK10.VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+import static org.lwjgl.vulkan.VK10.VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT;
+import static org.lwjgl.vulkan.VK10.VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT;
+import static org.lwjgl.vulkan.VK10.VK_PIPELINE_STAGE_TRANSFER_BIT;
+import static org.lwjgl.vulkan.VK10.VK_PIPELINE_STAGE_VERTEX_SHADER_BIT;
+
 /**
  * Records a run of texture uploads into one graphics-queue command buffer, as MTextureManager.tick does. Unbatched,
  * uploadSubTextureAsync fences each region and every fiftieth fence stalls the render thread on the GPU. Render
@@ -37,7 +45,14 @@ final class TextureUploadBatch<I> {
             GraphicsQueue queue = DeviceManager.getGraphicsQueue();
             try (MemoryStack stack = MemoryStack.stackPush()) {
                 VkCommandBuffer commands = queue.getCommandBuffer().getHandle();
-                for (VulkanImage image : written) image.readOnlyLayout(stack, commands);
+                // no fence holds the frame back, and vertex stages sample the lightmap
+                for (VulkanImage image : written) {
+                    VulkanImage.transitionLayout(stack, commands, image, image.getCurrentLayout(),
+                            VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_PIPELINE_STAGE_TRANSFER_BIT,
+                            VK_ACCESS_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_VERTEX_SHADER_BIT
+                                    | VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+                            VK_ACCESS_SHADER_READ_BIT);
+                }
             } finally {
                 queue.endRecordingAndSubmit();
             }

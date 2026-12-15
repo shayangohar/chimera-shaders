@@ -28,6 +28,11 @@ final class PackedInstancer<I extends Instance> implements Instancer<I>, Handle.
     private final BitSet removed = new BitSet();
     /** Where the packed data starts in the instance buffer every instancer shares, in uints. */
     int base = -1;
+    /** This frame's place among the drawing instancers, and where its main list starts, then its shadow list. */
+    int cullIndex;
+    int list;
+    /** Whether this frame's cull pass lists the instances: their type has one. */
+    boolean culled;
     private long data;
     private int capacity;
     private int packedCount;

@@ -7,13 +7,17 @@ import net.chimera.shaderpack.PackFrameSchedulePlan;
 import net.chimera.shaderpack.PackProbe;
 import net.chimera.shaderpack.PackProgramPlan;
 import net.chimera.shaderpack.PackTargetGraphPlan;
+import net.chimera.shaderpack.PassComputePlan;
+import net.chimera.shaderpack.PostTargetPlan;
 import net.chimera.shaderpack.TargetSpec;
+import net.chimera.shaderpack.TargetStep;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -35,9 +39,17 @@ final class FlipSidesTest {
             PackFrameSchedulePlan.PostWindow.BEGIN, PackFrameSchedulePlan.PostWindow.PREPARE,
             PackFrameSchedulePlan.PostWindow.EARLY, PackFrameSchedulePlan.PostWindow.LATE);
 
-    /** What a frame does beyond the plan; {@code stores} are per-pass colorimgN stores. */
+    /**
+     * What a frame does beyond the plan; {@code stores} are per-pass colorimgN stores, {@code computeStores}
+     * those of the computes run before a pass, and {@code mips} key final's under "final".
+     */
     record Frame(Set<String> skipped, Set<Integer> world, Map<String, Set<Integer>> stores,
-                 Map<String, Set<Integer>> mips) {
+                 Map<String, Set<Integer>> mips, Map<String, Set<Integer>> computeStores) {
+        Frame(Set<String> skipped, Set<Integer> world, Map<String, Set<Integer>> stores,
+              Map<String, Set<Integer>> mips) {
+            this(skipped, world, stores, mips, Map.of());
+        }
+
         static Frame plain(Set<Integer> world) {
             return new Frame(Set.of(), world, Map.of(), Map.of());
         }
@@ -62,6 +74,11 @@ final class FlipSidesTest {
         int copies;
         int frameStartCopies;
         int swaps;
+        /** The content each image's mip chain was built from this frame. */
+        private final Map<PostTargetSides.Image, String> mipSources = new HashMap<>();
+        /** Mip chains built and kept in the last frame. */
+        int mipBuilds;
+        int mipsKept;
         /** Whether a covered draw buffer replaces its side's content (swapping). */
         private boolean coversReplace;
         private final PostTargetSides.Ops ops = new PostTargetSides.Ops() {
@@ -143,6 +160,16 @@ final class FlipSidesTest {
             sides.enterFinal(ops);
             irisState = plan.finalState();
             check(irisState == sides.state(), "final state");
+            for (int target : what.computeStores().getOrDefault("final", Set.of())) {
+                if (!allocated(target)) continue;
+                String stored = ">compute" + target + ":final@" + frame;
+                iris[side(irisState, target)][target] += stored;
+                PostTargetSides.Image image = sides.readGraph(target, true, ops);
+                chimera.put(image, chimera.get(image) + stored);
+            }
+            for (int target : what.mips().getOrDefault("final", Set.of())) {
+                if (allocated(target)) mip(target, iris[side(irisState, target)][target], "final");
+            }
             for (int target = 0; target < 16; target++) {
                 if (!allocated(target)) continue;
                 String expected = iris[side(irisState, target)][target];
@@ -169,6 +196,9 @@ final class FlipSidesTest {
             if (frame == 0 || cleared(0)) chimera.put(new PostTargetSides.Image(0, PostTargetSides.HDR), "clear0");
             reads.clear();
             finalReads.clear();
+            mipSources.clear();
+            mipBuilds = 0;
+            mipsKept = 0;
         }
 
         /**
@@ -215,6 +245,11 @@ final class FlipSidesTest {
         /** Iris runs the pass; one Chimera does not run passes its input through. */
         private Map<Integer, String> irisStep(PackFlipPlan.Step step, boolean skipped, Frame what) {
             check(irisState == step.before(), step.program() + " opens on its plan state");
+            if (!skipped) {
+                for (int target : what.computeStores().getOrDefault(step.program(), Set.of())) {
+                    if (allocated(target)) iris[side(irisState, target)][target] += computed(step, target);
+                }
+            }
             Map<Integer, String> seen = new HashMap<>();
             for (int target = 0; target < 16; target++) {
                 if (allocated(target)) seen.put(target, iris[side(irisState, target)][target]);
@@ -237,15 +272,18 @@ final class FlipSidesTest {
         private void chimeraStep(PackFlipPlan.Step step, Map<Integer, String> irisReads, Frame what) {
             PackFlipPlan.Step current = sides.advanceTo(step.program(), ops);
             check(step.equals(current), step.program() + " is the step the frame is at");
+            for (int target : what.computeStores().getOrDefault(step.program(), Set.of())) {
+                if (!allocated(target)) continue;
+                PostTargetSides.Image image = sides.readGraph(target, true, ops);
+                chimera.put(image, chimera.get(image) + computed(step, target));
+            }
             for (Map.Entry<Integer, String> read : irisReads.entrySet()) {
                 String token = chimera.get(sides.read(read.getKey()));
                 check(read.getValue().equals(token), step.program() + " reads colortex" + read.getKey()
                         + ": iris " + read.getValue() + ", chimera " + token);
             }
             for (int target : what.mips().getOrDefault(step.program(), Set.of())) {
-                String token = chimera.get(sides.readGraph(target, false, ops));
-                check(irisReads.get(target).equals(token), step.program() + " mips colortex" + target
-                        + ": iris " + irisReads.get(target) + ", chimera " + token);
+                mip(target, irisReads.get(target), step.program());
             }
             List<PostTargetSides.Image> stored = new ArrayList<>();
             for (int target : what.stores().getOrDefault(step.program(), Set.of())) {
@@ -262,9 +300,32 @@ final class FlipSidesTest {
             sides.finish(step);
         }
 
+        private String computed(PackFlipPlan.Step step, int target) {
+            return ">compute" + target + ":" + step.program() + "@" + frame;
+        }
+
+        /** Builds {@code target}'s mip chain as PackPostTargets does; a kept chain must match the image. */
+        private void mip(int target, String expected, String program) {
+            PostTargetSides.Image image = sides.readGraph(target, false, ops);
+            String token = chimera.get(image);
+            check(token != null && token.equals(expected), program + " mips colortex" + target + ": iris "
+                    + expected + ", chimera " + token);
+            if (sides.mipsCurrent(image)) {
+                check(token != null && token.equals(mipSources.get(image)), program + " keeps colortex" + target
+                        + "'s mips, built from " + mipSources.get(image) + ", over " + token);
+                mipsKept++;
+            } else {
+                sides.mipsBuilt(image);
+                mipSources.put(image, token);
+                mipBuilds++;
+            }
+        }
+
         /** The world after {@code window}'s group draws into its targets on the side its state names. */
         private void world(PackFrameSchedulePlan.PostWindow window, Set<Integer> targets) {
             check(irisState == sides.state(), "world after " + window + " state");
+            // as PackPostTargets.beginGeometry does
+            sides.mipsStale();
             for (int target = 1; target < 16; target++) {
                 if (!allocated(target)) continue;
                 String token = chimera.get(new PostTargetSides.Image(target, sides.readSide(target)));
@@ -483,6 +544,23 @@ final class FlipSidesTest {
         assertTrue(harness.mismatches.isEmpty(), String.join("\n", harness.mismatches));
     }
 
+    /** A mip chain is kept while nothing writes its image; the world, a draw or a compute's store rebuilds it. */
+    @Test
+    void aMipChainIsKeptUntilItsImageChanges(@TempDir Path root) throws Exception {
+        String reads = "uniform sampler2D colortex2;\n/* RENDERTARGETS: 0 */\n" + copies("colortex2");
+        Harness harness = harness(root, Map.of("deferred1", reads, "composite1", reads, "composite2", reads,
+                "composite3", "/* RENDERTARGETS: 2 */\n" + writes(1), "composite4", reads, "composite5", reads), "");
+        Set<Integer> colortex2 = Set.of(2);
+        Frame frame = new Frame(Set.of(), Set.of(0, 2), Map.of(),
+                Map.of("deferred1", colortex2, "composite1", colortex2, "composite2", colortex2,
+                        "composite4", colortex2, "composite5", colortex2, "final", colortex2),
+                Map.of("composite5", colortex2));
+        for (int index = 0; index < 3; index++) harness.run(frame);
+        assertTrue(harness.mismatches.isEmpty(), String.join("\n", harness.mismatches));
+        assertEquals(4, harness.mipBuilds, "deferred1, composite1 after the world, composite4, composite5");
+        assertEquals(2, harness.mipsKept, "composite2 and final");
+    }
+
     /** colortex0Clear=false keeps colortex0 across frames, as in Iris: the world draws over main. */
     @Test
     void anUnclearedColortex0CarriesTheFinalImageIntoTheNextFrame(@TempDir Path root) throws Exception {
@@ -682,8 +760,53 @@ final class FlipSidesTest {
                         + (swapping ? " swapping" : "") + ": " + failure));
             }
         }
-        System.out.printf("[chimera] flip sides %s: %d steps, %d swaps%n", pack.getFileName(), planned.size(), swapped);
+        Harness own = Harness.of(graph).swapping();
+        Frame frame = packFrame(graph, analysis, world);
+        for (int index = 0; index < 3; index++) own.run(frame);
+        own.mismatches.stream().limit(5).forEach(failure -> failures.add(pack.getFileName() + " own: " + failure));
+        System.out.printf("[chimera] flip sides %s: %d steps, %d swaps, mip chains %d built, %d kept%n",
+                pack.getFileName(), planned.size(), swapped, own.mipBuilds, own.mipsKept);
         return planned.size();
+    }
+
+    /** The pack's own mip chains and colorimgN stores; a pass with only computes stores before the next step. */
+    private static Frame packFrame(PackTargetGraphPlan graph, PackProbe.Analysis analysis, Set<Integer> world) {
+        Map<String, Set<Integer>> mips = new HashMap<>();
+        Map<String, Set<Integer>> stores = new HashMap<>();
+        Set<String> skipped = new TreeSet<>();
+        List<String> steps = new ArrayList<>();
+        for (TargetStep step : graph.steps()) {
+            String name = step.programName();
+            if (!step.executable()) {
+                skipped.add(name);
+                continue;
+            }
+            mips.put(name, new TreeSet<>(step.mipmapTargets()));
+            if (step.finalStage()) continue;
+            steps.add(name);
+            Set<Integer> stored = new TreeSet<>();
+            for (var image : analysis.plan().advancedResources().bindingLayout(name).storageImages()) {
+                if (image.target() >= 0) stored.add(image.target());
+            }
+            stores.put(name, stored);
+        }
+        Comparator<String> order = PostTargetPlan.programComparator();
+        steps.sort(order);
+        Map<String, Set<Integer>> computes = new HashMap<>();
+        for (PassComputePlan.PassCompute compute : analysis.passComputes().computes()) {
+            if (!compute.supported() || PassComputePlan.isSetup(compute.pass())
+                    || PassComputePlan.isShadowcomp(compute.pass())) {
+                continue;
+            }
+            String before = steps.stream().filter(name -> order.compare(name, compute.pass()) >= 0)
+                    .findFirst().orElse("final");
+            for (PassComputePlan.Binding binding : compute.bindings()) {
+                if (binding.kind() == PassComputePlan.Kind.TARGET_IMAGE) {
+                    computes.computeIfAbsent(before, ignored -> new TreeSet<>()).add(binding.target());
+                }
+            }
+        }
+        return new Frame(skipped, world, stores, mips, computes);
     }
 
     /** colortex0 and every target a world program writes. */

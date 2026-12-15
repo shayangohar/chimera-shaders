@@ -324,6 +324,7 @@ final class ShaderAssemblyTest {
         assertEquals(new TreeSet<>(instanceShaders), new TreeSet<>(types.stream().map(InstanceType::vertexShader)
                 .toList()), "a layout for every instance shader the jars ship");
         compileEvery(files, types);
+        cullEvery(files, types);
         Map<String, String> stages = InstancedStages.around(PACK_STAGE, 2);
         stages.forEach(ShaderAssemblyTest::compiles);
         assertEquals(types.size() + 3, stages.size(), "every shipped kind");
@@ -335,6 +336,28 @@ final class ShaderAssemblyTest {
         }
         assertTrue(files.read(EMBEDDED_LIGHT).contains("flw_vertexLightingSceneId"), "Sable's light shader");
         compileEvery(files, types);
+    }
+
+    /** The cull pass builds for every shipped type, with the bounding sphere shader each ships beside its own. */
+    private static void cullEvery(ModShaders files, List<InstanceType<?>> types) {
+        List<ResourceLocation> shipped = new ArrayList<>(files.in("flywheel", "instance/cull/"));
+        shipped.addAll(files.in("create", "instance/cull/"));
+        List<ResourceLocation> spheres = types.stream().map(type -> ResourceLocation.fromNamespaceAndPath(
+                type.vertexShader().getNamespace(),
+                type.vertexShader().getPath().replace("instance/", "instance/cull/").replace(".vert", ".glsl")))
+                .toList();
+        assertEquals(new TreeSet<>(shipped), new TreeSet<>(spheres), "a bounding sphere shader for every type");
+        ShaderAssembly assembly = new ShaderAssembly(new ShaderSources(files));
+        for (int index = 0; index < types.size(); index++) {
+            cullCompiles(spheres.get(index).toString(), assembly.cull(types.get(index).layout(), spheres.get(index)));
+        }
+        cullCompiles("chain", assembly.cull(chainLayout().build(),
+                ResourceLocation.fromNamespaceAndPath("chimera", "instance/cull/chain.glsl")));
+    }
+
+    private static void cullCompiles(String name, String glsl) {
+        MemoryUtil.memFree(GlslCompiler.compile(name + " cull", glsl, Shaderc.shaderc_glsl_compute_shader,
+                GlslCompiler::optimize));
     }
 
     /** Each piece is tried against the default of every other, in every context. */

@@ -15,7 +15,7 @@ import java.util.function.ToIntFunction;
  * Which image holds each colour target's main (0) and alt (1) side through a frame, following the load-time
  * flip plan; as in Iris, every frame starts unflipped. It makes no Vulkan calls. colortex0 has a third image,
  * the HDR image the world draws into, which stands in for the side the world's flip state names and is written
- * back before a pass needs that side.
+ * back before a pass needs that side. It also tracks which mip chains still match their level 0.
  */
 final class PostTargetSides {
     /** An image: a target's graph side, or the HDR image (target 0, side {@link #HDR}). */
@@ -53,6 +53,8 @@ final class PostTargetSides {
     private boolean fullClearDue = true;
     /** Targets that swap sides at frame open instead of copying alt back. */
     private int swapped;
+    /** Per graph side, the targets whose mip chain was built from what level 0 holds now. */
+    private final int[] mipsCurrent = new int[2];
 
     /**
      * @param allocated the targets the session made images for, as a mask
@@ -113,6 +115,7 @@ final class PostTargetSides {
     void beginFrame(Ops ops) {
         boolean full = fullClearDue;
         fullClearDue = false;
+        mipsStale();
         int world = opaqueWorldSide();
         if (!full) {
             for (int target = 1; target < TARGET_COUNT; target++) {
@@ -120,17 +123,17 @@ final class PostTargetSides {
                 if (swaps(target)) {
                     ops.swap(target);
                 } else {
-                    ops.copy(new Image(target, 1), new Image(target, 0));
+                    copy(ops, new Image(target, 1), new Image(target, 0));
                 }
             }
             if (carriesColortex0()) carryColortex0(ops, world);
         }
         for (int target = 0; target < TARGET_COUNT; target++) {
             if (!allocated(target) || !full && !clearedEachFrame(target)) continue;
-            ops.clear(new Image(target, 0));
-            if (sided(target)) ops.clear(new Image(target, 1));
+            clear(ops, new Image(target, 0));
+            if (sided(target)) clear(ops, new Image(target, 1));
         }
-        if (full && carriesColortex0()) ops.copy(new Image(0, world), new Image(0, HDR));
+        if (full && carriesColortex0()) copy(ops, new Image(0, world), new Image(0, HDR));
         state = 0;
         cursor = 0;
         hdrSide = world;
@@ -165,15 +168,15 @@ final class PostTargetSides {
         int last = readSide(0);
         if (world == 0) {
             if (hdrSide == 1) writeBackHdr(ops, 1);
-            if (hdrSide != last) ops.copy(new Image(0, last), new Image(0, HDR));
+            if (hdrSide != last) copy(ops, new Image(0, last), new Image(0, HDR));
             return;
         }
         if (last == 1) {
-            ops.copy(hdrSide == 1 ? new Image(0, HDR) : new Image(0, 1), new Image(0, 0));
+            copy(ops, hdrSide == 1 ? new Image(0, HDR) : new Image(0, 1), new Image(0, 0));
         } else if (hdrSide == 0) {
             writeBackHdr(ops, 0);
         }
-        if (hdrSide != 1) ops.copy(new Image(0, 1), new Image(0, HDR));
+        if (hdrSide != 1) copy(ops, new Image(0, 1), new Image(0, HDR));
     }
 
     int state() {
@@ -202,7 +205,39 @@ final class PostTargetSides {
             writeBackHdr(ops, side);
             if (store) hdrSide = -1;
         }
-        return new Image(target, side);
+        Image image = new Image(target, side);
+        if (store) written(image);
+        return image;
+    }
+
+    /** Whether {@code image}'s mip chain was built this frame and its level 0 not written since. */
+    boolean mipsCurrent(Image image) {
+        return !image.hdr() && (mipsCurrent[image.side()] & (1 << image.target())) != 0;
+    }
+
+    /** {@code image}'s mip chain was just built from its level 0. */
+    void mipsBuilt(Image image) {
+        if (!image.hdr()) mipsCurrent[image.side()] |= 1 << image.target();
+    }
+
+    /** Something outside this model may write any image, so every chain is built again before use. */
+    void mipsStale() {
+        mipsCurrent[0] = 0;
+        mipsCurrent[1] = 0;
+    }
+
+    private void written(Image image) {
+        if (!image.hdr()) mipsCurrent[image.side()] &= ~(1 << image.target());
+    }
+
+    private void copy(Ops ops, Image from, Image to) {
+        written(to);
+        ops.copy(from, to);
+    }
+
+    private void clear(Ops ops, Image image) {
+        written(image);
+        ops.clear(image);
     }
 
     /**
@@ -241,7 +276,9 @@ final class PostTargetSides {
             writeBackHdr(ops, side);
             hdrSide = -1;
         }
-        return new Image(target, side);
+        Image image = new Image(target, side);
+        written(image);
+        return image;
     }
 
     /** {@code step} ran: its flips take effect. */
@@ -257,7 +294,7 @@ final class PostTargetSides {
             if (!sided(target)) continue;
             Image from = read(target);
             Image to = write(step, target, ops);
-            if (!from.equals(to)) ops.copy(from, to);
+            if (!from.equals(to)) copy(ops, from, to);
         }
         finish(step);
     }
@@ -275,10 +312,12 @@ final class PostTargetSides {
     void enterWorld(PackFrameSchedulePlan.PostWindow window, Ops ops) {
         passThroughBefore(next(window), ops);
         state = plan.close(window);
+        // the world draws into the targets next
+        mipsStale();
         int side = window == PackFrameSchedulePlan.PostWindow.BEGIN ? opaqueWorldSide() : readSide(0);
         if (hdrSide != side) {
             if (hdrSide >= 0) writeBackHdr(ops, hdrSide);
-            ops.copy(new Image(0, side), new Image(0, HDR));
+            copy(ops, new Image(0, side), new Image(0, HDR));
             hdrSide = side;
         }
         hdrNewer = true;
@@ -298,7 +337,7 @@ final class PostTargetSides {
     /** Copies the HDR image back to colortex0's graph {@code side} if it stands in for that side and is newer. */
     private void writeBackHdr(Ops ops, int side) {
         if (hdrSide == side && hdrNewer) {
-            ops.copy(new Image(0, HDR), new Image(0, side));
+            copy(ops, new Image(0, HDR), new Image(0, side));
             hdrNewer = false;
         }
     }

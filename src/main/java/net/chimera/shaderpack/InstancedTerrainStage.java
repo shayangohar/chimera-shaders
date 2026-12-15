@@ -12,8 +12,9 @@ import java.util.List;
  * The text edited is the preamble's own.
  */
 public final class InstancedTerrainStage {
-    private static final List<String> LEGACY = inputs(GlslVertexPreambles.TERRAIN_VERTEX_PREAMBLE);
-    private static final List<String> MODERN = inputs(GlslVertexPreambles.MODERN_TERRAIN_VERTEX_PREAMBLE);
+    private static final List<String> INPUTS = inputs(GlslVertexPreambles.MODERN_TERRAIN_VERTEX_PREAMBLE);
+    /** Position, colour and texture: every converted terrain stage declares them. */
+    private static final int HOST_INPUTS = 3;
     private static final String POSITION = function("vec3 chimeraWorldPosition() {");
     private static final String TEXTURE = function("vec4 chimeraTexCoord0Value() {");
     private static final String TANGENT = function("vec4 chimeraTangentValue() {");
@@ -24,11 +25,12 @@ public final class InstancedTerrainStage {
     /** @throws IllegalStateException when {@code vertex} is not a converted terrain stage */
     public static String fedByGlobals(String vertex) {
         String fed = vertex;
-        boolean modern = vertex.contains(MODERN.getLast());
-        for (String input : modern ? MODERN : LEGACY) {
-            fed = GlslVertexPreambles.replaceOnce(fed, input, "");
+        for (int index = 0; index < INPUTS.size(); index++) {
+            String input = INPUTS.get(index);
+            // the stage keeps only the optional inputs it reads (TerrainVertexInputs)
+            fed = index < HOST_INPUTS ? GlslVertexPreambles.replaceOnce(fed, input, "") : fed.replace(input, "");
         }
-        if (modern) {
+        if (fed.contains(TANGENT)) {
             fed = GlslVertexPreambles.replaceOnce(fed, "return normalize(inTangent.xyz);",
                     "return chimeraInstancedNormal;");
             fed = GlslVertexPreambles.replaceOnce(fed, TANGENT, """

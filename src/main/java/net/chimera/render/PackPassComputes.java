@@ -248,7 +248,12 @@ final class PackPassComputes implements AutoCloseable {
                     : dispatchGap(compute.plan(), workGroupSize(compute), width, height, dispatchLimits());
             Step step = step(gap, refusal);
             switch (step) {
-                case DISPATCH -> dispatch(stack, commandBuffer, compute, images, sources, width, height);
+                case DISPATCH -> {
+                    // with its barriers and layout changes
+                    GpuTimer.push("compute", name);
+                    dispatch(stack, commandBuffer, compute, images, sources, width, height);
+                    GpuTimer.pop("compute", name);
+                }
                 case NOTHING -> {
                     if (refused.add(name)) {
                         LOGGER.warn("[chimera] pack compute {} dispatches nothing: {}", name, refusal);

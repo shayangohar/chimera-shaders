@@ -4,6 +4,7 @@ package net.chimera.flywheel;
 
 import dev.engine_room.flywheel.api.material.Material;
 import java.util.List;
+import java.util.function.Predicate;
 import java.util.function.Supplier;
 import org.lwjgl.system.MemoryUtil;
 
@@ -82,12 +83,15 @@ final class SlotData<B extends SlotData.Buffer> {
 
     /** Brings the slot up to the frame just prepared. No buffer is left empty, as a descriptor needs a range. */
     void sync(UniformBlock block, Instancers instancers, Embeddings embeddingData, LightSections light) {
-        sync(block, instancers, embeddingData, light, 0);
+        sync(block, instancers, embeddingData, light, 0, draw -> false);
     }
 
-    /** As the sync above, with {@code listWords} uints after the instances for the cull pass's lists. */
+    /**
+     * As the sync above, with {@code listWords} uints after the instances for the cull pass's lists, and the
+     * {@code listed} draws drawing through them.
+     */
     void sync(UniformBlock block, Instancers instancers, Embeddings embeddingData, LightSections light,
-              int listWords) {
+              int listWords, Predicate<InstancedDraw> listed) {
         int bytes = instancers.motion() ? FlwUniform.MOTION_BYTES : FlwUniform.BYTES;
         uniforms.ensure(bytes);
         uniforms.put(block.address(), 0, bytes);
@@ -95,10 +99,10 @@ final class SlotData<B extends SlotData.Buffer> {
         for (B cull : List.of(cullJobs, cullInstancers, cullCounts, drawCommands)) cull.ensure(MIN_CULL_BYTES);
         embeddings.ensure(Math.max(Embeddings.MATRIX_BYTES, embeddingData.matrixBytes()));
         embeddings.put(embeddingData.matrices(), 0, embeddingData.matrixBytes());
-        List<InstancedDraw> listed = instancers.draws();
-        draws.ensure((long) (listed.size() + extraDraws) * DRAW_STEP);
-        for (int i = 0; i < listed.size(); i++) {
-            writeDraw(i, listed.get(i), listed.get(i).material);
+        List<InstancedDraw> drawn = instancers.draws();
+        draws.ensure((long) (drawn.size() + extraDraws) * DRAW_STEP);
+        for (int i = 0; i < drawn.size(); i++) {
+            writeDraw(i, drawn.get(i), drawn.get(i).material, listed.test(drawn.get(i)));
         }
         syncLight(light);
     }
@@ -114,8 +118,8 @@ final class SlotData<B extends SlotData.Buffer> {
     }
 
     /** Writes the values of the draw at {@code index}: {@code draw}'s, in material {@code as}. */
-    void writeDraw(int index, InstancedDraw draw, Material as) {
-        draw.writeUniform(draws.address() + (long) index * DRAW_STEP, as);
+    void writeDraw(int index, InstancedDraw draw, Material as, boolean listed) {
+        draw.writeUniform(draws.address() + (long) index * DRAW_STEP, as, listed);
         draws.wrote((long) index * DRAW_STEP, DRAW_STEP);
     }
 

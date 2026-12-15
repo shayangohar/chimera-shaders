@@ -145,8 +145,8 @@ final class InstanceCulling implements AutoCloseable {
             MemoryUtil.memPutInt(at + 24, embedding == null ? 0 : embedding.matrixIndex + 1);
             MemoryUtil.memPutInt(at + 28, list);
             list += 2 * instancer.packedCount();
-            if (culls(instancer.key.type())) byType.computeIfAbsent(instancer.key.type(), t -> new ArrayList<>())
-                    .add(index);
+            instancer.culled = culls(instancer.key.type());
+            if (instancer.culled) byType.computeIfAbsent(instancer.key.type(), t -> new ArrayList<>()).add(index);
         }
         slot.cullInstancers.wrote(0, (long) drawn.size() * INSTANCER_WORDS * Integer.BYTES);
         writeJobs(slot, drawn, byType);

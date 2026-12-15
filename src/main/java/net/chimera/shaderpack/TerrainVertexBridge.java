@@ -32,7 +32,7 @@ final class TerrainVertexBridge {
     private static final Set<String> EXTENDED_TERRAIN_WORDS = Set.of("in", "out", "flat", "noperspective",
             "mc_midTexCoord", "at_tangent", "gl_NormalMatrix", "gl_ModelViewMatrix", "gl_ProjectionMatrix",
             "gl_TextureMatrix");
-    /** What the 24-byte legacy terrain bridge cannot serve; any {@code image*} name is refused too. */
+    /** What the legacy terrain bridge cannot serve; any {@code image*} name is refused too. */
     private static final Set<String> LEGACY_TERRAIN_REFUSED = Set.of("uniform", "gl_Normal", "gl_NormalMatrix",
             "gl_ModelViewMatrix", "gl_ProjectionMatrix", "gl_ModelViewProjectionMatrix", "gl_TextureMatrix",
             "mc_midTexCoord", "at_tangent", "tangent");
@@ -65,7 +65,7 @@ final class TerrainVertexBridge {
                 GlslVertexPreambles.TERRAIN_VERTEX_PREAMBLE, allowStorageBuffers);
     }
 
-    /** Converts a modern terrain or water vertex stage onto the extended layout, never the 24-byte identity one. */
+    /** Converts a modern terrain or water vertex stage onto the extended layout, never the legacy identity one. */
     public static LegacyGlslConverter.TerrainVertexConversion convertModernTerrainVertex(
             String source,
             Path sourceFile,

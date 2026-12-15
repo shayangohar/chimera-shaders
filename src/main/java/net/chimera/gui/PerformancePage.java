@@ -16,6 +16,7 @@ import net.chimera.framegen.FrameGenerationSettings;
 import net.chimera.framegen.ReflexMode;
 import net.chimera.framegen.StreamlineDownload;
 import net.chimera.render.ChimeraRenderer;
+import net.chimera.render.shader.ChimeraTerrainPipelines;
 import net.chimera.shaderpack.DlssPackOverrides;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
@@ -37,7 +38,7 @@ import java.util.stream.IntStream;
 
 /**
  * Chimera's Performance page: upscaling and DLSS, Frame Generation, NVIDIA's libraries while they're missing,
- * terrain culling, and Flywheel instancing where Flywheel is installed.
+ * terrain culling and chunk loading, and Flywheel instancing where Flywheel is installed.
  */
 final class PerformancePage {
     /** A choice made on one screen before Apply; any other screen shows the saved value. */
@@ -123,8 +124,16 @@ final class PerformancePage {
                 config::setTerrainFaceCulling, config::terrainFaceCulling);
         faces.setTooltip(Component.translatable("options.chimera.terrainFaceCulling.tooltip"));
         faces.setImpact(PerformanceImpact.HIGH);
+        // reloads the chunks, as VulkanMod's own thread setting does, to start the new builder threads
+        SwitchOption loading = new SwitchOption(Component.translatable("options.chimera.fastChunkLoading"), on -> {
+            if (on == config.fastChunkLoading()) return;
+            config.setFastChunkLoading(on);
+            ChimeraTerrainPipelines.rebuildLiveLevel("fast chunk loading changed");
+        }, config::fastChunkLoading);
+        loading.setTooltip(Component.translatable("options.chimera.fastChunkLoading.tooltip"));
+        loading.setImpact(PerformanceImpact.MEDIUM);
         String title = Component.translatable("options.chimera.optimizations").getString();
-        return new OptionBlock(title, new Option<?>[]{faces});
+        return new OptionBlock(title, new Option<?>[]{faces, loading});
     }
 
     /** Flywheel's block; changing the switch reloads the level, which is when Flywheel chooses its backend. */

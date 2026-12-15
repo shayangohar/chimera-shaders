@@ -44,6 +44,8 @@
     "ChimeraTerrainFacesMixin",
     "ChimeraRenderedBufferAccessor",
     "ChimeraUploadBufferMixin",
+    "ChimeraSectionScheduleMixin",
+    "ChimeraTaskDispatcherMixin",
     "ChimeraShadowSectionsMixin",
     "WorldRendererLevelMixin",
     "ChimeraLiquidRendererMixin",

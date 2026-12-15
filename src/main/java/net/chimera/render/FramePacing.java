@@ -9,8 +9,8 @@ import java.util.Map;
 import java.util.stream.Collectors;
 
 /**
- * The GPU timer's pacing lines: how far apart the render thread starts frames, and where it waited, from VulkanMod's
- * frame diagnostics: on upload fences before each submit, on an earlier frame's fence and the swapchain, and on
+ * The GPU timer's pacing lines: how far apart the render thread starts frames, and how long it waits, by VulkanMod's
+ * frame diagnostics, on upload fences before each submit, on an earlier frame's fence and the swapchain, and on
  * present.
  */
 final class FramePacing {

@@ -1,6 +1,6 @@
 #version 460
-// extended terrain layout: VulkanMod's compressed position/light, colour and UV, plus material
-// attributes at locations 3 and 4; the base instance encodes the section's offset in its area, and
+// extended terrain layout: VulkanMod's compressed position/light, colour and UV, then the inputs the pack
+// reads from location 3; the base instance encodes the section's offset in its area, and
 // ChunkOffset, the area origin relative to the camera, is a push constant
 
 layout(binding = 0) uniform ViewUBO {

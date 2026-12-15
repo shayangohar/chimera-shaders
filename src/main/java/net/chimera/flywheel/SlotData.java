@@ -21,19 +21,19 @@ final class SlotData<B extends SlotData.Buffer> {
     final B draws;
     final B lightTable;
     final B lightData;
-    /** The cull pass's work groups, each an instancer and its first instance (InstanceCulling). */
+    /** The cull pass's work groups, each an instancer and its first instance. */
     final B cullJobs;
     /** Each drawing instancer's model sphere, span and lists, for the cull pass. */
     final B cullInstancers;
     /** How many instances each instancer's main and shadow lists hold; only the GPU writes them. */
     final B cullCounts;
-    /** Each listed draw's indirect commands, main view's then shadow pass's. */
+    /** Each draw's indirect commands: the main view's, then the shadow pass's. */
     final B drawCommands;
     /** The distance between two draws' values: a multiple of every device's uniform buffer offset alignment. */
     static final int DRAW_STEP = 256;
     /** Room after the listed draws' values for those of the breaking overlay's draws, at first. */
     static final int EXTRA_DRAWS = 32;
-    /** What the cull buffers hold at least, as a frame that does not cull still binds nothing empty. */
+    /** The least each cull buffer holds, so none is left empty, even in a frame that doesn't cull. */
     private static final long MIN_CULL_BYTES = 64;
     /** The frame this slot last copied instances in. */
     private long syncedAt;

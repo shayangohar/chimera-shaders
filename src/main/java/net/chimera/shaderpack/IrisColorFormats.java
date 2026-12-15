@@ -133,7 +133,7 @@ public final class IrisColorFormats {
     // UNORM and SNORM targets, and the host's BGRA8 output
     private static final Set<Integer> FIXED_POINT = Set.of(9, 10, 16, 17, 37, 38, 44, 64, 70, 71, 77, 78, 91, 92);
 
-    /** Whether a colour format stores normalized fixed point, which turns a written NaN into 0. */
+    /** Whether a colour format stores normalised fixed point, which turns a written NaN into 0. */
     public static boolean fixedPoint(int vkFormat) {
         return FIXED_POINT.contains(vkFormat);
     }

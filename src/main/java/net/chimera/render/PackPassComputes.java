@@ -249,7 +249,7 @@ final class PackPassComputes implements AutoCloseable {
             Step step = step(gap, refusal);
             switch (step) {
                 case DISPATCH -> {
-                    // with its barriers and layout changes
+                    // timed with its barriers and layout changes
                     GpuTimer.push("compute", name);
                     dispatch(stack, commandBuffer, compute, images, sources, width, height);
                     GpuTimer.pop("compute", name);

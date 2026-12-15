@@ -7,8 +7,8 @@ import net.vulkanmod.vulkan.util.ColorUtil;
 
 /**
  * Reforged's putBulkData packs a quad's colour as RGBA, its fast formats' layout. A family format takes vanilla's
- * addVertex instead, which reads ARGB, so tinted items and blocks under a pack drew with red and blue swapped.
- * Item and block quads mark their bulk calls, and a family builder swaps the colour back.
+ * addVertex instead, which reads ARGB and would swap red and blue on tinted items and blocks under a pack. Item and
+ * block quads mark their bulk calls, and a family builder swaps the colour back.
  */
 public final class BulkQuadColor {
     // render thread only: workers bake into fast formats

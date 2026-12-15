@@ -17,7 +17,7 @@ import org.lwjgl.vulkan.VkCommandBuffer;
 
 import java.nio.ByteBuffer;
 
-/** Builds the main view's terrain draws, keeping translucent sections in back-to-front order. */
+/** The main view's terrain draws without far sections or faces turned away; translucent sections stay back to front. */
 public final class TerrainBatches {
     public interface Parameters extends TerrainFaces.Upload {
         void chimera$setFaceEnds(int[] ends);

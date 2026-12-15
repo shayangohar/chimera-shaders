@@ -53,7 +53,7 @@ final class InstanceCulling implements AutoCloseable {
     private static final int INSTANCER_WORDS = 8;
     private static final int SWEEP_PLANES = 16;
     private static final int VALUE_BYTES = (4 + SWEEP_PLANES + 3) * 16;
-    /** In blocks, past every sphere. */
+    /** Added to every sphere's radius, in blocks. */
     private static final float MARGIN = 1.0F / 16.0F;
     /** How much wider than the view the frustum is, for DLSS's jitter and rounding at the edges. */
     private static final float VIEW_SLACK = 1.02F;
@@ -111,17 +111,14 @@ final class InstanceCulling implements AutoCloseable {
         return apply;
     }
 
-    /** The words the lists take after the instance data: a main and a shadow list per culled instancer. */
+    /** The words the lists take after the instance data: a main and a shadow list per drawing instancer. */
     static int listWords(Instancers instancers) {
         int words = 0;
         for (PackedInstancer<?> instancer : instancers.drawn()) words += 2 * instancer.packedCount();
         return words;
     }
 
-    /**
-     * Writes the slot's instancer records, the jobs of each instancer whose type has a pass, and each listed draw's
-     * main and shadow commands.
-     */
+    /** Writes the slot's instancer records, the jobs of each instancer whose type has a pass, and the commands. */
     void layOut(SlotData<GrownBuffer> slot, Instancers instancers, List<InstancedDraw> listed) {
         List<PackedInstancer<?>> drawn = instancers.drawn();
         Map<InstanceType<?>, List<Integer>> byType = new LinkedHashMap<>();
@@ -182,7 +179,7 @@ final class InstanceCulling implements AutoCloseable {
         return (instances + GROUP - 1) / GROUP;
     }
 
-    /** The main view's commands, then the shadow pass's, one per listed draw; instance counts come from the GPU. */
+    /** The main view's commands, then the shadow pass's, one per draw; instance counts come from the GPU. */
     private void writeCommands(SlotData<GrownBuffer> slot, List<InstancedDraw> listed) {
         commands = 2 * listed.size();
         slot.drawCommands.ensure(Math.max(COMMAND_BYTES, (long) commands * COMMAND_BYTES));
@@ -208,7 +205,7 @@ final class InstanceCulling implements AutoCloseable {
         MemoryUtil.memPutInt(at + 28, 0);
     }
 
-    /** Where the main view's command for listed draw {@code index} lies, or the shadow pass's. */
+    /** Where the main view's command for draw {@code index} lies, or the shadow pass's. */
     long commandOffset(int index, boolean shadow) {
         return (long) (shadow ? commands / 2 + index : index) * COMMAND_BYTES;
     }

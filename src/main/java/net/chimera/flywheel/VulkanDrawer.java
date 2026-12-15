@@ -118,16 +118,12 @@ final class VulkanDrawer implements FlywheelEngine.Drawer, InstancedPasses.Drawe
         upload(current);
     }
 
-    /**
-     * Whether the frame's instances are culled: switched on, under a pack, with the lists' starts as first
-     * instances.
-     */
+    /** Whether this frame culls: switched on, under a pack, on a device whose indirect draws take a first instance. */
     private static boolean cullable() {
         return ChimeraConfig.get().flywheelCulling() && underPack()
                 && PackDevice.current().features().contains("drawIndirectFirstInstance");
     }
 
-    /** {@code body} under a GPU timer scope. */
     private static void timed(String name, Runnable body) {
         GpuTimer.push(name);
         try {

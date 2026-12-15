@@ -41,7 +41,7 @@ final class MainPassTargets {
     RenderPass compositeAuxRenderPass;
     RenderPass compositeAuxClearDepthRenderPass;
     RenderPass presentRenderPass;
-    /** The swapchain as the output, in a frame whose final draws straight onto it: the final's pass, then twins. */
+    /** The composite passes' counterparts over the swapchain, for a frame whose final draws straight onto it. */
     RenderPass screenRenderPass;
     RenderPass screenAuxRenderPass;
     RenderPass screenAuxClearDepthRenderPass;

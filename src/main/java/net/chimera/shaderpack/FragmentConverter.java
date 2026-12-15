@@ -353,7 +353,7 @@ public final class FragmentConverter {
     /**
      * Replaces NaNs in the float outputs, at the end of main, with what NVIDIA's GL shows: a NaN colour becomes
      * opaque black, or nothing at alpha 0; other outputs take 0 per NaN component. GL blends a zero-weighted
-     * NaN term to 0, where Vulkan keeps NaN. A located output's guard is a specialization constant, on by
+     * NaN term to 0, where Vulkan keeps NaN. A located output's guard is a specialisation constant, on by
      * default, which pipeline creation turns off where no blend can see a NaN (NanGuardSpecialization).
      */
     static String withoutNanOutputs(String source) {

@@ -24,7 +24,7 @@ public final class NanGuardSpecialization {
     private NanGuardSpecialization() {
     }
 
-    /** Specializes {@code info}'s fragment stage for its attachments, whose formats are {@code formats}. */
+    /** Specialises {@code info}'s fragment stage for its attachments, whose formats are {@code formats}. */
     public static void apply(VkGraphicsPipelineCreateInfo info, int[] formats, MemoryStack stack) {
         VkPipelineColorBlendStateCreateInfo blend = info.pColorBlendState();
         VkPipelineColorBlendAttachmentState.Buffer attachments = blend == null ? null : blend.pAttachments();

@@ -19,7 +19,7 @@ import static org.lwjgl.vulkan.VK10.vkCreateQueryPool;
 import static org.lwjgl.vulkan.VK10.vkDestroyQueryPool;
 import static org.lwjgl.vulkan.VK10.vkGetQueryPoolResults;
 
-/** One frame slot. Reforged draws cutout_mipped and optionally cutout in separate rendering instances. */
+/** A frame slot's opaque terrain fragments and CPU time; Reforged may draw cutout apart from cutout_mipped. */
 final class TerrainStatistics {
     private final long[] fragments = new long[2];
     private final long pool;
@@ -61,7 +61,7 @@ final class TerrainStatistics {
         count++;
     }
 
-    /** A missing or partial sample is not a zero. Never stall for the counter. */
+    /** The fragment invocations, or -1 for a missing or partial sample; never stalls for the counter. */
     long read(VkDevice device) {
         if (pool == 0 || count == 0 || count > fragments.length) return -1;
         int result = vkGetQueryPoolResults(device, pool, 0, count, fragments, Long.BYTES, VK_QUERY_RESULT_64_BIT);

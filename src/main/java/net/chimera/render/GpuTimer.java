@@ -162,13 +162,13 @@ public final class GpuTimer {
         if (frameCommands != null) push(prefix + " " + name);
     }
 
-    /** Count indexed commands, including each command in an indirect batch, with the same frame's timestamps. */
+    /** Adds {@code count} indexed draws to the pass open now, counting each command of an indirect batch. */
     static void terrainDraws(int count) {
         if (frameCommands == null || Renderer.getCommandBuffer() != frameCommands) return;
         frameSlot.draws[frameSlot.count - 1] += count;
     }
 
-    /** Only main-view opaque layers, inside their attachment windows. */
+    /** Starts measuring a main-view opaque layer inside its attachment window; false for any other. */
     public static boolean beginOpaque(TerrainRenderType type) {
         if (frameCommands == null || Renderer.getCommandBuffer() != frameCommands
                 || (type != TerrainLayers.OPAQUE && type != TerrainRenderType.CUTOUT)

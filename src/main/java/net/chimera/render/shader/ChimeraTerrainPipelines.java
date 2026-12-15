@@ -34,7 +34,6 @@ public final class ChimeraTerrainPipelines {
     private static boolean initialized;
     /** Chunk builders read it. */
     private static volatile boolean extendedMode;
-    /** Indexed by vertex layout (bit 1: modern) and separateAo (bit 0). */
     /** By name: the layout's stride and inputs, and separateAo. */
     private static final Map<String, GraphicsPipeline> fixedPipelines = new HashMap<>();
     /** Read by the chunk-build threads; replaced on the render thread. */

@@ -12,6 +12,7 @@ import dev.engine_room.flywheel.api.material.Transparency;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Predicate;
+import net.chimera.render.GpuTimer;
 import net.chimera.render.shader.ChimeraEntityBridge;
 import net.chimera.render.shader.ChimeraEntityBridge.Family;
 import net.chimera.render.shader.InstancedPasses;
@@ -82,6 +83,20 @@ final class VulkanDrawer implements FlywheelEngine.Drawer, InstancedPasses.Drawe
 
     @Override
     public void draw(FlywheelEngine.Frame frame) {
+        timed("instances", () -> drawLevel(frame));
+    }
+
+    /** {@code body} under a GPU timer scope. */
+    private static void timed(String name, Runnable body) {
+        GpuTimer.push(name);
+        try {
+            body.run();
+        } finally {
+            GpuTimer.pop(name);
+        }
+    }
+
+    private void drawLevel(FlywheelEngine.Frame frame) {
         if (current == null) return;
         if (!underPack()) {
             // as Flywheel orders them: everything else first, then what asked for order-independent blending
@@ -116,6 +131,10 @@ final class VulkanDrawer implements FlywheelEngine.Drawer, InstancedPasses.Drawe
 
     @Override
     public void drawTranslucent() {
+        timed("instances translucent", this::drawTranslucentLevel);
+    }
+
+    private void drawTranslucentLevel() {
         FlywheelEngine.Frame frame = translucent;
         translucent = null;
         // a pack that turned itself off since the opaque draw has no pass left to draw in
@@ -136,7 +155,7 @@ final class VulkanDrawer implements FlywheelEngine.Drawer, InstancedPasses.Drawe
         // an entity's instances cast as entities do, contraptions and packages among them; the rest as block entities
         Predicate<InstancedDraw> cast = draw -> draw.instancer.key.entity()
                 ? casters.entities() : casters.blockEntities();
-        drawCasters(frame, cast.and(SOLID));
+        timed("instance casters", () -> drawCasters(frame, cast.and(SOLID)));
         seeThrough = new SeeThrough(frame, cast.and(SOLID.negate()));
     }
 
@@ -144,7 +163,9 @@ final class VulkanDrawer implements FlywheelEngine.Drawer, InstancedPasses.Drawe
     public void drawSeeThroughShadowCasters() {
         SeeThrough later = seeThrough;
         seeThrough = null;
-        if (later != null) laterPass(() -> drawCasters(later.frame, later.cast));
+        if (later != null) {
+            timed("instance casters translucent", () -> laterPass(() -> drawCasters(later.frame, later.cast)));
+        }
     }
 
     /**

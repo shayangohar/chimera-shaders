@@ -3,6 +3,7 @@
 package net.chimera.mixin;
 
 import net.chimera.render.GpuTimer;
+import net.vulkanmod.render.optimization.ChunkFrameDiagnostics;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
@@ -10,7 +11,7 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 /** Hands the GPU timer each frame's render-thread waits from Reforged's frame diagnostics, before they clear. */
-@Mixin(targets = "net.vulkanmod.render.optimization.ChunkFrameDiagnostics", remap = false)
+@Mixin(value = ChunkFrameDiagnostics.class, remap = false)
 public abstract class ChimeraFrameWaitsMixin {
     @Shadow
     private static long fenceWaitNanos;

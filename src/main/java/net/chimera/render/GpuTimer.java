@@ -7,6 +7,7 @@ import net.chimera.render.shader.ChimeraTerrainPipelines;
 import net.chimera.shaderpack.PackDevice;
 import net.vulkanmod.render.vertex.TerrainRenderType;
 import net.vulkanmod.vulkan.Renderer;
+import net.vulkanmod.vulkan.Synchronization;
 import net.vulkanmod.vulkan.Vulkan;
 import net.vulkanmod.vulkan.device.DeviceManager;
 import net.vulkanmod.vulkan.framebuffer.SwapChain;
@@ -18,7 +19,6 @@ import org.lwjgl.vulkan.VkQueueFamilyProperties;
 
 import java.nio.IntBuffer;
 import java.nio.LongBuffer;
-import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 
@@ -134,23 +134,25 @@ public final class GpuTimer {
      */
     public static void fenceAdded() {
         if (!started || stopped) return;
-        List<String> classes = new ArrayList<>();
-        List<String> names = STACK.walk(frames -> frames
+        List<StackWalker.StackFrame> frames = STACK.walk(stream -> stream
                 .filter(frame -> !frame.getClassName().startsWith(GpuTimer.class.getName())
-                        && !frame.getClassName().equals("net.vulkanmod.vulkan.Synchronization"))
+                        && !frame.getClassName().equals(Synchronization.class.getName()))
                 .limit(16)
-                .peek(frame -> classes.add(frame.getClassName()))
-                .map(frame -> frame.getClassName().substring(frame.getClassName().lastIndexOf('.') + 1)
-                        + "." + frame.getMethodName())
                 .toList());
-        if (names.isEmpty()) return;
+        if (frames.isEmpty()) return;
         String origin = null;
-        for (int i = 1; i < names.size() && origin == null; i++) {
-            if (!classes.get(i).startsWith("net.vulkanmod.") && !classes.get(i).startsWith("com.mojang.blaze3d.")) {
-                origin = names.get(i);
+        for (int i = 1; i < frames.size() && origin == null; i++) {
+            String owner = frames.get(i).getClassName();
+            if (!owner.startsWith("net.vulkanmod.") && !owner.startsWith("com.mojang.blaze3d.")) {
+                origin = frameName(frames.get(i));
             }
         }
-        PACING.addFenceSource(names.getFirst() + (origin == null ? "" : " from " + origin));
+        PACING.addFenceSource(frameName(frames.getFirst()) + (origin == null ? "" : " from " + origin));
+    }
+
+    private static String frameName(StackWalker.StackFrame frame) {
+        String owner = frame.getClassName();
+        return owner.substring(owner.lastIndexOf('.') + 1) + "." + frame.getMethodName();
     }
 
     public static void push(String name) {

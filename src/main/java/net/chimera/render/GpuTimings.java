@@ -20,17 +20,12 @@ final class GpuTimings {
     private double gpuNanos;
     private int frames;
     private long terrainCpuNanos;
-    private long terrainFragments;
     private int terrainFrames;
-    private int fragmentSamples;
 
-    void addTerrain(long cpuNanos, long fragments) {
+    void addTerrain(long cpuNanos) {
         if (cpuNanos == 0) return;
         terrainFrames++;
         terrainCpuNanos += cpuNanos;
-        if (fragments < 0) return;
-        fragmentSamples++;
-        terrainFragments += fragments;
     }
 
     /**
@@ -71,10 +66,8 @@ final class GpuTimings {
         for (String path : order) row(out, path, path.substring(path.lastIndexOf('/') + 1), gpuMs);
         if (passes.containsKey(GpuPassStack.ROOT)) row(out, GpuPassStack.ROOT, "other", gpuMs);
         if (terrainFrames > 0) {
-            out.append(String.format(Locale.ROOT, "\n  opaque terrain: CPU %.3f ms, ",
+            out.append(String.format(Locale.ROOT, "\n  opaque terrain: CPU %.3f ms",
                     terrainCpuNanos / 1e6 / terrainFrames));
-            out.append(fragmentSamples > 0 ? Math.round((double) terrainFragments / fragmentSamples) : "n/a");
-            out.append(" fragment invocations/frame (samples=").append(fragmentSamples).append(')');
         }
         return out.toString();
     }
@@ -83,8 +76,8 @@ final class GpuTimings {
         passes.clear();
         gpuNanos = 0;
         frames = 0;
-        terrainCpuNanos = terrainFragments = 0;
-        terrainFrames = fragmentSamples = 0;
+        terrainCpuNanos = 0;
+        terrainFrames = 0;
     }
 
     private static void addSubtree(String path, Map<String, List<String>> children, List<String> order) {

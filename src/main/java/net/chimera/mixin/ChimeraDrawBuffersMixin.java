@@ -8,6 +8,7 @@ import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.llamalad7.mixinextras.sugar.Local;
 import com.mojang.blaze3d.vertex.DefaultVertexFormat;
 import net.chimera.render.ChimeraRenderer;
+import net.chimera.render.GpuTimer;
 import net.chimera.render.TerrainBatches;
 import net.chimera.render.vertex.TerrainFaces;
 import net.vulkanmod.render.PipelineManager;
@@ -85,6 +86,7 @@ public abstract class ChimeraDrawBuffersMixin {
     private void chimera$direct(VkCommandBuffer cmd, int count, int instances, int first, int vertex, int base,
                                 Operation<Void> original) {
         original.call(cmd, count, instances, first, vertex, base);
+        if (GpuTimer.ENABLED && count > 0 && instances > 0) GpuTimer.terrainDraws(1);
         if (count > 0 && instances > 0 && ChimeraRenderer.getMainPass() != null)
             ChimeraRenderer.getMainPass().recordShadowDraw();
     }
@@ -95,6 +97,7 @@ public abstract class ChimeraDrawBuffersMixin {
     private void chimera$indirect(VkCommandBuffer cmd, long buffer, long offset, int count, int stride,
                                   Operation<Void> original) {
         original.call(cmd, buffer, offset, count, stride);
+        if (GpuTimer.ENABLED && count > 0) GpuTimer.terrainDraws(count);
         if (count > 0 && ChimeraRenderer.getMainPass() != null)
             ChimeraRenderer.getMainPass().recordShadowDraw();
     }

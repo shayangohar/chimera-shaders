@@ -380,9 +380,13 @@ final class SlotDataTest {
     }
 
     @Test
-    void anEmptyEngineStillFillsEveryBuffer() {
+    void anEmptyEngineStillFillsEveryBufferADrawBinds() {
         SlotData<Memory> slot = slot(0);
         frame(slot);
-        for (Memory memory : memories) assertTrue(memory.bytes > 0, "a descriptor needs a range");
+        // the cull pass sizes its own buffers before it binds them
+        for (Memory memory : List.of(slot.uniforms, slot.instances, slot.embeddings, slot.draws, slot.lightTable,
+                slot.lightData)) {
+            assertTrue(memory.bytes > 0, "a descriptor needs a range");
+        }
     }
 }

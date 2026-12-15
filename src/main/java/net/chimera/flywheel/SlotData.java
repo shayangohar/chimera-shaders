@@ -33,8 +33,6 @@ final class SlotData<B extends SlotData.Buffer> {
     static final int DRAW_STEP = 256;
     /** Room after the listed draws' values for those of the breaking overlay's draws, at first. */
     static final int EXTRA_DRAWS = 32;
-    /** The least each cull buffer holds, so none is left empty, even in a frame that doesn't cull. */
-    private static final long MIN_CULL_BYTES = 64;
     /** The frame this slot last copied instances in. */
     private long syncedAt;
     private long lightVersion = -1;
@@ -81,7 +79,7 @@ final class SlotData<B extends SlotData.Buffer> {
                 cullCounts, drawCommands);
     }
 
-    /** Brings the slot up to the frame just prepared. No buffer is left empty, as a descriptor needs a range. */
+    /** Brings the slot up to the frame just prepared. No buffer a draw binds is left empty. */
     void sync(UniformBlock block, Instancers instancers, Embeddings embeddingData, LightSections light) {
         sync(block, instancers, embeddingData, light, 0, draw -> false);
     }
@@ -96,7 +94,6 @@ final class SlotData<B extends SlotData.Buffer> {
         uniforms.ensure(bytes);
         uniforms.put(block.address(), 0, bytes);
         syncInstances(instancers, listWords);
-        for (B cull : List.of(cullJobs, cullInstancers, cullCounts, drawCommands)) cull.ensure(MIN_CULL_BYTES);
         embeddings.ensure(Math.max(Embeddings.MATRIX_BYTES, embeddingData.matrixBytes()));
         embeddings.put(embeddingData.matrices(), 0, embeddingData.matrixBytes());
         List<InstancedDraw> drawn = instancers.draws();

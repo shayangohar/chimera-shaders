@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: LGPL-3.0-only
 package net.chimera.render.shader;
 
+import net.chimera.config.ChimeraConfig;
 import net.chimera.render.ShadowCullingFrustum;
+import net.chimera.shaderpack.PackDevice;
 
 /** A pack can ask for the level's instances before Flywheel's opaque draw, then draw the see-through parts later. */
 public final class InstancedPasses {
@@ -46,13 +48,19 @@ public final class InstancedPasses {
      */
     public static void cullInstances(ShadowCullingFrustum volume) {
         Runnable draw = dispatch;
-        if (draw == null) return;
+        if (draw == null || !culls()) return;
         cullVolume = volume;
         try {
             draw.run();
         } finally {
             cullVolume = null;
         }
+    }
+
+    /** Whether instances are culled: switched on, on a device whose indirect draws take a first instance. */
+    public static boolean culls() {
+        return ChimeraConfig.get().flywheelCulling()
+                && PackDevice.current().features().contains("drawIndirectFirstInstance");
     }
 
     /** The shadow volume while the instances are culled ahead of the shadow pass; null otherwise. */

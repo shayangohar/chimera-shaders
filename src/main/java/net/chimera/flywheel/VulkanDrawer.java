@@ -12,13 +12,11 @@ import dev.engine_room.flywheel.api.material.Transparency;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Predicate;
-import net.chimera.config.ChimeraConfig;
 import net.chimera.render.GpuTimer;
 import net.chimera.render.ShadowCullingFrustum;
 import net.chimera.render.shader.ChimeraEntityBridge;
 import net.chimera.render.shader.ChimeraEntityBridge.Family;
 import net.chimera.render.shader.InstancedPasses;
-import net.chimera.shaderpack.PackDevice;
 import net.chimera.shaderpack.PackPipelines;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.GameRenderer;
@@ -118,10 +116,9 @@ final class VulkanDrawer implements FlywheelEngine.Drawer, InstancedPasses.Drawe
         upload(current);
     }
 
-    /** Whether this frame culls: switched on, under a pack, on a device whose indirect draws take a first instance. */
+    /** Whether this frame culls: under a pack, where culling applies. */
     private static boolean cullable() {
-        return ChimeraConfig.get().flywheelCulling() && underPack()
-                && PackDevice.current().features().contains("drawIndirectFirstInstance");
+        return underPack() && InstancedPasses.culls();
     }
 
     private static void timed(String name, Runnable body) {

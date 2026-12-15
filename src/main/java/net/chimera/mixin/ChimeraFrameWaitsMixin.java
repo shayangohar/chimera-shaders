@@ -4,13 +4,16 @@ package net.chimera.mixin;
 
 import net.chimera.render.GpuTimer;
 import net.vulkanmod.render.optimization.ChunkFrameDiagnostics;
+import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/** Hands the GPU timer each frame's render-thread waits from Reforged's frame diagnostics, before they clear. */
+import java.util.concurrent.atomic.AtomicInteger;
+
+/** Hands the GPU timer each frame's waits and chunk work from Reforged's frame diagnostics, before they clear. */
 @Mixin(value = ChunkFrameDiagnostics.class, remap = false)
 public abstract class ChimeraFrameWaitsMixin {
     @Shadow
@@ -19,9 +22,23 @@ public abstract class ChimeraFrameWaitsMixin {
     private static long gpuWaitNanos;
     @Shadow
     private static long presentWaitNanos;
+    @Shadow
+    @Final
+    private static AtomicInteger workerBuildsCompleted;
+    @Shadow
+    private static int uploadedSections;
+    @Shadow
+    private static long uploadedBytes;
+    @Shadow
+    private static int readyRebuilds;
+    @Shadow
+    private static int delayedRebuilds;
 
     @Inject(method = "endFrame", at = @At("HEAD"), require = 1)
     private static void chimera$frameWaits(float frameMs, CallbackInfo info) {
-        if (GpuTimer.ENABLED) GpuTimer.frameWaits(fenceWaitNanos, gpuWaitNanos, presentWaitNanos);
+        if (!GpuTimer.ENABLED) return;
+        GpuTimer.frameWaits(fenceWaitNanos, gpuWaitNanos, presentWaitNanos);
+        GpuTimer.chunkWork(workerBuildsCompleted.get(), uploadedSections, uploadedBytes,
+                readyRebuilds + delayedRebuilds);
     }
 }

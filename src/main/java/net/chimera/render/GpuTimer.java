@@ -4,6 +4,7 @@ package net.chimera.render;
 
 import net.chimera.ChimeraMod;
 import net.vulkanmod.render.PipelineManager;
+import net.vulkanmod.render.chunk.WorldRenderer;
 import net.vulkanmod.render.vertex.TerrainRenderType;
 import net.vulkanmod.vulkan.Renderer;
 import net.vulkanmod.vulkan.Synchronization;
@@ -63,6 +64,7 @@ public final class GpuTimer {
 
     private static final GpuTimings TIMINGS = new GpuTimings();
     private static final FramePacing PACING = new FramePacing();
+    private static final ChunkReloadTimer RELOAD = new ChunkReloadTimer();
     private static final StackWalker STACK = StackWalker.getInstance();
     private static final GpuPassStack OPEN = new GpuPassStack();
     private static final long[] TICKS = new long[QUERIES];
@@ -126,6 +128,18 @@ public final class GpuTimer {
     /** One frame's render-thread waits from VulkanMod's frame diagnostics, just before they clear. */
     public static void frameWaits(long upload, long frame, long present) {
         if (started && !stopped) PACING.addWaits(upload, frame, present);
+    }
+
+    /** One frame's chunk sections from the same diagnostics: built by the workers, uploaded, and still waiting. */
+    public static void chunkWork(int built, int uploaded, long bytes, int waiting) {
+        if (!started || stopped) return;
+        PACING.addChunks(built, uploaded, bytes);
+        WorldRenderer terrain = WorldRenderer.getInstance();
+        String reload = RELOAD.frame(System.nanoTime(), terrain.getSectionGrid(), built, uploaded, bytes, waiting);
+        if (reload != null) {
+            ChimeraMod.LOGGER.debug("[chimera] chunk reload: {}, {} builders, fast loading {}", reload,
+                    terrain.getTaskDispatcher().getResourcesArray().length, ChunkLoading.fast() ? "on" : "off");
+        }
     }
 
     /**

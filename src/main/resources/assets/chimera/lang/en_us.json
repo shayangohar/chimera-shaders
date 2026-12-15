@@ -33,6 +33,8 @@
   "options.chimera.optimizations": "Optimizations",
   "options.chimera.terrainFaceCulling": "Terrain Face Culling",
   "options.chimera.terrainFaceCulling.tooltip": "Skips terrain faces that point away from you. Without shaders, needs VulkanMod's Back-Face Culling.",
+  "options.chimera.fastChunkLoading": "Fast Chunk Loading",
+  "options.chimera.fastChunkLoading.tooltip": "Builds and uploads as many chunk sections as each frame has time for, as Sodium does. Ignores VulkanMod's Chunk Upload Ceiling, and uses more Chunk Builder Threads when they are on Auto.",
   "options.chimera.upscaling": "Upscaling",
   "options.chimera.upscaling.off": "Off",
   "options.chimera.upscaling.off.tooltip": "Renders at full resolution.",

@@ -68,6 +68,15 @@ final class SelectorConfigTest {
     }
 
     @Test
+    void fastChunkLoadingStartsOnAndIsKept(@TempDir Path root) throws IOException {
+        Path file = root.resolve("chimera.properties");
+        ChimeraConfig fresh = ChimeraConfig.load(file);
+        assertTrue(fresh.fastChunkLoading());
+        fresh.setFastChunkLoading(false);
+        assertFalse(ChimeraConfig.load(file).fastChunkLoading());
+    }
+
+    @Test
     void flywheelInstancingStartsOffAndIsKept(@TempDir Path root) throws IOException {
         Path file = root.resolve("config").resolve("chimera.properties");
         ChimeraConfig fresh = ChimeraConfig.load(file);

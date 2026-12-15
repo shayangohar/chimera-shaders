@@ -3,6 +3,7 @@
 package net.chimera.flywheel;
 
 import static org.lwjgl.vulkan.VK10.VK_BUFFER_USAGE_INDEX_BUFFER_BIT;
+import static org.lwjgl.vulkan.VK10.VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT;
 import static org.lwjgl.vulkan.VK10.VK_BUFFER_USAGE_STORAGE_BUFFER_BIT;
 import static org.lwjgl.vulkan.VK10.VK_BUFFER_USAGE_TRANSFER_DST_BIT;
 import static org.lwjgl.vulkan.VK10.VK_BUFFER_USAGE_TRANSFER_SRC_BIT;
@@ -38,7 +39,7 @@ final class GrownBuffer implements SlotData.Buffer {
     private static final long LEAST_WRITABLE_HEAP = 1L << 30;
     private static final int USAGE = VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT | VK_BUFFER_USAGE_STORAGE_BUFFER_BIT
             | VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_INDEX_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT
-            | VK_BUFFER_USAGE_TRANSFER_DST_BIT;
+            | VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT;
     /** Whether buffers are written in device memory; null until the device is asked. */
     private static Boolean direct;
 
@@ -61,8 +62,8 @@ final class GrownBuffer implements SlotData.Buffer {
 
     /**
      * A uniform buffer, since VulkanMod binds buffer descriptors from those, that may also serve as a storage,
-     * vertex, index or transfer buffer. VulkanMod never grows it: its capacity check would replace it with an empty
-     * one.
+     * vertex, index, transfer or indirect buffer. VulkanMod never grows it: its capacity check would replace it with
+     * an empty one.
      */
     private static class Bound extends UniformBuffer {
         Bound(int size, MemoryType type) {

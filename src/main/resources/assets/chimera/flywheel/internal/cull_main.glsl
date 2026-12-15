@@ -32,7 +32,7 @@ bool _chimera_casts(vec3 center, float radius) {
 }
 
 void main() {
-    uvec2 job = _chimera_cullJobs[gl_WorkGroupID.x];
+    uvec2 job = _chimera_cullJobs[_chimera_shadowCounts.w + gl_WorkGroupID.x];
     _ChimeraCullInstancer instancer = _chimera_cullInstancers[job.x];
     uint index = job.y + gl_LocalInvocationID.x;
     if (index >= instancer.count) return;

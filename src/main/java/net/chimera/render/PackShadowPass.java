@@ -4,6 +4,7 @@ package net.chimera.render;
 
 import net.chimera.config.ChimeraConfig;
 import net.chimera.render.shader.ChimeraTerrainPipelines;
+import net.chimera.render.shader.InstancedPasses;
 import net.chimera.render.shader.PackGeometryContext;
 import net.chimera.render.shader.PackUniformProvider;
 import net.chimera.shaderpack.PackPlan;
@@ -434,6 +435,8 @@ final class PackShadowPass {
                 // close the pack geometry scope, or the shadow draws and clear land in the world target
                 PackGeometryContext.close();
             }
+            // no pass is open, so Flywheel's instances are culled here for this map and the view
+            InstancedPasses.cullInstances(shadowCullingFrustum(true));
             try {
                 this.renderShadowMap(cameraX, cameraY, cameraZ);
             } finally {

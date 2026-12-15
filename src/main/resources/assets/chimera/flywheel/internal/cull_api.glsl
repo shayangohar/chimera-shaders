@@ -52,6 +52,6 @@ layout(std140, binding = 6) uniform _ChimeraCullValues {
     vec4 _chimera_cameraMargin;
     // x: the outer cube's half size; y: the safe zone's
     vec4 _chimera_shadowCube;
-    // x: sweep planes; y: 1 with a safe zone; z: 1 when the shadow volume culls
+    // x: sweep planes; y: 1 with a safe zone; z: 1 when the shadow volume culls; w: this dispatch's first job
     uvec4 _chimera_shadowCounts;
 };

@@ -13,9 +13,11 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Predicate;
 import net.chimera.render.GpuTimer;
+import net.chimera.render.ShadowCullingFrustum;
 import net.chimera.render.shader.ChimeraEntityBridge;
 import net.chimera.render.shader.ChimeraEntityBridge.Family;
 import net.chimera.render.shader.InstancedPasses;
+import net.chimera.shaderpack.PackDevice;
 import net.chimera.shaderpack.PackPipelines;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.GameRenderer;
@@ -57,6 +59,9 @@ final class VulkanDrawer implements FlywheelEngine.Drawer, InstancedPasses.Drawe
     /** Every slot's meshes, staged to plain device memory on any GPU, since they change seldom. */
     private final MeshBuffers<GrownBuffer> meshes = new MeshBuffers<>(() -> new GrownBuffer(true));
     private final Uploads uploads = new Uploads();
+    private final InstanceCulling culling = new InstanceCulling();
+    /** The current slot is laid out for culling, and the pass is still to be recorded. */
+    private boolean cullDue;
     /** The frame drawn under a pack that its translucent pass has still to draw from; null once it has. */
     private FlywheelEngine.Frame translucent;
     /** The see-through casters the shadow pass has still to draw after its pre-translucent copy; null once drawn. */
@@ -77,6 +82,7 @@ final class VulkanDrawer implements FlywheelEngine.Drawer, InstancedPasses.Drawe
         uniforms.write(frame.context(), frame.renderOrigin());
         translucent = null;
         seeThrough = null;
+        cullDue = false;
         current = frame.draws().isEmpty() ? null : sync(frame);
         if (current != null && underPack()) InstancedPasses.set(this);
     }
@@ -84,6 +90,18 @@ final class VulkanDrawer implements FlywheelEngine.Drawer, InstancedPasses.Drawe
     @Override
     public void draw(FlywheelEngine.Frame frame) {
         timed("instances", () -> drawLevel(frame));
+    }
+
+    @Override
+    public void cull(FlywheelEngine.Frame frame, ShadowCullingFrustum volume) {
+        if (!cullDue || current == null) return;
+        cullDue = false;
+        culling.record(Renderer.getCommandBuffer(), current, frame, volume);
+    }
+
+    /** Whether the frame's instances can be culled: under a pack, with the lists' starts as first instances. */
+    private static boolean cullable() {
+        return underPack() && PackDevice.current().features().contains("drawIndirectFirstInstance");
     }
 
     /** {@code body} under a GPU timer scope. */
@@ -203,7 +221,13 @@ final class VulkanDrawer implements FlywheelEngine.Drawer, InstancedPasses.Drawe
         int index = Renderer.getCurrentFrame();
         while (slots.size() <= index) slots.add(new SlotData<>(GrownBuffer::new));
         SlotData<GrownBuffer> slot = slots.get(index);
-        slot.sync(block, frame.instancers(), frame.embeddings(), frame.light());
+        boolean cull = cullable();
+        slot.sync(block, frame.instancers(), frame.embeddings(), frame.light(),
+                cull ? InstanceCulling.listWords(frame.instancers()) : 0);
+        if (cull) {
+            culling.layOut(slot, frame.instancers(), frame.instancers().draws());
+            cullDue = true;
+        }
         meshes.sync(frame.instancers().meshes);
         upload(slot);
         return slot;
@@ -309,6 +333,7 @@ final class VulkanDrawer implements FlywheelEngine.Drawer, InstancedPasses.Drawe
     @Override
     public void delete() {
         InstancedPasses.clear(this);
+        culling.close();
         for (SlotData<GrownBuffer> slot : slots) slot.buffers().forEach(GrownBuffer::free);
         meshes.free();
         block.free();

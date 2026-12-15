@@ -9,6 +9,7 @@ import org.joml.Matrix4fc;
 import org.joml.Vector3f;
 import org.joml.Vector3fc;
 import org.joml.Vector4f;
+import org.joml.Vector4fc;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -57,6 +58,21 @@ public final class ShadowCullingFrustum {
 
     public Culler culler() {
         return culler;
+    }
+
+    /** The camera-centred outer cube's half size; infinite when there is none. */
+    public double outerHalfSize() {
+        return outerHalfSize;
+    }
+
+    /** The safe zone's half size, or a negative value when there is none. */
+    public double safeZoneHalfSize() {
+        return hasSafeZone ? safeZoneHalfSize : -1.0;
+    }
+
+    /** The sweep's planes as (inward normal, offset), camera-relative; none when the mode does not sweep. */
+    public List<Vector4fc> sweep() {
+        return List.of(sweep);
     }
 
     /** The box is camera-relative. */

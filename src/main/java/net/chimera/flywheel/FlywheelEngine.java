@@ -11,6 +11,7 @@ import dev.engine_room.flywheel.api.visualization.VisualizationContext;
 import it.unimi.dsi.fastutil.longs.LongSet;
 import java.util.List;
 import java.util.function.Consumer;
+import net.chimera.render.ShadowCullingFrustum;
 import net.chimera.render.shader.InstancedPasses;
 import net.minecraft.client.Camera;
 import net.minecraft.core.BlockPos;
@@ -50,6 +51,10 @@ final class FlywheelEngine implements Engine {
 
         /** Updates the frame uniforms and uploads once, before either pass reads the slot. */
         void prepare(Frame frame);
+
+        /** Culls the frame's instances against the camera and {@code volume}, with no render pass open. */
+        default void cull(Frame frame, ShadowCullingFrustum volume) {
+        }
 
         void drawShadowCasters(Frame frame, InstancedPasses.Casters casters);
 
@@ -155,7 +160,7 @@ final class FlywheelEngine implements Engine {
         guarded(() -> {
             Frame frame = prepared;
             prepared = null;
-            // Flywheel passes the same context to both draws, and a fresh one each frame
+            // Flywheel passes the same context to every call in a frame, and a fresh one each frame
             if (frame == null || frame.context() != context) {
                 if (instancers.owners.changed()) idsChanged.run();
                 boolean motion = drawer.motion();
@@ -163,6 +168,12 @@ final class FlywheelEngine implements Engine {
                 light.prepare(lightSource);
                 frame = frame(context, instancers.prepare(motion));
                 drawer.prepare(frame);
+            }
+            ShadowCullingFrustum volume = InstancedPasses.cullVolume();
+            if (volume != null) {
+                prepared = frame;
+                drawer.cull(frame, volume);
+                return;
             }
             InstancedPasses.Casters casters = InstancedPasses.casters();
             if (casters != null) {

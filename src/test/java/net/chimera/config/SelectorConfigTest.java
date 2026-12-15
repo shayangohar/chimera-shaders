@@ -58,20 +58,13 @@ final class SelectorConfigTest {
     void terrainCullingOptionsDefaultOnAndPersistIndependently(@TempDir Path root) throws IOException {
         Path file = root.resolve("chimera.properties");
         assertTrue(ChimeraConfig.load(file).terrainFaceCulling());
-        assertTrue(ChimeraConfig.load(file).terrainDistanceCulling());
         Files.writeString(file, "enableShaders=false\n");
         ChimeraConfig config = ChimeraConfig.load(file);
         assertTrue(config.terrainFaceCulling(), "existing settings without the switch");
-        assertTrue(config.terrainDistanceCulling());
         config.setTerrainFaceCulling(false);
         assertFalse(ChimeraConfig.load(file).terrainFaceCulling());
-        assertTrue(ChimeraConfig.load(file).terrainDistanceCulling());
-        config.setTerrainDistanceCulling(false);
         config.setTerrainFaceCulling(true);
         assertTrue(ChimeraConfig.load(file).terrainFaceCulling());
-        assertFalse(ChimeraConfig.load(file).terrainDistanceCulling());
-        config.setTerrainDistanceCulling(true);
-        assertTrue(ChimeraConfig.load(file).terrainDistanceCulling());
     }
 
     @Test

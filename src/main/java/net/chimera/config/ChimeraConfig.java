@@ -41,7 +41,6 @@ public final class ChimeraConfig {
     private static final String FRAME_GENERATION_MOST = "frameGenerationMost";
     private static final String FRAME_GENERATION_INTERFACE_MASK = "frameGenerationInterfaceMask";
     private static final String TERRAIN_FACE_CULLING = "terrainFaceCulling";
-    private static final String TERRAIN_DISTANCE_CULLING = "terrainDistanceCulling";
     private static final String FLYWHEEL_INSTANCING = "flywheelInstancing";
     private static final String FLYWHEEL_CHAINS = "flywheelChains";
     private static final String FLYWHEEL_CULLING = "flywheelCulling";
@@ -66,7 +65,6 @@ public final class ChimeraConfig {
     private volatile int frameGenerationMost = FrameGenerationSettings.MIN_MULTIPLIER;
     private volatile boolean frameGenerationInterfaceMask = true;
     private volatile boolean terrainFaceCulling = true;
-    private volatile boolean terrainDistanceCulling = true;
     private volatile boolean flywheelInstancing;
     private volatile boolean flywheelChains = true;
     private volatile boolean flywheelCulling = true;
@@ -114,8 +112,6 @@ public final class ChimeraConfig {
             config.frameGenerationInterfaceMask = flag(properties, FRAME_GENERATION_INTERFACE_MASK,
                     config.frameGenerationInterfaceMask, file);
             config.terrainFaceCulling = flag(properties, TERRAIN_FACE_CULLING, config.terrainFaceCulling, file);
-            config.terrainDistanceCulling = flag(properties, TERRAIN_DISTANCE_CULLING, config.terrainDistanceCulling,
-                    file);
             config.flywheelInstancing = flag(properties, FLYWHEEL_INSTANCING, config.flywheelInstancing, file);
             config.flywheelChains = flag(properties, FLYWHEEL_CHAINS, config.flywheelChains, file);
             config.flywheelCulling = flag(properties, FLYWHEEL_CULLING, config.flywheelCulling, file);
@@ -281,17 +277,6 @@ public final class ChimeraConfig {
         save();
     }
 
-    public boolean terrainDistanceCulling() {
-        return terrainDistanceCulling;
-    }
-
-    public synchronized void setTerrainDistanceCulling(boolean on) {
-        if (terrainDistanceCulling == on) return;
-        terrainDistanceCulling = on;
-        save();
-        ChimeraMod.LOGGER.debug("[chimera] terrain distance culling changed to {}", on);
-    }
-
     /** Whether Create's moving parts draw as instances through Chimera's Flywheel backend. */
     public boolean flywheelInstancing() {
         return flywheelInstancing;
@@ -361,7 +346,6 @@ public final class ChimeraConfig {
         properties.setProperty(FRAME_GENERATION_MOST, Integer.toString(frameGenerationMost));
         properties.setProperty(FRAME_GENERATION_INTERFACE_MASK, Boolean.toString(frameGenerationInterfaceMask));
         properties.setProperty(TERRAIN_FACE_CULLING, Boolean.toString(terrainFaceCulling));
-        properties.setProperty(TERRAIN_DISTANCE_CULLING, Boolean.toString(terrainDistanceCulling));
         properties.setProperty(FLYWHEEL_INSTANCING, Boolean.toString(flywheelInstancing));
         properties.setProperty(FLYWHEEL_CHAINS, Boolean.toString(flywheelChains));
         properties.setProperty(FLYWHEEL_CULLING, Boolean.toString(flywheelCulling));

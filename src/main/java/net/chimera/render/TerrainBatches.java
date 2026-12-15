@@ -2,7 +2,6 @@
 
 package net.chimera.render;
 
-import net.chimera.config.ChimeraConfig;
 import net.chimera.render.vertex.TerrainFaces;
 import net.vulkanmod.render.chunk.RenderSection;
 import net.vulkanmod.render.chunk.WorldRenderer;
@@ -52,8 +51,8 @@ public final class TerrainBatches {
                                   double x, double y, double z) {
         if (ChimeraRenderer.shadowPassActive() || ShadowSectionQueue.active()) return false;
         boolean faces = cullFaces(type);
-        int radius = ChimeraConfig.get().terrainDistanceCulling() && !ChimeraRenderer.packDisablesFrustumCulling()
-                ? WorldRenderer.getInstance().getRenderDistance() * 16 : 0;
+        int radius = ChimeraRenderer.packDisablesFrustumCulling() ? 0
+                : WorldRenderer.getInstance().getRenderDistance() * 16;
         if (!faces && radius <= 0) return false;
 
         ByteBuffer commands = BATCH.commands.clear();

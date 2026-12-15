@@ -123,12 +123,8 @@ final class PerformancePage {
                 config::setTerrainFaceCulling, config::terrainFaceCulling);
         faces.setTooltip(Component.translatable("options.chimera.terrainFaceCulling.tooltip"));
         faces.setImpact(PerformanceImpact.HIGH);
-        SwitchOption distance = new SwitchOption(Component.translatable("options.chimera.terrainDistanceCulling"),
-                config::setTerrainDistanceCulling, config::terrainDistanceCulling);
-        distance.setTooltip(Component.translatable("options.chimera.terrainDistanceCulling.tooltip"));
-        distance.setImpact(PerformanceImpact.MEDIUM);
         String title = Component.translatable("options.chimera.optimizations").getString();
-        return new OptionBlock(title, new Option<?>[]{faces, distance});
+        return new OptionBlock(title, new Option<?>[]{faces});
     }
 
     /** Flywheel's block; changing the switch reloads the level, which is when Flywheel chooses its backend. */

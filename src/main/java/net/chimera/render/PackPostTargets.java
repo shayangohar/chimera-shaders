@@ -322,7 +322,9 @@ public final class PackPostTargets {
                 VulkanImage image = image(side);
                 if (target == 0) this.sourceImages[0] = image(this.sides.read(0));
                 if (this.sides.mipsCurrent(side)) continue;
+                GpuTimer.push("mips");
                 PackTargetImages.buildMipChain(stack, commandBuffer, image);
+                GpuTimer.pop("mips");
                 this.sides.mipsBuilt(side);
                 noteMipSampling(image);
             }

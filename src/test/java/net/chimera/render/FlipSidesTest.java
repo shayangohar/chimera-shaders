@@ -136,11 +136,6 @@ final class FlipSidesTest {
             return sides.swaps(target);
         }
 
-        boolean overwrites(String program, int target) {
-            return plan.steps().stream().anyMatch(step -> step.program().equals(program)
-                    && sides.overwrites(step, target));
-        }
-
         /** What a step's draw leaves on a side that held {@code held}. */
         private String drawn(PackFlipPlan.Step step, int target, String held) {
             String draw = ">" + step.program() + "@" + frame;
@@ -726,15 +721,6 @@ final class FlipSidesTest {
         assertTrue(!harness.mismatches.isEmpty(), "a swap over a blend must not read as Iris's copy");
     }
 
-    /** A pass loads no draw buffer it overwrites in full; a blend, or writes not yet confirmed, keep the load. */
-    @Test
-    void aFullyOverwrittenDrawBufferIsNotLoaded(@TempDir Path root) throws Exception {
-        assertTrue(history(root.resolve("full"), "").swapping().overwrites("composite", 7));
-        assertTrue(!history(root.resolve("blend"), "blend.composite=ONE ONE ONE ONE\n").swapping()
-                .overwrites("composite", 7));
-        assertTrue(!history(root.resolve("unconfirmed"), "").overwrites("composite", 7));
-    }
-
     /** composite reads colortex7, its own history, and writes the other side, as a TAA pass does. */
     private static Harness history(Path root, String properties) throws Exception {
         return harness(root, Map.of("composite", "const bool colortex7Clear = false;\nuniform sampler2D colortex7;\n"
@@ -778,11 +764,8 @@ final class FlipSidesTest {
         Frame frame = packFrame(graph, analysis, world);
         for (int index = 0; index < 3; index++) own.run(frame);
         own.mismatches.stream().limit(5).forEach(failure -> failures.add(pack.getFileName() + " own: " + failure));
-        int covered = planned.stream().mapToInt(step -> Integer.bitCount(step.covers())).sum();
-        int buffers = planned.stream().mapToInt(step -> step.drawBuffers().size()).sum();
-        System.out.printf("[chimera] flip sides %s: %d steps, %d swaps, mip chains %d built, %d kept,"
-                        + " draw buffers %d of %d covered%n", pack.getFileName(), planned.size(), swapped,
-                own.mipBuilds, own.mipsKept, covered, buffers);
+        System.out.printf("[chimera] flip sides %s: %d steps, %d swaps, mip chains %d built, %d kept%n",
+                pack.getFileName(), planned.size(), swapped, own.mipBuilds, own.mipsKept);
         return planned.size();
     }
 

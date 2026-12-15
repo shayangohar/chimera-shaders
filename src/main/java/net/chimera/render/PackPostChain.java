@@ -1010,23 +1010,11 @@ final class PackPostChain {
     void confirmFullWrites() {
         Map<String, PackPipelines.PackPost> installed = new HashMap<>();
         for (PackPipelines.PackPost post : pass.pipelines.postStages) installed.put(post.name(), post);
-        PackTargetGraphPlan graph = pass.packPostTargets.graph();
-        if (graph == null) return;
-        Map<PackFlipPlan.Step, Integer> full = new HashMap<>();
-        int skipped = 0;
-        int buffers = 0;
-        for (PackFlipPlan.Step step : graph.flips().steps()) {
+        pass.packPostTargets.confirmFullWrites(step -> {
             PackPipelines.PackPost post = installed.get(step.program());
-            int mask = fullWrites(step, post == null ? null : writtenTargets(
+            return fullWrites(step, post == null ? null : writtenTargets(
                     MrtPipelineContext.writtenOutputs(post.pipeline()), post.targetPlan().targetSlots()));
-            full.put(step, mask);
-            if (post == null) continue;
-            skipped += Integer.bitCount(mask);
-            buffers += post.targetPlan().targetSlots().size();
-        }
-        pass.packPostTargets.confirmFullWrites(step -> full.getOrDefault(step, 0));
-        LOGGER.debug("[chimera] post targets: {} of {} draw buffers overwritten in full, not loaded", skipped,
-                buffers);
+        });
     }
 
     /** Its covered stores, or every draw buffer for a step with no pipeline, which passes through. */

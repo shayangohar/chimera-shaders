@@ -12,6 +12,7 @@ import dev.engine_room.flywheel.api.material.Transparency;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Predicate;
+import net.chimera.config.ChimeraConfig;
 import net.chimera.render.GpuTimer;
 import net.chimera.render.ShadowCullingFrustum;
 import net.chimera.render.shader.ChimeraEntityBridge;
@@ -117,9 +118,13 @@ final class VulkanDrawer implements FlywheelEngine.Drawer, InstancedPasses.Drawe
         upload(current);
     }
 
-    /** Whether the frame's instances can be culled: under a pack, with the lists' starts as first instances. */
+    /**
+     * Whether the frame's instances are culled: switched on, under a pack, with the lists' starts as first
+     * instances.
+     */
     private static boolean cullable() {
-        return underPack() && PackDevice.current().features().contains("drawIndirectFirstInstance");
+        return ChimeraConfig.get().flywheelCulling() && underPack()
+                && PackDevice.current().features().contains("drawIndirectFirstInstance");
     }
 
     /** {@code body} under a GPU timer scope. */

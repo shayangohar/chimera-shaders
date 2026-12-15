@@ -44,6 +44,7 @@ public final class ChimeraConfig {
     private static final String TERRAIN_DISTANCE_CULLING = "terrainDistanceCulling";
     private static final String FLYWHEEL_INSTANCING = "flywheelInstancing";
     private static final String FLYWHEEL_CHAINS = "flywheelChains";
+    private static final String FLYWHEEL_CULLING = "flywheelCulling";
     private static ChimeraConfig instance;
 
     private final Path file;
@@ -68,6 +69,7 @@ public final class ChimeraConfig {
     private volatile boolean terrainDistanceCulling = true;
     private volatile boolean flywheelInstancing;
     private volatile boolean flywheelChains = true;
+    private volatile boolean flywheelCulling = true;
 
     private ChimeraConfig(Path file) {
         this.file = file;
@@ -116,6 +118,7 @@ public final class ChimeraConfig {
                     file);
             config.flywheelInstancing = flag(properties, FLYWHEEL_INSTANCING, config.flywheelInstancing, file);
             config.flywheelChains = flag(properties, FLYWHEEL_CHAINS, config.flywheelChains, file);
+            config.flywheelCulling = flag(properties, FLYWHEEL_CULLING, config.flywheelCulling, file);
             config.frameGenerationMost = clamped(properties, FRAME_GENERATION_MOST,
                     FrameGenerationSettings.MIN_MULTIPLIER, FrameGenerationSettings.MAX_MULTIPLIER,
                     config.frameGenerationMost, file);
@@ -309,6 +312,16 @@ public final class ChimeraConfig {
         save();
     }
 
+    /** Whether instances outside the view, and casters outside the shadow's reach, are culled on the GPU. */
+    public boolean flywheelCulling() {
+        return flywheelCulling;
+    }
+
+    public synchronized void setFlywheelCulling(boolean on) {
+        this.flywheelCulling = on;
+        save();
+    }
+
     /** The most frames the GPU last said it shows for each drawn one; NVIDIA's least until it has said. */
     public int frameGenerationMost() {
         return frameGenerationMost;
@@ -351,6 +364,7 @@ public final class ChimeraConfig {
         properties.setProperty(TERRAIN_DISTANCE_CULLING, Boolean.toString(terrainDistanceCulling));
         properties.setProperty(FLYWHEEL_INSTANCING, Boolean.toString(flywheelInstancing));
         properties.setProperty(FLYWHEEL_CHAINS, Boolean.toString(flywheelChains));
+        properties.setProperty(FLYWHEEL_CULLING, Boolean.toString(flywheelCulling));
         try {
             Files.createDirectories(file.getParent());
             Path temporary = file.resolveSibling(file.getFileName() + ".tmp");

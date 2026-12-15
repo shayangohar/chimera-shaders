@@ -93,6 +93,15 @@ final class SelectorConfigTest {
     }
 
     @Test
+    void flywheelCullingStartsOnAndIsKept(@TempDir Path root) throws IOException {
+        Path file = root.resolve("config").resolve("chimera.properties");
+        ChimeraConfig fresh = ChimeraConfig.load(file);
+        assertTrue(fresh.flywheelCulling());
+        fresh.setFlywheelCulling(false);
+        assertFalse(ChimeraConfig.load(file).flywheelCulling());
+    }
+
+    @Test
     void advancedDlssRoundTrip(@TempDir Path root) throws IOException {
         Path file = root.resolve("config").resolve("chimera.properties");
         ChimeraConfig fresh = ChimeraConfig.load(file);

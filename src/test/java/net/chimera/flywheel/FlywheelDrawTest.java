@@ -54,6 +54,7 @@ import org.joml.Matrix3f;
 import org.joml.Matrix4f;
 import org.joml.Vector4f;
 import org.joml.Vector4fc;
+import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.lwjgl.system.MemoryStack;
@@ -226,10 +227,25 @@ final class FlywheelDrawTest {
                 .cardinalLightingMode(CardinalLightingMode.OFF);
     }
 
-    /** One frame slot of an engine's data on a real device, drawn as VulkanDrawer draws it. */
+    /**
+     * One device for the class: NVIDIA's driver frees a new device's worker-thread state on vkDestroyDevice even
+     * if a worker has not run yet, and on a busy machine that worker later crashes the JVM.
+     */
+    private static HeadlessVulkan.Device device;
+
+    private static HeadlessVulkan.Device device() {
+        if (device == null) device = new HeadlessVulkan.Device("Chimera Flywheel draw test", VK_QUEUE_GRAPHICS_BIT);
+        return device;
+    }
+
+    @AfterAll
+    static void closeDevice() {
+        if (device != null) device.close();
+    }
+
+    /** One frame slot of an engine's data on the class's device, drawn as VulkanDrawer draws it. */
     private static final class Scene implements AutoCloseable {
-        private final HeadlessVulkan.Device gpu = new HeadlessVulkan.Device("Chimera Flywheel draw test",
-                VK_QUEUE_GRAPHICS_BIT);
+        private final HeadlessVulkan.Device gpu = device();
         private final GpuDraw target;
         private final HostBuffer motionView;
         private final List<Runnable> closers = new ArrayList<>();
@@ -523,13 +539,14 @@ final class FlywheelDrawTest {
 
         @Override
         public void close() {
+            // a test that failed mid-recording leaves the shared command buffer recording
+            vkResetCommandBuffer(gpu.command(), 0);
             light.delete();
             block.free();
             embeddings.delete();
             instancers.delete();
             target.close();
             closers.forEach(Runnable::run);
-            gpu.close();
         }
     }
 

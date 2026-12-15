@@ -192,6 +192,7 @@ public final class PackPostTargets {
         this.hdrIdentitySource = hdrColor;
         this.sourceImages[0] = image(this.sides.read(0));
         this.rendering = false;
+        this.sides.mipsStale();
         for (int target : outputTargets) {
             if (target < 0 || target >= TARGET_COUNT || !this.used[target]) {
                 throw new IllegalStateException("missing geometry output target " + target);
@@ -306,7 +307,8 @@ public final class PackPostTargets {
 
     /**
      * Rebuilds the mip chain of each colortexNMipmapEnabled target a program reads, sampled through its mips
-     * until the frame ends (Iris: CompositeRenderer.setupMipmapping). Call before the images are bound.
+     * until the frame ends (Iris: CompositeRenderer.setupMipmapping). A chain built from what level 0 still
+     * holds is kept, as rebuilding it would give the same levels. Call before the images are bound.
      */
     public void generateMipmaps(VkCommandBuffer commandBuffer, String programName) {
         TargetStep step = this.graph == null ? null : this.graph.step(programName);
@@ -316,13 +318,21 @@ public final class PackPostTargets {
                 if (target < 0 || target >= TARGET_COUNT || this.sourceImages[target] == null) continue;
                 // a minimized window sizes targets 1x1, so their whole chain is level 0
                 if (!needsMipChain(graphImage(target, this.sides.readSide(target)).mipLevels)) continue;
-                VulkanImage image = image(this.sides.readGraph(target, false, ops(stack, commandBuffer)));
+                PostTargetSides.Image side = this.sides.readGraph(target, false, ops(stack, commandBuffer));
+                VulkanImage image = image(side);
                 if (target == 0) this.sourceImages[0] = image(this.sides.read(0));
+                if (this.sides.mipsCurrent(side)) continue;
                 PackTargetImages.buildMipChain(stack, commandBuffer, image);
+                this.sides.mipsBuilt(side);
                 noteMipSampling(image);
             }
         }
         trace("mipmaps program=" + programName + " targets=" + step.mipmapTargets());
+    }
+
+    /** The targets were written outside the side model, so their mip chains are built again before use. */
+    public void mipsStale() {
+        if (this.configured) this.sides.mipsStale();
     }
 
     static boolean needsMipChain(int levels) {
@@ -577,6 +587,7 @@ public final class PackPostTargets {
     /** Aborts the current step's pending writes and leaves the frame open; the next advance passes it through. */
     public void abortStep(VkCommandBuffer commandBuffer) {
         if (this.rendering) vkCmdEndRenderingKHR(commandBuffer);
+        mipsStale();
         try (MemoryStack stack = MemoryStack.stackPush()) {
             this.storage.end(commandBuffer);
             transitionWrittenTargetsForSampling(stack, commandBuffer);
@@ -618,6 +629,7 @@ public final class PackPostTargets {
 
     /** Holds {@code targets}' world images in GENERAL for a hand lane's run. Recorded outside a render pass. */
     public void holdWorldStorage(VkCommandBuffer commandBuffer, List<Integer> targets) {
+        mipsStale();
         this.worldStorage.begin(commandBuffer, this::worldStorageImage, targets);
     }
 

@@ -8,6 +8,7 @@ import net.chimera.render.ChimeraDevice;
 import net.chimera.render.ChimeraRenderingPass;
 import net.chimera.render.WindowBlendAttachments;
 import net.chimera.render.shader.MrtPipelineContext;
+import net.chimera.render.shader.NanGuardSpecialization;
 import net.chimera.shaderpack.IrisColorFormats;
 import net.chimera.shaderpack.PackBlendPlan;
 import net.chimera.shaderpack.SpirvOutputWrites;
@@ -18,6 +19,7 @@ import net.vulkanmod.vulkan.texture.VulkanImage;
 import org.lwjgl.system.MemoryStack;
 import org.lwjgl.vulkan.VkGraphicsPipelineCreateInfo;
 import org.lwjgl.vulkan.VkPipelineColorBlendAttachmentState;
+import org.lwjgl.vulkan.VkPipelineColorBlendStateCreateInfo;
 import org.lwjgl.vulkan.VkPipelineRenderingCreateInfoKHR;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Unique;
@@ -124,6 +126,26 @@ public abstract class GraphicsPipelineMrtMixin {
         Arrays.fill(formats, this.chimera$hostFormat);
         WindowBlendAttachments.fill(attachments, blends, SpirvOutputWrites.ALL, formats);
         return attachments;
+    }
+
+    /** Turns a geometry fragment's NaN guard off where no blend or float target keeps a NaN. */
+    @ModifyArg(method = "createGraphicsPipeline",
+            at = @At(value = "INVOKE", target = "Lorg/lwjgl/vulkan/VK10;vkCreateGraphicsPipelines("
+                    + "Lorg/lwjgl/vulkan/VkDevice;JLorg/lwjgl/vulkan/VkGraphicsPipelineCreateInfo$Buffer;"
+                    + "Lorg/lwjgl/vulkan/VkAllocationCallbacks;Ljava/nio/LongBuffer;)I"),
+            index = 2)
+    private VkGraphicsPipelineCreateInfo.Buffer chimera$nanGuard(VkGraphicsPipelineCreateInfo.Buffer infos) {
+        VkGraphicsPipelineCreateInfo info = infos.get(0);
+        int[] formats;
+        if (this.chimera$window != null) {
+            formats = this.chimera$window.colorFormats();
+        } else {
+            VkPipelineColorBlendStateCreateInfo blend = info.pColorBlendState();
+            formats = new int[blend == null ? 0 : blend.attachmentCount()];
+            Arrays.fill(formats, this.chimera$hostFormat);
+        }
+        NanGuardSpecialization.apply(info, formats, stackGet());
+        return infos;
     }
 
     /** Names the window's attachment formats in place of the render pass. */

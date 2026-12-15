@@ -347,15 +347,21 @@ public final class FragmentConverter {
     /** The float output types a geometry fragment writes NaN through. */
     private static final Pattern FLOAT_OUTPUT = Pattern.compile("float|vec[234]|float16_t|f16vec[234]");
 
+    /** The constant_id switching the NaN guard of output location 0; location n takes this plus n. */
+    public static final int NAN_GUARD_CONSTANT_ID = 100;
+
     /**
      * Replaces NaNs in the float outputs, at the end of main, with what NVIDIA's GL shows: a NaN colour becomes
      * opaque black, or nothing at alpha 0; other outputs take 0 per NaN component. GL blends a zero-weighted
-     * NaN term to 0, where Vulkan keeps NaN.
+     * NaN term to 0, where Vulkan keeps NaN. A located output's guard is a specialization constant, on by
+     * default, which pipeline creation turns off where no blend can see a NaN (NanGuardSpecialization).
      */
     static String withoutNanOutputs(String source) {
         GlslTree tree = GlslTree.parse(source);
         String helper = GlslTokenRewriter.uniqueIdentifier(source, "chimeraNoNan");
+        String guard = GlslTokenRewriter.uniqueIdentifier(source, "chimeraNanGuard");
         Set<String> types = new TreeSet<>();
+        Set<Integer> locations = new TreeSet<>();
         StringBuilder statements = new StringBuilder();
         for (GlslDeclarations.Variable output : GlslDeclarations.variables(tree)) {
             // built-ins and never-written outputs stay unwritten; a write would store an undefined value
@@ -368,11 +374,20 @@ public final class FragmentConverter {
             // a 16-bit output may compile as its 32-bit type, so the helper is overloaded for both
             String widened = GlslVendorExtensions.widenedType(output.type());
             if (widened != null) types.add(widened);
+            Integer location = GlslDeclarations.location(tree, output.declaration());
+            if (location != null) {
+                locations.add(location);
+                statements.append("if (").append(guard).append(location).append(") ");
+            }
             statements.append(output.name()).append(" = ").append(helper).append('(').append(output.name())
                     .append(");\n");
         }
         if (statements.isEmpty()) return source;
         StringBuilder helpers = new StringBuilder();
+        for (int location : locations) {
+            helpers.append("layout(constant_id = ").append(NAN_GUARD_CONSTANT_ID + location).append(") const bool ")
+                    .append(guard).append(location).append(" = true;\n");
+        }
         for (String type : types) {
             String guarded = type.endsWith("vec4")
                     ? "any(isnan(value)) ? (value.a == " + type + "(0).a ? " + type + "(0) : " + type

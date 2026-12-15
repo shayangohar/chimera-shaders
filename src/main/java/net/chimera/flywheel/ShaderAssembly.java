@@ -2,6 +2,7 @@
 
 package net.chimera.flywheel;
 
+import dev.engine_room.flywheel.api.layout.Layout;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -31,6 +32,8 @@ final class ShaderAssembly {
     private static final ResourceLocation PACK_MAIN_VERTEX = internal("pack_main.vert");
     private static final ResourceLocation PACK_TERRAIN_MAIN_VERTEX = internal("pack_terrain_main.vert");
     private static final ResourceLocation INSTANCED_VERTEX = internal("instanced_vertex.glsl");
+    private static final ResourceLocation CULL_API = internal("cull_api.glsl");
+    private static final ResourceLocation CULL_MAIN = internal("cull_main.glsl");
     /** The inputs of Chimera's entity vertex layout, which pack_api.vert declares again as globals. */
     private static final List<String> ENTITY_INPUTS = List.of("Position", "Color", "UV0", "UV1", "UV2", "Normal",
             "EntityIds", "MidTexCoord", "ChimeraPackedTangent");
@@ -115,6 +118,23 @@ final class ShaderAssembly {
         sources.append(key.materialVertex(), done, glsl);
         glsl.append(InstanceGlsl.unpack(key.instance().layout())).append('\n');
         for (ResourceLocation each : tail) sources.append(each, done, glsl);
+    }
+
+    /**
+     * The compute stage that culls instances of {@code layout} around their type's bounding sphere shader, as
+     * Flywheel's indirect backend builds its cull pass.
+     *
+     * @throws IllegalStateException when a shader file is missing or includes itself
+     */
+    String cull(Layout layout, ResourceLocation boundingSphere) {
+        StringBuilder glsl = new StringBuilder("#version 460\n");
+        Set<ResourceLocation> done = new HashSet<>();
+        sources.append(CULL_API, done, glsl);
+        glsl.append(InstanceGlsl.struct(layout)).append('\n');
+        glsl.append(InstanceGlsl.unpack(layout)).append('\n');
+        sources.append(boundingSphere, done, glsl);
+        sources.append(CULL_MAIN, done, glsl);
+        return glsl.toString();
     }
 
     /** @throws IllegalStateException when a shader file is missing or includes itself */

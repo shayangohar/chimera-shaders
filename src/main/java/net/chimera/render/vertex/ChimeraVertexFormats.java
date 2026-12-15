@@ -92,6 +92,27 @@ public final class ChimeraVertexFormats {
         return TERRAIN_FORMATS.containsValue(format);
     }
 
+    /** Where {@code input} lies in a vertex of terrain {@code format}, or -1 for an input it lacks. */
+    public static int terrainOffset(VertexFormat format, TerrainVertexInputs input) {
+        // VertexFormat.getOffset finds only registered elements
+        VertexFormatElement wanted = terrainElement(input);
+        int offset = 0;
+        for (VertexFormatElement element : format.getElements()) {
+            if (element == wanted) return offset;
+            offset += element.byteSize();
+        }
+        return -1;
+    }
+
+    private static VertexFormatElement terrainElement(TerrainVertexInputs input) {
+        return switch (input) {
+            case ENTITY -> TERRAIN_ENTITY;
+            case MID_TEX_COORD -> TERRAIN_MID_TEX_COORD;
+            case MID_BLOCK -> TERRAIN_MID_BLOCK;
+            case TANGENT -> TERRAIN_TANGENT_FRAME;
+        };
+    }
+
     /** The shader location of a terrain format's element. */
     public static int terrainLocation(VertexFormatElement element) {
         return TERRAIN_LOCATIONS.get(element);
@@ -109,15 +130,14 @@ public final class ChimeraVertexFormats {
             for (TerrainVertexInputs input : inputs) {
                 if ((mask & 1 << input.ordinal()) == 0) continue;
                 read.add(input);
-                switch (input) {
-                    case ENTITY -> builder.add("Entity", TERRAIN_ENTITY);
-                    case MID_TEX_COORD -> builder.add("MidTexCoord", TERRAIN_MID_TEX_COORD);
-                    case MID_BLOCK -> builder.add("MidBlock", TERRAIN_MID_BLOCK);
-                    case TANGENT -> builder.add("Tangent", TERRAIN_TANGENT_FRAME);
-                }
+                builder.add(switch (input) {
+                    case ENTITY -> "Entity";
+                    case MID_TEX_COORD -> "MidTexCoord";
+                    case MID_BLOCK -> "MidBlock";
+                    case TANGENT -> "Tangent";
+                }, terrainElement(input));
             }
-            // keyed as TerrainMaterialPlan normalises its inputs
-            formats.put(read.isEmpty() ? Set.of() : Collections.unmodifiableSet(read), builder.build());
+            formats.put(Set.copyOf(read), builder.build());
         }
         return Map.copyOf(formats);
     }

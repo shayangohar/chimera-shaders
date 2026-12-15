@@ -2,6 +2,7 @@
 
 package net.chimera.render.vertex;
 
+import com.mojang.blaze3d.vertex.VertexFormat;
 import net.chimera.shaderpack.TerrainMaterialPlan;
 import net.chimera.shaderpack.TerrainVertexInputs;
 import net.vulkanmod.render.vertex.VertexBuilder;
@@ -51,17 +52,12 @@ public final class ChimeraExtVertexBuilder extends VertexBuilder.CompressedVerte
 
     public ChimeraExtVertexBuilder(TerrainMaterialPlan materialPlan) {
         TerrainMaterialPlan plan = materialPlan == null ? TerrainMaterialPlan.legacy() : materialPlan;
-        this.vertexSize = plan.stride();
-        int[] offsets = new int[TerrainVertexInputs.values().length];
-        int offset = 16;
-        for (TerrainVertexInputs input : TerrainVertexInputs.values()) {
-            offsets[input.ordinal()] = plan.reads(input) ? offset : -1;
-            if (plan.reads(input)) offset += 4;
-        }
-        this.entityOffset = offsets[TerrainVertexInputs.ENTITY.ordinal()];
-        this.midTexCoordOffset = offsets[TerrainVertexInputs.MID_TEX_COORD.ordinal()];
-        this.midBlockOffset = offsets[TerrainVertexInputs.MID_BLOCK.ordinal()];
-        this.tangentOffset = offsets[TerrainVertexInputs.TANGENT.ordinal()];
+        VertexFormat format = ChimeraVertexFormats.terrainFormat(plan);
+        this.vertexSize = format.getVertexSize();
+        this.entityOffset = ChimeraVertexFormats.terrainOffset(format, TerrainVertexInputs.ENTITY);
+        this.midTexCoordOffset = ChimeraVertexFormats.terrainOffset(format, TerrainVertexInputs.MID_TEX_COORD);
+        this.midBlockOffset = ChimeraVertexFormats.terrainOffset(format, TerrainVertexInputs.MID_BLOCK);
+        this.tangentOffset = ChimeraVertexFormats.terrainOffset(format, TerrainVertexInputs.TANGENT);
     }
 
     /** As Iris's BlockContextHolder.setBlockData. */

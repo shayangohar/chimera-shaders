@@ -12,15 +12,18 @@ public final class ChunkLoading {
     private ChunkLoading() {
     }
 
+    static boolean fast() {
+        return ChimeraConfig.get().fastChunkLoading();
+    }
+
     /** VulkanMod's {@code count} of sections for one frame, or no count under Fast Chunk Loading. */
     public static int perFrame(int count) {
-        return ChimeraConfig.get().fastChunkLoading() ? Integer.MAX_VALUE : count;
+        return fast() ? Integer.MAX_VALUE : count;
     }
 
     /** The builder threads Auto starts, where VulkanMod would start {@code host}. */
     public static int builders(int host) {
-        return ChimeraConfig.get().fastChunkLoading()
-                ? Math.max(host, sodiumBuilders(Runtime.getRuntime().availableProcessors())) : host;
+        return fast() ? Math.max(host, sodiumBuilders(Runtime.getRuntime().availableProcessors())) : host;
     }
 
     /** Sodium's ChunkBuilder.getOptimalThreadCount. */

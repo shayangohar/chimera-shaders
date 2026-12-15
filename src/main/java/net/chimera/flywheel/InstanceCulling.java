@@ -119,7 +119,7 @@ final class InstanceCulling implements AutoCloseable {
     }
 
     /** Writes the slot's instancer records, the jobs of each instancer whose type has a pass, and the commands. */
-    void layOut(SlotData<GrownBuffer> slot, Instancers instancers, List<InstancedDraw> listed) {
+    void layOut(SlotData<GrownBuffer> slot, Instancers instancers) {
         List<PackedInstancer<?>> drawn = instancers.drawn();
         Map<InstanceType<?>, List<Integer>> byType = new LinkedHashMap<>();
         slot.cullInstancers.ensure(Math.max(16L, (long) drawn.size() * INSTANCER_WORDS * Integer.BYTES));
@@ -147,7 +147,7 @@ final class InstanceCulling implements AutoCloseable {
         }
         slot.cullInstancers.wrote(0, (long) drawn.size() * INSTANCER_WORDS * Integer.BYTES);
         writeJobs(slot, drawn, byType);
-        writeCommands(slot, listed);
+        writeCommands(slot, instancers.draws());
     }
 
     /** One job per {@link #GROUP} instances of each instancer, those of one type together. */
@@ -180,15 +180,15 @@ final class InstanceCulling implements AutoCloseable {
     }
 
     /** The main view's commands, then the shadow pass's, one per draw; instance counts come from the GPU. */
-    private void writeCommands(SlotData<GrownBuffer> slot, List<InstancedDraw> listed) {
-        commands = 2 * listed.size();
+    private void writeCommands(SlotData<GrownBuffer> slot, List<InstancedDraw> draws) {
+        commands = 2 * draws.size();
         slot.drawCommands.ensure(Math.max(COMMAND_BYTES, (long) commands * COMMAND_BYTES));
         long at = slot.drawCommands.address();
-        for (int index = 0; index < listed.size(); index++) {
-            InstancedDraw draw = listed.get(index);
+        for (int index = 0; index < draws.size(); index++) {
+            InstancedDraw draw = draws.get(index);
             PackedInstancer<?> instancer = draw.instancer;
             command(at + (long) index * COMMAND_BYTES, draw, instancer.list, 2 * instancer.cullIndex);
-            command(at + (long) (listed.size() + index) * COMMAND_BYTES, draw,
+            command(at + (long) (draws.size() + index) * COMMAND_BYTES, draw,
                     instancer.list + instancer.packedCount(), 2 * instancer.cullIndex + 1);
         }
         slot.drawCommands.wrote(0, (long) commands * COMMAND_BYTES);

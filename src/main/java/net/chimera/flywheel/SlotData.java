@@ -17,7 +17,7 @@ final class SlotData<B extends SlotData.Buffer> {
     final B uniforms;
     final B instances;
     final B embeddings;
-    /** Each draw's values, {@link #DRAW_STEP} apart in the order the draws are listed. */
+    /** Each draw's values, {@link #DRAW_STEP} apart in the frame's draw order. */
     final B draws;
     final B lightTable;
     final B lightData;
@@ -31,12 +31,12 @@ final class SlotData<B extends SlotData.Buffer> {
     final B drawCommands;
     /** The distance between two draws' values: a multiple of every device's uniform buffer offset alignment. */
     static final int DRAW_STEP = 256;
-    /** Room after the listed draws' values for those of the breaking overlay's draws, at first. */
+    /** Room after the frame's draw values for those of the breaking overlay's draws, at first. */
     static final int EXTRA_DRAWS = 32;
     /** The frame this slot last copied instances in. */
     private long syncedAt;
     private long lightVersion = -1;
-    /** The overlay draws the room after the listed draws holds; grows when the overlay wants more. */
+    /** The overlay draws the room after the frame's draws holds; grows when the overlay wants more. */
     private int extraDraws = EXTRA_DRAWS;
 
     /** Memory the CPU writes for the GPU, grown by being replaced. */
@@ -104,7 +104,7 @@ final class SlotData<B extends SlotData.Buffer> {
         syncLight(light);
     }
 
-    /** How many overlay draws fit after the listed ones. */
+    /** How many overlay draws fit after the frame's draws. */
     int extraDraws() {
         return extraDraws;
     }

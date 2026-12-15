@@ -160,7 +160,7 @@ final class VulkanDrawer implements FlywheelEngine.Drawer, InstancedPasses.Drawe
         return FlywheelBackend.packLoaded() && ChimeraEntityBridge.renderingLevel();
     }
 
-    /** The listed draws {@code wanted} whose mesh has something to draw. */
+    /** The frame's draws {@code wanted} whose mesh has something to draw. */
     private static List<DrawCall> calls(FlywheelEngine.Frame frame, Predicate<InstancedDraw> wanted) {
         List<DrawCall> calls = new ArrayList<>();
         for (int i = 0; i < frame.draws().size(); i++) {
@@ -248,7 +248,7 @@ final class VulkanDrawer implements FlywheelEngine.Drawer, InstancedPasses.Drawe
         SlotData<GrownBuffer> slot = slots.get(index);
         boolean cull = cullable();
         listing = cull;
-        if (cull) culling.layOut(slot, frame.instancers(), frame.instancers().draws());
+        if (cull) culling.layOut(slot, frame.instancers());
         slot.sync(block, frame.instancers(), frame.embeddings(), frame.light(),
                 cull ? InstanceCulling.listWords(frame.instancers()) : 0, this::listed);
         cullDue = cull;

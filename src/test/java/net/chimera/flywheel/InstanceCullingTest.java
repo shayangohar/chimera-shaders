@@ -136,6 +136,38 @@ final class InstanceCullingTest {
         }
     }
 
+    @Test
+    void theCountPassGivesEachCommandItsListsSize() {
+        HeadlessVulkan.assumeEnabled();
+        ByteBuffer code = GlslCompiler.compile("instance counts", InstanceCulling.APPLY,
+                Shaderc.shaderc_glsl_compute_shader, GlslCompiler::optimize);
+        try (HeadlessVulkan.Device gpu = new HeadlessVulkan.Device("Chimera instance count test",
+                VK_QUEUE_COMPUTE_BIT);
+             GpuCompute apply = new GpuCompute(gpu, code, storage(2, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER));
+             HostBuffer counts = buffer(gpu, 4 * 4);
+             HostBuffer commands = buffer(gpu, 3 * 32);
+             HostBuffer values = new HostBuffer(gpu, 16, VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT)) {
+            MemoryUtil.memFree(code);
+            counts.mapped.putInt(0, 5).putInt(4, 3).putInt(8, 7).putInt(12, 9);
+            int[] counters = {2, 0, 3};
+            for (int command = 0; command < counters.length; command++) {
+                commands.mapped.putInt(command * 32 + 4, 99).putInt(command * 32 + 20, counters[command]);
+            }
+            values.mapped.putInt(0, 2);
+            HostBuffer[] bound = {counts, commands, values};
+            for (int binding = 0; binding < bound.length; binding++) apply.writeBuffer(binding, bound[binding]);
+            try (MemoryStack stack = MemoryStack.stackPush()) {
+                VkCommandBuffer command = gpu.begin();
+                apply.dispatch(command, 1, 1);
+                HostBuffer.hostReads(stack, command);
+                gpu.submitAndWait(stack);
+            }
+            assertEquals(7, commands.mapped.getInt(4), "the first command counts list 2");
+            assertEquals(5, commands.mapped.getInt(32 + 4), "the second list 0");
+            assertEquals(99, commands.mapped.getInt(64 + 4), "a command past the frame's is left alone");
+        }
+    }
+
     /** Compares one instancer's lists with the tests on the CPU; returns how many the view keeps. */
     private static int check(Scene scene, int instancer, ByteBuffer instances, ByteBuffer counts, int listStart) {
         Set<Integer> view = new TreeSet<>();

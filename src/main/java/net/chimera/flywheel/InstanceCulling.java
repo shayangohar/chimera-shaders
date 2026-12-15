@@ -60,7 +60,8 @@ final class InstanceCulling implements AutoCloseable {
     private static final int[] CULL_BUFFERS = {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
         VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
         VK_DESCRIPTOR_TYPE_STORAGE_BUFFER};
-    private static final String APPLY = """
+    /** Copies each command's list size, from its counter, into its instance count. */
+    static final String APPLY = """
             #version 460
             layout(local_size_x = 64) in;
             layout(std430, binding = 0) readonly buffer Counts { uint counts[]; };

@@ -3,8 +3,8 @@
 package net.chimera.render;
 
 import net.chimera.ChimeraMod;
-import net.chimera.render.shader.ChimeraTerrainPipelines;
 import net.chimera.shaderpack.PackDevice;
+import net.vulkanmod.render.PipelineManager;
 import net.vulkanmod.render.vertex.TerrainRenderType;
 import net.vulkanmod.vulkan.Renderer;
 import net.vulkanmod.vulkan.Synchronization;
@@ -268,7 +268,7 @@ public final class GpuTimer {
         windowHeight = swapChain.getHeight();
         heading = DeviceManager.device.deviceName + ", driver " + DeviceManager.device.driverVersion + ", "
                 + (pack == null ? "no pack" : pack.path().getFileName()) + ", " + windowWidth + "x" + windowHeight
-                + ", terrain " + ChimeraTerrainPipelines.getTerrainVertexFormat().getVertexSize() + " B";
+                + ", terrain " + PipelineManager.TERRAIN_VERTEX_FORMAT.getVertexSize() + " B";
         TIMINGS.reset();
         PACING.reset();
     }

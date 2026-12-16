@@ -811,10 +811,14 @@ public final class PackPipelines {
                                                PackStorageBufferOwner storageOwner) {
         UniformRegistry.Stage stage = FamilyAdapterRegistry.stageFor(plan.name());
         if (!takesInstanceMotion(plan, stage, "pack_" + plan.name() + "_instanced")) return;
-        BoundTerrain terrain = bindTerrain(plan, stage, null, advancedResources, storageOwner);
-        HostPipelineLayout.compileFragmentLater("pack_" + plan.name() + "_instanced",
-                ObjectMotionOutput.instanceFragment(terrain.vertex(), terrain.fragment(),
-                        plan.geometryOutputPlan().objectMotionLocation()));
+        try {
+            BoundTerrain terrain = bindTerrain(plan, stage, null, advancedResources, storageOwner);
+            HostPipelineLayout.compileFragmentLater("pack_" + plan.name() + "_instanced",
+                    ObjectMotionOutput.instanceFragment(terrain.vertex(), terrain.fragment(),
+                            plan.geometryOutputPlan().objectMotionLocation()));
+        } catch (RuntimeException failure) {
+            // such as no varyings to spare: the first instance's build meets it too, and draws without motion
+        }
     }
 
     /** Builds the shadow pipeline on the pack-wide terrain format, so its vertices match the terrain builder's. */

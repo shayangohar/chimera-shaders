@@ -69,7 +69,7 @@ final class FrameGenerationMaskTest {
     }
 
     private static ByteBuffer compile(String name, String source) {
-        return GlslCompiler.compile(name, source, Shaderc.shaderc_glsl_compute_shader, options -> {});
+        return GlslCompiler.compile(name, source, Shaderc.shaderc_glsl_compute_shader, GlslCompiler.Settings.PLAIN);
     }
 
     private static final class Gpu implements AutoCloseable {

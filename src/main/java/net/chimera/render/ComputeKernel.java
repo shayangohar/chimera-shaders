@@ -323,27 +323,19 @@ public final class ComputeKernel implements AutoCloseable {
      */
     private static ByteBuffer compileSpirv(String label, String source) {
         try {
-            return GlslCompiler.compile(label, source, Shaderc.shaderc_glsl_compute_shader, options -> {
-                Shaderc.shaderc_compile_options_set_auto_bind_uniforms(options, true);
-                Shaderc.shaderc_compile_options_set_auto_map_locations(options, true);
-                setWorkGroupLimits(options);
-            });
+            return GlslCompiler.compile(label, source, Shaderc.shaderc_glsl_compute_shader,
+                    new GlslCompiler.Settings(false, true, workGroupLimit()));
         } catch (IllegalStateException failure) {
             LOGGER.warn("[chimera] {} shaderc compile failed: {}", label, failure.getMessage());
             return null;
         }
     }
 
-    /** The device's maxComputeWorkGroupSize as shaderc's limits; shaderc's defaults before a device. */
-    private static void setWorkGroupLimits(long options) {
-        if (DeviceManager.deviceProperties == null) return;
+    /** The device's maxComputeWorkGroupSize; empty, for shaderc's defaults, before a device. */
+    private static List<Integer> workGroupLimit() {
+        if (DeviceManager.deviceProperties == null) return List.of();
         IntBuffer size = DeviceManager.deviceProperties.limits().maxComputeWorkGroupSize();
-        Shaderc.shaderc_compile_options_set_limit(options, Shaderc.shaderc_limit_max_compute_work_group_size_x,
-                size.get(0));
-        Shaderc.shaderc_compile_options_set_limit(options, Shaderc.shaderc_limit_max_compute_work_group_size_y,
-                size.get(1));
-        Shaderc.shaderc_compile_options_set_limit(options, Shaderc.shaderc_limit_max_compute_work_group_size_z,
-                size.get(2));
+        return List.of(size.get(0), size.get(1), size.get(2));
     }
 
     /** Retires the kernel's pipeline, layouts, pool, module and uniform blocks once no frame can use them. */

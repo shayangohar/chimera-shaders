@@ -352,6 +352,6 @@ final class ObjectMotionOutputTest {
     }
 
     private static void compile(String source, int kind) {
-        MemoryUtil.memFree(GlslCompiler.compile("motion", source, kind, GlslCompiler::optimize));
+        MemoryUtil.memFree(GlslCompiler.compile("motion", source, kind, GlslCompiler.Settings.OPTIMIZED));
     }
 }

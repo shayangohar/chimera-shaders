@@ -54,7 +54,7 @@ final class ShadowDepthViewTest {
     void shadowDepthSamplesAsRedRedRedOne() {
         HeadlessVulkan.assumeEnabled();
         ByteBuffer code = GlslCompiler.compile("shadow-depth-view.csh", SHADER, Shaderc.shaderc_glsl_compute_shader,
-                options -> {});
+                GlslCompiler.Settings.PLAIN);
         try {
             for (int format : new int[] {VK_FORMAT_D32_SFLOAT, VK_FORMAT_D24_UNORM_S8_UINT}) {
                 try (Gpu gpu = new Gpu(code, format)) {

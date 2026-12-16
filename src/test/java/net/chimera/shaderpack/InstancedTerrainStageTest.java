@@ -34,9 +34,9 @@ public final class InstancedTerrainStageTest {
         InstancedStages.aroundTerrain(modern(), 1).forEach((label, glsl) -> {
             var written = motion(ChimeraTerrainPipelines.withSeparateAo(glsl));
             MemoryUtil.memFree(GlslCompiler.compile(label, written.vertex(), Shaderc.shaderc_glsl_vertex_shader,
-                    GlslCompiler::optimize));
+                    GlslCompiler.Settings.OPTIMIZED));
             MemoryUtil.memFree(GlslCompiler.compile(label, written.fragment(), Shaderc.shaderc_glsl_fragment_shader,
-                    GlslCompiler::optimize));
+                    GlslCompiler.Settings.OPTIMIZED));
         });
     }
 
@@ -135,7 +135,7 @@ public final class InstancedTerrainStageTest {
             InstancedStages.aroundTerrain(stage, 1).forEach((label, glsl) -> {
                 for (String variant : new String[] {glsl, ChimeraTerrainPipelines.withSeparateAo(glsl)}) {
                     MemoryUtil.memFree(GlslCompiler.compile(label, variant, Shaderc.shaderc_glsl_vertex_shader,
-                            GlslCompiler::optimize));
+                            GlslCompiler.Settings.OPTIMIZED));
                 }
             });
         }

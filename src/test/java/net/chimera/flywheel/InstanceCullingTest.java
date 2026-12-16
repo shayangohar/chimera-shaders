@@ -92,7 +92,7 @@ final class InstanceCullingTest {
         int listStart = 2 * PER_INSTANCER * words;
         Scene scene = Scene.of();
         ByteBuffer code = GlslCompiler.compile("instance cull", glsl, Shaderc.shaderc_glsl_compute_shader,
-                GlslCompiler::optimize);
+                GlslCompiler.Settings.OPTIMIZED);
         try (HeadlessVulkan.Device gpu = new HeadlessVulkan.Device("Chimera instance cull test",
                 VK_QUEUE_COMPUTE_BIT);
              GpuCompute cull = new GpuCompute(gpu, code, storage(6, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER));
@@ -140,7 +140,7 @@ final class InstanceCullingTest {
     void theCountPassGivesEachCommandItsListsSize() {
         HeadlessVulkan.assumeEnabled();
         ByteBuffer code = GlslCompiler.compile("instance counts", InstanceCulling.APPLY,
-                Shaderc.shaderc_glsl_compute_shader, GlslCompiler::optimize);
+                Shaderc.shaderc_glsl_compute_shader, GlslCompiler.Settings.OPTIMIZED);
         try (HeadlessVulkan.Device gpu = new HeadlessVulkan.Device("Chimera instance count test",
                 VK_QUEUE_COMPUTE_BIT);
              GpuCompute apply = new GpuCompute(gpu, code, storage(2, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER));

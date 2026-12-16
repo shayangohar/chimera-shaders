@@ -724,10 +724,7 @@ final class ComputePassTest {
         assertTrue(Arrays.equals(new int[] {0, 1, 1}, compute.localSize()), Arrays.toString(compute.localSize()));
         assertTrue(Arrays.equals(new int[] {1, 1, 1}, compute.groups(2560, 1440)));
         ByteBuffer module = GlslCompiler.compile("composite3.csh", compute.source(),
-                Shaderc.shaderc_glsl_compute_shader, options -> {
-                    Shaderc.shaderc_compile_options_set_auto_bind_uniforms(options, true);
-                    Shaderc.shaderc_compile_options_set_auto_map_locations(options, true);
-                });
+                Shaderc.shaderc_glsl_compute_shader, new GlslCompiler.Settings(false, true, List.of()));
         try {
             assertTrue(Arrays.equals(new int[] {1024, 1, 1}, SpirvLocalSize.of(module)),
                     Arrays.toString(SpirvLocalSize.of(module)));

@@ -15,6 +15,7 @@ import net.chimera.render.shader.ChimeraSkyBridge;
 import net.chimera.render.shader.ChimeraTerrainPipelines;
 import net.chimera.render.shader.ObjectMotionUniforms;
 import net.chimera.render.shader.PackUniformProvider;
+import net.chimera.render.shader.ShaderDiskCache;
 import net.chimera.render.shader.TerrainVertexUniforms;
 import net.chimera.render.vertex.ObjectMotionHistory;
 import net.chimera.shaderpack.CullingDirectives;
@@ -28,6 +29,7 @@ import net.chimera.shaderpack.WeatherDirectives;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.network.chat.Component;
+import net.neoforged.fml.loading.FMLPaths;
 import net.vulkanmod.vulkan.Renderer;
 import net.vulkanmod.vulkan.VRenderSystem;
 import net.vulkanmod.vulkan.pass.MainPass;
@@ -93,6 +95,8 @@ public final class ChimeraRenderer {
         }
 
         hostPass = current;
+        ShaderDiskCache.open(FMLPaths.GAMEDIR.get().resolve("chimera").resolve("shader-cache"),
+                () -> (long) ChimeraConfig.get().shaderCacheMegabytes() << 20);
         // before the main pass and the terrain pipelines build the terrain and shadow configs
         TerrainVertexUniforms.register();
         ObjectMotionUniforms.register();

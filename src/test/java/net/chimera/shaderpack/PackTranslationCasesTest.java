@@ -81,7 +81,7 @@ final class PackTranslationCasesTest {
         assertTrue(noble.contains("shadow(vec3(0.0), gl_FragCoord.z) * max(gl_FragCoord.z, 0.5)")
                 && !noble.contains("gl_FragDepth"), noble);
         MemoryUtil.memFree(GlslCompiler.compile("noble.fsh", noble, Shaderc.shaderc_glsl_fragment_shader,
-                GlslCompiler::optimize));
+                GlslCompiler.Settings.OPTIMIZED));
         for (String writes : List.of(
                 "void main() { gl_FragDepth = gl_FragCoord.z; color = vec4(gl_FragDepth); }",
                 "void main() { gl_FragDepth += 0.1; color = vec4(gl_FragDepth); }",
@@ -97,7 +97,7 @@ final class PackTranslationCasesTest {
         assertTrue(redeclared.contains("layout(depth_greater) out float gl_FragDepth;")
                 && redeclared.contains("color = vec4(gl_FragCoord.z);"), redeclared);
         MemoryUtil.memFree(GlslCompiler.compile("redeclared.fsh", redeclared, Shaderc.shaderc_glsl_fragment_shader,
-                GlslCompiler::optimize));
+                GlslCompiler.Settings.OPTIMIZED));
     }
 
     /** I Like Vanilla declares varyings through #define in_out in; Bloop defines packSnorm4x8 at 1.40. */
@@ -295,7 +295,7 @@ final class PackTranslationCasesTest {
         String converted = FragmentConverter.convertPostOutputs(source, plan);
         String module = "#version 460\n" + declarations + converted.substring(converted.indexOf('\n') + 1);
         MemoryUtil.memFree(GlslCompiler.compile("gbuffers_beaconbeam.fsh", module,
-                Shaderc.shaderc_glsl_fragment_shader, options -> {}));
+                Shaderc.shaderc_glsl_fragment_shader, GlslCompiler.Settings.PLAIN));
     }
 
     /**

@@ -26,7 +26,7 @@ final class CompiledStagesTest {
         stages.moduleOf(0, true, "void main() {}", () -> compiled(compiles, 1, 4));
         stages.moduleOf(1, false, "void main() {}", () -> compiled(compiles, 2, 4));
         assertEquals(3, compiles.get(), "another kind or pack treatment is another module");
-        assertEquals("3 compiled, 1 reused; the session keeps 3 modules, 0.0 MB", stages.report());
+        assertEquals("3 new, 1 reused; the session keeps 3 modules, 0.0 MB", stages.report());
 
         stages.moduleOf(1, true, "void main() {}", () -> compiled(compiles, 7, 4));
         assertEquals(3, compiles.get(), "the next load compiled a stage the session already has");

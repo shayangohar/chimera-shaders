@@ -33,7 +33,7 @@ final class GlslCompilerTest {
                 + "layout(location = 0) out vec4 color;\nvoid main() { color = vec4(1.0); }\n";
         assertTrue(source.length() > 128 * 1024, "the source must outgrow the stack");
         ByteBuffer module = GlslCompiler.compile("large.fsh", source, Shaderc.shaderc_glsl_fragment_shader,
-                GlslCompiler::optimize);
+                GlslCompiler.Settings.OPTIMIZED);
         try {
             assertEquals(SPIRV_MAGIC, module.order(ByteOrder.nativeOrder()).getInt(0));
         } finally {
@@ -45,7 +45,7 @@ final class GlslCompilerTest {
     void reportsWhatShadercRejects() {
         IllegalStateException failure = assertThrows(IllegalStateException.class, () -> GlslCompiler.compile(
                 "broken.fsh", "#version 450\nvoid main() { undeclared(); }\n", Shaderc.shaderc_glsl_fragment_shader,
-                options -> {}));
+                GlslCompiler.Settings.PLAIN));
         assertTrue(failure.getMessage().contains("broken.fsh") && failure.getMessage().contains("undeclared"),
                 failure.getMessage());
     }
@@ -62,11 +62,11 @@ final class GlslCompilerTest {
                 """;
         createdWith("VK_KHR_dynamic_rendering");
         IllegalStateException failure = assertThrows(IllegalStateException.class, () -> GlslCompiler.compile(
-                "composite7.csh", source, Shaderc.shaderc_glsl_compute_shader, options -> {}));
+                "composite7.csh", source, Shaderc.shaderc_glsl_compute_shader, GlslCompiler.Settings.PLAIN));
         assertTrue(failure.getMessage().contains("VK_NV_shader_subgroup_partitioned"), failure.getMessage());
         createdWith("VK_NV_shader_subgroup_partitioned");
         MemoryUtil.memFree(GlslCompiler.compile("composite7.csh", source, Shaderc.shaderc_glsl_compute_shader,
-                options -> {}));
+                GlslCompiler.Settings.PLAIN));
     }
 
     /** GLSL 4.60's group votes compile to SPV_KHR_subgroup_vote: the device must enable VK_EXT_shader_subgroup_vote. */
@@ -83,11 +83,11 @@ final class GlslCompilerTest {
                 """;
         createdWith("VK_KHR_dynamic_rendering");
         IllegalStateException failure = assertThrows(IllegalStateException.class, () -> GlslCompiler.compile(
-                "gbuffers_terrain.fsh", source, Shaderc.shaderc_glsl_fragment_shader, options -> {}));
+                "gbuffers_terrain.fsh", source, Shaderc.shaderc_glsl_fragment_shader, GlslCompiler.Settings.PLAIN));
         assertTrue(failure.getMessage().contains("VK_EXT_shader_subgroup_vote"), failure.getMessage());
         createdWith("VK_KHR_dynamic_rendering", "VK_EXT_shader_subgroup_vote");
         MemoryUtil.memFree(GlslCompiler.compile("gbuffers_terrain.fsh", source, Shaderc.shaderc_glsl_fragment_shader,
-                options -> {}));
+                GlslCompiler.Settings.PLAIN));
     }
 
     /** RenderPearl's deferred1 calls min3 under GL_AMD_shader_trinary_minmax, which NVIDIA's device lacks. */
@@ -106,7 +106,7 @@ final class GlslCompilerTest {
                 """;
         createdWith("VK_KHR_dynamic_rendering");
         ByteBuffer module = GlslCompiler.compile("deferred1.csh", source, Shaderc.shaderc_glsl_compute_shader,
-                options -> {});
+                GlslCompiler.Settings.PLAIN);
         try {
             assertEquals(Set.of(), SpirvDeviceRequirements.of(module).extensions());
         } finally {

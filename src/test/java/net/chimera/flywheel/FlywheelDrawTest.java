@@ -447,10 +447,10 @@ final class FlywheelDrawTest {
                             colour = motion.fragment();
                         }
                         ByteBuffer vertex = GlslCompiler.compile(program + ".vert", stage,
-                                Shaderc.shaderc_glsl_vertex_shader, GlslCompiler::optimize);
+                                Shaderc.shaderc_glsl_vertex_shader, GlslCompiler.Settings.OPTIMIZED);
                         if (colour == null) colour = assembly.fragment(program);
                         ByteBuffer fragment = GlslCompiler.compile(program + ".frag", colour,
-                                Shaderc.shaderc_glsl_fragment_shader, GlslCompiler::optimize);
+                                Shaderc.shaderc_glsl_fragment_shader, GlslCompiler.Settings.OPTIMIZED);
                         try {
                             return target.pipeline(vertex, fragment, MeshPool.VERTEX_BYTES, new int[]{
                                     VK_FORMAT_R32G32B32_SFLOAT, VK_FORMAT_R8G8B8A8_UNORM, VK_FORMAT_R32G32_SFLOAT,

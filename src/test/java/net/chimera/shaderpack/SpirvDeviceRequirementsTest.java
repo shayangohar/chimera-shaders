@@ -93,7 +93,7 @@ final class SpirvDeviceRequirementsTest {
 
     private static Set<String> required(String source) {
         ByteBuffer module = GlslCompiler.compile("test.csh", source, Shaderc.shaderc_glsl_compute_shader,
-                options -> {});
+                GlslCompiler.Settings.PLAIN);
         try {
             return SpirvDeviceRequirements.of(module).extensions();
         } finally {

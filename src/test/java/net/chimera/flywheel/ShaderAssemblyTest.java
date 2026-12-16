@@ -49,14 +49,14 @@ final class ShaderAssemblyTest {
     private static String vertex(ShaderAssembly assembly, ProgramKey key) {
         String glsl = assembly.vertex(key);
         MemoryUtil.memFree(GlslCompiler.compile(key + ".vert", glsl, Shaderc.shaderc_glsl_vertex_shader,
-                GlslCompiler::optimize));
+                GlslCompiler.Settings.OPTIMIZED));
         return glsl;
     }
 
     private static String fragment(ShaderAssembly assembly, ProgramKey key) {
         String glsl = assembly.fragment(key);
         MemoryUtil.memFree(GlslCompiler.compile(key + ".frag", glsl, Shaderc.shaderc_glsl_fragment_shader,
-                GlslCompiler::optimize));
+                GlslCompiler.Settings.OPTIMIZED));
         return glsl;
     }
 
@@ -270,7 +270,7 @@ final class ShaderAssemblyTest {
 
     private static void compiles(String name, String glsl) {
         MemoryUtil.memFree(GlslCompiler.compile(name, glsl, Shaderc.shaderc_glsl_vertex_shader,
-                GlslCompiler::optimize));
+                GlslCompiler.Settings.OPTIMIZED));
     }
 
     @Test
@@ -357,7 +357,7 @@ final class ShaderAssemblyTest {
 
     private static void cullCompiles(String name, String glsl) {
         MemoryUtil.memFree(GlslCompiler.compile(name + " cull", glsl, Shaderc.shaderc_glsl_compute_shader,
-                GlslCompiler::optimize));
+                GlslCompiler.Settings.OPTIMIZED));
     }
 
     /** Each piece is tried against the default of every other, in every context. */

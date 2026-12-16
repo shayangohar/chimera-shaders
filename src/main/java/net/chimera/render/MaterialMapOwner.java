@@ -280,7 +280,7 @@ public final class MaterialMapOwner implements AutoCloseable {
         }
         VulkanImage image = kind == MaterialMapKind.NORMALS ? normalsImage : specularImage;
         return new ChimeraTextureBindingState.Snapshot(image,
-                image == null ? null : image.getSampler());
+                image == null ? 0L : image.getSampler());
     }
 
     /**

@@ -2,11 +2,8 @@
 
 package net.chimera.render;
 
-import net.chimera.mixin.ChimeraSamplerManagerAccessor;
 import net.vulkanmod.vulkan.texture.SamplerManager;
 import net.vulkanmod.vulkan.texture.VulkanImage;
-
-import java.util.Map;
 
 import static org.lwjgl.opengl.GL11.GL_LEQUAL;
 import static org.lwjgl.opengl.GL11.GL_LINEAR;
@@ -33,8 +30,7 @@ public record SamplerProfile(long id, SamplerManager.SamplerKey key) {
 
     /** The profile of an image's own sampler, read back from VulkanMod's sampler caches. */
     public static SamplerProfile of(VulkanImage image) {
-        long id = image.getSampler();
-        return new SamplerProfile(id, keyOf(id));
+        return KnownSamplers.host().profile(image.getSampler());
     }
 
     /**
@@ -42,8 +38,8 @@ public record SamplerProfile(long id, SamplerManager.SamplerKey key) {
      * which Vulkan also adds to textureLod, and clamps where vanilla asked (EdgeClampedImages).
      */
     public SamplerProfile asGl(VulkanImage image) {
-        SamplerManager.SamplerKey gl = glKey(flagKey(id), EdgeClampedImages.contains(image));
-        return gl == null ? this : new SamplerProfile(SamplerManager.getTextureSampler(gl), gl);
+        SamplerProfile gl = KnownSamplers.host().asGl(id, EdgeClampedImages.contains(image));
+        return gl == null ? this : gl;
     }
 
     /**
@@ -66,31 +62,8 @@ public record SamplerProfile(long id, SamplerManager.SamplerKey key) {
         return mipmapped ? GL_NEAREST_MIPMAP_NEAREST : GL_NEAREST;
     }
 
-    /** The key VulkanMod created {@code sampler} from, or null when it is not one of its cached samplers. */
-    static SamplerManager.SamplerKey keyOf(long sampler) {
-        if (sampler == 0L) return null;
-        for (Map.Entry<SamplerManager.SamplerKey, Long> entry
-                : ChimeraSamplerManagerAccessor.chimera$glSamplers().entrySet()) {
-            if (entry.getValue() == sampler) return entry.getKey();
-        }
-        int packed = flagKey(sampler);
-        return packed < 0 ? null : legacyKey((short) packed);
-    }
-
     /**
-     * The flags (low byte) and mip ceiling (high byte) VulkanMod built {@code sampler} from, as its texture
-     * sampler cache keys them; -1 when the sampler is not in that cache.
-     */
-    private static int flagKey(long sampler) {
-        if (sampler == 0L) return -1;
-        for (var entry : ChimeraSamplerManagerAccessor.chimera$samplers().short2LongEntrySet()) {
-            if (entry.getLongValue() == sampler) return entry.getShortKey() & 0xFFFF;
-        }
-        return -1;
-    }
-
-    /**
-     * The key of the flag sampler {@code packed} (see flagKey) at bias 0, clamped to the edge when
+     * The key of the flag sampler {@code packed} (see legacyKey) at bias 0, clamped to the edge when
      * {@code clampToEdge}; null when that changes nothing or the sampler has no OpenGL form.
      */
     static SamplerManager.SamplerKey glKey(int packed, boolean clampToEdge) {

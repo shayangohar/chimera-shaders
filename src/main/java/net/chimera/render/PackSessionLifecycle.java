@@ -196,6 +196,7 @@ final class PackSessionLifecycle {
         // clear slots that may hold a retired pack image; the host rebinds its own at its next draw
         SelectorNamespace.clearOwned(slot -> VTextureSelector.bindTexture(slot, null));
         ChimeraTextureBindingState.reset();
+        WorldMipBias.forget();
         pass.shadowPass.shadowMap.cleanUp();
         pass.shadowPass.packShadowDepth.cleanUp();
         pass.packPostTargets.cleanUp();

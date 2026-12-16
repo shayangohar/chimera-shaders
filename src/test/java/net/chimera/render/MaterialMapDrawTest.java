@@ -216,7 +216,7 @@ final class MaterialMapDrawTest {
             owner.noteAtlasUpload(layout(), atlasBase);
             owner.pumpPendingBuilds(mapLookup(files), MaterialMapFixtures::decodeImageIO);
             // entity batch first: slot 0 now names a foreign image
-            ChimeraTextureBindingState.markPackBinding(0, entityBase, 0x5555L);
+            ChimeraTextureBindingState.restore(0, new ChimeraTextureBindingState.Snapshot(entityBase, 0x5555L));
             DrawMaterialContext terrain = profiledContext(atlasBase, 4.0f);
             var normals = owner.resolveDrawMaterial(terrain, "normals");
             var specular = owner.resolveDrawMaterial(terrain, "specular");
@@ -228,7 +228,7 @@ final class MaterialMapDrawTest {
                     "first terrain draw missed its specular");
             assertEquals(0x7777L, normals.samplerOverride(), "first draw lost the chunk sampler");
             assertEquals(0x7777L, specular.samplerOverride(), "linear specular lost chunk sampler");
-            assertTrue(ChimeraTextureBindingState.capture(0, atlasBase).samplerOverride() == null,
+            assertEquals(0L, ChimeraTextureBindingState.capture(0, atlasBase).samplerOverride(),
                     "slot state leaked into the verdict");
         } finally {
             ChimeraTextureBindingState.reset();

@@ -562,7 +562,7 @@ final class PackShadowPass {
     }
 
     /** The sampler a manifest entry binds: the compare sampler for a {@code sampler2DShadow}, else the image's. */
-    long shadowSamplerFor(ChimeraMainPass.ProgramImages program, ProgramImageBindingManifest.Entry entry,
+    long shadowSamplerFor(ProgramImages program, ProgramImageBindingManifest.Entry entry,
             VulkanImage image) {
         boolean compareRequired = entry.kind() == ProgramImageBindingManifest.Kind.SHADOW_DEPTH
                 && program.shadowSamplerSymbols().contains(entry.sourceSymbol());

@@ -10,7 +10,7 @@ final class SrgbChannels {
     private static final float[] LINEAR = new float[256];
     /** STEP[k]: the least linear value that encodes above k. */
     private static final double[] STEP = new double[255];
-    /** FLOOR[b]: what the least linear value of bucket b encodes to, with at most one step inside a bucket. */
+    /** FLOOR[b]: what b / 4096 encodes to. A bucket is narrower than any gap between steps, so holds at most one. */
     private static final int[] FLOOR = new int[4096];
 
     static {

@@ -52,6 +52,7 @@
     "ChimeraItemBlockRenderTypesMixin",
     "ChimeraTerrainBufferBuilderAccessor",
     "ChimeraBlockRendererMixin",
+    "ChimeraQuadVerticesMixin",
     "ChimeraBuildTaskMixin",
     "ChimeraBlockSeparateAoMixin",
     "ChimeraClientLevelShadeMixin",

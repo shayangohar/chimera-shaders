@@ -3,13 +3,15 @@
 package net.chimera.render;
 
 /**
- * 8-bit sRGB channels to linear light and back, as Sodium blends atlas texels. Encoding binary-searches the
- * rounding steps instead of taking a power, since an atlas rewrite encodes millions of channels.
+ * 8-bit sRGB channels to linear light and back, as Sodium blends atlas texels. Encoding looks up the rounding
+ * steps instead of taking a power, since an atlas rewrite encodes millions of channels.
  */
 final class SrgbChannels {
     private static final float[] LINEAR = new float[256];
     /** STEP[k]: the least linear value that encodes above k. */
     private static final double[] STEP = new double[255];
+    /** FLOOR[b]: what the least linear value of bucket b encodes to, with at most one step inside a bucket. */
+    private static final int[] FLOOR = new int[4096];
 
     static {
         for (int value = 0; value < LINEAR.length; value++) {
@@ -18,6 +20,10 @@ final class SrgbChannels {
         }
         for (int value = 0; value < STEP.length; value++) {
             STEP[value] = decode((value + 0.5) / 255.0);
+        }
+        for (int bucket = 0, value = 0; bucket < FLOOR.length; bucket++) {
+            while (value < STEP.length && STEP[value] <= (double) bucket / FLOOR.length) value++;
+            FLOOR[bucket] = value;
         }
     }
 
@@ -29,17 +35,8 @@ final class SrgbChannels {
 
     /** Clamped to 0..255. */
     static int encode(double linear) {
-        int low = 0;
-        int high = STEP.length;
-        while (low < high) {
-            int middle = (low + high) >>> 1;
-            if (STEP[middle] <= linear) {
-                low = middle + 1;
-            } else {
-                high = middle;
-            }
-        }
-        return low;
+        int value = FLOOR[Math.clamp((long) (linear * FLOOR.length), 0, FLOOR.length - 1)];
+        return value < STEP.length && STEP[value] <= linear ? value + 1 : value;
     }
 
     private static double decode(double srgb) {

@@ -4,6 +4,7 @@ package net.chimera.flywheel;
 
 import net.chimera.ChimeraMod;
 import net.neoforged.fml.ModList;
+import net.neoforged.fml.loading.LoadingModList;
 import org.apache.maven.artifact.versioning.ArtifactVersion;
 import org.apache.maven.artifact.versioning.InvalidVersionSpecificationException;
 import org.apache.maven.artifact.versioning.VersionRange;
@@ -23,6 +24,12 @@ public final class FlywheelMod {
     public static synchronized boolean installed() {
         if (installed == null) installed = check();
         return installed;
+    }
+
+    /** Whether some Flywheel is loading; unlike {@link #installed}, safe to ask at the first pack load. */
+    public static boolean loading() {
+        LoadingModList mods = LoadingModList.get();
+        return mods != null && mods.getModFileById("flywheel") != null;
     }
 
     private static boolean check() {

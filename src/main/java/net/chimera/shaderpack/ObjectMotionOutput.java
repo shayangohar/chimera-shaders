@@ -130,13 +130,11 @@ public final class ObjectMotionOutput {
     /**
      * The instanced stage evaluates the same vertex twice. Both positions are relative to this frame's render
      * origin, so both take this frame's camera offset. The previous clip already includes the camera's move.
-     *
-     * On a terrain or water program the fragment is addToTerrain's, word for word, so the session's SPIR-V serves it.
      */
     static Stages addToInstances(String vertex, String fragment, List<PackDescriptorLayout.Field> hostFields,
                                  int location) {
         int varying = varyingLocation(vertex, fragment);
-        boolean terrain = vertex.contains(TERRAIN_VIEW);
+        boolean terrain = onTerrain(vertex);
         String block = terrain ? TERRAIN_VIEW : TRANSFORMS;
         String declared = LegacyGlslConverter.insertAfterFirstLine(withFields(vertex, block, hostFields, FIELDS),
                 "#define _CHIMERA_MOTION\n" + varyings("out", varying));
@@ -146,7 +144,19 @@ public final class ObjectMotionOutput {
                 + (terrain ? "    " + CURRENT_VARYING + ".z = 1.0;\n" : "")
                 + "    " + PREVIOUS_VARYING + " = " + PREVIOUS_CLIP
                 + " * vec4(_chimera_lastPosition - flw_cameraPos, 1.0);\n}\n";
-        return new Stages(moving, written(fragment, varying, location, terrain));
+        return new Stages(moving, instanceFragment(vertex, fragment, location));
+    }
+
+    /**
+     * The fragment of {@link #addToInstances}, the same around every vertex stage a program is rebuilt with. Where a
+     * terrain or water program writes its own motion this is its fragment exactly, so both share a compiled module.
+     */
+    static String instanceFragment(String vertex, String fragment, int location) {
+        return written(fragment, varyingLocation(vertex, fragment), location, onTerrain(vertex));
+    }
+
+    private static boolean onTerrain(String vertex) {
+        return vertex.contains(TERRAIN_VIEW);
     }
 
     /**

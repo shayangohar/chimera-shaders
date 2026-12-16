@@ -416,6 +416,11 @@ public class ChimeraShadowMap {
         this.opaqueDepthCurrent = true;
     }
 
+    /** shadowtex1 is the caster depth itself this frame: nothing translucent follows, or nothing reads it. */
+    void serveLiveOpaqueDepth() {
+        this.opaqueDepthCurrent = false;
+    }
+
     /** Clears a sampled depth image to the far plane and leaves it shader-readable. */
     private static void clearToFarDepth(MemoryStack stack, VkCommandBuffer commandBuffer, VulkanImage image) {
         image.transitionImageLayout(stack, commandBuffer, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);

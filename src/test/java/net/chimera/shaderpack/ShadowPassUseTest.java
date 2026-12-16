@@ -45,6 +45,12 @@ final class ShadowPassUseTest {
             void main() { gl_FragData[0] = texture2D(tex, uv) * texture2D(shadowtex0, uv).r; }
             """;
 
+    private static final String STORING_VSH = """
+            #version 430 compatibility
+            layout(rgba8) uniform image3D voxels;
+            void main() { imageStore(voxels, ivec3(0), vec4(1.0)); gl_Position = ftransform(); }
+            """;
+
     /** A gbuffers program alone reading shadowtex0 builds Iris's ShadowRenderer: the ShaderMap creates the targets. */
     @Test
     void aGbuffersReaderRunsThePass(@TempDir Path root) throws Exception {
@@ -76,14 +82,53 @@ final class ShadowPassUseTest {
     @Test
     void aShadowPassThatWritesAPackImageRuns(@TempDir Path root) throws Exception {
         Path shaders = Files.createDirectories(root.resolve("shaders"));
-        Files.writeString(shaders.resolve("shadow.vsh"), """
-                #version 430 compatibility
-                layout(rgba8) uniform image3D voxels;
-                void main() { imageStore(voxels, ivec3(0), vec4(1.0)); gl_Position = ftransform(); }
-                """);
+        Files.writeString(shaders.resolve("shadow.vsh"), STORING_VSH);
         ShadowPassUse use = analyze(root,
                 "image.voxels = voxelsSampler RGBA RGBA8 UNSIGNED_BYTE false false 16 16 16\n", TERRAIN_FSH);
         assertTrue(use.sideEffect() && use.runs() && !use.replacesEntityShadows(), use.toString());
+    }
+
+    /** The translucent layer reaches shadowtex0 and the colours alone, so a pack reading neither can go without. */
+    @Test
+    void onlyWhatIsReadIsDrawnAndCopied(@TempDir Path root) throws Exception {
+        assertPass(false, false, analyze(root.resolve("opaque"), "", reading("shadowtex1")));
+        assertPass(true, false, analyze(root.resolve("whole"), "", reading("shadowtex0")));
+        assertPass(true, true, analyze(root.resolve("both"), "", reading("shadowtex0", "shadowtex1")));
+        assertPass(true, true, analyze(root.resolve("colour"), "", reading("shadowcolor0", "shadowtex1")));
+        assertPass(false, false, analyze(root.resolve("off"), "shadowTranslucent=false\n",
+                reading("shadowtex0", "shadowtex1")));
+    }
+
+    /** The pass's own programs can't sample the depth they draw into, so their shadowtex1 stays a copy. */
+    @Test
+    void aShadowProgramReadingShadowtex1KeepsTheCopy(@TempDir Path root) throws Exception {
+        Path shaders = Files.createDirectories(root.resolve("shaders"));
+        Files.writeString(shaders.resolve("shadow.vsh"), TERRAIN_VSH);
+        assertPass(false, true, analyze(root, "", reading("shadowtex1"), reading("shadowtex1")));
+    }
+
+    /** A translucent caster may store to the pack's image, which every pass can read. */
+    @Test
+    void aShadowProgramWritingAnImageDrawsEverything(@TempDir Path root) throws Exception {
+        Path shaders = Files.createDirectories(root.resolve("shaders"));
+        Files.writeString(shaders.resolve("shadow.vsh"), STORING_VSH);
+        assertPass(true, true, analyze(root,
+                "image.voxels = voxelsSampler RGBA RGBA8 UNSIGNED_BYTE false false 16 16 16\n", reading("shadowtex1")));
+    }
+
+    private static void assertPass(boolean translucent, boolean copied, ShadowPassUse use) {
+        assertTrue(use.drawsTranslucent() == translucent && use.copiesOpaqueDepth() == copied, use.toString());
+    }
+
+    /** A fragment stage sampling each of {@code samplers}. */
+    private static String reading(String... samplers) {
+        StringBuilder source = new StringBuilder("#version 120\nvarying vec2 uv;\n");
+        for (String sampler : samplers) source.append("uniform sampler2D ").append(sampler).append(";\n");
+        source.append("void main() {\n    gl_FragData[0] = vec4(0.0);\n");
+        for (String sampler : samplers) {
+            source.append("    gl_FragData[0] += texture2D(").append(sampler).append(", uv);\n");
+        }
+        return source.append("}\n").toString();
     }
 
     /** shadow.enabled as Iris reads it: false stops even a read pass, true forces an unread one. */
@@ -124,12 +169,17 @@ final class ShadowPassUseTest {
 
     /** A pack with shadow.vsh/fsh, gbuffers_terrain with {@code terrain} as its fragment, and these properties. */
     private static ShadowPassUse analyze(Path root, String properties, String terrain) throws Exception {
+        return analyze(root, properties, terrain, SHADOW_FSH);
+    }
+
+    private static ShadowPassUse analyze(Path root, String properties, String terrain, String shadow)
+            throws Exception {
         Path shaders = Files.createDirectories(root.resolve("shaders"));
         Map<String, String> files = new LinkedHashMap<>();
         files.put("shaders.properties", properties);
         files.put("gbuffers_terrain.vsh", TERRAIN_VSH);
         files.put("gbuffers_terrain.fsh", terrain);
-        files.put("shadow.fsh", SHADOW_FSH);
+        files.put("shadow.fsh", shadow);
         if (!Files.exists(shaders.resolve("shadow.vsh"))) files.put("shadow.vsh", SHADOW_VSH);
         for (Map.Entry<String, String> file : files.entrySet()) {
             Files.writeString(shaders.resolve(file.getKey()), file.getValue());

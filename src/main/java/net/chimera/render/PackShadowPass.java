@@ -115,7 +115,9 @@ final class PackShadowPass {
                 if (casters.terrain()) drawShadowTerrain(frame);
                 if (packShadow) {
                     renderShadowCasters(cameraX, cameraY, cameraZ);
-                    shadowBindings = drawShadowTranslucent(frame, shadowBindings, casters.translucent());
+                    ShadowPassUse use = pass.session.shadowUse;
+                    shadowBindings = drawShadowTranslucent(frame, shadowBindings, use.drawsTranslucent(),
+                            use.copiesOpaqueDepth());
                 }
             } finally {
                 endShadowRecording(frame, shadowBindings);
@@ -152,19 +154,23 @@ final class PackShadowPass {
     }
 
     /**
-     * Draws the translucent layer into the shadow map unless shadowTranslucent is off, with no fixed alpha
-     * test, as Iris's SHADOW_TRANS. shadowtex1 is captured first, so this layer reaches shadowtex0 alone.
-     * Returns the bindings open afterwards.
+     * Draws the translucent layer into the shadow map where {@code draw}, with no fixed alpha test, as Iris's
+     * SHADOW_TRANS. {@code copy} captures shadowtex1 first, so this layer reaches shadowtex0 alone. Returns the
+     * bindings open afterwards.
      */
     private ProgramImageBindingTransaction<ChimeraTextureBindingState.Snapshot> drawShadowTranslucent(
             ShadowFrame frame, ProgramImageBindingTransaction<ChimeraTextureBindingState.Snapshot> bindings,
-            boolean draw) {
+            boolean draw, boolean copy) {
         if (Renderer.getInstance().getBoundRenderPass() != null) {
             Renderer.getInstance().endRenderPass(frame.cmd());
         }
-        GpuTimer.push("shadowtex1");
-        this.shadowMap.captureOpaqueDepth(frame.cmd());
-        GpuTimer.pop("shadowtex1");
+        if (copy) {
+            GpuTimer.push("shadowtex1");
+            this.shadowMap.captureOpaqueDepth(frame.cmd());
+            GpuTimer.pop("shadowtex1");
+        } else {
+            this.shadowMap.serveLiveOpaqueDepth();
+        }
         if (!draw) return bindings;
         ProgramImageBindingTransaction<ChimeraTextureBindingState.Snapshot> open = bindings;
         GraphicsPipeline translucent = layerPipeline(TerrainRenderType.TRANSLUCENT);

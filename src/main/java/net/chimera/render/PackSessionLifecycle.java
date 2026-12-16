@@ -654,8 +654,9 @@ final class PackSessionLifecycle {
         ShadowPassUse shadowUse = ShadowPassUse.of(pass.packPlan, pass.session.passComputes);
         pass.session.shadowUse = shadowUse;
         LOGGER.debug("[chimera] shadow pass: runs={}, entityShadowsReplaced={} (shadow.enabled={}, readers={}, "
-                + "writers={}){}", shadowUse.runs(), shadowUse.replacesEntityShadows(), shadowUse.enabled(),
-                shadowUse.readers(), shadowUse.writers(),
+                + "writers={}), translucent={}, shadowtex1 copied={}{}", shadowUse.runs(),
+                shadowUse.replacesEntityShadows(), shadowUse.enabled(), shadowUse.readers(), shadowUse.writers(),
+                shadowUse.drawsTranslucent(), shadowUse.copiesOpaqueDepth(),
                 shadowUse.deviations().isEmpty() ? "" : " " + shadowUse.deviations());
         ChimeraTerrainPipelines.setMaterialPlan(pass.packPlan.terrainMaterial());
         TerrainShadingDirectives shading = pass.packPlan.terrainShading();

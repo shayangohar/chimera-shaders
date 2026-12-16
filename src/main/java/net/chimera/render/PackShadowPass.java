@@ -115,7 +115,9 @@ final class PackShadowPass {
                 if (casters.terrain()) drawShadowTerrain(frame);
                 if (packShadow) {
                     renderShadowCasters(cameraX, cameraY, cameraZ);
-                    shadowBindings = drawShadowTranslucent(frame, shadowBindings, casters.translucent());
+                    ShadowPassUse use = pass.session.shadowUse;
+                    shadowBindings = drawShadowTranslucent(frame, shadowBindings, use.drawsTranslucent(),
+                            use.copiesOpaqueDepth());
                 }
             } finally {
                 endShadowRecording(frame, shadowBindings);
@@ -152,19 +154,27 @@ final class PackShadowPass {
     }
 
     /**
-     * Draws the translucent layer into the shadow map unless shadowTranslucent is off, with no fixed alpha
-     * test, as Iris's SHADOW_TRANS. shadowtex1 is captured first, so this layer reaches shadowtex0 alone.
-     * Returns the bindings open afterwards.
+     * Draws the translucent layer into the shadow map where {@code draw}, with no fixed alpha test, as Iris's
+     * SHADOW_TRANS. {@code copy} captures shadowtex1 first, so this layer reaches shadowtex0 alone. Returns the
+     * bindings open afterwards.
      */
     private ProgramImageBindingTransaction<ChimeraTextureBindingState.Snapshot> drawShadowTranslucent(
             ShadowFrame frame, ProgramImageBindingTransaction<ChimeraTextureBindingState.Snapshot> bindings,
-            boolean draw) {
+            boolean draw, boolean copy) {
+        // a pass nothing has drawn in yet still has to clear the map
+        if (PackGeometryContext.clearsPending()) pass.rebindMainTarget();
         if (Renderer.getInstance().getBoundRenderPass() != null) {
             Renderer.getInstance().endRenderPass(frame.cmd());
         }
-        GpuTimer.push("shadowtex1");
-        this.shadowMap.captureOpaqueDepth(frame.cmd());
-        GpuTimer.pop("shadowtex1");
+        if (copy) {
+            GpuTimer.push("shadowtex1");
+            this.shadowMap.captureOpaqueDepth(frame.cmd());
+            GpuTimer.pop("shadowtex1");
+        } else {
+            this.shadowMap.serveLiveOpaqueDepth();
+            // in place of the barriers around the copy
+            if (draw) PackVulkanBarriers.betweenDepthPasses(frame.cmd());
+        }
         if (!draw) return bindings;
         ProgramImageBindingTransaction<ChimeraTextureBindingState.Snapshot> open = bindings;
         GraphicsPipeline translucent = layerPipeline(TerrainRenderType.TRANSLUCENT);
@@ -568,6 +578,8 @@ final class PackShadowPass {
     /** The sampler a shadow image reads through, filtering as the pack's shadowtexNNearest says. */
     long shadowSamplerFor(String resource, VulkanImage image, boolean compare) {
         boolean linear = !this.shadowMap.depthNearest(resource.equals("shadowtex1") ? 1 : 0);
+        // by name, since shadowtex1 may be served from shadowtex0's image
+        if (!compare && resource.startsWith("shadowtex")) return ChimeraSamplers.flat(linear, true);
         return this.packShadowDepth.samplerFor(image, compare, linear);
     }
 

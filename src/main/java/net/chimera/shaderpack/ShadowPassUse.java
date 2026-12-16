@@ -18,13 +18,19 @@ import java.util.TreeSet;
  *
  * @param readers the programs and pass computes outside the shadow pass that read a shadow target
  * @param writers the shadow-pass programs and shadowcomp computes that write beyond the shadow targets
+ * @param drawsTranslucent whether the translucent layer is drawn: the pack allows it and something sees it
+ * @param copiesOpaqueDepth whether shadowtex1 needs its own image: something reads it, and the pass draws more after
+ *     it or reads it itself
  */
-public record ShadowPassUse(Enabled enabled, List<String> readers, List<String> writers, List<String> deviations) {
-    /** A session without a plan: the pass runs. */
+public record ShadowPassUse(Enabled enabled, List<String> readers, List<String> writers, boolean drawsTranslucent,
+                            boolean copiesOpaqueDepth, List<String> deviations) {
+    /** A session without a plan: the pass runs whole. */
     public static final ShadowPassUse ALWAYS =
-            new ShadowPassUse(Enabled.UNSET, List.of("(no plan)"), List.of(), List.of());
+            new ShadowPassUse(Enabled.UNSET, List.of("(no plan)"), List.of(), true, true, List.of());
 
     private static final String KEY = "shadow.enabled";
+    /** The one shadow target the translucent layer never reaches. */
+    private static final String OPAQUE_DEPTH = "shadowtex1";
     private static final Set<PassComputePlan.Kind> SHADOW_READS = EnumSet.of(PassComputePlan.Kind.SHADOW_DEPTH,
             PassComputePlan.Kind.SHADOW_COMPARE, PassComputePlan.Kind.SHADOW_COLOR,
             PassComputePlan.Kind.SHADOW_COLOR_IMAGE);
@@ -69,8 +75,15 @@ public record ShadowPassUse(Enabled enabled, List<String> readers, List<String> 
         if (plan == null) return ALWAYS;
         PassComputePlan passComputes = computes == null ? PassComputePlan.empty() : computes;
         List<String> deviations = new ArrayList<>();
+        List<String> writers = shadowWriters(plan, passComputes);
+        List<Read> reads = shadowReads(plan, passComputes);
+        boolean seen = !writers.isEmpty() || reads.stream().anyMatch(read -> !read.target().equals(OPAQUE_DEPTH));
+        boolean translucent = seen && plan.shadowCasters().translucent();
+        boolean copied = reads.stream().anyMatch(read -> read.target().equals(OPAQUE_DEPTH)
+                && (translucent || read.casting()));
         return new ShadowPassUse(enabled(plan.settings().propertyValues(), deviations),
-                shadowReaders(plan, passComputes), shadowWriters(plan, passComputes), deviations);
+                reads.stream().filter(Read::outsidePass).map(Read::reader).distinct().sorted().toList(),
+                writers, translucent, copied, deviations);
     }
 
     /** {@code shadow.enabled}, read with both fallbacks: only an explicit value reads the same under each. */
@@ -82,18 +95,26 @@ public record ShadowPassUse(Enabled enabled, List<String> readers, List<String> 
         return whenTrue ? Enabled.TRUE : Enabled.FALSE;
     }
 
-    private static List<String> shadowReaders(PackPlan plan, PassComputePlan computes) {
-        Set<String> readers = new TreeSet<>();
+    /**
+     * A shadow target that {@code reader}, a running program or pass compute with its symbol, samples: while the map
+     * is drawn ({@code casting}), from a shadowcomp pass over the finished map, or outside the shadow pass.
+     */
+    private record Read(String reader, String target, boolean casting, boolean outsidePass) {}
+
+    private static List<Read> shadowReads(PackPlan plan, PassComputePlan computes) {
+        List<Read> reads = new ArrayList<>();
         plan.resources().bindings().values().stream().flatMap(List::stream)
-                .filter(binding -> runs(plan, binding.program()) && !inShadowPass(binding.program()))
+                .filter(binding -> runs(plan, binding.program()))
                 .filter(binding -> binding.kind() == PackResourceKind.SHADOW_DEPTH
                         || binding.kind() == PackResourceKind.SHADOW_COLOR)
-                .forEach(binding -> readers.add(binding.program() + ":" + binding.sampler()));
-        computes.computes().stream()
-                .filter(compute -> runs(plan, compute) && !PassComputePlan.isShadowcomp(compute.pass()))
+                .forEach(binding -> reads.add(new Read(binding.program() + ":" + binding.sampler(),
+                        binding.resourceKey(), FamilyAdapterRegistry.isShadowFamily(binding.program()),
+                        !inShadowPass(binding.program()))));
+        computes.computes().stream().filter(compute -> runs(plan, compute))
                 .forEach(compute -> compute.bindings().stream().filter(binding -> SHADOW_READS.contains(binding.kind()))
-                        .forEach(binding -> readers.add(compute.name() + ":" + binding.symbol())));
-        return List.copyOf(readers);
+                        .forEach(binding -> reads.add(new Read(compute.name() + ":" + binding.symbol(),
+                                binding.resource(), false, !PassComputePlan.isShadowcomp(compute.pass())))));
+        return reads;
     }
 
     private static List<String> shadowWriters(PackPlan plan, PassComputePlan computes) {

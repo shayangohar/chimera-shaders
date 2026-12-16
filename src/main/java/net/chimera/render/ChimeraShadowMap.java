@@ -416,6 +416,11 @@ public class ChimeraShadowMap {
         this.opaqueDepthCurrent = true;
     }
 
+    /** shadowtex1 is the caster depth itself this frame: nothing translucent follows, or nothing reads it. */
+    void serveLiveOpaqueDepth() {
+        this.opaqueDepthCurrent = false;
+    }
+
     /** Clears a sampled depth image to the far plane and leaves it shader-readable. */
     private static void clearToFarDepth(MemoryStack stack, VkCommandBuffer commandBuffer, VulkanImage image) {
         image.transitionImageLayout(stack, commandBuffer, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
@@ -439,7 +444,7 @@ public class ChimeraShadowMap {
         destination.transitionImageLayout(stack, commandBuffer, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
     }
 
-    /** The image packs sample as shadowtex1; shadowtex0 until the pack caster pass copies it. */
+    /** The image packs sample as shadowtex1: its copy, or shadowtex0 where the pass made none. */
     public VulkanImage opaqueDepth() {
         if (this.shadowFramebuffer == null) return null;
         return this.opaqueDepthCurrent ? this.opaqueDepth : this.shadowFramebuffer.getDepthAttachment();
@@ -611,8 +616,8 @@ public class ChimeraShadowMap {
 
     /**
      * Clears the map on a frame whose pack shadow pass draws nothing (Max Shadow Distance 0), as Iris clears its
-     * shadow targets before renderShadows returns early. shadowtex1 keeps the last pass's copy, as in Iris.
-     * Recorded outside a render pass.
+     * shadow targets before renderShadows returns early. shadowtex1 keeps the last pass's copy, as in Iris, or is
+     * cleared with the rest for a pack that needs none. Recorded outside a render pass.
      */
     void clearUndrawnFrame(VkCommandBuffer commandBuffer) {
         clearPassTargets(commandBuffer, false);

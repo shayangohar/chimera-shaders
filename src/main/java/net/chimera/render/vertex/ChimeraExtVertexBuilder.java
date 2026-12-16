@@ -145,7 +145,8 @@ public final class ChimeraExtVertexBuilder extends VertexBuilder.CompressedVerte
             MemoryUtil.memPutShort(ptr + 12, encodeTexture(midU, polygonValues[into + 3]));
             MemoryUtil.memPutShort(ptr + 14, encodeTexture(midV, polygonValues[into + 4]));
         }
-        finishMaterialAttributes(midU, midV);
+        if (midTexCoordOffset >= 0) finishMidTexCoord(midU, midV);
+        if (tangentOffset >= 0) finishTangentFrame();
         polygonVertices = 0;
         Arrays.fill(polygonPointers, 0L);
     }
@@ -161,18 +162,13 @@ public final class ChimeraExtVertexBuilder extends VertexBuilder.CompressedVerte
         return (short) (word & 0x7FFF | (up ? 0x8000 : 0));
     }
 
-    private void finishMaterialAttributes(float midU, float midV) {
+    private void finishMidTexCoord(float midU, float midV) {
+        short u = (short) Math.round(midU * 32768.0F);
+        short v = (short) Math.round(midV * 32768.0F);
         for (int index = 0; index < 4; index++) {
-            long ptr = polygonPointers[index];
-            if (midTexCoordOffset >= 0) {
-                MemoryUtil.memPutShort(ptr + midTexCoordOffset, (short) Math.round(midU * 32768.0F));
-                MemoryUtil.memPutShort(ptr + midTexCoordOffset + 2, (short) Math.round(midV * 32768.0F));
-            }
-            int into = index * 5;
-            if (midBlockOffset >= 0) MemoryUtil.memPutInt(ptr + midBlockOffset, encodeMidBlock(
-                    polygonValues[into], polygonValues[into + 1], polygonValues[into + 2]));
+            MemoryUtil.memPutShort(polygonPointers[index] + midTexCoordOffset, u);
+            MemoryUtil.memPutShort(polygonPointers[index] + midTexCoordOffset + 2, v);
         }
-        if (tangentOffset >= 0) finishTangentFrame();
     }
 
     private void finishTangentFrame() {
@@ -195,10 +191,11 @@ public final class ChimeraExtVertexBuilder extends VertexBuilder.CompressedVerte
                 polygonValues[0], polygonValues[1], polygonValues[2], polygonValues[3], polygonValues[4],
                 polygonValues[5], polygonValues[6], polygonValues[7], polygonValues[8], polygonValues[9],
                 polygonValues[10], polygonValues[11], polygonValues[12], polygonValues[13], polygonValues[14]);
+        // the tangent frame goes in the normal's spare byte; only a degenerate quad's corners differ in normal
+        int word = TerrainTangentCodec.encode(firstNormal, tangent);
         for (int index = 0; index < 4; index++) {
-            // the tangent frame goes in the normal's spare byte
-            MemoryUtil.memPutInt(polygonPointers[index] + tangentOffset,
-                    TerrainTangentCodec.encode(polygonNormals[index], tangent));
+            MemoryUtil.memPutInt(polygonPointers[index] + tangentOffset, polygonNormals[index] == firstNormal
+                    ? word : TerrainTangentCodec.encode(polygonNormals[index], tangent));
         }
     }
 

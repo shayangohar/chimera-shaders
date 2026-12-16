@@ -234,9 +234,12 @@ public final class PackProbe {
             }
             // the first plan sees only the buffer properties, so the source scan can build exact stage masks and
             // bindings; replanning from the scan gives the probe and the pipeline one buffer eligibility and GLSL
-            planPrograms(advancedPlan);
+            List<PackProgramPlan> scanned = initialPlan.programs();
+            planPrograms(advancedPlan, initialPlan);
+            // the scan reads nothing else that changes, so it repeats itself when every program kept its plan
+            if (initialPlan.programs().equals(scanned)) return;
             advancedPlan = PackAdvancedResourcePlan.build(initialPlan, shadersDir);
-            planPrograms(advancedPlan);
+            planPrograms(advancedPlan, initialPlan);
         }
 
         /** Parses the config and plans every resource from the current prepared sources and settings. */
@@ -245,14 +248,14 @@ public final class PackProbe {
             resolution = PackResolutionPlan.build(
                     loaded.selectedDimension(), loaded.selectedVariantFolder(),
                     loaded.programs(), settingsPlan);
-            planPrograms(PackAdvancedResourcePlan.catalog(settingsPlan));
+            planPrograms(PackAdvancedResourcePlan.catalog(settingsPlan), null);
             advancedPlan = PackAdvancedResourcePlan.build(initialPlan, shadersDir);
         }
 
-        /** Plans every program against these advanced resources, and the sampled resources it binds. */
-        private void planPrograms(PackAdvancedResourcePlan advancedResources) {
+        /** Plans the programs {@code earlier} cannot supply, and the sampled resources every program binds. */
+        private void planPrograms(PackAdvancedResourcePlan advancedResources, PackPlan earlier) {
             initialPlan = PackPlanBuilder.build(
-                    loaded.programs(), packConfig, entityIds.resolver(), resolution, advancedResources);
+                    loaded.programs(), packConfig, entityIds.resolver(), resolution, advancedResources, earlier);
             resourcePlan = PackResourcePlan.build(initialPlan, shadersDir);
         }
 

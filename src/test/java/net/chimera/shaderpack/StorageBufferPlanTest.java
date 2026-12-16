@@ -33,6 +33,8 @@ import java.util.Set;
 import java.util.stream.Collectors;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotSame;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** The bounded storage-buffer plan and its descriptors. */
@@ -80,6 +82,58 @@ final class StorageBufferPlanTest {
         assertEquals(plan.snapshot(), repeatPlan.snapshot(), "plan is not deterministic");
         assertEquals(plan.fingerprint(), repeatPlan.fingerprint(), "fingerprint is not deterministic");
         assertNoAbsolutePaths(plan.snapshot());
+    }
+
+    /** Planning again keeps the plans whose storage is unchanged, and matches planning every program afresh. */
+    @Test
+    void replanningKeepsProgramsWithoutNewStorage(@TempDir Path root) throws Exception {
+        Path shaders = Files.createDirectories(root.resolve("shaders"));
+        Files.writeString(shaders.resolve("shaders.properties"), "bufferObject.0=64\n");
+        Files.writeString(shaders.resolve("composite.fsh"), """
+                #version 430 compatibility
+                layout(std430, binding = 0) buffer Data { float shade[]; } data;
+                void main() { gl_FragData[0] = vec4(data.shade[0]); }
+                """);
+        Files.writeString(shaders.resolve("final.fsh"), """
+                #version 430 compatibility
+                uniform sampler2D colortex0;
+                void main() { gl_FragColor = texelFetch(colortex0, ivec2(gl_FragCoord.xy), 0); }
+                """);
+        PackPlan analysed = PackProbe.analyze(root).plan();
+        List<PackProgram> programs = analysed.programs().stream().map(PackProgramPlan::program).toList();
+        PackPlan first = PackPlanBuilder.build(programs, analysed.config(), analysed.entityIds(),
+                analysed.resolution(), PackAdvancedResourcePlan.catalog(analysed.settings()));
+        PackPlan again = PackPlanBuilder.build(programs, analysed.config(), analysed.entityIds(),
+                analysed.resolution(), analysed.advancedResources(), first);
+
+        assertSame(first.program("final"), again.program("final"));
+        assertNotSame(first.program("composite"), again.program("composite"));
+        PackPlan fresh = PackPlanBuilder.build(programs, analysed.config(), analysed.entityIds(),
+                analysed.resolution(), analysed.advancedResources());
+        for (PackProgramPlan program : fresh.programs()) {
+            for (PackPlan plan : List.of(again, analysed)) {
+                PackProgramPlan kept = plan.program(program.name());
+                assertEquals(program.convertedFragment(), kept.convertedFragment());
+                assertEquals(program.convertedVertex(), kept.convertedVertex());
+                assertEquals(program.deviations(), kept.deviations());
+                assertEquals(program.executable(), kept.executable());
+            }
+        }
+    }
+
+    /** The scan of a pack without storage settles in one round, and repeating it gives the same plan. */
+    @Test
+    void aPackWithoutStorageSettlesInOneRound(@TempDir Path root) throws Exception {
+        Path shaders = Files.createDirectories(root.resolve("shaders"));
+        Files.writeString(shaders.resolve("final.fsh"), """
+                #version 430 compatibility
+                uniform sampler2D colortex0;
+                void main() { gl_FragColor = texelFetch(colortex0, ivec2(gl_FragCoord.xy), 0); }
+                """);
+        PackPlan plan = PackProbe.analyze(root).plan();
+        PackAdvancedResourcePlan scanned = PackAdvancedResourcePlan.build(plan, shaders);
+        assertEquals(scanned.snapshot(), plan.advancedResources().snapshot());
+        assertEquals(scanned.bindingLayout("final"), plan.advancedResources().bindingLayout("final"));
     }
 
     private static void assertBufferSpecsParsed(PackAdvancedResourcePlan plan) {
@@ -132,7 +186,7 @@ final class StorageBufferPlanTest {
                         && compositeBindings.get(0).logicalIndex() == 1
                         && compositeBindings.get(0).originalBinding() == 1,
                 "unnamed binding did not resolve by authored binding");
-        String rewritten = plan.rewriteStorageBuffers("shadow", shadow.stageSource("fragment"));
+        String rewritten = plan.programStorage("shadow").rewrite(shadow.stageSource("fragment"));
         assertTrue(rewritten != null
                         && rewritten.contains("layout(std430, binding = "
                         + shadowBinding.rewrittenBinding() + ") buffer blockDataBuffer")
@@ -277,7 +331,7 @@ final class StorageBufferPlanTest {
                 "one storage descriptor for the buffer: " + layout.descriptors());
         int binding = blocks.get(0).rewrittenBinding();
         for (String stage : List.of("vertex", "fragment")) {
-            String rewritten = resources.rewriteStorageBuffers("shadow", shadow.stageSource(stage));
+            String rewritten = resources.programStorage("shadow").rewrite(shadow.stageSource(stage));
             assertTrue(rewritten != null && rewritten.contains("layout(std430, binding = " + binding + ")"),
                     stage + " block not rebound: " + rewritten);
         }

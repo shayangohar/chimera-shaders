@@ -45,11 +45,29 @@ public final class PackPlanBuilder {
             PackResolutionPlan resolution,
             PackAdvancedResourcePlan advancedResources
     ) {
+        return build(programs, config, entityIds, resolution, advancedResources, null);
+    }
+
+    /**
+     * Builds the plan, keeping each program's plan from {@code earlier} when its storage has not changed since.
+     * {@code earlier} must come from the same programs, config and resolution; null plans every program.
+     */
+    static PackPlan build(
+            List<PackProgram> programs,
+            PackConfig.PackConfigData config,
+            PackEntityIdResolver entityIds,
+            PackResolutionPlan resolution,
+            PackAdvancedResourcePlan advancedResources,
+            PackPlan earlier
+    ) {
         List<PackProgramPlan> plans = new ArrayList<>();
         if (programs != null) {
             // each program plans from the shared, unchanging inputs alone, so the workers share them
             plans.addAll(PackWorkers.map((resolution == null ? PackResolutionPlan.empty() : resolution)
-                    .executablePrograms(programs), program -> build(program, config, resolution, advancedResources)));
+                    .executablePrograms(programs), program -> {
+                        PackProgramPlan known = unchanged(program, advancedResources, earlier);
+                        return known != null ? known : build(program, config, resolution, advancedResources);
+                    }));
         }
         return new PackPlan(config, plans, entityIds,
                 config == null ? PackSettingsPlan.empty() : config.settings(), resolution,
@@ -84,10 +102,23 @@ public final class PackPlanBuilder {
                     List.of("PROGRAM_SOURCE_MISSING"), false);
         }
         try {
-            return new ProgramBuild(program, config, resolution, advancedResources).plan();
+            return new ProgramBuild(program, config, resolution, storage(advancedResources, program)).plan();
         } catch (RuntimeException | StackOverflowError failure) {
             return planningFailed(program, config, failure);
         }
+    }
+
+    /** The program's plan in {@code earlier} if planning it again would read the same storage, else null. */
+    private static PackProgramPlan unchanged(PackProgram program, PackAdvancedResourcePlan advancedResources,
+                                             PackPlan earlier) {
+        if (earlier == null) return null;
+        boolean same = storage(earlier.advancedResources(), program).equals(storage(advancedResources, program));
+        return same ? earlier.program(program.name()) : null;
+    }
+
+    private static PackAdvancedResourcePlan.ProgramStorage storage(PackAdvancedResourcePlan plan,
+                                                                   PackProgram program) {
+        return plan == null ? PackAdvancedResourcePlan.ProgramStorage.NONE : plan.programStorage(program.name());
     }
 
     /**
@@ -128,7 +159,7 @@ public final class PackPlanBuilder {
         private final String name;
         private final PackConfig.PackConfigData config;
         private final PackResolutionPlan resolution;
-        private final PackAdvancedResourcePlan advancedResources;
+        private final PackAdvancedResourcePlan.ProgramStorage storage;
         private final Map<String, PreparedShaderSource> stages;
         private final boolean preparedSnapshot;
         private final UniformRegistry.Stage stage;
@@ -174,13 +205,13 @@ public final class PackPlanBuilder {
                 PackProgram program,
                 PackConfig.PackConfigData config,
                 PackResolutionPlan resolution,
-                PackAdvancedResourcePlan advancedResources
+                PackAdvancedResourcePlan.ProgramStorage storage
         ) {
             this.program = program;
             this.name = program.name();
             this.config = config;
             this.resolution = resolution;
-            this.advancedResources = advancedResources;
+            this.storage = storage;
             this.stages = prepareStages(program, name,
                     FamilyAdapterRegistry.isTerrainMaterialFamily(name), settings().readsTessellation());
             this.fragment = stageSource(stages, "fragment", program.executableFragmentSource());
@@ -204,14 +235,7 @@ public final class PackPlanBuilder {
                     ? name : sourceResolution.selectedProgram();
             this.hostLayoutLane = FamilyAdapterRegistry.hostLayoutLane(name);
             this.alphaTestPlan = PackAlphaTestPlan.forProgram(name, directiveProgram, settings());
-            boolean storageBuffers = advancedResources != null
-                    && !advancedResources.storageBuffers(name).isEmpty()
-                    && advancedResources.storageBufferProgramSupported(name);
-            if (!storageBuffers && advancedResources != null) {
-                storageBuffers = advancedResources.buffers().values().stream()
-                        .anyMatch(PackAdvancedResourcePlan.BufferSpec::supported);
-            }
-            this.allowStorageBuffers = storageBuffers;
+            this.allowStorageBuffers = storage.usableBuffer();
             this.geometryStages = program.geometryStages(settings().readsTessellation());
         }
 
@@ -719,14 +743,9 @@ public final class PackPlanBuilder {
             boolean hasStorageBlock = stages.values().stream()
                     .filter(value -> value != null)
                     .anyMatch(value -> PackAdvancedResourcePlan.containsStorageBlock(value.source()));
-            if (hasStorageBlock && (advancedResources == null || advancedResources.storageBuffers(name).isEmpty())) {
-                boolean pendingCatalog = advancedResources != null
-                        && advancedResources.buffers().values().stream()
-                        .anyMatch(PackAdvancedResourcePlan.BufferSpec::supported);
-                if (!pendingCatalog) {
-                    deviations.add("STORAGE_BUFFER_UNPLANNED:" + name);
-                    return false;
-                }
+            if (hasStorageBlock && storage.buffers().isEmpty() && !storage.usableBuffer()) {
+                deviations.add("STORAGE_BUFFER_UNPLANNED:" + name);
+                return false;
             }
             return true;
         }
@@ -1010,27 +1029,27 @@ public final class PackPlanBuilder {
         }
 
         private void rewriteStorageBuffers() {
-            if (!executable || advancedResources == null || advancedResources.storageBuffers(name).isEmpty()) {
+            if (!executable || storage.buffers().isEmpty()) {
                 return;
             }
-            if (!advancedResources.storageBufferProgramSupported(name)) {
-                deviations.addAll(advancedResources.storageBuffers(name).stream()
+            if (!storage.supported()) {
+                deviations.addAll(storage.buffers().stream()
                         .flatMap(value -> value.deviations().stream()).toList());
                 executable = false;
                 return;
             }
-            convertedFragment = advancedResources.rewriteStorageBuffers(name, convertedFragment);
+            convertedFragment = storage.rewrite(convertedFragment);
             if (convertedVertex != null) {
-                convertedVertex = advancedResources.rewriteStorageBuffers(name, convertedVertex);
+                convertedVertex = storage.rewrite(convertedVertex);
             }
             boolean geometryRewritten = true;
             if (convertedGeometry != null) {
-                convertedGeometry = advancedResources.rewriteStorageBuffers(name, convertedGeometry);
+                convertedGeometry = storage.rewrite(convertedGeometry);
                 geometryRewritten = convertedGeometry != null;
             }
             if (convertedTessellation != null) {
-                String control = advancedResources.rewriteStorageBuffers(name, convertedTessellation.control());
-                String evaluation = advancedResources.rewriteStorageBuffers(name, convertedTessellation.evaluation());
+                String control = storage.rewrite(convertedTessellation.control());
+                String evaluation = storage.rewrite(convertedTessellation.evaluation());
                 geometryRewritten &= control != null && evaluation != null;
                 convertedTessellation = TessellationStageBridge.paired(control, evaluation,
                         convertedTessellation.outputLayout());
@@ -1088,7 +1107,7 @@ public final class PackPlanBuilder {
             if (vertex == null) return null;
             return new EntityVertexBridge.VertexSamplerPlan(plan.project("vertex", stage),
                     PackPipelines.entitySamplerSlots(interfaceSlots(plan, stage)),
-                    advancedResources == null ? Set.of() : advancedResources.storedImages(name, "vertex"));
+                    storage.vertexImages());
         }
     }
 

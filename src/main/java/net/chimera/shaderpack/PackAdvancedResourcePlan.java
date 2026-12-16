@@ -273,6 +273,59 @@ public final class PackAdvancedResourcePlan {
                 ordinaryDescriptors, slots);
     }
 
+    /**
+     * Everything planning one program reads from this plan, so equal values plan it alike. {@code catalog} is whether
+     * the pack declares a usable buffer, {@code vertexImages} the images its vertex stage stores to.
+     */
+    record ProgramStorage(boolean catalog, List<StorageBufferBinding> buffers, List<DescriptorBinding> descriptors,
+                          Set<String> vertexImages) {
+        static final ProgramStorage NONE = new ProgramStorage(false, List.of(), List.of(), Set.of());
+
+        boolean supported() {
+            return buffers.stream().allMatch(StorageBufferBinding::supported);
+        }
+
+        /**
+         * Rebinds admitted storage blocks, leaving their std430 members alone. Null when a block cannot be bound or
+         * a stage cannot be parsed, which refuses that program alone (STORAGE_BUFFER_REWRITE_FAILED).
+         */
+        String rewrite(String source) {
+            if (source == null) return null;
+            try {
+                return rewriteReadable(source);
+            } catch (GlslParser.ParseFailure unreadable) {
+                return null;
+            }
+        }
+
+        private String rewriteReadable(String source) {
+            if (buffers.isEmpty()) {
+                return GlslStorageBufferParser.hasBlock(source) ? null : source;
+            }
+            Map<String, Integer> replacements = new TreeMap<>();
+            for (StorageBufferBinding binding : buffers) {
+                if (!binding.supported() || binding.rewrittenBinding() < 0) return null;
+                for (GlslStorageBufferParser.Block block : GlslStorageBufferParser.scan(source)) {
+                    if (block.blockName().equals(binding.blockName())
+                            && block.instanceName().equals(binding.instanceName())) {
+                        String identity = storageIdentity(binding.logicalIndex());
+                        DescriptorBinding descriptor = descriptors.stream()
+                                .filter(value -> value.identity().equals(identity)).findFirst().orElse(null);
+                        if (descriptor == null) return null;
+                        replacements.put(GlslStorageBufferParser.key(block), descriptor.binding());
+                    }
+                }
+            }
+            return GlslStorageBufferParser.rewrite(source, replacements);
+        }
+    }
+
+    ProgramStorage programStorage(String program) {
+        return new ProgramStorage(buffers.values().stream().anyMatch(BufferSpec::supported), storageBuffers(program),
+                bindingLayout(program).descriptors().stream().filter(value -> value.type() == 9).toList(),
+                storedImages(program, "vertex"));
+    }
+
     /** A storage buffer descriptor's identity: the bufferObject it binds. */
     private static String storageIdentity(int logicalIndex) {
         return "storage:" + logicalIndex;
@@ -761,41 +814,6 @@ public final class PackAdvancedResourcePlan {
 
     OrdinaryDescriptorContract ordinaryContract(String program) {
         return ordinaryContracts.get(program);
-    }
-    /**
-     * Rebinds admitted storage blocks, leaving their std430 members alone. Null when a block cannot be bound or
-     * a stage cannot be parsed, which refuses that program alone (STORAGE_BUFFER_REWRITE_FAILED).
-     */
-    public String rewriteStorageBuffers(String program, String source) {
-        if (source == null) return null;
-        try {
-            return rewriteReadableStorageBuffers(program, source);
-        } catch (GlslParser.ParseFailure unreadable) {
-            return null;
-        }
-    }
-
-    private String rewriteReadableStorageBuffers(String program, String source) {
-        List<StorageBufferBinding> bindings = storageBuffers(program);
-        if (bindings.isEmpty()) {
-            return GlslStorageBufferParser.hasBlock(source) ? null : source;
-        }
-        Map<String, Integer> replacements = new TreeMap<>();
-        for (StorageBufferBinding binding : bindings) {
-            if (!binding.supported() || binding.rewrittenBinding() < 0) return null;
-            for (GlslStorageBufferParser.Block block : GlslStorageBufferParser.scan(source)) {
-                if (block.blockName().equals(binding.blockName())
-                        && block.instanceName().equals(binding.instanceName())) {
-                    String identity = storageIdentity(binding.logicalIndex());
-                    DescriptorBinding descriptor = bindingLayout(program).descriptors().stream()
-                            .filter(value -> value.type() == 9 && value.identity().equals(identity))
-                            .findFirst().orElse(null);
-                    if (descriptor == null) return null;
-                    replacements.put(GlslStorageBufferParser.key(block), descriptor.binding());
-                }
-            }
-        }
-        return GlslStorageBufferParser.rewrite(source, replacements);
     }
     public List<String> customImageFeaturePrograms() { return customImageFeaturePrograms; }
     public List<String> dependentPrograms() { return dependentPrograms; }

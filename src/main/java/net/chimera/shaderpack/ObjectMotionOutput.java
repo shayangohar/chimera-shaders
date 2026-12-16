@@ -134,15 +134,29 @@ public final class ObjectMotionOutput {
     static Stages addToInstances(String vertex, String fragment, List<PackDescriptorLayout.Field> hostFields,
                                  int location) {
         int varying = varyingLocation(vertex, fragment);
-        String block = vertex.contains(TERRAIN_VIEW) ? TERRAIN_VIEW : TRANSFORMS;
+        boolean terrain = onTerrain(vertex);
+        String block = terrain ? TERRAIN_VIEW : TRANSFORMS;
         String declared = LegacyGlslConverter.insertAfterFirstLine(withFields(vertex, block, hostFields, FIELDS),
                 "#define _CHIMERA_MOTION\n" + varyings("out", varying));
         // the pack declares the clip matrices after Flywheel's main, so supply the function it calls here
         String moving = declared + "\nvoid _chimera_writeMotion() {\n"
                 + "    " + CURRENT_VARYING + " = " + CLIP + " * vec4(flw_vertexPos.xyz - flw_cameraPos, 1.0);\n"
+                + (terrain ? "    " + CURRENT_VARYING + ".z = 1.0;\n" : "")
                 + "    " + PREVIOUS_VARYING + " = " + PREVIOUS_CLIP
                 + " * vec4(_chimera_lastPosition - flw_cameraPos, 1.0);\n}\n";
-        return new Stages(moving, written(fragment, varying, location, false));
+        return new Stages(moving, instanceFragment(vertex, fragment, location));
+    }
+
+    /**
+     * The fragment of {@link #addToInstances}, the same around every vertex stage a program is rebuilt with. Where a
+     * terrain or water program writes its own motion this is its fragment exactly, so both share a compiled module.
+     */
+    static String instanceFragment(String vertex, String fragment, int location) {
+        return written(fragment, varyingLocation(vertex, fragment), location, onTerrain(vertex));
+    }
+
+    private static boolean onTerrain(String vertex) {
+        return vertex.contains(TERRAIN_VIEW);
     }
 
     /**

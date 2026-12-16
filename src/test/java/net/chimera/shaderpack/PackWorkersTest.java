@@ -8,6 +8,8 @@ import java.time.Duration;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.IntStream;
 
@@ -61,5 +63,24 @@ final class PackWorkersTest {
         Thread caller = Thread.currentThread();
         List<Boolean> onCaller = PackWorkers.map(List.of(1, 2, 3), value -> Thread.currentThread() == caller, 1);
         assertEquals(List.of(true, true, true), onCaller);
+    }
+
+    @Test
+    void laterRunsWithoutBeingWaitedFor() throws InterruptedException {
+        CountDownLatch started = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        PackWorkers.later(() -> {
+            started.countDown();
+            try {
+                release.await();
+            } catch (InterruptedException stopped) {
+                Thread.currentThread().interrupt();
+            }
+        });
+        try {
+            assertTrue(started.await(30, TimeUnit.SECONDS));
+        } finally {
+            release.countDown();
+        }
     }
 }

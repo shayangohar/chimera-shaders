@@ -150,6 +150,26 @@ final class ObjectMotionOutputTest {
         }
     }
 
+    /** Compiled stages are kept by their text, so the load can compile what the first instance will need. */
+    @Test
+    void instancesReuseTheTerrainProgramsFragment(@TempDir Path pack) throws IOException {
+        PackPlan loaded = pack(pack, TERRAIN, SWAYING, TERRAIN_FRAGMENT);
+        PackProgramPlan plan = loaded.program(TERRAIN);
+        var prepared = PackPipelines.prepare(plan, loaded.advancedResources(), UniformRegistry.Stage.GEOMETRY,
+                plan.convertedVertex());
+        var layout = PackPipelines.prepareLayout(prepared, TERRAIN, loaded.advancedResources());
+        var fields = layout.fields(UniformRegistry.DYNAMIC_TRANSFORMS_BINDING);
+        var terrain = ObjectMotionOutput.addToTerrain(prepared.vertex(), prepared.fragment(), fields, 2);
+        String instanced = InstancedStages.aroundTerrain(PackPipelines.variantInput(prepared.vertex()),
+                layout.descriptorBindings().size()).get(InstancedStages.EMBEDDED);
+        var instances = ObjectMotionOutput.addToInstances(instanced, prepared.fragment(), fields, 2);
+        assertEquals(terrain.fragment(), instances.fragment());
+        assertEquals(instances.fragment(),
+                ObjectMotionOutput.instanceFragment(prepared.vertex(), prepared.fragment(), 2));
+        assertTrue(instances.vertex().contains("chimeraMotionClip.z = 1.0;"), "an instance always counts as moved");
+        compile(instances.vertex(), Shaderc.shaderc_glsl_vertex_shader);
+    }
+
     /** The varyings take the first locations past both stages', a matrix's three included. */
     @Test
     void theVaryingsTakeLocationsNoStageUses() {

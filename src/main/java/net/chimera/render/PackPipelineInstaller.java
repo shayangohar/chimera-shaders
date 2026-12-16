@@ -737,7 +737,7 @@ final class PackPipelineInstaller {
      * leaves {@code program} itself installed; why the buffers did not attach, or null.
      */
     private String attachStorage(String program, GraphicsPipeline pipeline, ProgramImageBindingManifest manifest) {
-        pass.images.programImages.put(pipeline, new ChimeraMainPass.ProgramImages(program, manifest,
+        pass.images.programImages.put(pipeline, ProgramImages.of(program, manifest,
                 pass.shadowPass.shadowSamplerSymbols(program)));
         if (storage == null || plan == null || plan.advancedResources().storageBuffers(program).isEmpty()) {
             return null;

@@ -23,11 +23,16 @@ import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 
 /** What each program's samplers read, shared by the probe, the pipeline build and the runtime. */
 public final class PackResourcePlan {
     private static final Pattern COLOR_TARGET = Pattern.compile("colortex([0-9]+)");
-    private static final Pattern SHADOW_COLOR = Pattern.compile("shadowcolor[0-7]");
+    /** colortex0 to colortex15 by name; each draw looks up every target it samples. */
+    private static final Map<String, Integer> COLOR_TARGETS = IntStream.range(0, 16).boxed()
+            .collect(Collectors.toUnmodifiableMap(target -> "colortex" + target, target -> target));
+    private static final String SHADOW_COLOR = "shadowcolor";
     private static final Pattern GAUX = Pattern.compile("gaux[1-4]");
     private static final Pattern HARDWARE_SHADOW = Pattern.compile("shadowtex[0-1]HW");
     /** A generated noisetex binding's source: this prefix, then the image's side in texels. */
@@ -653,13 +658,17 @@ public final class PackResourcePlan {
     }
 
     public static Integer targetIndex(String sampler) {
+        Integer target = sampler == null ? null : COLOR_TARGETS.get(sampler);
+        if (target != null) return target;
         Matcher matcher = COLOR_TARGET.matcher(canonicalResource(sampler));
         return matcher.matches() ? Integer.parseInt(matcher.group(1)) : null;
     }
 
     /** The N of a shadowcolorN resource; -1 for any other name. */
     public static int shadowColorIndex(String resource) {
-        return resource != null && SHADOW_COLOR.matcher(resource).matches() ? resource.charAt(11) - '0' : -1;
+        if (resource == null || resource.length() != 12 || !resource.startsWith(SHADOW_COLOR)) return -1;
+        int index = resource.charAt(11) - '0';
+        return index >= 0 && index <= 7 ? index : -1;
     }
 
     /**

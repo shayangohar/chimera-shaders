@@ -14,7 +14,6 @@ import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
-import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.lwjgl.opengl.GL11.GL_LEQUAL;
 import static org.lwjgl.opengl.GL11.GL_LINEAR;
 import static org.lwjgl.opengl.GL11.GL_LINEAR_MIPMAP_LINEAR;
@@ -101,19 +100,25 @@ final class WorldMipBiasTest {
         assertEquals(0.0F, PackFinalUpscale.mipBias(false, null, 0, 0.0F), "DLSS off");
     }
 
-    /** Shadow draws derive material map samplers from slot 0's record, so only the atlas's binding is biased. */
     @Test
-    void theAtlasBindsBiasedButRecordsItsOwnSampler() {
+    void theAtlasBindsBiased() {
         VulkanImage atlas = MaterialMapFixtures.markerImage();
-        SamplerProfile own = new SamplerProfile(0x10L, ATLAS);
         SamplerProfile biased = new SamplerProfile(0x20L, WorldMipBias.biasedKey(ATLAS, -2.0F));
         try {
-            ChimeraTextureBindingState.bindTerrainAtlas(atlas, own, profile -> biased);
-            assertEquals(0x20L, ChimeraTextureBindingState.capture(0, atlas).samplerOverride(), "bound");
-            assertSame(own, ChimeraTextureBindingState.samplerProfile(0), "recorded");
+            ChimeraTextureBindingState.bindTerrainAtlas(atlas, new SamplerProfile(0x10L, ATLAS), profile -> biased);
+            assertEquals(0x20L, ChimeraTextureBindingState.capture(0, atlas).samplerOverride());
         } finally {
             ChimeraTextureBindingState.reset();
         }
+    }
+
+    /** A pack's own sampler is kept; once the pack is gone, VulkanMod may create a mipmapped one at its handle. */
+    @Test
+    void aNewSamplerAtARetiredHandleIsBiased() {
+        WorldMipBias.set(-1.0F);
+        assertEquals(7L, WorldMipBias.apply(7L, id -> null, key -> 50L));
+        WorldMipBias.forget();
+        assertEquals(50L, WorldMipBias.apply(7L, id -> ATLAS, key -> 50L));
     }
 
     /** Sampler 7 is the atlas; each made sampler gets the next id from 100. */

@@ -6,7 +6,6 @@ import net.vulkanmod.vulkan.texture.SamplerManager;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.lwjgl.opengl.GL11.GL_LEQUAL;
 import static org.lwjgl.opengl.GL11.GL_LINEAR;
@@ -25,17 +24,19 @@ final class TextureBindingStateTest {
         state.bind(0, atlas, 101L);
         state.bind(2, lightmap, 202L);
         state.bind(14, packTexture, 505L);
-        assertSame(atlas, state.binding(0).image(), "terrain image identity");
-        assertEquals(101L, state.binding(0).sampler(), "terrain sampler");
-        assertSame(packTexture, state.binding(14).image(), "pack resource slot image");
-        assertEquals(101L, state.binding(0).sampler(), "pack resource binding changed terrain sampler");
+        assertEquals(101L, state.sampler(0, atlas), "terrain sampler");
+        assertEquals(505L, state.sampler(14, packTexture), "pack resource sampler");
+        assertEquals(0L, state.sampler(0, lightmap), "an image took another's sampler");
 
-        state.clear(2);
-        assertTrue(state.binding(2) == null && state.binding(0) != null, "clearing one slot touched another");
+        state.bind(2, null, 0L);
+        assertEquals(0L, state.sampler(2, lightmap));
+        assertEquals(101L, state.sampler(0, atlas), "clearing one slot touched another");
 
         state.reset();
-        assertTrue(state.binding(0) == null && state.binding(14) == null,
-                "cleanup left pack bindings active");
+        assertEquals(0L, state.sampler(0, atlas), "cleanup left a pack binding active");
+        assertEquals(0L, state.sampler(14, packTexture), "cleanup left a pack binding active");
+        assertEquals(0L, state.sampler(-1, atlas), "a host descriptor without a unit");
+        assertEquals(0L, state.sampler(1000, atlas), "a host unit past Chimera's slots");
     }
 
     @Test

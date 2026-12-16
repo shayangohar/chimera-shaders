@@ -23,7 +23,7 @@ final class WorldMipBias {
     private static final float STEPS_PER_LEVEL = 32.0F;
 
     private static float bias;
-    /** The biased sampler for each sampler seen at this bias; VulkanMod keeps samplers for the session. */
+    /** The biased sampler for each sampler seen at this bias. */
     private static final Long2LongOpenHashMap biased = new Long2LongOpenHashMap();
 
     private WorldMipBias() {}
@@ -38,6 +38,11 @@ final class WorldMipBias {
     static void set(float value) {
         if (value == bias) return;
         bias = value;
+        forget();
+    }
+
+    /** Forgets every sampler, since a retired pack's textures destroy theirs and a new one may take its handle. */
+    static void forget() {
         biased.clear();
     }
 
@@ -47,7 +52,7 @@ final class WorldMipBias {
 
     /** {@code sampler} at this frame's bias when it is a known mipmapped sampler, else as is. */
     static long apply(long sampler) {
-        return apply(sampler, SamplerProfile::keyOf, SamplerManager::getTextureSampler);
+        return apply(sampler, id -> KnownSamplers.host().profile(id).key(), SamplerManager::getTextureSampler);
     }
 
     /** {@link #apply(long)} with the key lookup and sampler cache given. */
@@ -66,7 +71,7 @@ final class WorldMipBias {
     static SamplerProfile apply(SamplerProfile profile) {
         if (bias == 0.0F) return profile;
         SamplerManager.SamplerKey key = biasedKey(profile.key() != null ? profile.key()
-                : SamplerProfile.keyOf(profile.id()), bias);
+                : KnownSamplers.host().profile(profile.id()).key(), bias);
         return key == null ? profile : new SamplerProfile(SamplerManager.getTextureSampler(key), key);
     }
 

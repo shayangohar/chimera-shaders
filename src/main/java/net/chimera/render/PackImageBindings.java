@@ -5,10 +5,7 @@ package net.chimera.render;
 import com.mojang.blaze3d.systems.RenderSystem;
 import net.chimera.shaderpack.PackPipelines;
 import net.chimera.shaderpack.PackResourcePlan;
-import net.chimera.shaderpack.PostTargetPlan;
 import net.chimera.shaderpack.ProgramImageBindingManifest;
-import net.chimera.shaderpack.TargetImages;
-import net.chimera.shaderpack.WorldJitter;
 import net.vulkanmod.gl.GlSampler;
 import net.vulkanmod.gl.GlTexture;
 import net.vulkanmod.vulkan.Renderer;
@@ -28,11 +25,12 @@ final class PackImageBindings {
     private final ChimeraMainPass pass;
     private Map<String, VulkanImage> servedDepth;
 
-    final Map<GraphicsPipeline, ChimeraMainPass.ProgramImages> programImages = new IdentityHashMap<>();
+    final Map<GraphicsPipeline, ProgramImages> programImages = new IdentityHashMap<>();
 
     static final ProgramImageBindingManifest IDENTITY_IMAGES = new ProgramImageBindingManifest(List.of(
             new ProgramImageBindingManifest.Entry("Sampler0", 0, 1, 63,
                     ProgramImageBindingManifest.Kind.COLOR_TARGET, "colortex0", 0, 0, "colortex0")));
+    private static final ProgramImages IDENTITY = ProgramImages.of("identity", IDENTITY_IMAGES, Set.of());
 
     static final ProgramImageBindingTransaction.Store<ChimeraTextureBindingState.Snapshot> IMAGE_STORE =
             new ProgramImageBindingTransaction.Store<>() {
@@ -57,9 +55,9 @@ final class PackImageBindings {
 
     public ProgramImageBindingTransaction<ChimeraTextureBindingState.Snapshot> bindDescriptorImages(
             GraphicsPipeline pipeline) {
-        ChimeraMainPass.ProgramImages program = this.programImages.get(pipeline);
+        ProgramImages program = this.programImages.get(pipeline);
         // fullscreen passes and terrain layers already hold a transaction with their exact graph inputs
-        if (program == null || PostTargetPlan.isFullscreenProgramName(program.name())
+        if (program == null || program.fullscreen()
                 || (!pass.shadowPass.shadowPassActive && pass.packGeometryBindings != null)) return null;
         return bindProgramImages(pipeline);
     }
@@ -71,10 +69,10 @@ final class PackImageBindings {
     public ProgramImageBindingTransaction<ChimeraTextureBindingState.Snapshot> bindProgramImages(
             GraphicsPipeline pipeline, VulkanImage[] colors, VulkanImage fallback,
             DrawMaterialContext drawContext) {
-        ChimeraMainPass.ProgramImages program = this.programImages.get(pipeline);
+        ProgramImages program = this.programImages.get(pipeline);
         if (program == null) {
             if (!pass.outputResolve.owns(pipeline)) return null;
-            program = new ChimeraMainPass.ProgramImages("identity", IDENTITY_IMAGES, Set.of());
+            program = IDENTITY;
         }
         return bind(program, colors, fallback, drawContext);
     }
@@ -85,12 +83,12 @@ final class PackImageBindings {
      */
     public ProgramImageBindingTransaction<ChimeraTextureBindingState.Snapshot> bindPassImages(
             GraphicsPipeline pipeline) {
-        ChimeraMainPass.ProgramImages program = this.programImages.get(pipeline);
+        ProgramImages program = this.programImages.get(pipeline);
         if (program == null) return null;
         ProgramImageBindingManifest owned = new ProgramImageBindingManifest(program.manifest().entries().stream()
                 .filter(entry -> !followsDraw(entry.kind())).toList());
         // no material map entry remains, so no draw context is read
-        return bind(new ChimeraMainPass.ProgramImages(program.name(), owned, program.shadowSamplerSymbols()),
+        return bind(ProgramImages.of(program.name(), owned, program.shadowSamplerSymbols()),
                 null, null, null);
     }
 
@@ -102,7 +100,7 @@ final class PackImageBindings {
         GlTexture texture = GlTexture.getTexture(RenderSystem.getShaderTexture(unit));
         VulkanImage image = texture == null ? null : texture.getVulkanImage();
         return new ChimeraTextureBindingState.Snapshot(image != null ? image : VTextureSelector.getWhiteTexture(),
-                null);
+                0L);
     }
 
     private static boolean followsDraw(ProgramImageBindingManifest.Kind kind) {
@@ -111,14 +109,13 @@ final class PackImageBindings {
     }
 
     private ProgramImageBindingTransaction<ChimeraTextureBindingState.Snapshot> bind(
-            ChimeraMainPass.ProgramImages bound, VulkanImage[] colors, VulkanImage fallback,
-            DrawMaterialContext drawContext) {
-        boolean world = WorldMipBias.bias() != 0.0F && WorldJitter.worldProgram(bound.name());
+            ProgramImages bound, VulkanImage[] colors, VulkanImage fallback, DrawMaterialContext drawContext) {
+        boolean biased = bound.jittered() && WorldMipBias.bias() != 0.0F;
         return ProgramImageBindingTransaction.bind(bound.name(), bound.manifest(), IMAGE_STORE,
-                entry -> asGl(entry.slot(), resolve(bound, entry, colors, fallback, drawContext), world));
+                entry -> asGl(entry.slot(), resolve(bound, entry, colors, fallback, drawContext), biased));
     }
 
-    private ChimeraTextureBindingState.Snapshot resolve(ChimeraMainPass.ProgramImages bound,
+    private ChimeraTextureBindingState.Snapshot resolve(ProgramImages bound,
             ProgramImageBindingManifest.Entry entry, VulkanImage[] colors, VulkanImage fallback,
             DrawMaterialContext drawContext) {
         if (entry.kind() == ProgramImageBindingManifest.Kind.HOST_TEXTURE) {
@@ -132,24 +129,25 @@ final class PackImageBindings {
             return pass.materials.materialMapOwner.resolveDrawMaterial(drawContext, entry.resourceKey());
         }
         VulkanImage image = entry.kind() == ProgramImageBindingManifest.Kind.TARGET_IMAGE
-                && TargetImages.world(bound.name())
+                && bound.world()
                 ? pass.packPostTargets.worldStorageImage(PackResourcePlan.targetIndex(entry.resourceKey()))
                 : entryImage(entry, colors, fallback);
         return new ChimeraTextureBindingState.Snapshot(image,
-                image == null ? null : pass.shadowPass.shadowSamplerFor(bound, entry, image));
+                image == null ? 0L : pass.shadowPass.shadowSamplerFor(bound, entry, image));
     }
 
     /**
-     * {@code bound} with its slot's sampler changed to sample as OpenGL does (SamplerProfile.asGl), and for a
-     * {@code world} program at DLSS's mip bias.
+     * {@code bound} with its slot's sampler changed to sample as OpenGL does (SamplerProfile.asGl), and when
+     * {@code biased}, at DLSS's mip bias.
      */
     private static ChimeraTextureBindingState.Snapshot asGl(int slot, ChimeraTextureBindingState.Snapshot bound,
-            boolean world) {
+            boolean biased) {
         if (bound == null || bound.image() == null) return bound;
-        long sampler = bound.samplerOverride() != null ? bound.samplerOverride()
+        long sampler = bound.samplerOverride() != 0L ? bound.samplerOverride()
                 : GlSampler.resolveSampler(slot, bound.image());
-        long gl = SamplerProfile.ofId(sampler).asGl(bound.image()).id();
-        if (world) gl = WorldMipBias.apply(gl);
+        SamplerProfile known = KnownSamplers.host().asGl(sampler, EdgeClampedImages.contains(bound.image()));
+        long gl = known == null ? sampler : known.id();
+        if (biased) gl = WorldMipBias.apply(gl);
         return gl == sampler ? bound : new ChimeraTextureBindingState.Snapshot(bound.image(), gl);
     }
 
@@ -213,11 +211,11 @@ final class PackImageBindings {
     /** Binds a program's images at a draw: the chain's sources for a fullscreen program, else the targets. */
     public ProgramImageBindingTransaction<ChimeraTextureBindingState.Snapshot> bindProgramImages(
             GraphicsPipeline pipeline) {
-        ChimeraMainPass.ProgramImages program = this.programImages.get(pipeline);
-        boolean fullscreen = program != null && PostTargetPlan.isFullscreenProgramName(program.name());
+        ProgramImages program = this.programImages.get(pipeline);
+        boolean fullscreen = program != null && program.fullscreen();
         return bindProgramImages(pipeline,
                 fullscreen ? pass.packPostTargets.sourceImages() : pass.packPostTargets.worldImages(),
-                hdrColor(), DrawMaterialContext.captureLive());
+                hdrColor(), program != null && program.materialMaps() ? DrawMaterialContext.captureLive() : null);
     }
 
     private VulkanImage hdrColor() {
@@ -229,7 +227,7 @@ final class PackImageBindings {
      * reject the draw. depthtex0 counts while it can still be captured before the layer draws.
      */
     boolean packTranslucentInputsReady(PackPipelines.PackTerrain water) {
-        ChimeraMainPass.ProgramImages program = this.programImages.get(water.pipeline());
+        ProgramImages program = this.programImages.get(water.pipeline());
         if (program == null) return false;
         for (ProgramImageBindingManifest.Entry entry : program.manifest().entries()) {
             boolean ready = switch (entry.kind()) {
@@ -250,12 +248,12 @@ final class PackImageBindings {
      * the general layout until its run ends (releaseWorldStorage).
      */
     public void prepareProgramImages(GraphicsPipeline pipeline) {
-        ChimeraMainPass.ProgramImages program = this.programImages.get(pipeline);
+        ProgramImages program = this.programImages.get(pipeline);
         if (program == null) return;
         boolean drawnDepth = pass.depth.needsDrawnDepth(pipeline);
         boolean advanced = pass.packAdvancedImageOwner != null
                 && pass.packAdvancedImageOwner.needsGraphicsTransition(program.manifest());
-        List<Integer> stored = worldStorageTargets(program);
+        List<Integer> stored = program.storedTargets();
         boolean storage = !stored.isEmpty() && !pass.packPostTargets.holdsWorldStorage(stored);
         if (!drawnDepth && !advanced && !storage) return;
         boolean resume = Renderer.getInstance().getBoundRenderPass() != null;
@@ -273,16 +271,8 @@ final class PackImageBindings {
 
     /** The targets {@code pipeline}'s program stores to as colorimgN; none for a pipeline with no pack program. */
     public List<Integer> worldStorageTargets(GraphicsPipeline pipeline) {
-        ChimeraMainPass.ProgramImages program = pipeline == null ? null : this.programImages.get(pipeline);
-        return program == null ? List.of() : worldStorageTargets(program);
-    }
-
-    /** The targets a world program stores to as colorimgN (a hand program, TargetImages), ascending. */
-    private static List<Integer> worldStorageTargets(ChimeraMainPass.ProgramImages program) {
-        if (!TargetImages.world(program.name())) return List.of();
-        return program.manifest().entries().stream()
-                .filter(entry -> entry.kind() == ProgramImageBindingManifest.Kind.TARGET_IMAGE)
-                .map(entry -> PackResourcePlan.targetIndex(entry.resourceKey())).distinct().sorted().toList();
+        ProgramImages program = pipeline == null ? null : this.programImages.get(pipeline);
+        return program == null ? List.of() : program.storedTargets();
     }
 
     /**

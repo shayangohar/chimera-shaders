@@ -14,6 +14,7 @@ import net.chimera.render.vertex.ChimeraVertexFormats;
 import net.chimera.render.vertex.ObjectMotionHistory;
 import net.chimera.shaderpack.PackEntityIdResolver;
 import net.chimera.shaderpack.PackRenderingPhase;
+import net.chimera.shaderpack.SelectorNamespace;
 import net.minecraft.client.particle.ParticleRenderType;
 import net.minecraft.client.renderer.GameRenderer;
 import net.minecraft.client.renderer.RenderType;
@@ -122,7 +123,8 @@ public final class ChimeraEntityBridge {
     private static GraphicsPipeline activePipeline;
     private static float activeAlphaReference;
     private static PackRenderingPhase activePhase = PackRenderingPhase.NONE;
-    private static final VulkanImage[] previousTextures = new VulkanImage[VTextureSelector.SIZE];
+    /** What the game's units held when the draw opened; a draw's own transaction restores the slots past them. */
+    private static final VulkanImage[] previousTextures = new VulkanImage[SelectorNamespace.FIRST_EXTENDED];
 
     private ChimeraEntityBridge() {}
 
@@ -587,7 +589,7 @@ public final class ChimeraEntityBridge {
         activePipeline = pipeline;
         activeAlphaReference = alphaReference;
         activePhase = phase;
-        for (int index = 0; index < VTextureSelector.SIZE; index++) {
+        for (int index = 0; index < previousTextures.length; index++) {
             previousTextures[index] = VTextureSelector.getBoundTexture(index);
         }
         drawActive = true;
@@ -708,8 +710,8 @@ public final class ChimeraEntityBridge {
 
     private static void restoreTextures() {
         if (!drawActive) return;
-        for (int index = 0; index < VTextureSelector.SIZE; index++) {
-            ChimeraTextureBindingState.clearPackBinding(index);
+        for (int index = 0; index < previousTextures.length; index++) {
+            ChimeraTextureBindingState.clear(index);
             VTextureSelector.bindTexture(index, previousTextures[index]);
             previousTextures[index] = null;
         }

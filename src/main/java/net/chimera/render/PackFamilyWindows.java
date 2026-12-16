@@ -200,8 +200,7 @@ final class PackFamilyWindows {
         }
         restorePackResourceWindow();
         // capture the atlas before the transaction; the resolver never reads slot state mid-draw
-        DrawMaterialContext drawContext =
-                DrawMaterialContext.forTerrain(VTextureSelector.getImage(0));
+        DrawMaterialContext drawContext = DrawMaterialContext.captureLive();
         pass.packGeometryBindings = pass.images.bindProgramImages(terrain.pipeline(),
                 pass.packPostTargets.worldImages(), pass.targets.hdrFramebuffer.getColorAttachment(),
                 drawContext);

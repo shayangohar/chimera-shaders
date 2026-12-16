@@ -20,7 +20,6 @@ import net.chimera.shaderpack.PackProgram;
 import net.chimera.shaderpack.PackSource;
 import net.chimera.shaderpack.PackTargetGraphPlan;
 import net.chimera.shaderpack.PostTargetPlan;
-import net.chimera.shaderpack.ProgramImageBindingManifest;
 import net.chimera.shaderpack.ScreenOverlayDirectives;
 import net.chimera.shaderpack.SkyDirectives;
 import net.chimera.shaderpack.WeatherDirectives;
@@ -48,7 +47,6 @@ import org.slf4j.LoggerFactory;
 
 import java.nio.file.Path;
 import java.util.List;
-import java.util.Set;
 import java.util.function.Consumer;
 
 import static org.lwjgl.vulkan.KHRSwapchain.VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
@@ -157,8 +155,6 @@ public final class ChimeraMainPass implements MainPass {
     boolean packNeedsHdrDepth;
     /** Selector bindings to restore once a terrain draw with pack geometry textures ends. */
     ProgramImageBindingTransaction<ChimeraTextureBindingState.Snapshot> packGeometryBindings;
-    record ProgramImages(String name, ProgramImageBindingManifest manifest,
-                                Set<String> shadowSamplerSymbols) {}
     /** The current translucent layer draws with the fixed pipeline, since gbuffers_water's inputs are not ready. */
     boolean packTranslucentSuspended;
     /** Which screen overlays the pack keeps (Iris vignette and underwaterOverlay); null without a pack. */

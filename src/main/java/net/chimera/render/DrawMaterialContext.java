@@ -5,7 +5,6 @@ package net.chimera.render;
 import net.vulkanmod.vulkan.texture.VTextureSelector;
 import net.vulkanmod.vulkan.texture.VulkanImage;
 
-
 /**
  * The albedo image and sampler profile for one material program draw, captured once so an entity batch cannot
  * leak its sampler into the next terrain draw.
@@ -17,22 +16,14 @@ public record DrawMaterialContext(VulkanImage albedo, SamplerProfile profile) {
         }
     }
 
-    /** Terrain path: the atlas and the sampler its texture parameters chose, at OpenGL's mip bias. */
-    public static DrawMaterialContext forTerrain(VulkanImage albedo) {
+    /** The albedo and the sampler its texture parameters chose, at OpenGL's mip bias. */
+    public static DrawMaterialContext of(VulkanImage albedo) {
         return albedo == null ? new DrawMaterialContext(null, null)
                 : new DrawMaterialContext(albedo, SamplerProfile.of(albedo).asGl(albedo));
     }
 
-    /** For callers with no captured context: the image in slot 0 now, with its recorded profile. */
+    /** For callers with no captured context: the image in slot 0 now. */
     public static DrawMaterialContext captureLive() {
-        VulkanImage albedo = VTextureSelector.getImage(0);
-        if (albedo == null) {
-            return new DrawMaterialContext(null, null);
-        }
-        SamplerProfile recorded = ChimeraTextureBindingState.samplerProfile(0);
-        SamplerProfile profile = recorded != null
-                ? recorded
-                : SamplerProfile.of(albedo);
-        return new DrawMaterialContext(albedo, profile.asGl(albedo));
+        return of(VTextureSelector.getImage(0));
     }
 }

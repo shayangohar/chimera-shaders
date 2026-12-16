@@ -41,7 +41,7 @@ final class OpaqueDepthCapture {
 
     /** Whether {@code pipeline} samples depthtex0 while the world still draws and the capture is stale. */
     boolean needsDrawnDepth(GraphicsPipeline pipeline) {
-        ChimeraMainPass.ProgramImages program = pass.images.programImages.get(pipeline);
+        ProgramImages program = pass.images.programImages.get(pipeline);
         return this.drawnDepthStale && program != null && program.manifest().readsDepth("depthtex0")
                 && drawnDepthCapturable();
     }

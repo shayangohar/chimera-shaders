@@ -270,6 +270,14 @@ final class SampledResourcePlanTest {
                 "gaux4 alias");
         assertEquals(4, PackResourcePlan.targetIndex("gaux1"),
                 "gaux target index");
+        assertEquals(15, PackResourcePlan.targetIndex("colortex15"));
+        assertEquals(16, PackResourcePlan.targetIndex("colortex16"), "past Iris's targets, for the report");
+        assertEquals(null, PackResourcePlan.targetIndex("depthtex0"));
+        assertEquals(null, PackResourcePlan.targetIndex(null));
+        assertEquals(7, PackResourcePlan.shadowColorIndex("shadowcolor7"));
+        for (String other : new String[] {"shadowcolor8", "shadowcolor/", "shadowcolor", "shadowtex0xx"}) {
+            assertEquals(-1, PackResourcePlan.shadowColorIndex(other), other);
+        }
         // Iris texture stages: texture.<stage>.<sampler> covers numbered programs
         assertEquals("deferred", PackResourcePlan.textureStage("deferred1"), "deferred stage");
         assertEquals("composite", PackResourcePlan.textureStage("composite5"), "composite stage");

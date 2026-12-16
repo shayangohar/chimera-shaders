@@ -27,6 +27,8 @@ import java.util.Comparator;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
@@ -59,6 +61,7 @@ public final class ShaderDiskCache {
     private final Path folder;
     private final LongSupplier limit;
     private final Supplier<String> compiler;
+    private final Set<Path> writing = ConcurrentHashMap.newKeySet();
     private final AtomicInteger read = new AtomicInteger();
     private final AtomicInteger written = new AtomicInteger();
     private final AtomicLong bytes = new AtomicLong();
@@ -140,18 +143,28 @@ public final class ShaderDiskCache {
             byte[] module = intact(stored);
             if (module == null) {
                 LOGGER.warn("[chimera] shader cache: {} is damaged; compiling it again", file.getFileName());
+                Files.deleteIfExists(file);
                 return null;
             }
-            long now = System.currentTimeMillis();
-            if (now - Files.getLastModifiedTime(file).toMillis() > HOUR) {
-                Files.setLastModifiedTime(file, FileTime.fromMillis(now));
-            }
+            renew(file);
             return module;
         } catch (NoSuchFileException absent) {
             return null;
         } catch (IOException failure) {
             warnOnce("read", failure);
             return null;
+        }
+    }
+
+    /** Marks the module used now; one in a read-only folder, or trimmed since, is still good to use. */
+    private static void renew(Path file) {
+        try {
+            long now = System.currentTimeMillis();
+            if (now - Files.getLastModifiedTime(file).toMillis() > HOUR) {
+                Files.setLastModifiedTime(file, FileTime.fromMillis(now));
+            }
+        } catch (IOException failure) {
+            LOGGER.debug("[chimera] shader cache: cannot renew {}: {}", file.getFileName(), failure.toString());
         }
     }
 
@@ -172,24 +185,34 @@ public final class ShaderDiskCache {
         return (int) checksum.getValue();
     }
 
-    /** Writes through a temporary sibling, so another launch never reads half a module. */
+    /**
+     * Writes through a temporary sibling, so another launch never reads half a module. Of two threads that compiled
+     * one module only the first writes it, since Windows refuses to move two files to one name at once.
+     */
     private void keep(Path file, byte[] module) {
-        ByteBuffer stored = ByteBuffer.allocate(HEADER + module.length).order(ByteOrder.LITTLE_ENDIAN)
-                .putInt(MAGIC).putInt(checksum(module, 0)).put(module);
+        if (!writing.add(file)) return;
         try {
-            Files.createDirectories(folder);
-            Path temporary = Files.createTempFile(folder, null, null);
-            try {
-                Files.write(temporary, stored.array());
-                Files.move(temporary, file, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
-            } finally {
-                Files.deleteIfExists(temporary);
-            }
-            written.incrementAndGet();
-            bytes.addAndGet(stored.capacity());
+            if (!Files.exists(file)) write(file, module);
         } catch (IOException failure) {
             warnOnce("write", failure);
+        } finally {
+            writing.remove(file);
         }
+    }
+
+    private void write(Path file, byte[] module) throws IOException {
+        ByteBuffer stored = ByteBuffer.allocate(HEADER + module.length).order(ByteOrder.LITTLE_ENDIAN)
+                .putInt(MAGIC).putInt(checksum(module, 0)).put(module);
+        Files.createDirectories(folder);
+        Path temporary = Files.createTempFile(folder, null, null);
+        try {
+            Files.write(temporary, stored.array());
+            Files.move(temporary, file, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+        } finally {
+            Files.deleteIfExists(temporary);
+        }
+        written.incrementAndGet();
+        bytes.addAndGet(stored.capacity());
     }
 
     /** Deletes the least recently used modules past the limit, and counts the rest; with no limit set, only counts. */
@@ -229,7 +252,9 @@ public final class ShaderDiskCache {
         List<Entry> found = new ArrayList<>();
         if (!Files.isDirectory(folder)) return found;
         try {
-            Files.walkFileTree(folder, EnumSet.noneOf(FileVisitOption.class), 1, new SimpleFileVisitor<>() {
+            // the walk does not follow links, and a player may link the folder between instances
+            Path real = folder.toRealPath();
+            Files.walkFileTree(real, EnumSet.noneOf(FileVisitOption.class), 1, new SimpleFileVisitor<>() {
                 @Override
                 public FileVisitResult visitFile(Path file, BasicFileAttributes attributes) {
                     if (attributes.isRegularFile() && name.matcher(file.getFileName().toString()).matches()) {
@@ -251,6 +276,10 @@ public final class ShaderDiskCache {
 
     long bytes() {
         return bytes.get();
+    }
+
+    boolean warned() {
+        return warned.get();
     }
 
     String report() {

@@ -3,6 +3,7 @@
 package net.chimera.render.shader;
 
 import net.chimera.shaderpack.PackDevice;
+import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.lwjgl.system.MemoryUtil;
@@ -13,13 +14,19 @@ import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.AclEntry;
+import java.nio.file.attribute.AclEntryPermission;
+import java.nio.file.attribute.AclEntryType;
+import java.nio.file.attribute.AclFileAttributeView;
 import java.nio.file.attribute.FileTime;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.stream.IntStream;
 import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
@@ -89,6 +96,41 @@ final class ShaderDiskCacheTest {
         cache.clear();
         assertEquals(2, compiles.get());
         assertEquals("not a folder", Files.readString(blocked));
+    }
+
+    /** A read-only folder refuses the new time, which is no reason to compile the module again. */
+    @Test
+    void aModuleWhoseLastUseCannotBeRenewedIsStillRead() throws IOException {
+        compile(launch(ROOMY), "", "a", 1);
+        Path file = files().get(0);
+        age(file, Duration.ofHours(2));
+        AclFileAttributeView access = Files.getFileAttributeView(file, AclFileAttributeView.class);
+        Assumptions.assumeTrue(access != null, "no access control list to refuse the new time with");
+        List<AclEntry> before = access.getAcl();
+        List<AclEntry> refused = new ArrayList<>(before);
+        refused.add(0, AclEntry.newBuilder().setType(AclEntryType.DENY).setPrincipal(access.getOwner())
+                .setPermissions(AclEntryPermission.WRITE_ATTRIBUTES).build());
+        access.setAcl(refused);
+        try {
+            assertThrows(IOException.class, () -> age(file, Duration.ZERO), "the test's refusal did not take");
+            compile(launch(ROOMY), "", "a", 1);
+            assertEquals(1, compiles.get());
+        } finally {
+            access.setAcl(before);
+        }
+    }
+
+    /** Two threads can want one stage at once, and Windows lets only one of them put the file in place. */
+    @Test
+    void threadsCompilingOneModuleAtOnceAllKeepIt() throws IOException {
+        ShaderDiskCache cache = launch(ROOMY);
+        for (int round = 0; round < 50; round++) {
+            String text = "text " + round;
+            IntStream.range(0, 8).parallel()
+                    .forEach(thread -> assertArrayEquals(module(1), compile(cache, "", text, 1)));
+        }
+        assertEquals(50, files().size(), "a module or a temporary file was left over");
+        assertFalse(cache.warned(), "a race between writers of one module was reported as a failure");
     }
 
     @Test
@@ -174,7 +216,7 @@ final class ShaderDiskCacheTest {
         assertEquals(1, files().size());
         shader(source, GlslCompiler.Settings.PLAIN);
         assertEquals(2, files().size(), "another request is another module");
-        assertTrue(ShaderDiskCache.endLoad().startsWith("disk cache: 1 read, 1 written"));
+        assertEquals("disk cache: 1 read, 1 written", ShaderDiskCache.endLoad());
 
         // a module kept on one GPU is still refused on a GPU that cannot run it
         PackDevice before = PackDevice.current();
@@ -186,8 +228,37 @@ final class ShaderDiskCacheTest {
         }
     }
 
+    @Test
+    void everythingAskedOfTheCompilerIsPartOfTheName() throws IOException {
+        String source = "#version 450\nvoid main() {}\n";
+        ShaderDiskCache.open(root, () -> ROOMY);
+        List<GlslCompiler.Settings> settings = List.of(GlslCompiler.Settings.PLAIN, GlslCompiler.Settings.OPTIMIZED,
+                new GlslCompiler.Settings(false, true, List.of()),
+                new GlslCompiler.Settings(false, false, List.of(1024, 1024, 64)),
+                new GlslCompiler.Settings(false, false, List.of(1024, 1024, 1024)));
+        settings.forEach(asked -> shader(source, asked));
+        assertEquals(settings.size(), files().size());
+        shader(source, Shaderc.shaderc_glsl_vertex_shader, GlslCompiler.Settings.PLAIN);
+        assertEquals(settings.size() + 1, files().size(), "a vertex stage read the fragment stage of the same text");
+    }
+
+    /** The trim runs in the background once a load has written. */
+    @Test
+    void aLoadThatWroteIsTrimmed() throws Exception {
+        ShaderDiskCache.open(root, () -> 1L);
+        shader("#version 450\nvoid main() {}\n", GlslCompiler.Settings.PLAIN);
+        assertEquals(1, files().size());
+        ShaderDiskCache.endLoad();
+        for (int wait = 0; wait < 500 && !files().isEmpty(); wait++) Thread.sleep(10);
+        assertEquals(List.of(), files());
+    }
+
     private static byte[] shader(String source, GlslCompiler.Settings settings) {
-        ByteBuffer module = GlslCompiler.compile("test.fsh", source, Shaderc.shaderc_glsl_fragment_shader, settings);
+        return shader(source, Shaderc.shaderc_glsl_fragment_shader, settings);
+    }
+
+    private static byte[] shader(String source, int kind, GlslCompiler.Settings settings) {
+        ByteBuffer module = GlslCompiler.compile("test", source, kind, settings);
         byte[] bytes = new byte[module.remaining()];
         module.duplicate().get(bytes);
         MemoryUtil.memFree(module);

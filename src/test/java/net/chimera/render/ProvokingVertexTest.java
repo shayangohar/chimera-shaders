@@ -119,7 +119,7 @@ final class ProvokingVertexTest {
                     tint = colour;
                     gl_Position = vec4(position, 0.5, 1.0);
                 }
-                """, Shaderc.shaderc_glsl_vertex_shader, options -> {});
+                """, Shaderc.shaderc_glsl_vertex_shader, GlslCompiler.Settings.PLAIN);
         ByteBuffer fragment = GlslCompiler.compile("flat.frag", """
                 #version 460
                 layout(location = 0) flat in vec4 tint;
@@ -127,7 +127,7 @@ final class ProvokingVertexTest {
                 void main() {
                     colour = tint;
                 }
-                """, Shaderc.shaderc_glsl_fragment_shader, options -> {});
+                """, Shaderc.shaderc_glsl_fragment_shader, GlslCompiler.Settings.PLAIN);
         try (HostBuffer vertices = new HostBuffer(gpu, 36, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT);
              HostBuffer indices = new HostBuffer(gpu, 12, VK_BUFFER_USAGE_INDEX_BUFFER_BIT);
              HostBuffer pixels = new HostBuffer(gpu, SIZE * SIZE * 4, VK_BUFFER_USAGE_TRANSFER_DST_BIT);

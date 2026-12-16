@@ -74,6 +74,13 @@ final class PerformancePageTest {
     }
 
     @Test
+    void theShaderCacheLimitReadsInMegabytes() {
+        assertEquals("64 MB", PerformancePage.megabytesText(64).getString());
+        assertEquals("1 GB", PerformancePage.megabytesText(1024).getString());
+        assertEquals("OFF", PerformancePage.megabytesText(0).getString());
+    }
+
+    @Test
     void everyChoiceExplainsItself() throws IOException {
         JsonObject names = english();
         for (Upscaling method : Upscaling.values()) {

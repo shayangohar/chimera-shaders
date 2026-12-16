@@ -7,6 +7,8 @@ import org.junit.jupiter.api.Test;
 import org.lwjgl.system.MemoryUtil;
 import org.lwjgl.util.shaderc.Shaderc;
 
+import java.util.List;
+
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -42,7 +44,7 @@ final class EntityOverlayColorTest {
                 void main() { color = entityColor; }
                 """);
         MemoryUtil.memFree(GlslCompiler.compile("overlay.fsh", fragment, Shaderc.shaderc_glsl_fragment_shader,
-                options -> Shaderc.shaderc_compile_options_set_auto_bind_uniforms(options, true)));
+                new GlslCompiler.Settings(false, true, List.of())));
     }
 
     /**

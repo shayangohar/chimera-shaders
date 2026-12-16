@@ -115,6 +115,6 @@ final class PreviousFrameCopyTest {
         String withTime = source.replace("#version 460\n",
                 "#version 460\nlayout(binding = 4) uniform Previous { float previousTime; };\n");
         MemoryUtil.memFree(GlslCompiler.compile("copy", withTime, Shaderc.shaderc_glsl_vertex_shader,
-                GlslCompiler::optimize));
+                GlslCompiler.Settings.OPTIMIZED));
     }
 }

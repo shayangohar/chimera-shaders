@@ -25,6 +25,6 @@ final class PackCenterDepthTest {
     @Test
     void theKernelCompiles() {
         MemoryUtil.memFree(GlslCompiler.compile("chimera_center_depth.csh", PackCenterDepth.source(1.0F),
-                Shaderc.shaderc_glsl_compute_shader, options -> {}));
+                Shaderc.shaderc_glsl_compute_shader, GlslCompiler.Settings.PLAIN));
     }
 }

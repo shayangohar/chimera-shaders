@@ -40,7 +40,7 @@ final class CompileFailureNoticeCorpusTest {
                     ChimeraShaderLoader.loadSource("chimera_composite/chimera_composite.vsh"));
             IllegalStateException failure = assertThrows(IllegalStateException.class,
                     () -> GlslCompiler.compile("pack_final.fsh", prepared.fragment(),
-                            Shaderc.shaderc_glsl_fragment_shader, GlslCompiler::optimize));
+                            Shaderc.shaderc_glsl_fragment_shader, GlslCompiler.Settings.OPTIMIZED));
             String info = CompileErrorLocation.describe(failure.getMessage(), prepared.fragment(),
                     loaded.shadersDir());
             System.out.println("[chimera] RedHat DIRTY_LENS Copy Info:\n" + info);

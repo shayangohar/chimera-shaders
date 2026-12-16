@@ -468,7 +468,7 @@ final class SpirvLocalInitializerTest {
     /** The output locations SpirvOutputWrites reads from {@code source}, compiled as pack modules are. */
     private static int written(String source) {
         ByteBuffer module = GlslCompiler.compile("outputs.fsh", source, Shaderc.shaderc_glsl_fragment_shader,
-                GlslCompiler::optimize);
+                GlslCompiler.Settings.OPTIMIZED);
         try {
             return SpirvOutputWrites.writtenLocations(module);
         } finally {
@@ -491,7 +491,7 @@ final class SpirvLocalInitializerTest {
         long options = Shaderc.shaderc_compile_options_initialize();
         Shaderc.shaderc_compile_options_set_target_env(options,
                 Shaderc.shaderc_target_env_vulkan, Shaderc.shaderc_env_version_vulkan_1_2);
-        if (optimize) GlslCompiler.optimize(options);
+        if (optimize) GlslCompiler.Settings.OPTIMIZED.apply(options);
         long result = Shaderc.shaderc_compile_into_spv(compiler, source, kind, "locals.glsl", "main", options);
         try {
             assertTrue(result != 0 && Shaderc.shaderc_result_get_compilation_status(result)

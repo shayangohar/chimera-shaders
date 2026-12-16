@@ -125,7 +125,7 @@ final class PackDeviceTest {
     private static SpirvDeviceRequirements.Requirements requirements(String source, int kind) {
         PackDevice before = PackDevice.current();
         PackDevice.set(EVERYTHING);
-        ByteBuffer module = GlslCompiler.compile("test", source, kind, options -> {});
+        ByteBuffer module = GlslCompiler.compile("test", source, kind, GlslCompiler.Settings.PLAIN);
         try {
             return SpirvDeviceRequirements.of(module);
         } finally {

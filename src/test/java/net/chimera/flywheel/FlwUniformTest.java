@@ -31,7 +31,7 @@ final class FlwUniformTest {
         String shader = "#version 460\n" + FlwUniform.glsl(0)
                 + "void main() { gl_Position = flw_viewProjection * vec4(flw_renderOrigin, flw_dimension); }\n";
         MemoryUtil.memFree(GlslCompiler.compile("uniforms.vert", shader, Shaderc.shaderc_glsl_vertex_shader,
-                options -> {}));
+                GlslCompiler.Settings.PLAIN));
         FlwUniform last = FlwUniform.values()[FlwUniform.values().length - 1];
         assertEquals(0, FlwUniform.BYTES % 16);
         assertTrue(FlwUniform.BYTES >= last.offset() + 4 && FlwUniform.BYTES < last.offset() + 4 + 16);

@@ -286,7 +286,8 @@ public final class HostPipelineLayout {
     private static byte[] compileModule(Stage stage, boolean packModule) {
         ByteBuffer compiled;
         try {
-            compiled = GlslCompiler.compile(stage.name(), stage.source(), stage.kind(), GlslCompiler::optimize);
+            compiled = GlslCompiler.compile(stage.name(), stage.source(), stage.kind(),
+                    GlslCompiler.Settings.OPTIMIZED);
         } catch (IllegalStateException failure) {
             throw new ShaderCompilationFailure(failure, stage.source());
         }

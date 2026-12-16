@@ -77,6 +77,17 @@ final class SelectorConfigTest {
     }
 
     @Test
+    void shaderCacheSizeIsKeptWithinTheSlider(@TempDir Path root) throws IOException {
+        Path file = root.resolve("chimera.properties");
+        ChimeraConfig fresh = ChimeraConfig.load(file);
+        assertEquals(256, fresh.shaderCacheMegabytes());
+        fresh.setShaderCacheMegabytes(0);
+        assertEquals(0, ChimeraConfig.load(file).shaderCacheMegabytes(), "off survives a restart");
+        Files.writeString(file, "shaderCacheMegabytes=90000\n", StandardCharsets.ISO_8859_1);
+        assertEquals(ChimeraConfig.MAX_SHADER_CACHE_MEGABYTES, ChimeraConfig.load(file).shaderCacheMegabytes());
+    }
+
+    @Test
     void flywheelInstancingStartsOffAndIsKept(@TempDir Path root) throws IOException {
         Path file = root.resolve("config").resolve("chimera.properties");
         ChimeraConfig fresh = ChimeraConfig.load(file);

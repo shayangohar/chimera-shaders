@@ -71,7 +71,7 @@ final class NanOutputsTest {
             PackDevice.set(PackDevice.offline(profile));
             try {
                 MemoryUtil.memFree(GlslCompiler.compile("nan.fsh", converted, Shaderc.shaderc_glsl_fragment_shader,
-                        options -> {}));
+                        GlslCompiler.Settings.PLAIN));
             } finally {
                 PackDevice.set(before);
             }

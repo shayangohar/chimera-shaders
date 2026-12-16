@@ -40,7 +40,6 @@ import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.BiFunction;
-import java.util.function.LongConsumer;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
 
@@ -530,10 +529,11 @@ final class PackCompileTest {
      * what a plain compile passes, and a compute takes none, as in ComputeKernel.
      */
     private static Compiled spirv(String source, int kind, String fileName) {
-        LongConsumer configure = kind == Shaderc.shaderc_glsl_compute_shader ? options -> {} : GlslCompiler::optimize;
+        GlslCompiler.Settings settings = kind == Shaderc.shaderc_glsl_compute_shader ? GlslCompiler.Settings.PLAIN
+                : GlslCompiler.Settings.OPTIMIZED;
         ByteBuffer bytes;
         try {
-            bytes = GlslCompiler.compile(fileName, source, kind, configure);
+            bytes = GlslCompiler.compile(fileName, source, kind, settings);
         } catch (IllegalStateException failure) {
             String message = failure.getMessage().strip();
             // warnings precede errors in shaderc's report; name the first error

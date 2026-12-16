@@ -17,6 +17,7 @@ import net.chimera.framegen.ReflexMode;
 import net.chimera.framegen.StreamlineDownload;
 import net.chimera.render.ChimeraRenderer;
 import net.chimera.render.shader.ChimeraTerrainPipelines;
+import net.chimera.render.shader.ShaderDiskCache;
 import net.chimera.shaderpack.DlssPackOverrides;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
@@ -38,7 +39,7 @@ import java.util.stream.IntStream;
 
 /**
  * Chimera's Performance page: upscaling and DLSS, Frame Generation, NVIDIA's libraries while they're missing,
- * terrain culling and chunk loading, and Flywheel instancing where Flywheel is installed.
+ * terrain culling and chunk loading, the shader cache, and Flywheel instancing where Flywheel is installed.
  */
 final class PerformancePage {
     /** A choice made on one screen before Apply; any other screen shows the saved value. */
@@ -67,6 +68,8 @@ final class PerformancePage {
         }
     }
 
+    /** In megabytes. */
+    private static final int SHADER_CACHE_STEP = 64;
     private static final Draft<Upscaling> METHOD = new Draft<>();
     /** Frame Generation's draft, which Reflex's row follows. */
     private static final Draft<Boolean> GENERATING = new Draft<>();
@@ -95,6 +98,7 @@ final class PerformancePage {
         if (shown == Upscaling.DLSS) blocks.add(dlssBlock(config, method));
         blocks.add(frameGenerationBlock(config));
         blocks.add(optimisationsBlock(config));
+        blocks.add(shaderCacheBlock(config));
         if (FlywheelMod.installed()) blocks.add(flywheelBlock(config));
         String name = Component.translatable("options.chimera.page.performance").getString();
         return new OptionPage(name, blocks.toArray(OptionBlock[]::new));
@@ -134,6 +138,36 @@ final class PerformancePage {
         loading.setImpact(PerformanceImpact.MEDIUM);
         String title = Component.translatable("options.chimera.optimizations").getString();
         return new OptionBlock(title, new Option<?>[]{faces, loading});
+    }
+
+    /** The compiled shaders kept on disk: how much they may take up, and a button that deletes them. */
+    private static OptionBlock shaderCacheBlock(ChimeraConfig config) {
+        RangeOption limit = new RangeOption(Component.translatable("options.chimera.shaderCache.limit"),
+                0, ChimeraConfig.MAX_SHADER_CACHE_MEGABYTES, SHADER_CACHE_STEP, PerformancePage::megabytesText,
+                megabytes -> {
+                    config.setShaderCacheMegabytes(megabytes);
+                    ShaderDiskCache.trimInBackground();
+                }, config::shaderCacheMegabytes);
+        limit.setTooltip(Component.translatable("options.chimera.shaderCache.limit.tooltip"));
+        ButtonOption clear = new ButtonOption(Component.translatable("options.chimera.shaderCache.clear"),
+                PerformancePage::clearText, () -> ShaderDiskCache.keptBytes() > 0L, ShaderDiskCache::clearInBackground);
+        clear.setTooltip(Component.translatable("options.chimera.shaderCache.clear.tooltip"));
+        // counts what other launches left before the button names it
+        ShaderDiskCache.trimInBackground();
+        String title = Component.translatable("options.chimera.shaderCache").getString();
+        return new OptionBlock(title, new Option<?>[]{limit, clear});
+    }
+
+    static Component megabytesText(int megabytes) {
+        if (megabytes == 0) return Component.translatable("options.off");
+        return Component.literal(megabytes % 1024 == 0 ? megabytes / 1024 + " GB" : megabytes + " MB");
+    }
+
+    private static Component clearText() {
+        long bytes = ShaderDiskCache.keptBytes();
+        if (bytes == 0L) return Component.translatable("options.chimera.shaderCache.empty");
+        String size = String.format(Locale.ROOT, "%.1f MB", bytes / 1048576.0);
+        return Component.translatable("options.chimera.shaderCache.clear.button", size);
     }
 
     /** Flywheel's block; changing the switch reloads the level, which is when Flywheel chooses its backend. */

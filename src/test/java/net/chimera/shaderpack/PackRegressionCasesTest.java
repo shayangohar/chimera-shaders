@@ -241,7 +241,7 @@ final class PackRegressionCasesTest {
                 assertTrue(program.executable() && program.convertedFragment() != null,
                         context + " " + program.deviations());
                 ByteBuffer module = GlslCompiler.compile(name + ".fsh", program.convertedFragment(),
-                        Shaderc.shaderc_glsl_fragment_shader, GlslCompiler::optimize);
+                        Shaderc.shaderc_glsl_fragment_shader, GlslCompiler.Settings.OPTIMIZED);
                 try {
                     assertEquals(0, SpirvOutputWrites.writtenLocations(module),
                             context + ": " + program.convertedFragment());

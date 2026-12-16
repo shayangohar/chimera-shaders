@@ -5,6 +5,7 @@ package net.chimera.render;
 import net.chimera.render.shader.ChimeraEntityBridge;
 import net.chimera.render.shader.ChimeraSkyBridge;
 import net.chimera.render.shader.CompiledStages;
+import net.chimera.render.shader.ShaderDiskCache;
 import net.chimera.shaderpack.ConformanceReport;
 import net.chimera.shaderpack.GeometryOutputPlan;
 import net.chimera.shaderpack.PackAdvancedResourcePlan;
@@ -55,7 +56,7 @@ final class PackPipelineLoad {
         }
         new PackPipelineInstaller(pass).installPrograms();
         installFamilyBridge();
-        LOGGER.debug("[chimera] pack stages: {}", CompiledStages.endLoad());
+        LOGGER.debug("[chimera] pack stages: {}; {}", CompiledStages.endLoad(), ShaderDiskCache.endLoad());
         if (!enforceMaskCriticalFamilyContract()) {
             return;
         }

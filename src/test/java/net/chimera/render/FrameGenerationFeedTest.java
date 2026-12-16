@@ -26,7 +26,7 @@ final class FrameGenerationFeedTest {
     @Test
     void theKernelCompiles() {
         MemoryUtil.memFree(GlslCompiler.compile("chimera_frame_inputs.csh", FrameGenerationFeed.SOURCE,
-                Shaderc.shaderc_glsl_compute_shader, options -> {}));
+                Shaderc.shaderc_glsl_compute_shader, GlslCompiler.Settings.PLAIN));
     }
 
     @Test
@@ -82,7 +82,7 @@ final class FrameGenerationFeedTest {
 
         Gpu() {
             ByteBuffer code = GlslCompiler.compile("chimera_frame_inputs.csh", FrameGenerationFeed.SOURCE,
-                    Shaderc.shaderc_glsl_compute_shader, options -> {});
+                    Shaderc.shaderc_glsl_compute_shader, GlslCompiler.Settings.PLAIN);
             try {
                 kernel = new GpuCompute(gpu, code, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
                         VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,

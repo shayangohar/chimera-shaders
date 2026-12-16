@@ -107,6 +107,31 @@ final class ShadowPassUseTest {
         assertPass(false, true, analyze(root, "", reading("shadowtex1"), reading("shadowtex1")));
     }
 
+    /** shadowcomp runs over the finished map, so it reads the live depth as every later pass does. */
+    @Test
+    void aShadowcompReadingShadowtex1NeedsNoCopy(@TempDir Path root) throws Exception {
+        Path shaders = Files.createDirectories(root.resolve("shaders"));
+        Files.writeString(shaders.resolve("shadowcomp.vsh"), TERRAIN_VSH);
+        Files.writeString(shaders.resolve("shadowcomp.fsh"), reading("shadowtex1"));
+        assertPass(false, false, analyze(root, "", reading("shadowtex1")));
+    }
+
+    /** What each test pack goes without; every other one is drawn and copied whole. */
+    @Test
+    @Tag("packs")
+    void onlyTheseTestPacksSkipAnything() {
+        Map<String, String> skips = Map.of("miniature", "translucents copy", "Pixel", "translucents copy",
+                "Bloop", "translucents copy", "Bliss", "copy", "Just", "copy");
+        for (Path pack : TestPacks.extra()) {
+            PackProbe.Analysis analysis = PackProbe.analyze(pack);
+            ShadowPassUse use = ShadowPassUse.of(analysis.plan(), analysis.passComputes());
+            if (!use.runs()) continue;
+            String name = pack.getFileName().toString().replaceAll("[\\W_].*", "");
+            assertEquals(skips.getOrDefault(name, ""), (use.drawsTranslucent() ? "" : "translucents ")
+                    + (use.copiesOpaqueDepth() ? "" : "copy"), name);
+        }
+    }
+
     /** A translucent caster may store to the pack's image, which every pass can read. */
     @Test
     void aShadowProgramWritingAnImageDrawsEverything(@TempDir Path root) throws Exception {

@@ -53,6 +53,11 @@ public final class PackGeometryContext {
         open(colorImages, depthImage, null);
     }
 
+    /** Whether a shadow window is open whose first rendering, the one that clears, has not begun. */
+    public static boolean clearsPending() {
+        return window != null && window.shadowClears() != null;
+    }
+
     /** Clears depth and each colour once, at the first rendering; a null clear colour keeps its contents. */
     public static void beginShadow(List<VulkanImage> colorImages, VulkanImage depthImage, List<float[]> clears) {
         if (clears.size() != colorImages.size()) {

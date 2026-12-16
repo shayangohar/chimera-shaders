@@ -161,6 +161,8 @@ final class PackShadowPass {
     private ProgramImageBindingTransaction<ChimeraTextureBindingState.Snapshot> drawShadowTranslucent(
             ShadowFrame frame, ProgramImageBindingTransaction<ChimeraTextureBindingState.Snapshot> bindings,
             boolean draw, boolean copy) {
+        // a pass nothing has drawn in yet still has to clear the map
+        if (PackGeometryContext.clearsPending()) pass.rebindMainTarget();
         if (Renderer.getInstance().getBoundRenderPass() != null) {
             Renderer.getInstance().endRenderPass(frame.cmd());
         }
@@ -170,6 +172,8 @@ final class PackShadowPass {
             GpuTimer.pop("shadowtex1");
         } else {
             this.shadowMap.serveLiveOpaqueDepth();
+            // in place of the barriers around the copy
+            if (draw) PackVulkanBarriers.betweenDepthPasses(frame.cmd());
         }
         if (!draw) return bindings;
         ProgramImageBindingTransaction<ChimeraTextureBindingState.Snapshot> open = bindings;
@@ -574,6 +578,8 @@ final class PackShadowPass {
     /** The sampler a shadow image reads through, filtering as the pack's shadowtexNNearest says. */
     long shadowSamplerFor(String resource, VulkanImage image, boolean compare) {
         boolean linear = !this.shadowMap.depthNearest(resource.equals("shadowtex1") ? 1 : 0);
+        // by name, since shadowtex1 may be served from shadowtex0's image
+        if (!compare && resource.startsWith("shadowtex")) return ChimeraSamplers.flat(linear, true);
         return this.packShadowDepth.samplerFor(image, compare, linear);
     }
 

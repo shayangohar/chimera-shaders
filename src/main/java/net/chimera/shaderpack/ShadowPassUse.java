@@ -80,9 +80,9 @@ public record ShadowPassUse(Enabled enabled, List<String> readers, List<String> 
         boolean seen = !writers.isEmpty() || reads.stream().anyMatch(read -> !read.target().equals(OPAQUE_DEPTH));
         boolean translucent = seen && plan.shadowCasters().translucent();
         boolean copied = reads.stream().anyMatch(read -> read.target().equals(OPAQUE_DEPTH)
-                && (translucent || read.withinPass()));
+                && (translucent || read.casting()));
         return new ShadowPassUse(enabled(plan.settings().propertyValues(), deviations),
-                reads.stream().filter(read -> !read.withinPass()).map(Read::reader).distinct().sorted().toList(),
+                reads.stream().filter(Read::outsidePass).map(Read::reader).distinct().sorted().toList(),
                 writers, translucent, copied, deviations);
     }
 
@@ -95,8 +95,11 @@ public record ShadowPassUse(Enabled enabled, List<String> readers, List<String> 
         return whenTrue ? Enabled.TRUE : Enabled.FALSE;
     }
 
-    /** A shadow target that {@code reader}, a running program or pass compute with its symbol, samples. */
-    private record Read(String reader, String target, boolean withinPass) {}
+    /**
+     * A shadow target that {@code reader}, a running program or pass compute with its symbol, samples: while the map
+     * is drawn ({@code casting}), from a shadowcomp pass over the finished map, or outside the shadow pass.
+     */
+    private record Read(String reader, String target, boolean casting, boolean outsidePass) {}
 
     private static List<Read> shadowReads(PackPlan plan, PassComputePlan computes) {
         List<Read> reads = new ArrayList<>();
@@ -105,11 +108,12 @@ public record ShadowPassUse(Enabled enabled, List<String> readers, List<String> 
                 .filter(binding -> binding.kind() == PackResourceKind.SHADOW_DEPTH
                         || binding.kind() == PackResourceKind.SHADOW_COLOR)
                 .forEach(binding -> reads.add(new Read(binding.program() + ":" + binding.sampler(),
-                        binding.resourceKey(), inShadowPass(binding.program()))));
+                        binding.resourceKey(), FamilyAdapterRegistry.isShadowFamily(binding.program()),
+                        !inShadowPass(binding.program()))));
         computes.computes().stream().filter(compute -> runs(plan, compute))
                 .forEach(compute -> compute.bindings().stream().filter(binding -> SHADOW_READS.contains(binding.kind()))
                         .forEach(binding -> reads.add(new Read(compute.name() + ":" + binding.symbol(),
-                                binding.resource(), PassComputePlan.isShadowcomp(compute.pass())))));
+                                binding.resource(), false, !PassComputePlan.isShadowcomp(compute.pass())))));
         return reads;
     }
 

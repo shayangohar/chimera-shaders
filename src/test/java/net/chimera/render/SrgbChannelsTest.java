@@ -16,6 +16,17 @@ final class SrgbChannelsTest {
         }
     }
 
+    /** Each rounding step lands on its own side, however the lookup's buckets fall around it. */
+    @Test
+    void encodingStepsExactlyAtTheRoundingPoints() {
+        for (int value = 0; value < 255; value++) {
+            double srgb = (value + 0.5) / 255.0;
+            double step = srgb <= 0.04045 ? srgb / 12.92 : Math.pow((srgb + 0.055) / 1.055, 2.4);
+            assertEquals(value + 1, SrgbChannels.encode(step));
+            assertEquals(value, SrgbChannels.encode(Math.nextDown(step)));
+        }
+    }
+
     @Test
     void everyChannelValueSurvivesARoundTrip() {
         for (int value = 0; value < 256; value++) {

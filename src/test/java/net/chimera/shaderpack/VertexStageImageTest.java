@@ -3,7 +3,11 @@
 package net.chimera.shaderpack;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -32,6 +36,19 @@ final class VertexStageImageTest {
         String converted = convert(Set.of("cimage3_colored_light")).source();
         assertTrue(PackPipelines.STORAGE_IMAGE_DECLARATION.matcher(converted).find(), converted);
         assertTrue(converted.contains("imageStore(cimage3_colored_light"), converted);
+    }
+
+    /** The first planning round knows no images and refuses the stage; the scan's round must plan it again. */
+    @Test
+    void analysisAdmitsAVertexStageThatStoresToAPackImage(@TempDir Path root) throws IOException {
+        Path shaders = Files.createDirectories(root.resolve("shaders"));
+        Files.writeString(shaders.resolve("shaders.properties"),
+                "image.cimage3_colored_light = light_sampler rgba rgba8 unsigned_byte false false 8 4 8\n");
+        Files.writeString(shaders.resolve("gbuffers_particles.vsh"), VERTEX);
+        Files.writeString(shaders.resolve("gbuffers_particles.fsh"), FRAGMENT);
+        PackProgramPlan particles = PackProbe.analyze(root).plan().program("gbuffers_particles");
+        assertTrue(particles.executable(), particles.deviations().toString());
+        assertTrue(particles.convertedVertex().contains("imageStore(cimage3_colored_light"));
     }
 
     @Test

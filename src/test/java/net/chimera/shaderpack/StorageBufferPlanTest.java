@@ -121,6 +121,21 @@ final class StorageBufferPlanTest {
         }
     }
 
+    /** The scan of a pack without storage settles in one round, and repeating it gives the same plan. */
+    @Test
+    void aPackWithoutStorageSettlesInOneRound(@TempDir Path root) throws Exception {
+        Path shaders = Files.createDirectories(root.resolve("shaders"));
+        Files.writeString(shaders.resolve("final.fsh"), """
+                #version 430 compatibility
+                uniform sampler2D colortex0;
+                void main() { gl_FragColor = texelFetch(colortex0, ivec2(gl_FragCoord.xy), 0); }
+                """);
+        PackPlan plan = PackProbe.analyze(root).plan();
+        PackAdvancedResourcePlan scanned = PackAdvancedResourcePlan.build(plan, shaders);
+        assertEquals(scanned.snapshot(), plan.advancedResources().snapshot());
+        assertEquals(scanned.bindingLayout("final"), plan.advancedResources().bindingLayout("final"));
+    }
+
     private static void assertBufferSpecsParsed(PackAdvancedResourcePlan plan) {
         PackAdvancedResourcePlan.BufferSpec named = plan.buffers().get(0);
         PackAdvancedResourcePlan.BufferSpec unnamed = plan.buffers().get(1);

@@ -65,10 +65,8 @@ public final class PackPlanBuilder {
             // each program plans from the shared, unchanging inputs alone, so the workers share them
             plans.addAll(PackWorkers.map((resolution == null ? PackResolutionPlan.empty() : resolution)
                     .executablePrograms(programs), program -> {
-                        PackProgramPlan known = earlier == null ? null : earlier.program(program.name());
-                        return known != null && storage(earlier.advancedResources(), program)
-                                .equals(storage(advancedResources, program))
-                                ? known : build(program, config, resolution, advancedResources);
+                        PackProgramPlan known = unchanged(program, advancedResources, earlier);
+                        return known != null ? known : build(program, config, resolution, advancedResources);
                     }));
         }
         return new PackPlan(config, plans, entityIds,
@@ -108,6 +106,14 @@ public final class PackPlanBuilder {
         } catch (RuntimeException | StackOverflowError failure) {
             return planningFailed(program, config, failure);
         }
+    }
+
+    /** The program's plan in {@code earlier} if planning it again would read the same storage, else null. */
+    private static PackProgramPlan unchanged(PackProgram program, PackAdvancedResourcePlan advancedResources,
+                                             PackPlan earlier) {
+        if (earlier == null) return null;
+        boolean same = storage(earlier.advancedResources(), program).equals(storage(advancedResources, program));
+        return same ? earlier.program(program.name()) : null;
     }
 
     private static PackAdvancedResourcePlan.ProgramStorage storage(PackAdvancedResourcePlan plan,
@@ -229,7 +235,7 @@ public final class PackPlanBuilder {
                     ? name : sourceResolution.selectedProgram();
             this.hostLayoutLane = FamilyAdapterRegistry.hostLayoutLane(name);
             this.alphaTestPlan = PackAlphaTestPlan.forProgram(name, directiveProgram, settings());
-            this.allowStorageBuffers = storage.catalog() || (!storage.buffers().isEmpty() && storage.supported());
+            this.allowStorageBuffers = storage.usableBuffer();
             this.geometryStages = program.geometryStages(settings().readsTessellation());
         }
 
@@ -737,7 +743,7 @@ public final class PackPlanBuilder {
             boolean hasStorageBlock = stages.values().stream()
                     .filter(value -> value != null)
                     .anyMatch(value -> PackAdvancedResourcePlan.containsStorageBlock(value.source()));
-            if (hasStorageBlock && storage.buffers().isEmpty() && !storage.catalog()) {
+            if (hasStorageBlock && storage.buffers().isEmpty() && !storage.usableBuffer()) {
                 deviations.add("STORAGE_BUFFER_UNPLANNED:" + name);
                 return false;
             }

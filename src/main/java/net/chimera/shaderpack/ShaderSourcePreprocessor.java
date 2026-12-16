@@ -102,15 +102,6 @@ public final class ShaderSourcePreprocessor {
             Path shadersRoot,
             Path sourceFile,
             String source,
-            Map<String, String> initialMacros
-    ) {
-        return prepare(shadersRoot, sourceFile, source, initialMacros);
-    }
-
-    public static Result prepareForRuntime(
-            Path shadersRoot,
-            Path sourceFile,
-            String source,
             Map<String, String> initialMacros,
             Set<String> lockedMacros
     ) {
@@ -651,5 +642,4 @@ public final class ShaderSourcePreprocessor {
             this.deviation = deviation;
         }
     }
-
 }

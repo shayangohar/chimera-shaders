@@ -292,7 +292,6 @@ public final class GlslInterfaceScanner {
         return locations;
     }
 
-
     /** Interface statements in source order; an unparsable source reports {@code DECLARATION_UNSUPPORTED}. */
     private static Parse parse(String source, Stage stage) {
         GlslTree tree;

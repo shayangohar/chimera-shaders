@@ -263,7 +263,7 @@ public final class HostPipelineLayout {
         }
     }
 
-    /** Compiles a pack's fragment stage on a worker, so a pipeline that needs it later finds it in the session's. */
+    /** Compiles a pack's fragment stage on a worker, for a later pipeline to find among the session's modules. */
     public static void compileFragmentLater(String name, String source) {
         Stage stage = new Stage(name + ".fsh", source, Shaderc.shaderc_glsl_fragment_shader);
         PackWorkers.later(() -> {

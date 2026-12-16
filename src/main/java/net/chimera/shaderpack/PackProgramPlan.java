@@ -102,12 +102,6 @@ public record PackProgramPlan(
         return prepared == null ? null : prepared.source();
     }
 
-    public String executableFragmentSource() {
-        return convertedFragment != null
-                ? convertedFragment
-                : stageSource("fragment");
-    }
-
     public String executableVertexSource() {
         return convertedVertex != null
                 ? convertedVertex

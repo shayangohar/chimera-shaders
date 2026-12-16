@@ -9,9 +9,8 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * Flywheel's settings that shape a program: its light smoothness ({@code /flywheel lightSmoothness}) and debug view
- * ({@code /flywheel debug shader}). Both live in Flywheel's backend code, outside its API, so they are read through
- * reflection; where that fails, Flywheel's defaults stand.
+ * Flywheel's settings that shape a program: {@code /flywheel lightSmoothness} and {@code /flywheel debug shader}. Both
+ * live outside its API, so they are read through reflection, with Flywheel's defaults where that fails.
  *
  * @param lightSmoothness     {@code _FLW_LIGHT_SMOOTHNESS}, as Flywheel's {@code LightSmoothness} defines it
  * @param innerFaceCorrection whether {@code _FLW_INNER_FACE_CORRECTION} is defined

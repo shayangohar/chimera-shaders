@@ -45,15 +45,6 @@ public record DepthGraphPlan(
         return depthtex0 || depthtex1 || depthtex2;
     }
 
-    public boolean requires(String name) {
-        return switch (name) {
-            case "depthtex0" -> depthtex0;
-            case "depthtex1" -> depthtex1;
-            case "depthtex2" -> depthtex2;
-            default -> false;
-        };
-    }
-
     public int slot(String name) {
         return switch (name) {
             case "depthtex0" -> DEPTH_TEX0_SLOT;

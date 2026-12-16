@@ -35,7 +35,6 @@ final class IrisPlayerState implements FrameValueSource {
             "dhNearPlane", "dhFarPlane", "dhRenderDistance", "blockEntityId", "currentRenderedItemId", "entityId",
             "is_burning", "is_hurt", "is_invisible", "is_on_ground", "is_sneaking", "is_sprinting");
 
-
     /** DHCompat's planes without Distant Horizons. */
     static final float DH_ABSENT_PLANE = 0.01f;
 

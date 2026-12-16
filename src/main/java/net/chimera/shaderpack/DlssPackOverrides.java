@@ -22,12 +22,11 @@ import java.util.function.Predicate;
 import java.util.regex.Pattern;
 
 /**
- * The option values that turn a pack's own TAA, jitter and render scale off while DLSS does that work, by pack
- * family. Names collide between packs (BSL's TAA_MODE picks a mode, Rethinking Voxels' turns TAA off), so a family
- * is told apart by what it declares. Decided once per pack load and never written to the player's option file. A pack
- * no family covers has its settings that read as TAA named, for the player to turn off. Where a family's switch also
- * moves the pack's noise, it keeps the switch on and patches the TAA out of a staged copy, falling back to the switch
- * off where the pack lacks a value or a line it needs.
+ * The option values that turn a pack's own TAA, jitter and render scale off while DLSS does that work. Option names
+ * collide between packs, so a family is told apart by what it declares. Decided once per pack load and never written
+ * to the player's option file. A pack no family covers has its TAA-like settings named for the player. Where the
+ * switch also moves the pack's noise, it stays on and a staged copy has the TAA patched out; a pack lacking a value
+ * or line that needs has it switched off.
  */
 public final class DlssPackOverrides {
     private static volatile boolean enabled;

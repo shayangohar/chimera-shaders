@@ -58,18 +58,6 @@ public final class ChimeraTextureBindingState {
         }
     }
 
-    /** Records {@code image} with its own sampler for a pack selector slot. */
-    public static void markPackBinding(int slot, VulkanImage image) {
-        if (image == null) {
-            clearPackBinding(slot);
-            return;
-        }
-        synchronized (ChimeraTextureBindingState.class) {
-            STORE.bind(slot, image, image.getSampler());
-            samplerProfiles.put(slot, SamplerProfile.ofId(image.getSampler()));
-        }
-    }
-
     /** Records an image paired with an exact sampler for a pack selector slot. */
     public static void markPackBinding(int slot, VulkanImage image, long sampler) {
         if (image == null || sampler == 0L) {

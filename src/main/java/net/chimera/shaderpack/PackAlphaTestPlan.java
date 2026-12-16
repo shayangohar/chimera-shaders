@@ -210,10 +210,6 @@ record PackAlphaTestPlan(
         return new PackAlphaTestPlan(Mode.OFF, "OFF", 0.0F, configured, List.of());
     }
 
-    static PackAlphaTestPlan disabled() {
-        return off(false);
-    }
-
     /** Whether the reference is set per draw, as Iris's iris_currentAlphaTest is: entity, shadow, terrain and sky. */
     boolean perDrawReference() {
         return mode == Mode.DYNAMIC_ENTITY || mode == Mode.DYNAMIC_SHADOW || mode == Mode.DYNAMIC_TERRAIN

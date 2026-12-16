@@ -51,10 +51,6 @@ public final class MrtPipelineContext {
         SCOPE.remove();
     }
 
-    public static void register(GraphicsPipeline pipeline, int[] formats) {
-        register(pipeline, formats, null);
-    }
-
     /** Keeps a pipeline's own formats and blends for the variants VulkanMod creates later. */
     public static void register(GraphicsPipeline pipeline, int[] formats, PackBlendPlan.Mode[] blends) {
         if (pipeline == null) throw new IllegalArgumentException("pipeline is required");

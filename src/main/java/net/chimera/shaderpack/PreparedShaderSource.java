@@ -18,11 +18,4 @@ public record PreparedShaderSource(
         dependencies = dependencies == null ? List.of() : dependencies.stream().distinct().sorted().toList();
         deviations = deviations == null ? List.of() : deviations.stream().distinct().sorted().toList();
     }
-
-    public boolean successful() {
-        return source != null && deviations.stream().noneMatch(value ->
-                value.startsWith("SOURCE_")
-                        || (value.startsWith("PREPROCESSOR_")
-                        && !ShaderSourcePreprocessor.isWarning(value)));
-    }
 }

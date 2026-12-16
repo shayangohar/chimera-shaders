@@ -2,8 +2,6 @@
 
 package net.chimera.shaderpack;
 
-import com.google.gson.JsonArray;
-import com.google.gson.JsonObject;
 import net.chimera.render.PackStorageBufferOwner;
 import net.chimera.render.shader.ChimeraShaderLoader;
 import net.chimera.shaderpack.PackAdvancedResourcePlan.ProgramBindingLayout;
@@ -33,18 +31,6 @@ final class PackDescriptorContracts {
             | VK_SHADER_STAGE_TESSELLATION_EVALUATION_BIT;
 
     private PackDescriptorContracts() {}
-
-    static int nextBinding(JsonObject json, int samplerCount) {
-        int next = 0;
-        JsonArray ubos = json == null ? null : json.getAsJsonArray("UBOs");
-        if (ubos != null) {
-            for (var element : ubos) {
-                if (!element.isJsonObject()) continue;
-                next = Math.max(next, element.getAsJsonObject().get("binding").getAsInt() + 1);
-            }
-        }
-        return next + samplerCount;
-    }
 
     static int storageBufferBindingBase(PackProgramPlan plan) {
         return storageBufferBindingBase(plan, Set.of());

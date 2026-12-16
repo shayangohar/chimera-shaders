@@ -19,8 +19,6 @@ public final class DlssFeature implements AutoCloseable {
     /** NVSDK_NGX_DLSS_Feature_Flags. */
     public static final int FLAG_HDR = 1;
     public static final int FLAG_LOW_RES_MOTION_VECTORS = 1 << 1;
-    public static final int FLAG_JITTERED_MOTION_VECTORS = 1 << 2;
-    public static final int FLAG_DEPTH_INVERTED = 1 << 3;
     public static final int FLAG_AUTO_EXPOSURE = 1 << 6;
     public static final int FLAG_ALPHA_UPSCALING = 1 << 7;
 

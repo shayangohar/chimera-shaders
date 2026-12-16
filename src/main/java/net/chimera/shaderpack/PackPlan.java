@@ -8,7 +8,6 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.TreeMap;
 import java.util.TreeSet;
 
 /** The load-time plan for the active pack variant. */
@@ -52,14 +51,6 @@ public record PackPlan(
         terrainMaterial = terrainMaterial == null ? deriveTerrainMaterial(programs) : terrainMaterial;
         advancedResources = advancedResources == null
                 ? PackAdvancedResourcePlan.empty() : advancedResources;
-    }
-
-    public Map<String, PackProgramPlan> byName() {
-        Map<String, PackProgramPlan> result = new TreeMap<>();
-        for (PackProgramPlan program : programs) {
-            result.putIfAbsent(program.name(), program);
-        }
-        return Collections.unmodifiableMap(result);
     }
 
     public PackProgramPlan program(String name) {

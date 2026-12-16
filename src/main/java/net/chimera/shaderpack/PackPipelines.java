@@ -804,8 +804,8 @@ public final class PackPipelines {
     }
 
     /**
-     * Compiles in the background the fragment that instances on a terrain or water program draw with. It writes their
-     * motion where the program's own may not, and a large pack's takes half a second at the first one in view.
+     * Compiles on a worker the fragment that writes the motion of instances on a terrain or water program. A large
+     * pack's takes half a second, otherwise spent at the first instance in view.
      */
     public static void compileInstanceFragment(PackProgramPlan plan, PackAdvancedResourcePlan advancedResources,
                                                PackStorageBufferOwner storageOwner) {
@@ -817,7 +817,7 @@ public final class PackPipelines {
                     ObjectMotionOutput.instanceFragment(terrain.vertex(), terrain.fragment(),
                             plan.geometryOutputPlan().objectMotionLocation()));
         } catch (RuntimeException failure) {
-            // such as no varyings to spare: the first instance's build meets it too, and draws without motion
+            // the first instance's build fails the same way, and draws without motion
         }
     }
 

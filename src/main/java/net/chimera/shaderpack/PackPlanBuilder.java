@@ -49,8 +49,8 @@ public final class PackPlanBuilder {
     }
 
     /**
-     * Builds the plan, keeping each program's plan from {@code earlier} when its storage has not changed since.
-     * {@code earlier} must come from the same programs, config and resolution; null plans every program.
+     * Builds the plan, keeping from {@code earlier} each program whose storage has not changed. {@code earlier} must
+     * come from the same programs, config and resolution; null plans every program.
      */
     static PackPlan build(
             List<PackProgram> programs,

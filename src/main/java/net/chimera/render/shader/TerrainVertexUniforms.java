@@ -8,11 +8,10 @@ import net.vulkanmod.vulkan.util.MappedBuffer;
 
 /**
  * Values Chimera's terrain and shadow vertex shaders read beside MVP. VulkanMod rounds each chunk area's ChunkOffset
- * to float on its own, so a shared corner lands a float step apart in each and leaves seam pixels unfilled; with
- * {@value #CAMERA_FRACTION} the shaders recover whole-block offsets exactly and subtract the fraction last.
- * {@value #TEXCOORD_SHRINK} takes back encodeTexture's inward step less one sub-texel, as Iris's u_TexCoordShrink,
- * so a lookup stays off the neighbouring sprite. {@value #CLIP_JITTER} is DLSS's jitter in clip units, which the
- * terrain vertex shader adds as the pack's world programs do.
+ * to float on its own, which leaves gaps at the seams; with {@value #CAMERA_FRACTION} the shaders recover whole-block
+ * offsets exactly and subtract the fraction last. {@value #TEXCOORD_SHRINK} takes back encodeTexture's inward step
+ * less one sub-texel, as Iris's u_TexCoordShrink, so a lookup stays off the neighbouring sprite.
+ * {@value #CLIP_JITTER} is DLSS's jitter in clip units.
  */
 public final class TerrainVertexUniforms {
     public static final String CAMERA_FRACTION = "ChimeraCameraFraction";

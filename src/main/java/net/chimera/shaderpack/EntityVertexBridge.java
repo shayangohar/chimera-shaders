@@ -144,28 +144,6 @@ public final class EntityVertexBridge {
                 GlslVertexPreambles.ENTITY_VERTEX_PREAMBLE, allowStorageBuffers, fragmentUniforms, samplerPlan);
     }
 
-    /** Converts the block-entity variant: block entities draw posed, on the entity inputs. */
-    public static LegacyGlslConverter.TerrainVertexConversion convertBlockVertex(
-            String source,
-            Path sourceFile,
-            String fragmentSource,
-            Map<String, Integer> sharedLocations
-    ) {
-        return convertBlockVertex(source, sourceFile, fragmentSource, sharedLocations, false);
-    }
-
-    /** Converts a block vertex with storage blocks admitted by the plan. */
-    public static LegacyGlslConverter.TerrainVertexConversion convertBlockVertex(
-            String source,
-            Path sourceFile,
-            String fragmentSource,
-            Map<String, Integer> sharedLocations,
-            boolean allowStorageBuffers
-    ) {
-        return convertEntityVertex(source, sourceFile, fragmentSource, sharedLocations,
-                GlslVertexPreambles.ENTITY_VERTEX_PREAMBLE, allowStorageBuffers, List.of());
-    }
-
     /** Block vertex conversion that reports the first concrete failure. */
     public static LegacyGlslConverter.TerrainVertexConversion convertBlockVertexChecked(
             String source,

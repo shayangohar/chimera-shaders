@@ -617,5 +617,4 @@ public final class LegacyGlslConverter {
                         + "0.0, 0.0, 0.00390625, 0.0, "
                         + "0.03125, 0.03125, 0.03125, 1.0)");
     }
-
 }

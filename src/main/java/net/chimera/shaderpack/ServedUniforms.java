@@ -94,11 +94,7 @@ public final class ServedUniforms {
     }
 
     /** When the normaliser fails, {@code deviations} says why and {@code source} is fit only for analysis. */
-    public record Compute(String source, List<String> deviations) {
-        public boolean successful() {
-            return deviations.isEmpty();
-        }
-    }
+    public record Compute(String source, List<String> deviations) {}
 
     /**
      * Drops the initialiser of each file-scope uniform Iris sets: Iris's upload replaces it before any read, and

@@ -304,15 +304,6 @@ public final class PackDepthTargets {
         };
     }
 
-    public boolean previousAvailable(String name) {
-        return switch (name) {
-            case "depthtex0" -> previousValid[0];
-            case "depthtex1" -> previousValid[1];
-            case "depthtex2" -> previousValid[2];
-            default -> false;
-        };
-    }
-
     public void cleanUp() {
         for (VulkanImage image : images) if (image != null) image.free();
         if (conversionPipeline != null) conversionPipeline.cleanUp();

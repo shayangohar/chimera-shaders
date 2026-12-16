@@ -16,11 +16,6 @@ public final class PackShadowDepth {
         this.compareSampler = ChimeraSamplers.depthCompare();
     }
 
-    /** Compare-enabled sampler, or 0 before {@link #install()}. */
-    public long compareSampler() {
-        return this.compareSampler;
-    }
-
     /** Whether a declared sampler type compares in hardware, as {@code sampler2DShadow} does. */
     public static boolean requiresCompareSampler(String declaredType) {
         return declaredType != null && declaredType.contains("Shadow");

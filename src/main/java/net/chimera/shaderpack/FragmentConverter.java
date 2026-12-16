@@ -495,17 +495,6 @@ public final class FragmentConverter {
             Path sourceFile,
             int[] samplerSlots,
             LegacyGlslConverter.TerrainVaryingLayout particleLayout,
-            UniformRegistry.ProgramInterface interfacePlan
-    ) {
-        return convertParticleFragment(source, sourceFile, samplerSlots,
-                particleLayout, interfacePlan, null);
-    }
-
-    public static String convertParticleFragment(
-            String source,
-            Path sourceFile,
-            int[] samplerSlots,
-            LegacyGlslConverter.TerrainVaryingLayout particleLayout,
             UniformRegistry.ProgramInterface interfacePlan,
             GeometryOutputPlan geometryOutputPlan
     ) {

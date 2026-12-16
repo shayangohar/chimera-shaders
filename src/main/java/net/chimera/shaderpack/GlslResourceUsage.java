@@ -261,10 +261,6 @@ final class GlslResourceUsage {
         return binding == null || binding.name() != index && !GlslScopedReferences.insideFunction(tree, binding);
     }
 
-    static Set<String> referencedSamplers(String source) {
-        return analyze(source).referencedSamplers();
-    }
-
     static Set<String> liveSamplers(String source) {
         return analyze(source).liveSamplers();
     }

@@ -139,10 +139,6 @@ public final class ChimeraRenderer {
         return ready;
     }
 
-    public static boolean isInstalled() {
-        return installed;
-    }
-
     public static PackRequestResult requestPack(Path path) {
         if (!ready || chimeraPass == null) {
             return PackRequestResult.NOT_READY;
@@ -311,7 +307,6 @@ public final class ChimeraRenderer {
             }
         }
     }
-
 
     /** Chimera's pass owns the frame, so its world segments may run. */
     public static boolean segmentsActive() {

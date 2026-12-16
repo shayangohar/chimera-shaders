@@ -492,7 +492,6 @@ public final class PackConfig {
         }
     }
 
-
     /** Resolves colortexN, a legacy alias, or a bare index; -1 with a deviation when unsupported. */
     private static int parseTargetIndex(String value, List<String> deviations) {
         Integer slot = value != null && value.matches("\\d+")

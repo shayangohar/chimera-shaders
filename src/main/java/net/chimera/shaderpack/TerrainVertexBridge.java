@@ -65,16 +65,6 @@ final class TerrainVertexBridge {
                 GlslVertexPreambles.TERRAIN_VERTEX_PREAMBLE, allowStorageBuffers);
     }
 
-    /** Converts a modern terrain or water vertex stage onto the extended layout, never the legacy identity one. */
-    public static LegacyGlslConverter.TerrainVertexConversion convertModernTerrainVertex(
-            String source,
-            Path sourceFile,
-            String fragmentSource
-    ) {
-        return convertModernTerrainVertexInternal(source, sourceFile, fragmentSource,
-                GlslVertexPreambles.MODERN_TERRAIN_VERTEX_PREAMBLE, null, false, false);
-    }
-
     /** Converts an extended terrain vertex with the shared ordinary-uniform plan. */
     public static LegacyGlslConverter.TerrainVertexConversion convertModernTerrainVertex(
             String source,
@@ -364,15 +354,6 @@ final class TerrainVertexBridge {
     ) {
         return convertModernTerrainVertexInternal(source, sourceFile, fragmentSource,
                 GlslVertexPreambles.MODERN_SHADOW_VERTEX_PREAMBLE, null, true, false);
-    }
-
-    static LegacyGlslConverter.TerrainVertexConversion convertLegacyVertex(
-            String source,
-            Path sourceFile,
-            String fragmentSource,
-            String vertexPreamble
-    ) {
-        return convertLegacyVertex(source, sourceFile, fragmentSource, vertexPreamble, false);
     }
 
     static LegacyGlslConverter.TerrainVertexConversion convertLegacyVertex(

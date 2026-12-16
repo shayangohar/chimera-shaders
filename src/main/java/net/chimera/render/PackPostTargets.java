@@ -173,15 +173,9 @@ public final class PackPostTargets {
         return this.configured && this.sides.carriesColortex0();
     }
 
-    /** Starts a geometry window for the declared targets, not necessarily including HDR. */
-    public void beginGeometry(VkCommandBuffer commandBuffer, VulkanImage hdrColor,
-                              List<Integer> outputTargets) {
-        beginGeometry(commandBuffer, hdrColor, outputTargets, List.of());
-    }
-
     /**
-     * As above, for a program that also samples some of its outputs. Iris lets a gbuffer program read the
-     * target it draws into, which Vulkan forbids inside a render pass, so the window's draws sample a copy.
+     * Starts a geometry window for the declared targets. Iris lets a gbuffer program read a target it draws into,
+     * which Vulkan forbids inside a render pass, so those draws sample a copy.
      */
     public void beginGeometry(VkCommandBuffer commandBuffer, VulkanImage hdrColor,
                               List<Integer> outputTargets, List<Integer> snapshotTargets) {

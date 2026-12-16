@@ -12,9 +12,7 @@ import java.util.TreeSet;
 /**
  * Who observes the pack's shadow pass, and so whether it runs. Iris builds its ShadowRenderer only when
  * {@code shadow.enabled} is true or a program outside the shadow pass samples a shadow target, and turns vanilla
- * entity shadows off with it.
- *
- * Iris skips a shadow pass whose programs only write pack images; Chimera runs it.
+ * entity shadows off with it. Chimera also runs a shadow pass whose programs only write pack images.
  *
  * @param readers the programs and pass computes outside the shadow pass that read a shadow target
  * @param writers the shadow-pass programs and shadowcomp computes that write beyond the shadow targets

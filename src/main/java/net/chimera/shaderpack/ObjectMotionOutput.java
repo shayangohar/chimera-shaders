@@ -148,8 +148,8 @@ public final class ObjectMotionOutput {
     }
 
     /**
-     * The fragment of {@link #addToInstances}, the same around every vertex stage a program is rebuilt with. Where a
-     * terrain or water program writes its own motion this is its fragment exactly, so both share a compiled module.
+     * The fragment of {@link #addToInstances}, the same for every kind of instance. A terrain or water program that
+     * writes its own motion has this very fragment, so both share a compiled module.
      */
     static String instanceFragment(String vertex, String fragment, int location) {
         return written(fragment, varyingLocation(vertex, fragment), location, onTerrain(vertex));

@@ -240,10 +240,6 @@ public final class ChimeraTerrainPipelines {
         translucentOverrideSuspended = suspended;
     }
 
-    public static boolean isExtendedMode() {
-        return extendedMode;
-    }
-
     private static void setTerrainMode(boolean chimeraMode) {
         VertexFormat desiredFormat = chimeraMode
                 ? ChimeraVertexFormats.terrainFormat(materialPlan)

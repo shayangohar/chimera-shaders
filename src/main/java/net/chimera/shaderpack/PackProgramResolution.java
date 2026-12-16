@@ -22,13 +22,4 @@ record PackProgramResolution(
         deviations = deviations == null ? List.of()
                 : deviations.stream().distinct().sorted().toList();
     }
-
-    boolean direct() {
-        return !selectedProgram.isBlank() && fallbackDepth == 0
-                && requestedProgram.equals(selectedProgram);
-    }
-
-    boolean alias() {
-        return !direct() && !selectedProgram.isBlank();
-    }
 }

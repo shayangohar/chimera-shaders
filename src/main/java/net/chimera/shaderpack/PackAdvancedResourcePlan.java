@@ -677,14 +677,15 @@ public final class PackAdvancedResourcePlan {
     public List<StorageBufferBinding> storageBuffers(String program) {
         return storageBuffers.getOrDefault(program, List.of());
     }
+
     ProgramStorage programStorage(String program) {
         return new ProgramStorage(buffers.values().stream().anyMatch(BufferSpec::supported),
                 storageBuffers(program), storedImages(program, "vertex"));
     }
 
     /**
-     * Everything planning one program reads from this plan, so equal values plan it alike: whether the pack declares
-     * a usable buffer, the program's own buffers, and the images its vertex stage stores to.
+     * What planning one program reads from this plan: whether the pack declares a usable buffer, the program's own
+     * buffers, and the images its vertex stage stores to.
      */
     record ProgramStorage(boolean usableBuffer, List<StorageBufferBinding> buffers, Set<String> vertexImages) {
         static final ProgramStorage NONE = new ProgramStorage(false, List.of(), Set.of());

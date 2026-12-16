@@ -31,10 +31,6 @@ public record TerrainMaterialPlan(
         return 16 + 4 * inputs.size();
     }
 
-    public boolean reads(TerrainVertexInputs input) {
-        return inputs.contains(input);
-    }
-
     /** This plan reading what its converted vertex stage declares. */
     public TerrainMaterialPlan reading(Set<TerrainVertexInputs> declared) {
         return new TerrainMaterialPlan(modern, declared, deviations);

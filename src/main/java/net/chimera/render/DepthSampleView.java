@@ -51,10 +51,6 @@ final class DepthSampleView {
         return view;
     }
 
-    boolean valid() {
-        return view != 0L;
-    }
-
     /** Retires the view; it is destroyed after every recorded use has finished on the GPU. */
     void destroy() {
         if (view == 0L) {

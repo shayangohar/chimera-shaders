@@ -64,7 +64,6 @@ public final class PackTemporalState {
     }
 
     public boolean firstFrame() { return firstFrame; }
-    public boolean frameOpen() { return frameOpen; }
 
     public void reset() {
         Arrays.fill(current, false);

@@ -318,7 +318,7 @@ final class ShadersPropertiesReader {
                 pending.append(trimmed, 0, trimmed.length() - 1).append(' ');
                 return null;
             }
-            if (pending.length() == 0) return trimmed;
+            if (pending.isEmpty()) return trimmed;
             String line = pending + trimmed;
             pending.setLength(0);
             return line;
@@ -326,7 +326,7 @@ final class ShadersPropertiesReader {
 
         /** The open continuation as one logical line, at a directive line or the end of the file. */
         String finish() {
-            if (pending.length() == 0) return null;
+            if (pending.isEmpty()) return null;
             String line = pending.toString();
             pending.setLength(0);
             return line;

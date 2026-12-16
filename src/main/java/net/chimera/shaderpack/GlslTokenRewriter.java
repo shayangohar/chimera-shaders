@@ -613,5 +613,4 @@ public final class GlslTokenRewriter {
     private static GlslLexer.Token raw(String value) {
         return new GlslLexer.Token(GlslLexer.Kind.TRIVIA, value);
     }
-
 }

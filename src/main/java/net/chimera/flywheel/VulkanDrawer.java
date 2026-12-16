@@ -38,12 +38,10 @@ import org.lwjgl.system.MemoryStack;
 import org.lwjgl.vulkan.VK10;
 
 /**
- * Draws an engine's instances into VulkanMod's passes. Without a shader pack the programs are Flywheel's own
- * material shaders; while a pack renders the level they are the pack's own ({@link PackLanes}): as Colorwheel draws
- * without programs of its own, its terrain, water and shadow programs for block geometry, with block ids, and its
- * block-entity programs for the rest, drawn in three of its passes.
- * Pipelines and their state are VulkanMod's; the mesh binds and the instanced draws are recorded raw, since
- * VulkanMod's own draw helpers draw one instance.
+ * Draws an engine's instances into VulkanMod's passes, with Flywheel's own material shaders or, while a pack renders
+ * the level, the pack's programs ({@link PackLanes}): the terrain, water and shadow ones for block geometry and the
+ * block-entity ones for the rest, as Colorwheel does without programs of its own. Pipelines and their state are
+ * VulkanMod's; mesh binds and instanced draws are recorded raw, since its helpers draw one instance.
  */
 final class VulkanDrawer implements FlywheelEngine.Drawer, InstancedPasses.Drawer {
     /** What Flywheel and Colorwheel draw with the solids: all but the blending that waits for translucency. */

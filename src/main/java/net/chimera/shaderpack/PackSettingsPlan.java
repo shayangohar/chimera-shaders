@@ -686,5 +686,4 @@ record PackSettingsPlan(
             expression = expression == null ? "" : expression.trim();
         }
     }
-
 }

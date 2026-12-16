@@ -41,8 +41,9 @@ public final class ChimeraExtVertexBuilder extends VertexBuilder.CompressedVerte
     private boolean writingLightBlockQuad;
     private final long[] polygonPointers = new long[4];
     private final float[] polygonValues = new float[20];
-    private final int[] polygonNormals = new int[4];
     private final float[] faceNormal = new float[3];
+    /** The host's normal, one for all of a quad's corners. */
+    private int polygonNormal;
     private int polygonVertices;
     private long lastPointer;
 
@@ -117,7 +118,7 @@ public final class ChimeraExtVertexBuilder extends VertexBuilder.CompressedVerte
             polygonValues[into + 2] = z;
             polygonValues[into + 3] = u;
             polygonValues[into + 4] = v;
-            polygonNormals[index] = packedNormal;
+            polygonNormal = packedNormal;
         }
         if (polygonVertices == 4) {
             finishPolygon();
@@ -174,28 +175,26 @@ public final class ChimeraExtVertexBuilder extends VertexBuilder.CompressedVerte
     private void finishTangentFrame() {
         // Iris derives the normal from the diagonals; VulkanMod passes unscaled unit bytes, and none for fluids
         // a degenerate quad keeps the host's word
+        int normal = polygonNormal;
         if (ChimeraEntityVertexData.faceNormal(faceNormal,
                 polygonValues[0], polygonValues[1], polygonValues[2],
                 polygonValues[5], polygonValues[6], polygonValues[7],
                 polygonValues[10], polygonValues[11], polygonValues[12],
                 polygonValues[15], polygonValues[16], polygonValues[17])) {
-            Arrays.fill(polygonNormals,
-                    ChimeraEntityVertexData.pack(faceNormal[0], faceNormal[1], faceNormal[2], 0.0F));
+            normal = ChimeraEntityVertexData.pack(faceNormal[0], faceNormal[1], faceNormal[2], 0.0F);
         }
         // Iris's at_tangent comes from the quad's first triangle
-        int firstNormal = polygonNormals[0];
         int tangent = ChimeraEntityVertexData.tangent(
-                ChimeraEntityVertexData.unpack(firstNormal, 0),
-                ChimeraEntityVertexData.unpack(firstNormal, 1),
-                ChimeraEntityVertexData.unpack(firstNormal, 2), false,
+                ChimeraEntityVertexData.unpack(normal, 0),
+                ChimeraEntityVertexData.unpack(normal, 1),
+                ChimeraEntityVertexData.unpack(normal, 2), false,
                 polygonValues[0], polygonValues[1], polygonValues[2], polygonValues[3], polygonValues[4],
                 polygonValues[5], polygonValues[6], polygonValues[7], polygonValues[8], polygonValues[9],
                 polygonValues[10], polygonValues[11], polygonValues[12], polygonValues[13], polygonValues[14]);
-        // the tangent frame goes in the normal's spare byte; only a degenerate quad's corners differ in normal
-        int word = TerrainTangentCodec.encode(firstNormal, tangent);
+        // the tangent frame goes in the normal's spare byte
+        int word = TerrainTangentCodec.encode(normal, tangent);
         for (int index = 0; index < 4; index++) {
-            MemoryUtil.memPutInt(polygonPointers[index] + tangentOffset, polygonNormals[index] == firstNormal
-                    ? word : TerrainTangentCodec.encode(polygonNormals[index], tangent));
+            MemoryUtil.memPutInt(polygonPointers[index] + tangentOffset, word);
         }
     }
 

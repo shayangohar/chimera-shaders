@@ -10,7 +10,6 @@ import org.lwjgl.system.MemoryUtil;
 import java.util.List;
 import java.util.Set;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -68,30 +67,6 @@ final class TerrainTangentCodecTest {
         // block east face with VulkanMod's VertexUtil.packNormal(1, 0, 0)
         checkStoredNormal(new float[][] {{1, 1, 1}, {1, 0, 1}, {1, 0, 0}, {1, 1, 0}},
                 0x000001, new float[] {1, 0, 0});
-    }
-
-    /** A quad without area keeps each corner's host normal, so each corner's word is encoded from its own. */
-    @Test
-    void aDegenerateQuadEncodesEachCornersNormal() {
-        TerrainMaterialPlan plan = new TerrainMaterialPlan(true, Set.of(TerrainVertexInputs.TANGENT), List.of());
-        ChimeraExtVertexBuilder builder = new ChimeraExtVertexBuilder(plan);
-        int stride = plan.stride();
-        int[] normals = {ChimeraEntityVertexData.pack(0, 1, 0, 0), ChimeraEntityVertexData.pack(1, 0, 0, 0),
-                ChimeraEntityVertexData.pack(0, 1, 0, 0), ChimeraEntityVertexData.pack(0, 0, -1, 0)};
-        long base = MemoryUtil.nmemCalloc(4, stride);
-        try {
-            for (int index = 0; index < 4; index++) {
-                builder.vertex(base + (long) index * stride, index, 0, 0, 0xFFFFFFFF, index >= 2 ? 1 : 0,
-                        index == 1 || index == 2 ? 1 : 0, 0x00F000F0, normals[index]);
-            }
-            int tangent = ChimeraEntityVertexData.tangent(0, 1, 0, false, 0, 0, 0, 0, 0, 1, 0, 0, 0, 1, 2, 0, 0, 1, 1);
-            for (int index = 0; index < 4; index++) {
-                assertEquals(TerrainTangentCodec.encode(normals[index], tangent),
-                        MemoryUtil.memGetInt(base + (long) index * stride + 16), "corner " + index);
-            }
-        } finally {
-            MemoryUtil.nmemFree(base);
-        }
     }
 
     private static void checkStoredNormal(float[][] corners, int hostNormal, float[] expected) {

@@ -10,8 +10,10 @@ import com.mojang.blaze3d.vertex.VertexFormatElement;
 import net.minecraft.world.phys.Vec3;
 import org.junit.jupiter.api.Test;
 
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Random;
 
 import static net.chimera.render.vertex.ChimeraEntityVertexDataTest.assertWord;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
@@ -426,6 +428,76 @@ final class FamilyVertexWriterTest {
             history.beginFrame(new Vec3(frame, 0, 0));
             float[][] moves = owners(history, owner, ROTATED, owner, ROTATED, Mode.LINES);
             for (float[] move : moves) assertArrayEquals(new float[4], move, "frame " + frame);
+        }
+    }
+
+    /**
+     * A quad with no move to write fills in one pass. The move's variant takes the general path, so the two must
+     * agree on every byte they share.
+     */
+    @Test
+    void quadsFillAlikeWithAndWithoutAMove() {
+        float[][] far = shifted(ROTATED, 30000.25f, -64, 29999.5f);
+        float[][] notANumber = shifted(ROTATED, 0, 0, 0);
+        notANumber[2][1] = Float.NaN;
+        float[][] negativeZero = shifted(ROTATED, 0, 0, 0);
+        for (float[] corner : negativeZero) corner[3] = corner[4] = -0.0f;
+        List<float[][]> quads = new ArrayList<>(List.of(SQUARE, ROTATED, POINT, far, notANumber, negativeZero));
+        Random random = new Random(11);
+        for (int quad = 0; quad < 200; quad++) {
+            float[][] corners = new float[4][5];
+            for (float[] corner : corners) {
+                for (int value = 0; value < 3; value++) corner[value] = random.nextFloat() * 64 - 32;
+                corner[3] = random.nextInt(65) / 64f;
+                corner[4] = random.nextInt(65) / 64f;
+            }
+            quads.add(corners);
+        }
+        for (Layout layout : List.of(ENTITY, BLOCK, GLYPH)) {
+            for (int flags = 0; flags < 4; flags++) {
+                boolean level = (flags & 1) != 0;
+                boolean tangents = (flags & 2) != 0;
+                String name = layout.name() + (level ? ", level" : "") + (tangents ? ", tangents" : "");
+                byte[][] plain = filled(layout.format(), layout.stride(), quads, level, tangents);
+                byte[][] moving = filled(ChimeraVertexFormats.family(layout.format(), true), layout.stride(), quads,
+                        level, tangents);
+                for (int vertex = 0; vertex < plain.length; vertex++) {
+                    assertArrayEquals(moving[vertex], plain[vertex], name + ", vertex " + vertex);
+                }
+            }
+        }
+    }
+
+    @Test
+    void aPolygonIsCompleteFromItsLastCornerUntilItFills() {
+        try (FamilyBuilderHarness harness = harness(ENTITY, Mode.QUADS)) {
+            for (int corner = 0; corner < 4; corner++) {
+                assertTrue(!harness.writer.polygonComplete(), "before corner " + corner);
+                corner(harness, ROTATED[corner], SOUTH);
+            }
+            assertTrue(harness.writer.polygonComplete());
+            harness.build();
+            assertTrue(!harness.writer.polygonComplete(), "filled");
+        }
+        try (FamilyBuilderHarness harness = harness(ENTITY, Mode.LINES)) {
+            polygon(harness, ROTATED, SOUTH);
+            assertTrue(!harness.writer.polygonComplete(), "lines have no polygons");
+        }
+    }
+
+    /** Each vertex's first {@code length} bytes after drawing {@code quads}, in an arena that never grows. */
+    private static byte[][] filled(VertexFormat format, int length, List<float[][]> quads, boolean level,
+                                   boolean tangents) {
+        try (FamilyBuilderHarness harness =
+                     new FamilyBuilderHarness(format, Mode.QUADS, 1 << 16, new ObjectMotionHistory())) {
+            harness.ids(7, 3, 9);
+            harness.renderingLevel = level;
+            harness.tangents = tangents;
+            for (float[][] quad : quads) polygon(harness, quad, SOUTH);
+            int vertices = harness.build().drawState().vertexCount();
+            byte[][] bytes = new byte[vertices][];
+            for (int vertex = 0; vertex < vertices; vertex++) bytes[vertex] = harness.bytes(vertex, 0, length);
+            return bytes;
         }
     }
 

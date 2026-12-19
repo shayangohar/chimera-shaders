@@ -70,6 +70,8 @@ public final class FamilyVertexWriter {
     private final int ownElements;
     /** 0 in modes with no polygons to fill. */
     private final int polygonSize;
+    /** Material quads with no move to write, which fill in one pass. */
+    private final boolean plainQuads;
     private final ObjectMotionHistory history;
 
     private final long[] corners = new long[4];
@@ -102,6 +104,7 @@ public final class FamilyVertexWriter {
             default -> 0;
         };
         this.history = history;
+        this.plainQuads = polygonSize == 4 && midTexCoord >= 0 && motionDelta < 0;
     }
 
     /** Null unless {@code format} is a family format (by identity). */
@@ -130,11 +133,9 @@ public final class FamilyVertexWriter {
      */
     public void startVertex(long base, long vertex, int entityId, int blockEntityId, int itemId, Object owner) {
         if (entityIds >= 0) {
-            long ids = vertex + entityIds;
-            MemoryUtil.memPutShort(ids, (short) entityId);
-            MemoryUtil.memPutShort(ids + 2, (short) blockEntityId);
-            MemoryUtil.memPutShort(ids + 4, (short) itemId);
-            MemoryUtil.memPutShort(ids + 6, (short) 0);
+            // three shorts and a zero one, low address first
+            MemoryUtil.memPutLong(vertex + entityIds,
+                    entityId & 0xFFFFL | (blockEntityId & 0xFFFFL) << 16 | (itemId & 0xFFFFL) << 32);
             MemoryUtil.memPutLong(vertex + midTexCoord, 0L);
             MemoryUtil.memPutInt(vertex + tangent, ChimeraEntityVertexData.FLAT_TANGENT);
         }
@@ -149,6 +150,11 @@ public final class FamilyVertexWriter {
         corners[cornerCount++] = vertex - base;
     }
 
+    /** Whether {@link #fillCompletePolygon} has a polygon to fill, so a caller can skip sampling its arguments. */
+    public boolean polygonComplete() {
+        return polygonSize != 0 && cornerCount >= polygonSize;
+    }
+
     /**
      * Waits for every corner; {@code renderingLevel} decides whether a quad takes its face normal. Without
      * {@code tangents}, no program reads the tangent, so it keeps its default.
@@ -156,6 +162,7 @@ public final class FamilyVertexWriter {
     public void fillCompletePolygon(long base, boolean renderingLevel, boolean tangents) {
         if (polygonSize == 0 || cornerCount < polygonSize) return;
         cornerCount = 0;
+        if (plainQuads && fillPlainQuad(base, renderingLevel, tangents)) return;
         float midU = 0.0f;
         float midV = 0.0f;
         for (int corner = 0; corner < polygonSize; corner++) {
@@ -179,6 +186,67 @@ public final class FamilyVertexWriter {
         } else {
             fillPerCorner(base, midU, midV, tangents);
         }
+    }
+
+    /**
+     * The general path's results for a quad with area, read and written once; false, with nothing written, for
+     * one without.
+     */
+    private boolean fillPlainQuad(long base, boolean renderingLevel, boolean tangents) {
+        long a0 = base + corners[0];
+        long a1 = base + corners[1];
+        long a2 = base + corners[2];
+        long a3 = base + corners[3];
+        float u0 = MemoryUtil.memGetFloat(a0 + uv);
+        float v0 = MemoryUtil.memGetFloat(a0 + uv + 4);
+        float u1 = MemoryUtil.memGetFloat(a1 + uv);
+        float v1 = MemoryUtil.memGetFloat(a1 + uv + 4);
+        float u2 = MemoryUtil.memGetFloat(a2 + uv);
+        float v2 = MemoryUtil.memGetFloat(a2 + uv + 4);
+        // summed from zero as the general path sums, so corners at -0 give +0
+        float midU = (0.0f + u0 + u1 + u2 + MemoryUtil.memGetFloat(a3 + uv)) / 4;
+        float midV = (0.0f + v0 + v1 + v2 + MemoryUtil.memGetFloat(a3 + uv + 4)) / 4;
+        boolean replacesNormal = normal >= 0 && renderingLevel && levelFaceNormal;
+        int frame = ChimeraEntityVertexData.FLAT_TANGENT;
+        int faceWord = 0;
+        if (tangents || replacesNormal) {
+            float x0 = MemoryUtil.memGetFloat(a0 + position);
+            float y0 = MemoryUtil.memGetFloat(a0 + position + 4);
+            float z0 = MemoryUtil.memGetFloat(a0 + position + 8);
+            float x1 = MemoryUtil.memGetFloat(a1 + position);
+            float y1 = MemoryUtil.memGetFloat(a1 + position + 4);
+            float z1 = MemoryUtil.memGetFloat(a1 + position + 8);
+            float x2 = MemoryUtil.memGetFloat(a2 + position);
+            float y2 = MemoryUtil.memGetFloat(a2 + position + 4);
+            float z2 = MemoryUtil.memGetFloat(a2 + position + 8);
+            if (!ChimeraEntityVertexData.faceNormal(faceNormal, x0, y0, z0, x1, y1, z1, x2, y2, z2,
+                    MemoryUtil.memGetFloat(a3 + position), MemoryUtil.memGetFloat(a3 + position + 4),
+                    MemoryUtil.memGetFloat(a3 + position + 8))) {
+                return false;
+            }
+            float nx = faceNormal[0];
+            float ny = faceNormal[1];
+            float nz = faceNormal[2];
+            if (tangents) {
+                frame = ChimeraEntityVertexData.tangent(nx, ny, nz, false,
+                        x0, y0, z0, u0, v0, x1, y1, z1, u1, v1, x2, y2, z2, u2, v2);
+            }
+            faceWord = ChimeraEntityVertexData.pack(nx, ny, nz, 0.0f);
+        }
+        finishPlainCorner(a0, midU, midV, frame, tangents, faceWord, replacesNormal);
+        finishPlainCorner(a1, midU, midV, frame, tangents, faceWord, replacesNormal);
+        finishPlainCorner(a2, midU, midV, frame, tangents, faceWord, replacesNormal);
+        finishPlainCorner(a3, midU, midV, frame, tangents, faceWord, replacesNormal);
+        return true;
+    }
+
+    /** An unread tangent keeps the default its vertex started with. */
+    private void finishPlainCorner(long at, float midU, float midV, int frame, boolean tangents, int faceWord,
+                                   boolean replacesNormal) {
+        MemoryUtil.memPutFloat(at + midTexCoord, midU);
+        MemoryUtil.memPutFloat(at + midTexCoord + 4, midV);
+        if (tangents) MemoryUtil.memPutInt(at + tangent, frame);
+        if (replacesNormal) MemoryUtil.memPutInt(at + normal, faceWord);
     }
 
     /** One tangent from the full-precision face normal for every corner. */

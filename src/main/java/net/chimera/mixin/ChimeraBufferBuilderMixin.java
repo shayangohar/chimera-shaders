@@ -45,8 +45,7 @@ public abstract class ChimeraBufferBuilderMixin {
     private void chimera$endVertex(CallbackInfo callback) {
         FamilyVertexWriter family = chimera$family;
         if (family == null) return;
-        family.fillCompletePolygon(chimera$base(), ChimeraEntityBridge.renderingLevel(),
-                ChimeraEntityBridge.tangentsRead());
+        chimera$fill(family);
         elementsToFill &= ~family.ownElements();
     }
 
@@ -55,10 +54,8 @@ public abstract class ChimeraBufferBuilderMixin {
     private long chimera$beginVertex(long vertex) {
         FamilyVertexWriter family = chimera$family;
         if (family != null) {
-            long base = chimera$base();
-            family.fillCompletePolygon(base, ChimeraEntityBridge.renderingLevel(),
-                    ChimeraEntityBridge.tangentsRead());
-            family.startVertex(base, vertex, ChimeraEntityBridge.currentEntityId(),
+            chimera$fill(family);
+            family.startVertex(chimera$base(), vertex, ChimeraEntityBridge.currentEntityId(),
                     ChimeraEntityBridge.currentBlockEntityId(), RenderedItemIds.current(),
                     ChimeraEntityBridge.currentOwner());
         }
@@ -74,10 +71,15 @@ public abstract class ChimeraBufferBuilderMixin {
     @Inject(method = "build", at = @At("HEAD"))
     private void chimera$build(CallbackInfoReturnable<MeshData> callback) {
         FamilyVertexWriter family = chimera$family;
-        if (family != null) {
-            family.fillCompletePolygon(chimera$base(), ChimeraEntityBridge.renderingLevel(),
-                    ChimeraEntityBridge.tangentsRead());
-        }
+        if (family != null) chimera$fill(family);
+    }
+
+    /** Samples the pass only for a vertex that closes a polygon, one in four of a quad's. */
+    @Unique
+    private void chimera$fill(FamilyVertexWriter family) {
+        if (!family.polygonComplete()) return;
+        family.fillCompletePolygon(chimera$base(), ChimeraEntityBridge.renderingLevel(),
+                ChimeraEntityBridge.tangentsRead());
     }
 
     @Unique

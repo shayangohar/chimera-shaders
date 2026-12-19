@@ -49,8 +49,8 @@ final class FamilyBuilderHarness implements AutoCloseable {
         this(format, mode, 1024, history);
     }
 
-    private FamilyBuilderHarness(VertexFormat format, VertexFormat.Mode mode, int capacity,
-                                 ObjectMotionHistory history) {
+    /** A null {@code history} leaves the builder plain vanilla. */
+    FamilyBuilderHarness(VertexFormat format, VertexFormat.Mode mode, int capacity, ObjectMotionHistory history) {
         this.stride = format.getVertexSize();
         this.arena = new ByteBufferBuilder(capacity);
         MemoryUtil.memSet(base(), STALE, capacity);
@@ -69,16 +69,15 @@ final class FamilyBuilderHarness implements AutoCloseable {
         endLastVertex();
         builder.addVertex(x, y, z);
         if (writer != null) {
-            long base = base();
-            writer.fillCompletePolygon(base, renderingLevel, tangents);
-            writer.startVertex(base, read(VERTEX_POINTER, builder), entityId, blockEntityId, itemId, owner);
+            fill();
+            writer.startVertex(base(), read(VERTEX_POINTER, builder), entityId, blockEntityId, itemId, owner);
         }
         return builder;
     }
 
     /** Builds the mesh with the hooks at build and endLastVertex; the harness closes it. */
     MeshData build() {
-        if (writer != null) writer.fillCompletePolygon(base(), renderingLevel, tangents);
+        if (writer != null) fill();
         endLastVertex();
         mesh = builder.build();
         return mesh;
@@ -116,12 +115,17 @@ final class FamilyBuilderHarness implements AutoCloseable {
 
     private void endLastVertex() {
         if (writer == null) return;
-        writer.fillCompletePolygon(base(), renderingLevel, tangents);
+        fill();
         try {
             ELEMENTS_TO_FILL.setInt(builder, ELEMENTS_TO_FILL.getInt(builder) & ~writer.ownElements());
         } catch (IllegalAccessException e) {
             throw new AssertionError(e);
         }
+    }
+
+    /** As the mixin's fill: the level and the tangent flag are sampled only for a complete polygon. */
+    private void fill() {
+        if (writer.polygonComplete()) writer.fillCompletePolygon(base(), renderingLevel, tangents);
     }
 
     private long base() {

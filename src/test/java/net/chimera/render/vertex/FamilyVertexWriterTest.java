@@ -18,6 +18,7 @@ import java.util.Random;
 import static net.chimera.render.vertex.ChimeraEntityVertexDataTest.assertWord;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
@@ -204,6 +205,18 @@ final class FamilyVertexWriterTest {
         assertMeanUBits(Mode.QUADS, quad, 0x3E333334);
     }
 
+    /** A sum from zero is +0, where the corners' own sum would be -0. */
+    @Test
+    void cornersAtNegativeZeroMeanPositiveZero() {
+        float[][] quad = shifted(ROTATED, 0, 0, 0);
+        for (float[] corner : quad) corner[3] = corner[4] = -0.0f;
+        try (FamilyBuilderHarness harness = harness(ENTITY, Mode.QUADS)) {
+            polygon(harness, quad, SOUTH);
+            harness.build();
+            assertArrayEquals(new byte[8], harness.bytes(0, ENTITY.mid(), 8));
+        }
+    }
+
     @Test
     void trailingPolygonKeepsItsDefaults() {
         try (FamilyBuilderHarness harness = harness(ENTITY, Mode.QUADS)) {
@@ -382,6 +395,29 @@ final class FamilyVertexWriterTest {
         }
     }
 
+    /** A stretching owner: each corner's move is its own, not its polygon's. */
+    @Test
+    void cornersOfOneOwnerMoveApart() {
+        ObjectMotionHistory history = new ObjectMotionHistory();
+        Object slime = new Object();
+        Object chest = new Object();
+        history.beginFrame(new Vec3(10, 64, 10));
+        owners(history, slime, SQUARE, chest, ROTATED, Mode.QUADS);
+        history.beginFrame(new Vec3(10, 64, 10));
+        float[][] stretched = shifted(SQUARE, 0, 0, 0);
+        for (int corner = 0; corner < 4; corner++) {
+            stretched[corner][0] += 0.125F * (corner + 1);
+            stretched[corner][1] -= 0.25F * corner;
+            stretched[corner][2] += 0.5F * (3 - corner);
+        }
+        float[][] moves = owners(history, slime, stretched, chest, ROTATED, Mode.QUADS);
+        for (int vertex = 0; vertex < 4; vertex++) {
+            assertArrayEquals(new float[] {-0.125F * (vertex + 1), 0.25F * vertex, 0.5F * (vertex - 3), 0},
+                    moves[vertex], "slime vertex " + vertex);
+            assertArrayEquals(new float[4], moves[4 + vertex], "chest vertex " + vertex);
+        }
+    }
+
     /** A particle's vertex is the host's 28 bytes, as the host wrote them, then its move. */
     @Test
     void aParticleCarriesOnlyItsMove() {
@@ -431,18 +467,13 @@ final class FamilyVertexWriterTest {
         }
     }
 
-    /**
-     * A quad with no move to write fills in one pass. The move's variant takes the general path, so the two must
-     * agree on every byte they share.
-     */
+    /** A layout's moving variant differs only in the move: every byte the two share fills alike. */
     @Test
-    void quadsFillAlikeWithAndWithoutAMove() {
+    void aMoveChangesNoOtherByte() {
         float[][] far = shifted(ROTATED, 30000.25f, -64, 29999.5f);
         float[][] notANumber = shifted(ROTATED, 0, 0, 0);
         notANumber[2][1] = Float.NaN;
-        float[][] negativeZero = shifted(ROTATED, 0, 0, 0);
-        for (float[] corner : negativeZero) corner[3] = corner[4] = -0.0f;
-        List<float[][]> quads = new ArrayList<>(List.of(SQUARE, ROTATED, POINT, far, notANumber, negativeZero));
+        List<float[][]> quads = new ArrayList<>(List.of(SQUARE, ROTATED, POINT, far, notANumber));
         Random random = new Random(11);
         for (int quad = 0; quad < 200; quad++) {
             float[][] corners = new float[4][5];
@@ -453,7 +484,7 @@ final class FamilyVertexWriterTest {
             }
             quads.add(corners);
         }
-        for (Layout layout : List.of(ENTITY, BLOCK, GLYPH)) {
+        for (Layout layout : List.of(ENTITY, BLOCK, GLYPH, PARTICLE, MAP_BACKGROUND)) {
             for (int flags = 0; flags < 4; flags++) {
                 boolean level = (flags & 1) != 0;
                 boolean tangents = (flags & 2) != 0;
@@ -472,20 +503,23 @@ final class FamilyVertexWriterTest {
     void aPolygonIsCompleteFromItsLastCornerUntilItFills() {
         try (FamilyBuilderHarness harness = harness(ENTITY, Mode.QUADS)) {
             for (int corner = 0; corner < 4; corner++) {
-                assertTrue(!harness.writer.polygonComplete(), "before corner " + corner);
+                assertFalse(harness.writer.polygonComplete(), "before corner " + corner);
                 corner(harness, ROTATED[corner], SOUTH);
             }
             assertTrue(harness.writer.polygonComplete());
             harness.build();
-            assertTrue(!harness.writer.polygonComplete(), "filled");
+            assertFalse(harness.writer.polygonComplete(), "filled");
         }
         try (FamilyBuilderHarness harness = harness(ENTITY, Mode.LINES)) {
             polygon(harness, ROTATED, SOUTH);
-            assertTrue(!harness.writer.polygonComplete(), "lines have no polygons");
+            assertFalse(harness.writer.polygonComplete(), "lines have no polygons");
         }
     }
 
-    /** Each vertex's first {@code length} bytes after drawing {@code quads}, in an arena that never grows. */
+    /**
+     * Each vertex's first {@code length} bytes after drawing {@code quads}. The arena never grows, so a byte
+     * nothing writes stays stale in both layouts.
+     */
     private static byte[][] filled(VertexFormat format, int length, List<float[][]> quads, boolean level,
                                    boolean tangents) {
         try (FamilyBuilderHarness harness =

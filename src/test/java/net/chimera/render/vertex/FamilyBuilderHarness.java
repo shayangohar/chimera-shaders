@@ -69,15 +69,13 @@ final class FamilyBuilderHarness implements AutoCloseable {
         endLastVertex();
         builder.addVertex(x, y, z);
         if (writer != null) {
-            fill();
             writer.startVertex(base(), read(VERTEX_POINTER, builder), entityId, blockEntityId, itemId, owner);
         }
         return builder;
     }
 
-    /** Builds the mesh with the hooks at build and endLastVertex; the harness closes it. */
+    /** Builds the mesh with the hook at endLastVertex; the harness closes it. */
     MeshData build() {
-        if (writer != null) fill();
         endLastVertex();
         mesh = builder.build();
         return mesh;
@@ -115,17 +113,13 @@ final class FamilyBuilderHarness implements AutoCloseable {
 
     private void endLastVertex() {
         if (writer == null) return;
-        fill();
+        // as the mixin, the level and the tangent flag are sampled only for a complete polygon
+        if (writer.polygonComplete()) writer.fillCompletePolygon(base(), renderingLevel, tangents);
         try {
             ELEMENTS_TO_FILL.setInt(builder, ELEMENTS_TO_FILL.getInt(builder) & ~writer.ownElements());
         } catch (IllegalAccessException e) {
             throw new AssertionError(e);
         }
-    }
-
-    /** As the mixin's fill: the level and the tangent flag are sampled only for a complete polygon. */
-    private void fill() {
-        if (writer.polygonComplete()) writer.fillCompletePolygon(base(), renderingLevel, tangents);
     }
 
     private long base() {

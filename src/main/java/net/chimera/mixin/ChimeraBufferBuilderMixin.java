@@ -5,7 +5,6 @@ package net.chimera.mixin;
 import com.llamalad7.mixinextras.injector.ModifyReturnValue;
 import com.mojang.blaze3d.vertex.BufferBuilder;
 import com.mojang.blaze3d.vertex.ByteBufferBuilder;
-import com.mojang.blaze3d.vertex.MeshData;
 import com.mojang.blaze3d.vertex.VertexFormat;
 import net.chimera.render.shader.ChimeraEntityBridge;
 import net.chimera.render.shader.RenderedItemIds;
@@ -19,12 +18,11 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.ModifyVariable;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
-import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 /**
- * Fills the elements Chimera's family formats add: defaults as each vertex starts, and each polygon once the
- * next vertex starts or the batch is built. No VertexConsumer call fills them, so the builder stops waiting
- * for them.
+ * Fills the elements Chimera's family formats add: defaults as each vertex starts, and each polygon as the host
+ * ends its last vertex, before the next starts or the batch is built. No VertexConsumer call fills them, so the
+ * builder stops waiting for them.
  */
 @Mixin(BufferBuilder.class)
 public abstract class ChimeraBufferBuilderMixin {
@@ -40,13 +38,16 @@ public abstract class ChimeraBufferBuilderMixin {
         chimera$family = FamilyVertexWriter.forBuilder(format, mode);
     }
 
-    /** The host checks the last vertex's pending elements next, so a polygon it closes is complete. */
+    /** The host checks the last vertex's pending elements next, so a polygon it closed is complete. */
     @Inject(method = "endLastVertex", at = @At("HEAD"))
     private void chimera$endVertex(CallbackInfo callback) {
         FamilyVertexWriter family = chimera$family;
         if (family == null) return;
-        family.fillCompletePolygon(chimera$base(), ChimeraEntityBridge.renderingLevel(),
-                ChimeraEntityBridge.tangentsRead());
+        // the pass is sampled only after a vertex that closed a polygon, one in four of a quad's
+        if (family.polygonComplete()) {
+            family.fillCompletePolygon(chimera$base(), ChimeraEntityBridge.renderingLevel(),
+                    ChimeraEntityBridge.tangentsRead());
+        }
         elementsToFill &= ~family.ownElements();
     }
 
@@ -55,10 +56,7 @@ public abstract class ChimeraBufferBuilderMixin {
     private long chimera$beginVertex(long vertex) {
         FamilyVertexWriter family = chimera$family;
         if (family != null) {
-            long base = chimera$base();
-            family.fillCompletePolygon(base, ChimeraEntityBridge.renderingLevel(),
-                    ChimeraEntityBridge.tangentsRead());
-            family.startVertex(base, vertex, ChimeraEntityBridge.currentEntityId(),
+            family.startVertex(chimera$base(), vertex, ChimeraEntityBridge.currentEntityId(),
                     ChimeraEntityBridge.currentBlockEntityId(), RenderedItemIds.current(),
                     ChimeraEntityBridge.currentOwner());
         }
@@ -69,15 +67,6 @@ public abstract class ChimeraBufferBuilderMixin {
     @ModifyVariable(method = "addVertex(FFFIFFIIFFF)V", at = @At("HEAD"), argsOnly = true, ordinal = 0)
     private int chimera$bulkColor(int color) {
         return chimera$family == null ? color : BulkQuadColor.forFamily(color);
-    }
-
-    @Inject(method = "build", at = @At("HEAD"))
-    private void chimera$build(CallbackInfoReturnable<MeshData> callback) {
-        FamilyVertexWriter family = chimera$family;
-        if (family != null) {
-            family.fillCompletePolygon(chimera$base(), ChimeraEntityBridge.renderingLevel(),
-                    ChimeraEntityBridge.tangentsRead());
-        }
     }
 
     @Unique

@@ -70,7 +70,7 @@ public final class ChimeraConfig {
     private volatile boolean terrainFaceCulling = true;
     private volatile boolean fastChunkLoading = true;
     private volatile int shaderCacheMegabytes = 256;
-    private volatile boolean flywheelInstancing;
+    private volatile boolean flywheelInstancing = true;
     private volatile boolean flywheelChains = true;
     private volatile boolean flywheelCulling = true;
 

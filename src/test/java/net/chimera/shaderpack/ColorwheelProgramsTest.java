@@ -66,6 +66,9 @@ final class ColorwheelProgramsTest {
         assertTrue(FamilyAdapterRegistry.isShadowTerrain("clrwl_shadow_lightning"));
         assertEquals(ColorwheelProgram.GBUFFERS, ColorwheelProgram.GBUFFERS_TRANSLUCENT.base());
         assertNull(ColorwheelProgram.SHADOW_LIGHTNING.base(), "shadow lightning has no base in Colorwheel");
+        assertEquals(110801, ColorwheelProgram.SHADOW_TRANSLUCENT.phase().value(), "translucent in either pass");
+        assertEquals(110806, ColorwheelProgram.GBUFFERS_DAMAGEDBLOCK.phase().value());
+        assertEquals(110800, ColorwheelProgram.GBUFFERS_GLINT.phase().value(), "glint draws with the solid");
         assertEquals("gbuffers", PackResourcePlan.textureStage("clrwl_shadow"), "Iris's GBUFFERS_AND_SHADOW");
         assertTrue(SkippedPrograms.expected("clrwl_gbuffers", List.of("PLAN_INELIGIBLE:clrwl_gbuffers")),
                 "Iris runs them only under Colorwheel");

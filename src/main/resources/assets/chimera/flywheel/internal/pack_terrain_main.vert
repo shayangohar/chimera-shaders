@@ -32,6 +32,10 @@ vec4 _chimera_terrainTangent(vec3 normal) {
 
 void main() {
     _chimera_instancedVertex();
+    #ifdef _FLW_CRUMBLING
+    // the breaking overlay's texture, laid by the nearest face as the game's decal is
+    flw_vertexTexCoord = _flw_crumblingCoord();
+    #endif
 
     flw_fragColor = flw_vertexColor;
     #ifdef _CHIMERA_COLORWHEEL

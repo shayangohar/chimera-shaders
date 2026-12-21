@@ -65,6 +65,12 @@ public enum ColorwheelProgram {
         return laneProgram.equals("shadow");
     }
 
+    /** The phase its draws report as renderStage, as Colorwheel sets one for each of its passes. */
+    public Phase phase() {
+        if (this == GBUFFERS_DAMAGEDBLOCK) return Phase.CRUMBLING;
+        return this == GBUFFERS_TRANSLUCENT || this == SHADOW_TRANSLUCENT ? Phase.TRANSLUCENT : Phase.SOLID;
+    }
+
     /** The macros Colorwheel adds to Iris's standard environment. */
     static Map<String, String> macros() {
         Map<String, String> result = new TreeMap<>();

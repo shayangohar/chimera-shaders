@@ -12,6 +12,7 @@ import net.chimera.render.ChimeraHandRenderer;
 import net.chimera.render.ChimeraTextureBindingState;
 import net.chimera.render.vertex.ChimeraVertexFormats;
 import net.chimera.render.vertex.ObjectMotionHistory;
+import net.chimera.shaderpack.ColorwheelProgram;
 import net.chimera.shaderpack.PackEntityIdResolver;
 import net.chimera.shaderpack.PackRenderingPhase;
 import net.chimera.shaderpack.SelectorNamespace;
@@ -84,7 +85,42 @@ public final class ChimeraEntityBridge {
         SHADOW_TEXT_BG,
         SHADOW_BASIC,
         SHADOW_TEX,
-        SHADOW_TEX_COLOR
+        SHADOW_TEX_COLOR,
+        // Flywheel's instances with a pack's Colorwheel programs, a lane for each one a material can ask for
+        COLORWHEEL(ColorwheelProgram.GBUFFERS),
+        COLORWHEEL_ADDITIVE(ColorwheelProgram.GBUFFERS_ADDITIVE),
+        COLORWHEEL_LIGHTNING(ColorwheelProgram.GBUFFERS_LIGHTNING),
+        COLORWHEEL_GLINT(ColorwheelProgram.GBUFFERS_GLINT),
+        COLORWHEEL_TRANSLUCENT(ColorwheelProgram.GBUFFERS_TRANSLUCENT),
+        COLORWHEEL_DAMAGED_BLOCK(ColorwheelProgram.GBUFFERS_DAMAGEDBLOCK),
+        COLORWHEEL_SHADOW(ColorwheelProgram.SHADOW),
+        COLORWHEEL_SHADOW_ADDITIVE(ColorwheelProgram.SHADOW_ADDITIVE),
+        COLORWHEEL_SHADOW_LIGHTNING(ColorwheelProgram.SHADOW_LIGHTNING),
+        COLORWHEEL_SHADOW_GLINT(ColorwheelProgram.SHADOW_GLINT),
+        COLORWHEEL_SHADOW_TRANSLUCENT(ColorwheelProgram.SHADOW_TRANSLUCENT);
+
+        private final ColorwheelProgram colorwheel;
+
+        Family() {
+            this(null);
+        }
+
+        Family(ColorwheelProgram colorwheel) {
+            this.colorwheel = colorwheel;
+        }
+
+        /** The Colorwheel program the lane draws with, or null for one of Iris's. */
+        public ColorwheelProgram colorwheel() {
+            return colorwheel;
+        }
+
+        /** The lane of a Colorwheel program. */
+        public static Family of(ColorwheelProgram program) {
+            for (Family family : values()) {
+                if (family.colorwheel == program) return family;
+            }
+            throw new IllegalArgumentException("no lane for " + program);
+        }
     }
 
     /** The session's lane pipelines and entity ids, installed and dropped whole. */
@@ -580,6 +616,7 @@ public final class ChimeraEntityBridge {
     public static boolean beginDraw(Family family, GraphicsPipeline pipeline, float alphaReference) {
         if (!enabled || drawActive) return false;
         open(family, pipeline, alphaReference, phase(family));
+        if (family.colorwheel() != null) PackUniformProvider.setColorwheelStage(family.colorwheel().phase().value());
         return true;
     }
 
@@ -597,6 +634,7 @@ public final class ChimeraEntityBridge {
 
     public static void endDraw() {
         restoreTextures();
+        if (activeFamily != null && activeFamily.colorwheel() != null) PackUniformProvider.setColorwheelStage(-1);
         drawActive = false;
         activePipeline = null;
         activeFamily = null;

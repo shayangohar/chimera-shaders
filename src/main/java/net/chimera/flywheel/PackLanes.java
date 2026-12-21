@@ -14,6 +14,7 @@ import net.chimera.render.ChimeraRenderer;
 import net.chimera.render.LaneVariants;
 import net.chimera.render.shader.ChimeraEntityBridge;
 import net.chimera.render.shader.ChimeraEntityBridge.Family;
+import net.chimera.shaderpack.ColorwheelProgram;
 import net.chimera.shaderpack.GeometryOutputPlan;
 import net.minecraft.world.inventory.InventoryMenu;
 import net.minecraft.core.Vec3i;
@@ -59,15 +60,18 @@ final class PackLanes {
             List<DrawCall> rest = new ArrayList<>();
             for (DrawCall call : left) {
                 try {
-                    programs.add(variants.get(PackProgram.Kind.of(call.program()),
-                            builder -> PackProgram.build(builder, call.program(), terrain(lane))));
+                    programs.add(build(variants, lane, call.program()));
                     drawn.add(call);
                 } catch (RuntimeException failure) {
                     failed = failure;
                     rest.add(call);
                 }
             }
-            if (!drawn.isEmpty()) draw(pass, lane, drawn, programs, view, frame, begin, recorder, end);
+            if (!drawn.isEmpty() && !pass.inputsReady(lane, programs.get(0).built().pipeline())) {
+                rest.addAll(drawn);
+            } else if (!drawn.isEmpty()) {
+                draw(pass, lane, drawn, programs, view, frame, begin, recorder, end);
+            }
             left = rest;
             if (left.isEmpty()) return true;
         }
@@ -77,9 +81,37 @@ final class PackLanes {
         return false;
     }
 
+    /** {@code key}'s build on {@code lane}; a Colorwheel lane's also runs the material's fragment shaders. */
+    private static PackProgram build(LaneVariants variants, Family lane, ProgramKey key) {
+        if (lane.colorwheel() == null) {
+            return variants.get(PackProgram.Kind.of(key), builder -> PackProgram.build(builder, key, terrain(lane)));
+        }
+        return variants.get(PackProgram.Kind.colorwheel(key), builder -> PackProgram.buildColorwheel(builder, key));
+    }
+
+    /** Whether the pack runs its Colorwheel programs, which it does only with clrwl_gbuffers (Colorwheel mode). */
+    static boolean colorwheel() {
+        ChimeraMainPass pass = ChimeraRenderer.getMainPass();
+        return pass != null && pass.laneVariants(Family.COLORWHEEL) != null;
+    }
+
     /** The lanes whose programs read terrain vertices and the camera's own view. */
     static boolean terrain(Family lane) {
-        return lane == Family.TERRAIN || lane == Family.WATER || lane == Family.SHADOW_TERRAIN;
+        return lane == Family.TERRAIN || lane == Family.WATER || lane == Family.SHADOW_TERRAIN
+                || lane.colorwheel() != null;
+    }
+
+    /** The lane of the Colorwheel program a material asks for, in the level or the shadow pass, as Colorwheel picks. */
+    static Family colorwheelLane(Material material, boolean shadow) {
+        ColorwheelProgram program = switch (material.transparency()) {
+            case OPAQUE, CRUMBLING -> shadow ? ColorwheelProgram.SHADOW : ColorwheelProgram.GBUFFERS;
+            case ADDITIVE -> shadow ? ColorwheelProgram.SHADOW_ADDITIVE : ColorwheelProgram.GBUFFERS_ADDITIVE;
+            case LIGHTNING -> shadow ? ColorwheelProgram.SHADOW_LIGHTNING : ColorwheelProgram.GBUFFERS_LIGHTNING;
+            case GLINT -> shadow ? ColorwheelProgram.SHADOW_GLINT : ColorwheelProgram.GBUFFERS_GLINT;
+            case TRANSLUCENT, ORDER_INDEPENDENT -> shadow ? ColorwheelProgram.SHADOW_TRANSLUCENT
+                    : ColorwheelProgram.GBUFFERS_TRANSLUCENT;
+        };
+        return Family.of(program);
     }
 
     private static void draw(ChimeraMainPass pass, Family lane, List<DrawCall> calls, List<PackProgram> programs,
@@ -160,6 +192,8 @@ final class PackLanes {
      * Chimera's terrain layers do, by the cutout alone.
      */
     static float alphaReference(Family lane, Material material) {
+        // Colorwheel tests no alpha: the material's own cutout discards in its fragment stage
+        if (lane.colorwheel() != null) return 0;
         float cutout = cutoutReference(material.cutout());
         if (!blockGeometry(material) || lane == Family.TERRAIN || lane == Family.WATER) return cutout;
         boolean shadow = lane == Family.SHADOW_BLOCK || lane == Family.SHADOW_ENTITIES

@@ -52,4 +52,25 @@ final class PackLanesTest {
         assertFalse(PackLanes.blockGeometry(CHEST));
         assertEquals(0.0F, PackLanes.alphaReference(Family.BLOCK, CHEST));
     }
+
+    /** As ClrwlProgramId.fromTransparency picks, for every texture, on terrain inputs and with no alpha test. */
+    @Test
+    void aMaterialsTransparencyPicksItsColorwheelLane() {
+        Material additive = SimpleMaterial.builderOf(SOLID).transparency(Transparency.ADDITIVE).build();
+        Material glint = SimpleMaterial.builderOf(CHEST).transparency(Transparency.GLINT).build();
+        assertEquals(Family.COLORWHEEL, PackLanes.colorwheelLane(CHEST, false));
+        assertEquals(Family.COLORWHEEL_ADDITIVE, PackLanes.colorwheelLane(additive, false));
+        assertEquals(Family.COLORWHEEL_GLINT, PackLanes.colorwheelLane(glint, false));
+        assertEquals(Family.COLORWHEEL_TRANSLUCENT, PackLanes.colorwheelLane(GLASS, false));
+        assertEquals(Family.COLORWHEEL_SHADOW, PackLanes.colorwheelLane(SOLID, true));
+        assertEquals(Family.COLORWHEEL_SHADOW_GLINT, PackLanes.colorwheelLane(glint, true));
+        assertEquals(Family.COLORWHEEL_SHADOW_TRANSLUCENT, PackLanes.colorwheelLane(GLASS, true));
+        for (Family lane : Family.values()) {
+            if (lane.colorwheel() == null) continue;
+            assertEquals(lane, Family.of(lane.colorwheel()));
+            assertTrue(PackLanes.terrain(lane), lane + " reads terrain inputs");
+            assertEquals(0.0F, PackLanes.alphaReference(lane,
+                    SimpleMaterial.builderOf(CHEST).cutout(CutoutShaders.HALF).build()), lane + " tests no alpha");
+        }
+    }
 }

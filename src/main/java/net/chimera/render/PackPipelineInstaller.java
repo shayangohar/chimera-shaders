@@ -90,6 +90,7 @@ final class PackPipelineInstaller {
             }
             installProgram(program, programPlan, fixedVertex);
         }
+        lendColorwheelLanes();
     }
 
     /** Why a planned program may not install this session, or null when it may. */
@@ -166,8 +167,7 @@ final class PackPipelineInstaller {
     void installProgram(PackProgram program, PackProgramPlan programPlan, String fixedVertex) {
         String name = program.name();
         if (ColorwheelProgram.isColorwheel(name)) {
-            // planned on terrain, water and shadow lanes, but drawn by none yet
-            markFamilyPipelineFallback(name, "COLORWHEEL_DRAW_UNSUPPORTED");
+            installColorwheel(name, programPlan);
         } else if (FamilyAdapterRegistry.isShadowTerrain(name)) {
             installShadow(name, programPlan);
         } else if (FamilyAdapterRegistry.isShadowEntityFamily(name)) {
@@ -184,6 +184,28 @@ final class PackPipelineInstaller {
             installCloud(name, programPlan);
         } else {
             installFamilyProgram(name, programPlan);
+        }
+    }
+
+    /**
+     * A Colorwheel program, which only the Flywheel backend draws: its lane builds it around Flywheel's stages on
+     * the descriptors of the terrain, water or shadow program it stands in for.
+     */
+    private void installColorwheel(String name, PackProgramPlan programPlan) {
+        ColorwheelProgram program = ColorwheelProgram.forName(name);
+        pipelines.laneVariants.put(ChimeraEntityBridge.Family.of(program), attachedVariants(name, variant ->
+                program.shadow() ? PackPipelines.buildShadowVariant(programPlan, variant, advancedResources(), storage)
+                        : PackPipelines.buildTerrainVariant(programPlan, variant, advancedResources(), storage)));
+        if (report != null) report.markRuntime(name, ConformanceReport.RuntimeDisposition.INSTALLED, null);
+    }
+
+    /** A Colorwheel program the pack lacks draws with its base, as in Colorwheel: the base's lane serves both. */
+    private void lendColorwheelLanes() {
+        for (ColorwheelProgram program : ColorwheelProgram.values()) {
+            ChimeraEntityBridge.Family lane = ChimeraEntityBridge.Family.of(program);
+            LaneVariants base = program.base() == null ? null
+                    : pipelines.laneVariants.get(ChimeraEntityBridge.Family.of(program.base()));
+            if (base != null) pipelines.laneVariants.putIfAbsent(lane, base);
         }
     }
 

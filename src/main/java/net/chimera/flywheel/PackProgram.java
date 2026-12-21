@@ -67,8 +67,9 @@ record PackProgram(PackPipelines.RoutedPipeline built, List<UBO> buffers) {
     private static PackProgram build(LaneVariants.Builder lane, Stage stage) {
         long start = System.nanoTime();
         PackPipelines.RoutedPipeline built = lane.build(stage);
-        LOGGER.debug("[chimera] flywheel: built the pack's program for {} {} in {} ms",
-                stage.key().instance().vertexShader(), stage.key().context(), (System.nanoTime() - start) / 1_000_000);
+        LOGGER.debug("[chimera] flywheel: built the pack's {}program for {} {} in {} ms",
+                stage.colorwheel() ? "Colorwheel " : "", stage.key().instance().vertexShader(), stage.key().context(),
+                (System.nanoTime() - start) / 1_000_000);
         return new PackProgram(built, Programs.buffers(built.pipeline()));
     }
 

@@ -157,6 +157,8 @@ final class PackFrameState {
     // the glint strength option (Iris isGlint gl_Color)
     private float glintAlpha = 1.0F;
     private PackRenderingPhase renderingPhase = PackRenderingPhase.NONE;
+    /** The renderStage a Colorwheel lane's draw reports in place of the phase's, or -1. */
+    private int colorwheelStage = -1;
     private int bedrockLevel;
     private float screenSizeWidth;
     private float screenSizeHeight;
@@ -189,7 +191,7 @@ final class PackFrameState {
         scalar(table, () -> frameTime, "frameTime");
         scalar(table, () -> frameTimeCounter, "frameTimeCounter");
         scalar(table, () -> frameCounter, "frameCounter");
-        scalar(table, () -> renderingPhase.ordinal(), "renderStage");
+        scalar(table, () -> colorwheelStage >= 0 ? colorwheelStage : renderingPhase.ordinal(), "renderStage");
         scalar(table, () -> worldTime, "worldTime");
         scalar(table, () -> worldDay, "worldDay");
         scalar(table, () -> moonPhase, "moonPhase");
@@ -937,6 +939,10 @@ final class PackFrameState {
     /** True when the served values changed. */
     boolean latchProgramFog(Object program) {
         return irisWorld.latchProgramFog(program, this);
+    }
+
+    void setColorwheelStage(int stage) {
+        colorwheelStage = stage;
     }
 
     PackRenderingPhase setRenderingPhase(PackRenderingPhase phase) {

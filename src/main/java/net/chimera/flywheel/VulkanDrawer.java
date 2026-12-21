@@ -10,7 +10,9 @@ import dev.engine_room.flywheel.api.backend.Engine;
 import dev.engine_room.flywheel.api.material.Material;
 import dev.engine_room.flywheel.api.material.Transparency;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.function.Predicate;
 import net.chimera.render.GpuTimer;
 import net.chimera.render.ShadowCullingFrustum;
@@ -147,8 +149,9 @@ final class VulkanDrawer implements FlywheelEngine.Drawer, InstancedPasses.Drawe
         translucent = frame;
         Matrix4fc view = frame.context().modelView();
         // gbuffers_block stands in for a terrain program that does not build
-        if (!drawPack(List.of(Family.TERRAIN, Family.BLOCK), calls(frame, SOLID.and(BLOCK_GEOMETRY)), frame, view)
-                || !drawPack(List.of(Family.BLOCK), calls(frame, SOLID.and(BLOCK_GEOMETRY.negate())), frame, view)) {
+        if (!drawPack(List.of(Family.TERRAIN, Family.BLOCK), calls(frame, SOLID.and(BLOCK_GEOMETRY)), frame, view,
+                false) || !drawPack(List.of(Family.BLOCK), calls(frame, SOLID.and(BLOCK_GEOMETRY.negate())), frame,
+                view, false)) {
             throw new IllegalStateException("the shader pack has no block-entity program");
         }
     }
@@ -182,9 +185,10 @@ final class VulkanDrawer implements FlywheelEngine.Drawer, InstancedPasses.Drawe
         Matrix4fc view = frame.context().modelView();
         laterPass(() -> {
             // gbuffers_block stands in for gbuffers_water, as Iris draws moving blocks
-            drawPack(List.of(Family.WATER, Family.BLOCK), calls(frame, seeThrough.and(BLOCK_GEOMETRY)), frame, view);
+            drawPack(List.of(Family.WATER, Family.BLOCK), calls(frame, seeThrough.and(BLOCK_GEOMETRY)), frame, view,
+                    false);
             drawPack(List.of(Family.BLOCK_TRANSLUCENT, Family.BLOCK),
-                    calls(frame, seeThrough.and(BLOCK_GEOMETRY.negate())), frame, view);
+                    calls(frame, seeThrough.and(BLOCK_GEOMETRY.negate())), frame, view, false);
         });
     }
 
@@ -215,12 +219,13 @@ final class VulkanDrawer implements FlywheelEngine.Drawer, InstancedPasses.Drawe
      */
     private void drawCasters(FlywheelEngine.Frame frame, Predicate<InstancedDraw> wanted) {
         drawPack(List.of(Family.SHADOW_TERRAIN, Family.SHADOW_ENTITIES, Family.SHADOW_BLOCK),
-                calls(frame, wanted.and(BLOCK_GEOMETRY)), frame, null);
+                calls(frame, wanted.and(BLOCK_GEOMETRY)), frame, null, true);
         Predicate<InstancedDraw> rest = wanted.and(BLOCK_GEOMETRY.negate());
         Predicate<InstancedDraw> entity = draw -> draw.instancer.key.entity();
-        drawPack(List.of(Family.SHADOW_ENTITIES, Family.SHADOW_BLOCK), calls(frame, rest.and(entity)), frame, null);
+        drawPack(List.of(Family.SHADOW_ENTITIES, Family.SHADOW_BLOCK), calls(frame, rest.and(entity)), frame, null,
+                true);
         drawPack(List.of(Family.SHADOW_BLOCK, Family.SHADOW_ENTITIES), calls(frame, rest.and(entity.negate())), frame,
-                null);
+                null, true);
     }
 
     /** Casters kept for after the shadow pass's pre-translucent copy. */
@@ -273,6 +278,27 @@ final class VulkanDrawer implements FlywheelEngine.Drawer, InstancedPasses.Drawe
         } finally {
             end();
         }
+    }
+
+    /**
+     * As {@link #drawPack(List, List, FlywheelEngine.Frame, Matrix4fc)}, each draw first trying the lane of the
+     * Colorwheel program its material asks for in the level or {@code shadow} pass, when the pack runs them.
+     */
+    private boolean drawPack(List<Family> lanes, List<DrawCall> calls, FlywheelEngine.Frame frame, Matrix4fc view,
+                             boolean shadow) {
+        if (calls.isEmpty() || !PackLanes.colorwheel()) return drawPack(lanes, calls, frame, view);
+        Map<Family, List<DrawCall>> byLane = new LinkedHashMap<>();
+        for (DrawCall call : calls) {
+            byLane.computeIfAbsent(PackLanes.colorwheelLane(call.material(), shadow), lane -> new ArrayList<>())
+                    .add(call);
+        }
+        boolean drawn = true;
+        for (Map.Entry<Family, List<DrawCall>> each : byLane.entrySet()) {
+            List<Family> tried = new ArrayList<>(List.of(each.getKey()));
+            tried.addAll(lanes);
+            drawn &= drawPack(tried, each.getValue(), frame, view);
+        }
+        return drawn;
     }
 
     /** With the pack's programs, in its pass; false when the pack installed none of {@code lanes}. */
@@ -355,7 +381,8 @@ final class VulkanDrawer implements FlywheelEngine.Drawer, InstancedPasses.Drawe
         upload(current);
         if (underPack()) {
             // a pack without a program for the overlay draws none over instances
-            drawPack(List.of(Family.DAMAGED_BLOCK), calls, frame, frame.context().modelView());
+            drawPack(List.of(Family.COLORWHEEL_DAMAGED_BLOCK, Family.DAMAGED_BLOCK), calls, frame,
+                    frame.context().modelView());
         } else {
             drawPlain(calls);
         }

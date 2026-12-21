@@ -94,8 +94,8 @@ public final class InstancedStages {
 
     /**
      * A Colorwheel program's stages rebuilt the same way, with the material's fragment shaders in front of its
-     * fragment stage: the stand-in's, again for a pack with oldLighting, and with the Create jar Flywheel's
-     * own.
+     * fragment stage: the stand-in's in every context, the breaking overlay's included, again for a pack with
+     * oldLighting, and with the Create jar Flywheel's own.
      *
      * @throws IllegalStateException when the vertex stage is not a converted terrain stage
      */
@@ -103,7 +103,7 @@ public final class InstancedStages {
                                                                         int firstBinding) {
         ShaderAssembly assembly = new ShaderAssembly(new ShaderSources(files()));
         Map<String, ObjectMotionOutput.Stages> stages = new LinkedHashMap<>();
-        for (Context context : List.of(Context.LEVEL, Context.EMBEDDED)) {
+        for (Context context : Context.values()) {
             stages.put(STAND_IN_LABELS.get(context), assembly.packColorwheel(standIn(context), boundVertex,
                     boundFragment, firstBinding, false));
         }

@@ -3,7 +3,6 @@
 // fragment, light and cutout shaders run per pixel, as in Flywheel's own fragment stage.
 
 #include "chimera:internal/light.glsl"
-#include "chimera:internal/fog_distance.glsl"
 
 vec4 clrwl_overlayColor = vec4(0.0);
 
@@ -47,6 +46,8 @@ void clrwl_computeFragment(vec4 sampleColor, out vec4 fragColor, out vec2 fragLi
 
 void main() {
     _flw_unpackMaterialProperties(uint(_chimera_draw.x), flw_material);
-    flw_distance = fogDistance(flw_vertexPos.xyz, flw_cameraPos, flw_fogShape);
+    // the fog distance, spherical or cylindrical as the fog's shape is
+    vec3 offset = flw_vertexPos.xyz - flw_cameraPos;
+    flw_distance = flw_fogShape == 0 ? length(offset) : max(length(offset.xz), abs(offset.y));
     chimeraPackMain();
 }

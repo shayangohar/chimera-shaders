@@ -11,6 +11,7 @@ import net.chimera.render.shader.ChimeraShaderLoader;
 import net.chimera.render.shader.ChimeraTerrainPipelines;
 import net.chimera.render.shader.HostLayoutLane;
 import net.chimera.render.vertex.ChimeraVertexFormats;
+import net.chimera.shaderpack.ColorwheelProgram;
 import net.chimera.shaderpack.ConformanceReport;
 import net.chimera.shaderpack.FamilyAdapterPlan;
 import net.chimera.shaderpack.FamilyAdapterRegistry;
@@ -164,7 +165,10 @@ final class PackPipelineInstaller {
     /** Installs one admitted program's pipelines through its family's installer. */
     void installProgram(PackProgram program, PackProgramPlan programPlan, String fixedVertex) {
         String name = program.name();
-        if (FamilyAdapterRegistry.isShadowTerrain(name)) {
+        if (ColorwheelProgram.isColorwheel(name)) {
+            // planned on terrain, water and shadow lanes, but drawn by none yet
+            markFamilyPipelineFallback(name, "COLORWHEEL_DRAW_UNSUPPORTED");
+        } else if (FamilyAdapterRegistry.isShadowTerrain(name)) {
             installShadow(name, programPlan);
         } else if (FamilyAdapterRegistry.isShadowEntityFamily(name)) {
             installShadowEntities(name, programPlan);

@@ -1,0 +1,187 @@
+// SPDX-License-Identifier: LGPL-3.0-only
+
+package net.chimera.shaderpack;
+
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.Map;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/** A pack's Colorwheel programs plan on their stand-ins' lanes under their own names, as Colorwheel 1.3.3 runs them. */
+final class ColorwheelProgramsTest {
+    private static final String TERRAIN_VERTEX = """
+            #version 120
+            varying vec2 uv;
+            void main() { uv = gl_MultiTexCoord0.xy; gl_Position = ftransform(); }
+            """;
+    private static final String TERRAIN_FRAGMENT = """
+            #version 120
+            uniform sampler2D tex;
+            varying vec2 uv;
+            void main() { gl_FragData[0] = texture2D(tex, uv); }
+            """;
+    private static final String VERTEX = """
+            #version 150 compatibility
+            in vec4 mc_Entity;
+            out vec2 uv;
+            out vec4 color;
+            void main() {
+                uv = gl_MultiTexCoord0.xy;
+                color = gl_Color * (mc_Entity.x > 0.0 ? 0.5 : 1.0);
+                gl_Position = ftransform();
+            }
+            """;
+    private static final String FRAGMENT = """
+            #version 150 compatibility
+            uniform sampler2D tex;
+            in vec2 uv;
+            in vec4 color;
+            void main() {
+                vec4 albedo;
+                vec2 light;
+                float ao;
+                vec4 overlay;
+                clrwl_computeFragment(texture2D(tex, uv) * color, albedo, light, ao, overlay);
+                gl_FragData[0] = vec4(albedo.rgb * ao * light.x, albedo.a + overlay.a);
+            }
+            """;
+
+    @Test
+    void eachProgramStandsInForAnIrisLane() {
+        assertEquals("gbuffers_water", FamilyAdapterRegistry.laneProgram("clrwl_gbuffers_translucent"));
+        assertEquals(UniformRegistry.Stage.TRANSLUCENT, FamilyAdapterRegistry.stageFor("clrwl_gbuffers_translucent"));
+        assertEquals(UniformRegistry.Stage.GEOMETRY, FamilyAdapterRegistry.stageFor("clrwl_gbuffers_damagedblock"));
+        assertTrue(FamilyAdapterRegistry.isShadowTerrain("clrwl_shadow_lightning"));
+        assertEquals(ColorwheelProgram.GBUFFERS, ColorwheelProgram.GBUFFERS_TRANSLUCENT.base());
+        assertNull(ColorwheelProgram.SHADOW_LIGHTNING.base(), "shadow lightning has no base in Colorwheel");
+        assertEquals("gbuffers", PackResourcePlan.textureStage("clrwl_shadow"), "Iris's GBUFFERS_AND_SHADOW");
+        assertTrue(SkippedPrograms.expected("clrwl_gbuffers", List.of("PLAN_INELIGIBLE:clrwl_gbuffers")),
+                "Iris runs them only under Colorwheel");
+    }
+
+    @Test
+    void packsSeeColorwheelsMacrosWhileTheBackendRuns() {
+        assertFalse(PackEngineDefines.standard().containsKey("HAS_COLORWHEEL"));
+        PackEngineDefines.setColorwheel(true);
+        try {
+            Map<String, String> macros = PackEngineDefines.standard();
+            assertTrue(macros.containsKey("HAS_COLORWHEEL"));
+            assertEquals("10303", macros.get("COLORWHEEL_VERSION"));
+            assertEquals("110800", macros.get("CLRWL_RENDER_STAGE_SOLID"));
+            assertEquals("110806", macros.get("CLRWL_RENDER_STAGE_CRUMBLING"));
+        } finally {
+            PackEngineDefines.setColorwheel(false);
+        }
+    }
+
+    /** Preprocessed like shaders.properties; only the blend keys apply, by program and colortex or shadowcolor. */
+    @Test
+    void colorwheelPropertiesSetBlendingAlone(@TempDir Path shaders) throws IOException {
+        Files.writeString(shaders.resolve(ColorwheelProperties.FILE), """
+                #ifdef ENTITY_SHADOWS_OFF
+                shadow.enabled = false
+                #endif
+                oit = true
+                blend.clrwl_gbuffers.colortex2 = off
+                blend.clrwl_shadow = SRC_ALPHA ONE_MINUS_SRC_ALPHA ONE ZERO
+                blend.clrwl_shadow.shadowcolor1 = off
+                blend.clrwl_shadow.colortex1 = off
+                blend.clrwl_unknown = off
+                """);
+        ColorwheelProperties properties = ColorwheelProperties.read(shaders, Map.of("ENTITY_SHADOWS_OFF", "1"));
+        assertEquals("false", properties.values().get("shadow.enabled"));
+        assertFalse(ColorwheelProperties.read(shaders, Map.of()).values().containsKey("shadow.enabled"));
+        assertTrue(properties.deviations().containsAll(List.of("COLORWHEEL_SETTING_NOT_APPLIED:oit",
+                "COLORWHEEL_SETTING_NOT_APPLIED:shadow.enabled", "BLEND_DIRECTIVE_MALFORMED:blend.clrwl_unknown")),
+                properties.deviations().toString());
+        PackBlendPlan gbuffers = properties.blend("clrwl_gbuffers");
+        assertNull(gbuffers.program());
+        assertEquals(Map.of(2, PackBlendPlan.Mode.OFF), gbuffers.buffers());
+        PackBlendPlan shadow = properties.blend("clrwl_shadow");
+        assertEquals(Map.of(1, PackBlendPlan.Mode.OFF), shadow.buffers());
+        assertTrue(shadow.program().enabled());
+        assertTrue(shadow.deviations().contains("BLEND_DIRECTIVE_MALFORMED:blend.clrwl_shadow.colortex1"));
+        assertFalse(properties.blend("clrwl_gbuffers_additive").overridesAnything(),
+                "without a key the material's transparency blends");
+    }
+
+    @Test
+    void programsPlanAndCompileApartFromTheTerrainTheyStandFor(@TempDir Path root) throws IOException {
+        Path shaders = Files.createDirectory(root.resolve("shaders"));
+        Files.writeString(shaders.resolve("gbuffers_terrain.vsh"), TERRAIN_VERTEX);
+        Files.writeString(shaders.resolve("gbuffers_terrain.fsh"), TERRAIN_FRAGMENT);
+        for (String name : List.of("clrwl_gbuffers", "clrwl_gbuffers_translucent", "clrwl_shadow")) {
+            Files.writeString(shaders.resolve(name + ".vsh"), VERTEX);
+            Files.writeString(shaders.resolve(name + ".fsh"), FRAGMENT);
+        }
+        // Colorwheel reads neither key of shaders.properties for its programs
+        Files.writeString(shaders.resolve("shaders.properties"),
+                "blend.clrwl_gbuffers = ONE ONE ONE ONE\nalphaTest.clrwl_gbuffers = GREATER 0.5\n");
+        Files.writeString(shaders.resolve(ColorwheelProperties.FILE),
+                "blend.clrwl_gbuffers_translucent = SRC_ALPHA ONE_MINUS_SRC_ALPHA ONE ONE_MINUS_SRC_ALPHA\n");
+        PackProbe.Analysis analysis = PackProbe.analyze(root);
+        PackPlan plan = analysis.plan();
+        for (String name : List.of("clrwl_gbuffers", "clrwl_gbuffers_translucent", "clrwl_shadow")) {
+            PackProgramPlan program = plan.program(name);
+            assertTrue(plan.shouldAttempt(name), name + ": " + program.deviations());
+            assertFalse(program.alphaTestPlan().active(), name + " tests no alpha itself");
+            assertEquals("colorwheel", analysis.report().program(name).family());
+        }
+        assertFalse(plan.program("clrwl_gbuffers").blendPlan().overridesAnything());
+        assertTrue(plan.program("clrwl_gbuffers_translucent").blendPlan().program().enabled());
+        assertTrue(plan.program("clrwl_gbuffers").terrainMaterial().inputs().contains(TerrainVertexInputs.ENTITY));
+        assertFalse(plan.terrainMaterial().inputs().contains(TerrainVertexInputs.ENTITY),
+                "instances never widen the chunk layout");
+        var compiled = PackCompileTest.run(root, analysis);
+        assertTrue(compiled.failures().isEmpty(), compiled.failures().toString());
+    }
+
+    @Test
+    void colorwheelRunsNoneWithoutClrwlGbuffers(@TempDir Path root) throws IOException {
+        Path shaders = Files.createDirectory(root.resolve("shaders"));
+        Files.writeString(shaders.resolve("clrwl_shadow.vsh"), VERTEX);
+        Files.writeString(shaders.resolve("clrwl_shadow.fsh"), FRAGMENT);
+        PackPlan plan = PackProbe.analyze(root).plan();
+        assertFalse(plan.shouldAttempt("clrwl_shadow"));
+        assertTrue(plan.program("clrwl_shadow").deviations().contains("COLORWHEEL_GBUFFERS_MISSING:clrwl_shadow"));
+    }
+
+    /** Colorwheel serves gtexture as the material's texture, declared or not. */
+    @Test
+    void anUndeclaredGtextureIsTheMaterialsTexture(@TempDir Path root) throws IOException {
+        Path shaders = Files.createDirectory(root.resolve("shaders"));
+        Files.writeString(shaders.resolve("clrwl_gbuffers.vsh"), VERTEX);
+        Files.writeString(shaders.resolve("clrwl_gbuffers.fsh"), FRAGMENT.replace("uniform sampler2D tex;\n", "")
+                .replace("texture2D(tex, uv)", "texture2D(gtexture, uv)"));
+        PackProbe.Analysis analysis = PackProbe.analyze(root);
+        PackProgramPlan program = analysis.plan().program("clrwl_gbuffers");
+        assertTrue(program.executable(), program.deviations().toString());
+        var compiled = PackCompileTest.run(root, analysis);
+        assertTrue(compiled.failures().isEmpty(), compiled.failures().toString());
+    }
+
+    /** Flywheel's inputs under their clrwl_ names do not reach a pack's stages. */
+    @Test
+    void aProgramReadingOtherColorwheelNamesIsRefused(@TempDir Path root) throws IOException {
+        Path shaders = Files.createDirectory(root.resolve("shaders"));
+        Files.writeString(shaders.resolve("clrwl_gbuffers.vsh"), VERTEX);
+        Files.writeString(shaders.resolve("clrwl_gbuffers.fsh"), FRAGMENT.replace(
+                "gl_FragData[0] = vec4(albedo.rgb * ao * light.x, albedo.a + overlay.a);",
+                "gl_FragData[0] = clrwl_vertexColor;"));
+        PackProgramPlan program = PackProbe.analyze(root).plan().program("clrwl_gbuffers");
+        assertFalse(program.executable());
+        assertTrue(program.deviations().contains("COLORWHEEL_INPUT_UNSUPPORTED:clrwl_vertexColor"),
+                program.deviations().toString());
+        assertTrue(ColorwheelStages.unservedNames("float clrwl_ao = 1.0; vec4 clrwl_color;").isEmpty(),
+                "RenderPearl names its own variables clrwl_");
+    }
+}

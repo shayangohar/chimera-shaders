@@ -241,6 +241,8 @@ public final class PackPlanBuilder {
 
         PackProgramPlan plan() {
             prepareIrisCoreProfile();
+            if (ColorwheelProgram.isColorwheel(name)) eachStage((programStage, source) ->
+                    ColorwheelStages.withTextures(source));
             prepareHostLayout();
             renameHostNameCollisions();
             repairStageInterfaces();
@@ -257,6 +259,7 @@ public final class PackPlanBuilder {
                 convertTessellation();
                 convertGeometry();
                 convertFragment();
+                serveColorwheel();
             } catch (RuntimeException e) {
                 deviations.add("TRANSLATION_UNSUPPORTED:" + VertexBridgeDeviations.safeReason(e));
                 executable = false;
@@ -635,7 +638,7 @@ public final class PackPlanBuilder {
 
         /** The terrain or water lane, drawn after a modern vertex stage. */
         private boolean modernWorldTerrain() {
-            return terrainMaterial.modern() && (name.equals("gbuffers_terrain") || name.equals("gbuffers_water"));
+            return terrainMaterial.modern() && FamilyAdapterRegistry.isTerrainOrWaterLane(name);
         }
 
         /**
@@ -911,7 +914,7 @@ public final class PackPlanBuilder {
             }
             if (PostTargetPlan.isFullscreenProgramName(name)) {
                 convertPost();
-            } else if (name.equals("gbuffers_terrain") || name.equals("gbuffers_water")) {
+            } else if (FamilyAdapterRegistry.isTerrainOrWaterLane(name)) {
                 int[] slots = PackPipelines.interleaveLightmap(interfaceSlots(interfacePlan, stage));
                 acceptFragment(FragmentConverter.FragmentConversionRequest
                         .of(fragment, fragmentFile(), true, slots)
@@ -942,6 +945,17 @@ public final class PackPlanBuilder {
             } else {
                 executable = false;
             }
+        }
+
+        /** Defines a Colorwheel program's clrwl_computeFragment, refusing one that reads other clrwl_ names. */
+        private void serveColorwheel() {
+            if (!executable || !ColorwheelProgram.isColorwheel(name)) return;
+            convertedFragment = ColorwheelStages.withComputeFragment(convertedFragment);
+            Set<String> unserved = ColorwheelStages.unservedNames(convertedVertex, convertedGeometry,
+                    convertedFragment);
+            if (unserved.isEmpty()) return;
+            unserved.forEach(input -> deviations.add("COLORWHEEL_INPUT_UNSUPPORTED:" + input));
+            executable = false;
         }
 
         /** The output locations of the stage that feeds the fragment: tessellation, geometry, or the vertex stage. */
@@ -1085,12 +1099,13 @@ public final class PackPlanBuilder {
         }
 
         /**
-         * The program's blend directives as Iris applies them. A world program with no output route reports its
-         * directive unsupported and keeps the host blend.
+         * The program's blend directives as Iris applies them, or a Colorwheel program's as colorwheel.properties
+         * sets them. A world program with no output route reports its directive unsupported and keeps the host blend.
          */
         private PackBlendPlan blendPlan() {
-            PackBlendPlan blendPlan = PackBlendPlan.forProgram(directiveProgram, settings())
-                    .withIrisDefault(directiveProgram);
+            PackBlendPlan blendPlan = ColorwheelProgram.isColorwheel(directiveProgram)
+                    ? settings().colorwheel().blend(directiveProgram)
+                    : PackBlendPlan.forProgram(directiveProgram, settings()).withIrisDefault(directiveProgram);
             if (stage == UniformRegistry.Stage.POST) {
                 blendPlan = blendPlan.forFullscreenPass(name);
             } else if (blendPlan.overridesAnything() && geometryOutputPlan == null && !stage.shadowPass()) {

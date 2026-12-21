@@ -1,4 +1,8 @@
 {
+  "clrwl_gbuffers.fsh": "c84974ec6fe6491a 4ab1823582223af3",
+  "clrwl_gbuffers.vsh": "a9071f17b842eded 9c72df6253c41fb7",
+  "clrwl_shadow.fsh": "4f606563ee38dfa9 28c9858f09c7279f",
+  "clrwl_shadow.vsh": "ae1490c19e3a8c17 053dc8e2de50f6f8",
   "final.fsh": "0977bc0e7e7fdbf0 bb0f29a57c1f0f70",
   "final.vsh": "1d1ed83c885120ca c0c80f18cdf85ecb",
   "gbuffers_armor_glint [hand glint variant].vsh": "a82adfab1aabf1e0 a9bb7ba5f9bdf621",

@@ -1,4 +1,10 @@
 {
+  "clrwl_gbuffers.fsh": "3d8b945797a13e04 2a445240449cf021",
+  "clrwl_gbuffers.vsh": "360e319646b83c58 7998119b6e9bea04",
+  "clrwl_gbuffers_translucent.fsh": "8dd3e2a80bb717a7 de71df576bfe78b7",
+  "clrwl_gbuffers_translucent.vsh": "00732cf66369ad98 c4700c83557d898a",
+  "clrwl_shadow.fsh": "0a9ae4f02d0e0287 4380afef3839f792",
+  "clrwl_shadow.vsh": "665f5f6e52bde0fe fcd555719816da5a",
   "composite1.fsh": "5cd9d9f3bda25189 b07ca32c605c272b",
   "composite1.vsh": "3ccb796b6cbb6ae8 669759065ff83841",
   "composite10.fsh": "ec4d5e43fcc611b6 6863dcf76addb3b2",

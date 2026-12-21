@@ -26,6 +26,8 @@ public final class PackEngineDefines {
     private static final Map<String, String> STANDARD = standardMacros();
     /** Minecraft's default mipmap levels, until a pack load reads the game's option. */
     private static volatile int mipmapLevel = 4;
+    /** Whether Chimera's Flywheel backend runs this session, so packs see Colorwheel's macros. */
+    private static volatile boolean colorwheel;
 
     private PackEngineDefines() {}
 
@@ -64,12 +66,18 @@ public final class PackEngineDefines {
         TreeMap<String, String> result = new TreeMap<>(STANDARD);
         result.put("MC_MIPMAP_LEVEL", Integer.toString(mipmapLevel));
         result.putAll(PackDeviceMacros.macros(PackDevice.current()));
+        if (colorwheel) result.putAll(ColorwheelProgram.macros());
         return Collections.unmodifiableMap(result);
     }
 
     /** The game's mipmap levels option, which Iris gives packs as MC_MIPMAP_LEVEL. */
     public static void setMipmapLevel(int levels) {
         mipmapLevel = levels;
+    }
+
+    /** Defines Colorwheel's macros, as Colorwheel does whenever it is installed; fixed for the session. */
+    public static void setColorwheel(boolean defined) {
+        colorwheel = defined;
     }
 
     /** The mipmap level the macros carry now; a pack load pins it (PackSource.LoadResult). */

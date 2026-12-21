@@ -1,4 +1,12 @@
 {
+  "clrwl_gbuffers [object motion].fsh": "20101e5cfba1d227 cba17c7c3191da6a",
+  "clrwl_gbuffers [object motion].vsh": "e6accd4214c5c052 b7319dd5e362f6e8",
+  "clrwl_gbuffers.fsh": "f47026c76fcf80a2 779aef302cd1c480",
+  "clrwl_gbuffers.vsh": "be71e8f3ec4ce4d8 c8d659661e4a6d67",
+  "clrwl_gbuffers_translucent.fsh": "34854223e83de166 395cc48381190b55",
+  "clrwl_gbuffers_translucent.vsh": "bf07a70ce1dc216e cd64ea96c518114d",
+  "clrwl_shadow.fsh": "a70745f716335621 75453969eaee5c7d",
+  "clrwl_shadow.vsh": "8919020e5b4efc63 a904cbdb23c455be",
   "composite.fsh": "550db6c4e211b035 fd4d5523953fcb64",
   "composite.vsh": "f6142ce55bf1f073 25c200ab51391384",
   "composite1.fsh": "a18cb9bef4a445eb 9153f8760366c6e2",

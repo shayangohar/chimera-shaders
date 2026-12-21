@@ -51,20 +51,12 @@
     "dh_terrain"
   ],
   "ComplementaryReimagined_r5.10.1.zip": [
-    "clrwl_gbuffers",
-    "clrwl_gbuffers_damagedblock",
-    "clrwl_gbuffers_translucent",
-    "clrwl_shadow",
     "dh_terrain",
     "dh_water",
     "gbuffers_clouds",
     "gbuffers_entities_glowing"
   ],
   "ComplementaryUnbound_r5.10.1.zip": [
-    "clrwl_gbuffers",
-    "clrwl_gbuffers_damagedblock",
-    "clrwl_gbuffers_translucent",
-    "clrwl_shadow",
     "dh_terrain",
     "dh_water",
     "gbuffers_clouds",
@@ -105,8 +97,6 @@
     "gbuffers_textured_lit"
   ],
   "Glimmer-v1.5.2.zip": [
-    "clrwl_gbuffers",
-    "clrwl_shadow",
     "dh_terrain",
     "dh_water",
     "gbuffers_textured_lit"
@@ -117,9 +107,6 @@
     "gbuffers_clouds"
   ],
   "I Like Vanilla v1.5.0b.zip": [
-    "clrwl_gbuffers",
-    "clrwl_gbuffers_translucent",
-    "clrwl_shadow",
     "dh_terrain",
     "dh_water"
   ],
@@ -128,9 +115,6 @@
     "gbuffers_entities_glowing"
   ],
   "Just Colored Lighting (1.0.3).zip": [
-    "clrwl_gbuffers",
-    "clrwl_gbuffers_translucent",
-    "clrwl_shadow",
     "dh_generic",
     "dh_terrain",
     "dh_water",
@@ -149,7 +133,6 @@
   ],
   "Mellow v3.5.zip": [
     "clrwl_gbuffers",
-    "clrwl_shadow",
     "dh_terrain",
     "dh_water",
     "gbuffers_clouds",
@@ -167,9 +150,6 @@
     "gbuffers_textured_lit"
   ],
   "Pegasus (v 0.8.1).zip": [
-    "clrwl_gbuffers",
-    "clrwl_gbuffers_translucent",
-    "clrwl_shadow",
     "dh_generic",
     "dh_terrain",
     "dh_water",
@@ -186,17 +166,6 @@
     "gbuffers_textured_lit"
   ],
   "RenderPearl v2.8.0-beta.4.zip": [
-    "clrwl_gbuffers",
-    "clrwl_gbuffers_additive",
-    "clrwl_gbuffers_damagedblock",
-    "clrwl_gbuffers_glint",
-    "clrwl_gbuffers_lightning",
-    "clrwl_gbuffers_translucent",
-    "clrwl_shadow",
-    "clrwl_shadow_additive",
-    "clrwl_shadow_glint",
-    "clrwl_shadow_lightning",
-    "clrwl_shadow_translucent",
     "dh_shadow",
     "dh_terrain",
     "dh_water",
@@ -224,16 +193,10 @@
     "dh_water"
   ],
   "Solas Shader V3.9.zip": [
-    "clrwl_gbuffers",
-    "clrwl_gbuffers_translucent",
-    "clrwl_shadow",
     "dh_terrain",
     "dh_water"
   ],
   "Spooklementary_v2.0.4.zip": [
-    "clrwl_gbuffers",
-    "clrwl_gbuffers_translucent",
-    "clrwl_shadow",
     "dh_terrain",
     "dh_water",
     "gbuffers_clouds",
@@ -255,16 +218,8 @@
     "dh_water",
     "gbuffers_textured_lit"
   ],
-  "miniature-shader-2.19.zip": [
-    "clrwl_gbuffers",
-    "clrwl_shadow"
-  ],
+  "miniature-shader-2.19.zip": [],
   "photon_v1.4.zip": [
-    "clrwl_gbuffers",
-    "clrwl_gbuffers_damagedblock",
-    "clrwl_gbuffers_glint",
-    "clrwl_gbuffers_translucent",
-    "clrwl_shadow",
     "dh_terrain",
     "dh_water",
     "gbuffers_clouds",
@@ -280,10 +235,6 @@
     "gbuffers_entities_glowing"
   ],
   "superDuperVanilla.zip": [
-    "clrwl_gbuffers",
-    "clrwl_gbuffers_translucent",
-    "clrwl_shadow",
-    "clrwl_shadow_translucent",
     "dh_generic",
     "dh_terrain",
     "dh_water",

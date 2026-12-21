@@ -74,6 +74,8 @@ record PackAlphaTestPlan(
 
     /** The test Iris gives a program's shader key when the pack sets none; null when it has none. */
     private static PackAlphaTestPlan irisDefault(String name) {
+        // Colorwheel tests nothing itself, whatever alphaTest.<program> says; the material's cutout discards
+        if (ColorwheelProgram.isColorwheel(name)) return null;
         if (FamilyAdapterRegistry.isCloudFamily(name)) {
             // Iris's ShaderKey.CLOUDS tests AlphaTests.ONE_TENTH_ALPHA
             return new PackAlphaTestPlan(Mode.FIXED, "GREATER", 0.1F, false, List.of());

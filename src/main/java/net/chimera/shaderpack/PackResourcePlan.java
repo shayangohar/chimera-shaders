@@ -712,8 +712,8 @@ public final class PackResourcePlan {
 
     /**
      * The Iris texture stage {@code texture.<stage>.<sampler>} names for this program. One stage covers its
-     * numbered programs (deferred1 reads texture.deferred.*); shadow programs share the gbuffers stage and final
-     * shares the composite stage.
+     * numbered programs (deferred1 reads texture.deferred.*); shadow and Colorwheel programs share the gbuffers
+     * stage and final shares the composite stage.
      */
     static String textureStage(String program) {
         if (program == null) return null;
@@ -724,7 +724,8 @@ public final class PackResourcePlan {
         }
         if (program.equals("final")) return "composite";
         if (program.startsWith("gbuffers_") || program.startsWith("dh_")
-                || program.equals("shadow") || program.startsWith("shadow_")) return "gbuffers";
+                || program.equals("shadow") || program.startsWith("shadow_")
+                || ColorwheelProgram.isColorwheel(program)) return "gbuffers";
         return null;
     }
 

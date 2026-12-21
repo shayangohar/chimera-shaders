@@ -916,7 +916,7 @@ public final class PackPipelines {
             return null;
         }
         try {
-            UniformRegistry.Stage stage = plan.name().equals("gbuffers_water")
+            UniformRegistry.Stage stage = FamilyAdapterRegistry.laneProgram(plan.name()).equals("gbuffers_water")
                     ? UniformRegistry.Stage.TRANSLUCENT : UniformRegistry.Stage.GEOMETRY;
             BoundTerrain terrain = bindTerrain(plan, stage, fixedVertexSource, advancedResources, storageOwner);
             String pipelineName = "pack_" + plan.name() + (variant == null ? "" : "_instanced");

@@ -88,12 +88,12 @@ final class SelectorConfigTest {
     }
 
     @Test
-    void flywheelInstancingStartsOffAndIsKept(@TempDir Path root) throws IOException {
+    void flywheelInstancingStartsOnAndIsKept(@TempDir Path root) throws IOException {
         Path file = root.resolve("config").resolve("chimera.properties");
         ChimeraConfig fresh = ChimeraConfig.load(file);
-        assertFalse(fresh.flywheelInstancing(), "off until the player turns it on");
-        fresh.setFlywheelInstancing(true);
-        assertTrue(ChimeraConfig.load(file).flywheelInstancing());
+        assertTrue(fresh.flywheelInstancing(), "on until the player turns it off");
+        fresh.setFlywheelInstancing(false);
+        assertFalse(ChimeraConfig.load(file).flywheelInstancing());
     }
 
     @Test

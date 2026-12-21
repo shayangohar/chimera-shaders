@@ -442,32 +442,40 @@ public final class PackPipelines {
                 || GlslTokenRewriter.containsIdentifier(vertex.source(), "at_tangent");
     }
 
-    /** A vertex stage built around a program's bound one, with the descriptors it adds after the program's own. */
+    /**
+     * A vertex stage built around a program's bound one, and the fragment stage too when the variant runs code
+     * there, with the descriptors it adds after the program's own.
+     */
     public interface VertexVariant {
         /** The vertex layout the stage reads. */
         VertexFormat format();
 
-        /** {@code firstBinding} is the first descriptor binding the program leaves free. */
-        String vertex(String boundVertex, int firstBinding);
+        /**
+         * The vertex stage as {@link #variantInput} gives it, and the fragment stage as bound, which a variant that
+         * adds code to it gives to variantInput first. {@code firstBinding} is the first descriptor binding the
+         * program leaves free.
+         */
+        ObjectMotionOutput.Stages stages(String boundVertex, String boundFragment, int firstBinding);
 
         PackDescriptorLayout descriptors(PackDescriptorLayout program, int firstBinding);
     }
 
     /**
-     * A bound vertex stage as a {@link VertexVariant} takes it: with the device's leniencies and extensions
-     * settled, since their passes read a whole stage and do not follow the code a variant adds.
+     * A bound stage as a {@link VertexVariant} adds to it: with the device's leniencies and extensions settled,
+     * since their passes read a whole stage and do not follow the code a variant adds.
      */
-    static String variantInput(String boundVertex) {
-        return GlslVendorExtensions.forVulkan(boundVertex, PackDevice.current());
+    public static String variantInput(String bound) {
+        return GlslVendorExtensions.forVulkan(bound, PackDevice.current());
     }
 
-    /** A program's vertex stage and descriptors as a variant rebuilds them, or as they are without one. */
-    private record Rebuilt(String vertex, PackDescriptorLayout descriptors) {
-        static Rebuilt by(VertexVariant variant, String vertex, PackDescriptorLayout descriptors) {
-            if (variant == null) return new Rebuilt(vertex, descriptors);
+    /** A program's stages and descriptors as a variant rebuilds them, or as they are without one. */
+    private record Rebuilt(String vertex, String fragment, PackDescriptorLayout descriptors) {
+        static Rebuilt by(VertexVariant variant, String vertex, String fragment, PackDescriptorLayout descriptors) {
+            if (variant == null) return new Rebuilt(vertex, fragment, descriptors);
             int firstBinding = descriptors.descriptorBindings().size();
-            return new Rebuilt(variant.vertex(variantInput(vertex), firstBinding),
-                    variant.descriptors(descriptors, firstBinding));
+            // the fragment stage stays as bound unless the variant adds code, so it keeps its compiled module
+            ObjectMotionOutput.Stages stages = variant.stages(variantInput(vertex), fragment, firstBinding);
+            return new Rebuilt(stages.vertex(), stages.fragment(), variant.descriptors(descriptors, firstBinding));
         }
     }
 
@@ -536,7 +544,7 @@ public final class PackPipelines {
                     plan.name(), advancedResources);
             PackDescriptorContracts.verifyAdvancedLayout(descriptors, plan.name(), advancedResources, vertexSource,
                     between, fragmentSource, storageOwner);
-            Rebuilt rebuilt = Rebuilt.by(variant, vertexSource, descriptors);
+            Rebuilt rebuilt = Rebuilt.by(variant, vertexSource, fragmentSource, descriptors);
             ProgramImageBindingManifest imageBindings = ProgramImageBindingManifest.from(layout, ordinary);
             boolean motion = variant == null ? takesObjectMotion(plan, stage, format, pipelineName)
                     : takesInstanceMotion(plan, stage, pipelineName);
@@ -552,7 +560,7 @@ public final class PackPipelines {
             BiFunction<ObjectMotionOutput.Stages, PackDescriptorLayout, GraphicsPipeline> create = (stages, bound) ->
                     createRouted(pipelineName, format, bound, stages.vertex(), between, stages.fragment(),
                             imageBindings, attachmentFormats, attachmentBlends, programBlend);
-            ObjectMotionOutput.Stages plain = new ObjectMotionOutput.Stages(rebuilt.vertex(), fragmentSource);
+            ObjectMotionOutput.Stages plain = new ObjectMotionOutput.Stages(rebuilt.vertex(), rebuilt.fragment());
             Created created = createGeometry(plain, rebuilt.descriptors(), variant, format, stage,
                     outputPlan, pipelineName, create);
             if (motion) MrtPipelineContext.recordObjectMotion(created.pipeline(), outputPlan.objectMotionLocation());
@@ -863,14 +871,14 @@ public final class PackPipelines {
             PackDescriptorContracts.verifyAdvancedLayout(layout, plan.name(), advancedResources, vertexSource,
                     prepared.between(), fragmentSource, storageOwner);
             int[] attachmentFormats = shadowAttachmentFormats(plan);
-            Rebuilt rebuilt = Rebuilt.by(variant, vertexSource, layout);
+            Rebuilt rebuilt = Rebuilt.by(variant, vertexSource, fragmentSource, layout);
             GraphicsPipeline pipeline = createRouted("pack_" + plan.name() + (variant == null ? "" : "_instanced"),
                     variant != null ? variant.format() : ChimeraVertexFormats.terrainFormat(materialPlan),
-                    rebuilt.descriptors(), rebuilt.vertex(), prepared.between(), fragmentSource,
+                    rebuilt.descriptors(), rebuilt.vertex(), prepared.between(), rebuilt.fragment(),
                     prepared.imageBindings(), attachmentFormats,
                     plan.blendPlan().shadowAttachments(attachmentFormats.length),
                     blendFuncOverride(plan, UniformRegistry.Stage.SHADOW));
-            return new PackShadow(pipeline, slots, fragmentSource, prepared.imageBindings());
+            return new PackShadow(pipeline, slots, rebuilt.fragment(), prepared.imageBindings());
         } catch (Exception e) {
             // a variant's failure is its caller's to report; the program's own is recorded and it falls back
             if (variant != null) throw new IllegalStateException("pack_" + plan.name() + "_instanced did not build", e);
@@ -933,9 +941,9 @@ public final class PackPipelines {
             BiFunction<ObjectMotionOutput.Stages, PackDescriptorLayout, GraphicsPipeline> create = (stages, bound) ->
                     createRouted(pipelineName, format, bound, stages.vertex(), terrain.between(), stages.fragment(),
                             terrain.imageBindings(), attachmentFormats, attachmentBlends, programBlend);
-            Rebuilt rebuilt = Rebuilt.by(variant, terrain.vertex(), terrain.descriptors());
+            Rebuilt rebuilt = Rebuilt.by(variant, terrain.vertex(), terrain.fragment(), terrain.descriptors());
             PackDescriptorLayout descriptors = rebuilt.descriptors();
-            ObjectMotionOutput.Stages plain = new ObjectMotionOutput.Stages(rebuilt.vertex(), terrain.fragment());
+            ObjectMotionOutput.Stages plain = new ObjectMotionOutput.Stages(rebuilt.vertex(), rebuilt.fragment());
             Created created = createGeometry(plain, descriptors, variant, format, stage, outputPlan,
                     pipelineName, create);
             if (motion) MrtPipelineContext.recordObjectMotion(created.pipeline(), outputPlan.objectMotionLocation());

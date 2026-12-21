@@ -55,9 +55,21 @@ final class PackCompileTest {
     /** The programs it draws block geometry with. */
     private static final Set<String> INSTANCED_TERRAIN_LANES = Set.of("gbuffers_terrain", "gbuffers_water", "shadow");
 
-    /** A block geometry program, or a Colorwheel one on the same lanes. */
-    private static boolean instancedTerrain(String name) {
-        return INSTANCED_TERRAIN_LANES.contains(name) || ColorwheelProgram.isColorwheel(name);
+
+    /** A program's stages rebuilt for each kind of instance, by label. */
+    @FunctionalInterface
+    private interface Around {
+        Map<String, ObjectMotionOutput.Stages> apply(String boundVertex, String boundFragment, int firstBinding);
+    }
+
+    /** Rebuilds the vertex stage alone. */
+    private static Around vertexOnly(BiFunction<String, Integer, Map<String, String>> around) {
+        return (vertex, fragment, firstBinding) -> {
+            Map<String, ObjectMotionOutput.Stages> stages = new LinkedHashMap<>();
+            around.apply(vertex, firstBinding).forEach((kind, source) ->
+                    stages.put(kind, new ObjectMotionOutput.Stages(source, fragment)));
+            return stages;
+        };
     }
     // file extension and shaderc kind of each stage between the vertex and fragment stages
     private static final Map<String, String> BETWEEN_EXTENSIONS = Map.of("tess_control", ".tcs",
@@ -299,10 +311,17 @@ final class PackCompileTest {
                 // falling blocks and moving pistons on the block layout, Iris's MOVING_BLOCK
                 ok &= compileLayoutVariant(program, stage, "moving-block input variant", DefaultVertexFormat.BLOCK);
             }
-            if (INSTANCED_LANES.contains(name)) ok &= compileInstanced(program, stage, InstancedStages::around);
+            if (INSTANCED_LANES.contains(name)) {
+                ok &= compileInstanced(program, stage, vertexOnly(InstancedStages::around));
+            }
             // a terrain program on Chimera's fixed stage has none to rebuild, and its instances take gbuffers_block
-            if (instancedTerrain(name) && vertex != null) {
-                ok &= compileInstanced(program, stage, InstancedStages::aroundTerrain);
+            if (INSTANCED_TERRAIN_LANES.contains(name) && vertex != null) {
+                ok &= compileInstanced(program, stage, vertexOnly(InstancedStages::aroundTerrain));
+            }
+            // a Colorwheel program has Flywheel's fragment shaders in front of its own fragment stage too
+            if (ColorwheelProgram.isColorwheel(name) && vertex != null) {
+                ok &= compileInstanced(program, stage, (bound, fragment, firstBinding) ->
+                        InstancedStages.aroundColorwheel(bound, PackPipelines.variantInput(fragment), firstBinding));
             }
             if (FamilyAdapterRegistry.isGlintFamily(name)) {
                 // first-person glint: the same program under the hand projection
@@ -318,11 +337,10 @@ final class PackCompileTest {
         }
 
         /**
-         * The program as the Flywheel backend draws instances with it: its vertex stage behind Flywheel's, for
-         * each kind of instance. The stages hold another mod's code, so they are compiled and not kept.
+         * The program as the Flywheel backend draws instances with it: its stages behind Flywheel's, for each kind
+         * of instance. The stages hold another mod's code, so they are compiled and not kept.
          */
-        private boolean compileInstanced(PackProgramPlan program, UniformRegistry.Stage stage,
-                                         BiFunction<String, Integer, Map<String, String>> around) {
+        private boolean compileInstanced(PackProgramPlan program, UniformRegistry.Stage stage, Around around) {
             int before = failures.size();
             try {
                 var prepared = PackPipelines.prepare(program, resources, stage, program.convertedVertex());
@@ -330,15 +348,23 @@ final class PackCompileTest {
                 int firstBinding = layout.descriptorBindings().size();
                 boolean motion = PackPipelines.writesMoves(stage, program.familyAdapter().family())
                         && ObjectMotionOutput.refusal(program, MrtPipelineContext.LOGICAL_LIMIT) == null;
-                around.apply(PackPipelines.variantInput(prepared.vertex()), firstBinding)
-                        .forEach((kind, source) -> {
-                            if (separateAo && instancedTerrain(program.name())) {
+                around.apply(PackPipelines.variantInput(prepared.vertex()), prepared.fragment(), firstBinding)
+                        .forEach((kind, stages) -> {
+                            String source = stages.vertex();
+                            if (separateAo && INSTANCED_TERRAIN_LANES.contains(program.name())) {
                                 source = ChimeraTerrainPipelines.withSeparateAo(source);
                             }
                             String error = outcome(source, Shaderc.shaderc_glsl_vertex_shader, "pack.vsh").error();
                             if (error != null) failures.add(program.name() + " instanced " + kind + ": " + error);
+                            if (!stages.fragment().equals(prepared.fragment())) {
+                                String fs = outcome(stages.fragment(), Shaderc.shaderc_glsl_fragment_shader,
+                                        "pack.fsh").error();
+                                if (fs != null) {
+                                    failures.add(program.name() + " instanced " + kind + " fragment: " + fs);
+                                }
+                            }
                             if (motion && kind.equals(InstancedStages.EMBEDDED)) {
-                                var written = ObjectMotionOutput.addToInstances(source, prepared.fragment(),
+                                var written = ObjectMotionOutput.addToInstances(source, stages.fragment(),
                                         layout.fields(UniformRegistry.DYNAMIC_TRANSFORMS_BINDING),
                                         program.geometryOutputPlan().objectMotionLocation());
                                 String vs = outcome(written.vertex(), Shaderc.shaderc_glsl_vertex_shader,

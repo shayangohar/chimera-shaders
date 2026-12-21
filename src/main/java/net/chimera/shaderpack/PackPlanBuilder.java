@@ -241,8 +241,10 @@ public final class PackPlanBuilder {
 
         PackProgramPlan plan() {
             prepareIrisCoreProfile();
-            if (ColorwheelProgram.isColorwheel(name)) eachStage((programStage, source) ->
-                    ColorwheelStages.withTextures(source));
+            if (ColorwheelProgram.isColorwheel(name)) {
+                eachStage((programStage, source) -> ColorwheelStages.withTextures(source));
+                fragment = ColorwheelStages.withOverlay(fragment);
+            }
             prepareHostLayout();
             renameHostNameCollisions();
             repairStageInterfaces();
@@ -947,15 +949,22 @@ public final class PackPlanBuilder {
             }
         }
 
-        /** Defines a Colorwheel program's clrwl_computeFragment, refusing one that reads other clrwl_ names. */
+        /**
+         * Serves a Colorwheel program's fragment stage what Colorwheel does, refusing one that reads other clrwl_
+         * names or has stages between, which Flywheel's values would not pass through.
+         */
         private void serveColorwheel() {
             if (!executable || !ColorwheelProgram.isColorwheel(name)) return;
-            convertedFragment = ColorwheelStages.withComputeFragment(convertedFragment);
             Set<String> unserved = ColorwheelStages.unservedNames(convertedVertex, convertedGeometry,
                     convertedFragment);
-            if (unserved.isEmpty()) return;
             unserved.forEach(input -> deviations.add("COLORWHEEL_INPUT_UNSUPPORTED:" + input));
-            executable = false;
+            if (convertedGeometry != null) deviations.add("COLORWHEEL_STAGE_UNSUPPORTED:geometry");
+            if (convertedTessellation != null) deviations.add("COLORWHEEL_STAGE_UNSUPPORTED:tessellation");
+            if (unserved.isEmpty() && convertedGeometry == null && convertedTessellation == null) {
+                convertedFragment = ColorwheelStages.served(convertedFragment);
+            } else {
+                executable = false;
+            }
         }
 
         /** The output locations of the stage that feeds the fragment: tessellation, geometry, or the vertex stage. */

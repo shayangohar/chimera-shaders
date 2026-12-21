@@ -277,6 +277,8 @@ public final class UniformRegistry {
      */
     public static final Map<String, Integer> GEOMETRY_NAME_TO_SLOT = Map.ofEntries(
             Map.entry("texture", 0),
+            // the overlay of the instances a Colorwheel program draws (ColorwheelStages)
+            Map.entry(PackResourcePlan.OVERLAY_SAMPLER, 1),
             Map.entry("tex", 0),
             // Iris's core-profile name for the albedo atlas
             Map.entry("gtexture", 0),
@@ -312,6 +314,7 @@ public final class UniformRegistry {
      */
     public static final Map<String, Integer> TRANSLUCENT_NAME_TO_SLOT = Map.ofEntries(
             Map.entry("texture", 0),
+            Map.entry(PackResourcePlan.OVERLAY_SAMPLER, 1),
             Map.entry("tex", 0),
             Map.entry("gtexture", 0),
             Map.entry("lightmap", 2),

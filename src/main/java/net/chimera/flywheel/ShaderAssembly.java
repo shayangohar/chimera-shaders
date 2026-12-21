@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.Set;
 import java.util.regex.Pattern;
 import net.chimera.shaderpack.InstancedTerrainStage;
+import net.chimera.shaderpack.ObjectMotionOutput;
 import net.minecraft.resources.ResourceLocation;
 
 /**
@@ -31,6 +32,20 @@ final class ShaderAssembly {
     private static final ResourceLocation PACK_API_VERTEX = internal("pack_api.vert");
     private static final ResourceLocation PACK_MAIN_VERTEX = internal("pack_main.vert");
     private static final ResourceLocation PACK_TERRAIN_MAIN_VERTEX = internal("pack_terrain_main.vert");
+    private static final ResourceLocation PACK_API_FRAGMENT = internal("pack_api.frag");
+    private static final ResourceLocation PACK_MAIN_FRAGMENT = internal("pack_main.frag");
+    /**
+     * Flywheel's values on their way to a Colorwheel program's fragment stage: what pack_terrain_main.vert writes and
+     * what pack_api.frag reads, each at a location given as a number for ObjectMotionOutput to see.
+     */
+    private static final List<Varying> COLORWHEEL_VARYINGS = List.of(
+            new Varying(false, "vec4", "_chimera_vertexPos", "flw_vertexPos"),
+            new Varying(false, "vec4", "_chimera_vertexColor", "flw_vertexColor"),
+            new Varying(false, "vec2", "_chimera_vertexTexCoord", "flw_vertexTexCoord"),
+            new Varying(true, "ivec2", "_chimera_vertexOverlay", "flw_vertexOverlay"),
+            new Varying(false, "vec2", "_chimera_vertexLight", "flw_vertexLight"),
+            new Varying(false, "vec3", "_chimera_vertexNormal", "flw_vertexNormal"),
+            new Varying(false, "vec4", "_chimera_vertexTangent", "clrwl_vertexTangent"));
     private static final ResourceLocation INSTANCED_VERTEX = internal("instanced_vertex.glsl");
     private static final ResourceLocation CULL_API = internal("cull_api.glsl");
     private static final ResourceLocation CULL_MAIN = internal("cull_main.glsl");
@@ -84,7 +99,8 @@ final class ShaderAssembly {
             throw new IllegalStateException("not an entity-layout vertex stage: " + found + " of "
                     + ENTITY_INPUTS.size() + " inputs" + (main ? "" : ", no main"));
         }
-        return inFront(key, ENTITY_INPUT.matcher(packVertex).replaceAll(""), firstBinding, PACK_MAIN_VERTEX);
+        return inFront(ENTITY_INPUT.matcher(packVertex).replaceAll(""),
+                vertexFront(key, firstBinding, "", PACK_MAIN_VERTEX));
     }
 
     /**
@@ -94,19 +110,71 @@ final class ShaderAssembly {
      * @throws IllegalStateException when the stage is not a converted terrain stage, or a shader file is missing
      */
     String packTerrainVertex(ProgramKey key, String packVertex, int firstBinding) {
-        if (!MAIN.matcher(packVertex).find()) throw new IllegalStateException("a terrain vertex stage with no main");
-        return inFront(key, InstancedTerrainStage.fedByGlobals(packVertex), firstBinding, PACK_TERRAIN_MAIN_VERTEX);
+        return packTerrainVertex(key, packVertex, firstBinding, "");
     }
 
-    /** {@code pack}, its inputs gone, with Flywheel's stage in front ending in {@code main}, which calls the pack's. */
-    private String inFront(ProgramKey key, String pack, int firstBinding, ResourceLocation main) {
+    private String packTerrainVertex(ProgramKey key, String packVertex, int firstBinding, String defined) {
+        if (!MAIN.matcher(packVertex).find()) throw new IllegalStateException("a terrain vertex stage with no main");
+        return inFront(InstancedTerrainStage.fedByGlobals(packVertex),
+                vertexFront(key, firstBinding, defined, PACK_TERRAIN_MAIN_VERTEX));
+    }
+
+    /**
+     * A Colorwheel program's stages made to draw instances of block geometry. The vertex stage is
+     * {@link #packTerrainVertex}'s, which passes Flywheel's values on after the pack's varyings. In front of the
+     * fragment stage go the material's fragment, light and cutout shaders and the clrwl_computeFragment that runs
+     * them, so a part lights and discards per pixel, as Flywheel's own fragment stage does.
+     *
+     * @throws IllegalStateException    when the vertex stage is not a converted terrain stage, or a shader file is
+     *                                  missing
+     * @throws IllegalArgumentException when the stages leave too few varying locations
+     */
+    ObjectMotionOutput.Stages packColorwheel(ProgramKey key, String packVertex, String packFragment,
+                                             int firstBinding) {
+        int first = ObjectMotionOutput.freeVaryings(packVertex, packFragment, COLORWHEEL_VARYINGS.size());
+        String defined = "#define _CHIMERA_COLORWHEEL\n";
+        String vertex = packTerrainVertex(key, packVertex, firstBinding, defined + varyings("out", first));
+        StringBuilder front = new StringBuilder(defined).append(varyings("in", first));
+        if (!key.cutout().equals(NO_CUTOUT)) front.append("#define _FLW_USE_DISCARD\n");
+        front.append(defines(key, firstBinding));
+        Set<ResourceLocation> done = new HashSet<>();
+        for (ResourceLocation each : List.of(PACK_API_FRAGMENT, key.materialFragment(), key.light(), key.cutout(),
+                PACK_MAIN_FRAGMENT)) {
+            sources.append(each, done, front);
+        }
+        return new ObjectMotionOutput.Stages(vertex, inFront(packFragment, front));
+    }
+
+    /** A value a Colorwheel program's vertex stage passes, written as {@code vertex} and read as {@code fragment}. */
+    private record Varying(boolean flat, String type, String vertex, String fragment) {
+    }
+
+    /** Flywheel's values as the vertex stage writes them ({@code out}) or the fragment stage reads them. */
+    private static String varyings(String direction, int first) {
+        StringBuilder glsl = new StringBuilder();
+        for (int i = 0; i < COLORWHEEL_VARYINGS.size(); i++) {
+            Varying varying = COLORWHEEL_VARYINGS.get(i);
+            glsl.append("layout(location = ").append(first + i).append(") ").append(varying.flat() ? "flat " : "")
+                    .append(direction).append(' ').append(varying.type()).append(' ')
+                    .append(direction.equals("out") ? varying.vertex() : varying.fragment()).append(";\n");
+        }
+        return glsl.toString();
+    }
+
+    /** Flywheel's vertex stage, which ends in {@code main} calling the pack's, after the {@code defined} macros. */
+    private String vertexFront(ProgramKey key, int firstBinding, String defined, ResourceLocation main) {
+        StringBuilder glsl = new StringBuilder(defined).append(defines(key, firstBinding));
+        // the material's light shader follows the lookups it calls
+        appendVertex(key, PACK_API_VERTEX, List.of(INSTANCED_VERTEX, key.light(), main), glsl);
+        return glsl.toString();
+    }
+
+    /** {@code pack} with {@code front} after its version line, every main renamed for Flywheel's to call. */
+    private static String inFront(String pack, CharSequence front) {
         // every main, as a pack may keep one for each way its options can be set
         String renamed = MAIN.matcher(pack).replaceAll("void chimeraPackMain(");
         int versionEnd = renamed.indexOf('\n') + 1;
-        StringBuilder glsl = new StringBuilder(renamed.substring(0, versionEnd)).append(defines(key, firstBinding));
-        // the material's light shader runs per vertex here, after the lookups it calls
-        appendVertex(key, PACK_API_VERTEX, List.of(INSTANCED_VERTEX, key.light(), main), glsl);
-        return glsl.append(renamed, versionEnd, renamed.length()).toString();
+        return renamed.substring(0, versionEnd) + front + renamed.substring(versionEnd);
     }
 
     private void appendVertex(ProgramKey key, ResourceLocation api, List<ResourceLocation> tail,

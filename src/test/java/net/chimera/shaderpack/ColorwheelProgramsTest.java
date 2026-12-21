@@ -12,6 +12,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -205,19 +206,29 @@ final class ColorwheelProgramsTest {
         assertTrue(compiled.failures().isEmpty(), compiled.failures().toString());
     }
 
-    /** Flywheel's inputs under their clrwl_ names do not reach a pack's stages. */
+    /** Flywheel's values reach the fragment stage under their clrwl_ names; Colorwheel's other names do not. */
     @Test
-    void aProgramReadingOtherColorwheelNamesIsRefused(@TempDir Path root) throws IOException {
+    void aProgramReadingColorwheelNamesNotServedIsRefused(@TempDir Path root) throws IOException {
         Path shaders = Files.createDirectory(root.resolve("shaders"));
         Files.writeString(shaders.resolve("clrwl_gbuffers.vsh"), VERTEX);
-        Files.writeString(shaders.resolve("clrwl_gbuffers.fsh"), FRAGMENT.replace(
+        String fragment = FRAGMENT.replace(
                 "gl_FragData[0] = vec4(albedo.rgb * ao * light.x, albedo.a + overlay.a);",
-                "gl_FragData[0] = clrwl_vertexColor;"));
+                "gl_FragData[0] = albedo * NAME;");
+        // Mellow reads the vertex colour
+        Files.writeString(shaders.resolve("clrwl_gbuffers.fsh"), fragment.replace("NAME", "clrwl_vertexColor"));
+        PackProbe.Analysis analysis = PackProbe.analyze(root);
+        assertTrue(analysis.plan().shouldAttempt("clrwl_gbuffers"),
+                analysis.plan().program("clrwl_gbuffers").deviations().toString());
+        var compiled = PackCompileTest.run(root, analysis);
+        assertTrue(compiled.failures().isEmpty(), compiled.failures().toString());
+        Files.writeString(shaders.resolve("clrwl_gbuffers.fsh"), fragment.replace("NAME", "clrwl_vertexMidMesh"));
         PackProgramPlan program = PackProbe.analyze(root).plan().program("clrwl_gbuffers");
         assertFalse(program.executable());
-        assertTrue(program.deviations().contains("COLORWHEEL_INPUT_UNSUPPORTED:clrwl_vertexColor"),
+        assertTrue(program.deviations().contains("COLORWHEEL_INPUT_UNSUPPORTED:clrwl_vertexMidMesh"),
                 program.deviations().toString());
-        assertTrue(ColorwheelStages.unservedNames("float clrwl_ao = 1.0; vec4 clrwl_color;").isEmpty(),
+        assertEquals(Set.of("clrwl_vertexColor"), ColorwheelStages.unservedNames("c = clrwl_vertexColor;", null, null),
+                "only the fragment stage is served Flywheel's values");
+        assertTrue(ColorwheelStages.unservedNames(null, null, "float clrwl_ao = 1.0; vec4 clrwl_color;").isEmpty(),
                 "RenderPearl names its own variables clrwl_");
     }
 }

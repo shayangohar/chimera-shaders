@@ -1,0 +1,52 @@
+// SPDX-License-Identifier: LGPL-3.0-only
+// Colorwheel's clrwl_computeFragment for a pack's fragment stage, which calls it with its own sample: the material's
+// fragment, light and cutout shaders run per pixel, as in Flywheel's own fragment stage.
+
+#include "chimera:internal/light.glsl"
+#include "chimera:internal/fog_distance.glsl"
+
+vec4 clrwl_overlayColor = vec4(0.0);
+
+// the material's fragment shader, then how strongly the hurt tint or flash shows
+void clrwl_materialFragment() {
+    flw_materialFragment();
+    if (flw_material.useOverlay) {
+        vec4 texel = chimeraOverlayAt(flw_fragOverlay);
+        clrwl_overlayColor = vec4(texel.rgb, 1.0 - texel.a);
+    }
+}
+
+void clrwl_shaderLight() {
+    flw_shaderLight();
+}
+
+void clrwl_computeDiscard(vec4 color) {
+    #ifdef _FLW_USE_DISCARD
+    if (flw_discardPredicate(color)) discard;
+    #endif
+}
+
+void clrwl_computeFragment(vec4 sampleColor, out vec4 fragColor, out vec2 fragLight, out float ao,
+                           out vec4 overlayColor) {
+    flw_sampleColor = sampleColor;
+    flw_fragColor = sampleColor * flw_vertexColor;
+    flw_fragOverlay = flw_vertexOverlay;
+    flw_fragLight = flw_vertexLight;
+    clrwl_materialFragment();
+    vec3 unlit = flw_fragColor.rgb;
+    clrwl_shaderLight();
+    // the light shader's darkening is the occlusion: the most of any channel it kept
+    vec3 kept = flw_fragColor.rgb / max(unlit, vec3(1e-6));
+    ao = flw_material.ambientOcclusion ? clamp(max(max(kept.r, kept.g), kept.b), 0.0, 1.0) : 1.0;
+    clrwl_computeDiscard(flw_fragColor);
+    fragColor = flw_fragColor;
+    // the middle of the light level's lightmap texel
+    fragLight = flw_fragLight + 1.0 / 32.0;
+    overlayColor = clrwl_overlayColor;
+}
+
+void main() {
+    _flw_unpackMaterialProperties(uint(_chimera_draw.x), flw_material);
+    flw_distance = fogDistance(flw_vertexPos.xyz, flw_cameraPos, flw_fogShape);
+    chimeraPackMain();
+}

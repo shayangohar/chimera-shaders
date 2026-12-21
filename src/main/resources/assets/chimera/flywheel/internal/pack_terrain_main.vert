@@ -33,8 +33,12 @@ vec4 _chimera_terrainTangent(vec3 normal) {
 void main() {
     _chimera_instancedVertex();
 
-    // the material's light shader, per vertex, as in pack_main.vert
     flw_fragColor = flw_vertexColor;
+    #ifdef _CHIMERA_COLORWHEEL
+    // the fragment stage runs the light shader per pixel, so the pack's vertex stage reads Flywheel's own values
+    flw_fragLight = flw_vertexLight;
+    #else
+    // the material's light shader, per vertex, as in pack_main.vert
     #ifdef CHIMERA_SEPARATE_AO
     // the pack reads brightness in alpha, independent of the instance's opacity
     flw_fragColor.a = unpackUnorm4x8(uint(_chimera_aSeparateAo)).a;
@@ -42,6 +46,7 @@ void main() {
     flw_fragLight = flw_vertexLight;
     flw_shaderLight();
     flw_vertexLight = flw_fragLight;
+    #endif
 
     // camera-relative, as terrain is: the view stays the camera's, and both are near the render origin
     chimeraInstancedPosition = flw_vertexPos.xyz - flw_cameraPos;
@@ -58,6 +63,16 @@ void main() {
     inMidBlock = _chimera_aMidBlock;
     chimeraInstancedNormal = flw_vertexNormal;
     chimeraInstancedTangent = _chimera_terrainTangent(flw_vertexNormal);
+
+    #ifdef _CHIMERA_COLORWHEEL
+    _chimera_vertexPos = flw_vertexPos;
+    _chimera_vertexColor = flw_vertexColor;
+    _chimera_vertexTexCoord = flw_vertexTexCoord;
+    _chimera_vertexOverlay = flw_vertexOverlay;
+    _chimera_vertexLight = flw_vertexLight;
+    _chimera_vertexNormal = flw_vertexNormal;
+    _chimera_vertexTangent = chimeraInstancedTangent;
+    #endif
 
     chimeraPackMain();
 }

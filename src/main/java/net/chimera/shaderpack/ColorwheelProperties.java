@@ -56,7 +56,8 @@ record ColorwheelProperties(Map<String, String> values, List<String> deviations)
 
     /**
      * {@code program}'s blend: {@code blend.<program>} for every output, {@code blend.<program>.colortexN} (or
-     * shadowcolorN for a shadow program) for one. Without either the material's transparency blends.
+     * shadowcolorN for a shadow program) for one. Without the first a shadow program blends nothing and any other
+     * blends as its material's transparency, as ClrwlProgramId's defaults have it.
      */
     PackBlendPlan blend(String program) {
         ColorwheelProgram colorwheel = ColorwheelProgram.forName(program);
@@ -80,6 +81,7 @@ record ColorwheelProperties(Map<String, String> values, List<String> deviations)
             }
         }
         if (mode != null || !buffers.isEmpty()) deviations.add("BLEND_DIRECTIVE_APPLIED:" + program);
+        if (mode == null && colorwheel.shadow()) mode = PackBlendPlan.Mode.OFF;
         return new PackBlendPlan(mode, buffers, deviations);
     }
 }

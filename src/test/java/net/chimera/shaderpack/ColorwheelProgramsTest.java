@@ -112,6 +112,8 @@ final class ColorwheelProgramsTest {
         assertTrue(shadow.deviations().contains("BLEND_DIRECTIVE_MALFORMED:blend.clrwl_shadow.colortex1"));
         assertFalse(properties.blend("clrwl_gbuffers_additive").overridesAnything(),
                 "without a key the material's transparency blends");
+        assertEquals(PackBlendPlan.Mode.OFF, properties.blend("clrwl_shadow_translucent").program(),
+                "a shadow program without a key blends nothing");
     }
 
     @Test

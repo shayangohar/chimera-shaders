@@ -382,6 +382,8 @@ final class PackShadowPass {
         if (!directives.anyEntities() && !directives.anyBlockEntities()) return;
         try {
             pass.prepareProgramImages(pass.pipelines.shadowEntities.pipeline());
+            // unopened when shadowTerrain is off, and VulkanMod's own opening keeps the world's viewport
+            pass.rebindMainTarget();
             ChimeraShadowCasters.render(cameraX, cameraY, cameraZ, this.shadowMap.getLightView(),
                     this.shadowMap.getPackLightProjection(), directives, shadowCullingFrustum(true));
         } catch (RuntimeException failure) {

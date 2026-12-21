@@ -224,6 +224,24 @@ final class ShadowPassTest {
         assertTrue(snapshotAfterCasters, "entity casters must draw before the shadowtex1 snapshot, as in Iris");
     }
 
+    /** With shadowTerrain off no terrain layer opens the rendering first. */
+    @Test
+    void shadowCastersOpenTheShadowRenderingThemselves() throws IOException {
+        var shadowPass = MixinBytecode.nativeClass("net/chimera/render/PackShadowPass");
+        boolean opened = false;
+        boolean drawn = false;
+        for (var instruction : MixinBytecode.instructionsThrough(shadowPass, "renderShadowCasters")) {
+            if (!(instruction instanceof MethodInsnNode call)) continue;
+            if (call.name.equals("rebindMainTarget")) opened = true;
+            if (call.owner.endsWith("/ChimeraShadowCasters") && call.name.equals("render")) {
+                drawn = true;
+                assertTrue(opened, "renderShadowCasters must call rebindMainTarget before "
+                        + "ChimeraShadowCasters.render; VulkanMod's own opening keeps the world's viewport");
+            }
+        }
+        assertTrue(drawn, "renderShadowCasters must draw through ChimeraShadowCasters.render");
+    }
+
     /**
      * The shadow pass's copies close before shadowcomp runs, so shadowcomp steps the targets themselves; on a
      * copy each step would be lost.

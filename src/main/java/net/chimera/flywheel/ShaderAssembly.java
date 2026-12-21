@@ -123,19 +123,21 @@ final class ShaderAssembly {
      * A Colorwheel program's stages made to draw instances of block geometry. The vertex stage is
      * {@link #packTerrainVertex}'s, which passes Flywheel's values on after the pack's varyings. In front of the
      * fragment stage go the material's fragment, light and cutout shaders and the clrwl_computeFragment that runs
-     * them, so a part lights and discards per pixel, as Flywheel's own fragment stage does.
+     * them, so a part lights and discards per pixel, as Flywheel's own fragment stage does. With the pack's
+     * {@code oldLighting} the light also shades each face, as Colorwheel's CLRWL_OLD_LIGHTING does.
      *
      * @throws IllegalStateException    when the vertex stage is not a converted terrain stage, or a shader file is
      *                                  missing
      * @throws IllegalArgumentException when the stages leave too few varying locations
      */
     ObjectMotionOutput.Stages packColorwheel(ProgramKey key, String packVertex, String packFragment,
-                                             int firstBinding) {
+                                             int firstBinding, boolean oldLighting) {
         int first = ObjectMotionOutput.freeVaryings(packVertex, packFragment, COLORWHEEL_VARYINGS.size());
         String defined = "#define _CHIMERA_COLORWHEEL\n";
         String vertex = packTerrainVertex(key, packVertex, firstBinding, defined + varyings("out", first));
         StringBuilder front = new StringBuilder(defined).append(varyings("in", first));
         if (!key.cutout().equals(NO_CUTOUT)) front.append("#define _FLW_USE_DISCARD\n");
+        if (oldLighting) front.append("#define _CHIMERA_OLD_LIGHTING\n");
         front.append(defines(key, firstBinding));
         Set<ResourceLocation> done = new HashSet<>();
         for (ResourceLocation each : List.of(PACK_API_FRAGMENT, key.materialFragment(), key.light(), key.cutout(),

@@ -48,12 +48,12 @@ vec4 _chimera_debugColor(vec4 color, vec4 lightColor, float diffuseFactor) {
 
 float _flw_diffuseFactor() {
     if (flw_material.cardinalLightingMode == 2u) {
-        return diffuseFromLightDirections(flw_vertexNormal);
+        return _chimera_diffuseFromLightDirections(flw_vertexNormal);
     } else if (flw_material.cardinalLightingMode == 1u) {
         if (flw_constantAmbientLight == 1u) {
-            return diffuseNether(flw_vertexNormal);
+            return _chimera_diffuseNether(flw_vertexNormal);
         } else {
-            return diffuse(flw_vertexNormal);
+            return _chimera_diffuse(flw_vertexNormal);
         }
     } else {
         return 1.;

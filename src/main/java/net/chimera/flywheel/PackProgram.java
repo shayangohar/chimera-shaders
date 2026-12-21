@@ -84,7 +84,7 @@ record PackProgram(PackPipelines.RoutedPipeline built, List<UBO> buffers) {
             // the fragment stage takes the light and its occlusion per pixel, so separateAo stays out
             if (colorwheel) {
                 return assembly.packColorwheel(key, boundVertex, PackPipelines.variantInput(boundFragment),
-                        firstBinding);
+                        firstBinding, !ChimeraTerrainPipelines.directionalShadingDisabled());
             }
             if (!terrain) {
                 return new ObjectMotionOutput.Stages(assembly.packVertex(key, boundVertex, firstBinding),

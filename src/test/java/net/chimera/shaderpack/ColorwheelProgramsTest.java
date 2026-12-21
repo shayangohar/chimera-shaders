@@ -2,6 +2,8 @@
 
 package net.chimera.shaderpack;
 
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -68,19 +70,44 @@ final class ColorwheelProgramsTest {
                 "Iris runs them only under Colorwheel");
     }
 
+    /** As a game with Flywheel loads packs. */
+    @BeforeEach
+    void defineColorwheel() {
+        PackEngineDefines.setColorwheel(true);
+    }
+
+    @AfterEach
+    void undefineColorwheel() {
+        PackEngineDefines.setColorwheel(false);
+    }
+
     @Test
     void packsSeeColorwheelsMacrosWhileTheBackendRuns() {
+        Map<String, String> macros = PackEngineDefines.standard();
+        assertTrue(macros.containsKey("HAS_COLORWHEEL"));
+        assertEquals("10303", macros.get("COLORWHEEL_VERSION"));
+        assertEquals("110800", macros.get("CLRWL_RENDER_STAGE_SOLID"));
+        assertEquals("110806", macros.get("CLRWL_RENDER_STAGE_CRUMBLING"));
+        PackEngineDefines.setColorwheel(false);
         assertFalse(PackEngineDefines.standard().containsKey("HAS_COLORWHEEL"));
-        PackEngineDefines.setColorwheel(true);
-        try {
-            Map<String, String> macros = PackEngineDefines.standard();
-            assertTrue(macros.containsKey("HAS_COLORWHEEL"));
-            assertEquals("10303", macros.get("COLORWHEEL_VERSION"));
-            assertEquals("110800", macros.get("CLRWL_RENDER_STAGE_SOLID"));
-            assertEquals("110806", macros.get("CLRWL_RENDER_STAGE_CRUMBLING"));
-        } finally {
-            PackEngineDefines.setColorwheel(false);
-        }
+    }
+
+    /** Iris without Colorwheel never reads them, and a pack's own options can test for its version. */
+    @Test
+    void withoutTheBackendAPacksColorwheelProgramsGoUnread(@TempDir Path root) throws IOException {
+        Path shaders = Files.createDirectory(root.resolve("shaders"));
+        Files.writeString(shaders.resolve("clrwl_gbuffers.vsh"), VERTEX);
+        Files.writeString(shaders.resolve("clrwl_gbuffers.fsh"), FRAGMENT);
+        Files.writeString(shaders.resolve(ColorwheelProperties.FILE), """
+                #if COLORWHEEL_VERSION >= 10205
+                blend.clrwl_gbuffers = off
+                #endif
+                """);
+        PackPlan plan = PackProbe.analyze(root).plan();
+        assertTrue(plan.shouldAttempt("clrwl_gbuffers"));
+        assertEquals(PackBlendPlan.Mode.OFF, plan.program("clrwl_gbuffers").blendPlan().program());
+        PackEngineDefines.setColorwheel(false);
+        assertNull(PackProbe.analyze(root).plan().program("clrwl_gbuffers"));
     }
 
     /** Preprocessed like shaders.properties; only the blend keys apply, by program and colortex or shadowcolor. */

@@ -75,9 +75,16 @@ public final class PackEngineDefines {
         mipmapLevel = levels;
     }
 
-    /** Defines Colorwheel's macros, as Colorwheel does whenever it is installed; fixed for the session. */
+    /**
+     * Defines Colorwheel's macros and reads a pack's Colorwheel programs, as Colorwheel does whenever it is
+     * installed; fixed for the session.
+     */
     public static void setColorwheel(boolean defined) {
         colorwheel = defined;
+    }
+
+    static boolean colorwheel() {
+        return colorwheel;
     }
 
     /** The mipmap level the macros carry now; a pack load pins it (PackSource.LoadResult). */

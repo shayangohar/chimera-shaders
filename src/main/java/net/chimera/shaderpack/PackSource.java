@@ -720,6 +720,8 @@ public final class PackSource {
             Path shadersDir,
             List<String> deviations
     ) {
+        // Iris reads Colorwheel's programs only with Colorwheel, as Chimera does only while its macros are defined
+        if (ColorwheelProgram.isColorwheel(candidate.name()) && !PackEngineDefines.colorwheel()) return;
         PackProgram existing = out.get(candidate.name());
         if (existing == null) {
             out.put(candidate.name(), candidate);

@@ -84,7 +84,7 @@ record PackResolutionPlan(
             PackProgram chosen = shipped.get(selected);
             boolean exact = depth == 0 && requested.equals(selected);
             boolean executable = enabled && supportsCurrentAdapter(requested);
-            if (executable && !colorwheelRuns(requested, shipped)) {
+            if (executable && !colorwheelRuns(requested, shipped, actualSettings, folder)) {
                 programDeviations.add("COLORWHEEL_GBUFFERS_MISSING:" + requested);
                 executable = false;
             }
@@ -292,10 +292,16 @@ record PackResolutionPlan(
         return FamilyAdapterRegistry.isExecutableFamily(name);
     }
 
-    /** Colorwheel runs its programs only for a pack that ships clrwl_gbuffers; otherwise it uses Iris's. */
-    private static boolean colorwheelRuns(String name, Map<String, PackProgram> shipped) {
-        return !ColorwheelProgram.isColorwheel(name)
-                || shipped.containsKey(ColorwheelProgram.GBUFFERS.programName());
+    /**
+     * Colorwheel runs its programs only for a pack whose clrwl_gbuffers runs, both stages shipped and enabled;
+     * otherwise it uses Iris's.
+     */
+    private static boolean colorwheelRuns(String name, Map<String, PackProgram> shipped, PackSettingsPlan settings,
+                                          String folder) {
+        if (!ColorwheelProgram.isColorwheel(name)) return true;
+        String gbuffers = ColorwheelProgram.GBUFFERS.programName();
+        PackProgram program = shipped.get(gbuffers);
+        return program != null && program.vertexSource() != null && settings.enabled(folder, gbuffers);
     }
 
     private static String relative(Path root, Path path) {

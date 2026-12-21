@@ -20,6 +20,18 @@ Thus far, Chimera has been tested on 46 different shader packs, which you can fi
   <em>RTX Remix world with Complementary Reimagined running on Chimera</em>
 </p>
 
+## Features
+
+- Runs Iris and OptiFine shader packs, with each pack's settings screen and profiles. Settings are saved in the same `<pack>.txt` file Iris uses, so they carry over.
+- PBR resource packs: normal (`_n`) and specular (`_s`) textures for packs that use them.
+- [DLSS](https://github.com/shayangohar/chimera-shaders/wiki/DLSS) Super Resolution and DLAA on NVIDIA RTX cards, with the pack's own TAA turned off for about 25 pack families.
+- [DLSS Frame Generation](https://github.com/shayangohar/chimera-shaders/wiki/Frame-Generation) and Reflex Low Latency on RTX 40 series cards and newer, on Windows.
+- Instanced rendering for [Create](https://modrinth.com/mod/create) through Chimera's own Flywheel backend (experimental, off by default).
+- A shader cache on disk, so a pack you've loaded before loads faster after a restart.
+- Fast Chunk Loading, which builds and uploads chunks the way Sodium does.
+- [Euphoria Patches](https://modrinth.com/mod/euphoria-patches) support.
+- If part of a pack fails to build, Chimera skips just that part, draws it the vanilla way, and gives you a report to send me.
+
 ## Status
 
 I've finally reached a point where I'm happy with Chimera, but I still consider it to be in a **Beta**. On my machine<sup>1</sup>, I see around a 10-15% FPS uplift in my testing scene (sometimes up to 20%), but this will not hold across all scenes, all machines, all software, and all modpacks. I hope to keep improving on Chimera's functionality, compatibility, and expanding it to harness more of Vulkan's modern features. I am an undergraduate studying CS, so I might not have the most time to work on Chimera, but I see this mod as a pet project of mine and intend to see it realized. 

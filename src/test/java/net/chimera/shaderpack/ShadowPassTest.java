@@ -224,7 +224,7 @@ final class ShadowPassTest {
         assertTrue(snapshotAfterCasters, "entity casters must draw before the shadowtex1 snapshot, as in Iris");
     }
 
-    /** With shadowTerrain off no terrain layer has opened the shadow rendering when the casters draw. */
+    /** With shadowTerrain off no terrain layer opens the rendering first. */
     @Test
     void shadowCastersOpenTheShadowRenderingThemselves() throws IOException {
         var shadowPass = MixinBytecode.nativeClass("net/chimera/render/PackShadowPass");

@@ -22,15 +22,12 @@ Thus far, Chimera has been tested on 46 different shader packs, which you can fi
 
 ## Features
 
-- Runs Iris and OptiFine shader packs, with each pack's settings screen and profiles. Settings are saved in the same `<pack>.txt` file Iris uses, so they carry over.
-- PBR resource packs: normal (`_n`) and specular (`_s`) textures for packs that use them.
-- [DLSS](https://github.com/shayangohar/chimera-shaders/wiki/DLSS) Super Resolution and DLAA on NVIDIA RTX cards, with the pack's own TAA turned off for about 25 pack families.
+- Runs Iris and OptiFine shader packs
+- [DLSS](https://github.com/shayangohar/chimera-shaders/wiki/DLSS) Super Resolution and DLAA on NVIDIA RTX cards
 - [DLSS Frame Generation](https://github.com/shayangohar/chimera-shaders/wiki/Frame-Generation) and Reflex Low Latency on RTX 40 series cards and newer, on Windows.
-- Instanced rendering for [Create](https://modrinth.com/mod/create) through Chimera's own Flywheel backend (experimental, off by default).
-- A shader cache on disk, so a pack you've loaded before loads faster after a restart.
-- Fast Chunk Loading, which builds and uploads chunks the way Sodium does.
-- [Euphoria Patches](https://modrinth.com/mod/euphoria-patches) support.
-- If part of a pack fails to build, Chimera skips just that part, draws it the vanilla way, and gives you a report to send me.
+- Instanced rendering for [Create](https://modrinth.com/mod/create) through Chimera's own Flywheel backend
+- Shader cache on disk to reduce compilation times
+- Suite of optimizations
 
 ## Status
 

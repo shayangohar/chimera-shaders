@@ -11,7 +11,7 @@ import net.minecraft.world.item.SolidBucketItem;
 
 /**
  * Iris CapturedRenderingState's current rendered item, written into EntityIds.z (Iris iris_Entity.z) while
- * ItemRenderer.render draws it.
+ * ItemRenderer.render draws it, or an entity's layer draws it worn.
  */
 public final class RenderedItemIds {
     /** The blockEntityId Iris sets while a block item renders. */
@@ -49,10 +49,23 @@ public final class RenderedItemIds {
         return item instanceof BlockItem && !(item instanceof SolidBucketItem);
     }
 
-    /** A block item also sets blockEntityId to 1. */
     public static void beginItem(ItemStack stack) {
         push(idOf(stack), stack != null && isBlockItem(stack.getItem())
                 ? BLOCK_ITEM_ENTITY_ID : ChimeraEntityBridge.currentBlockEntityId());
+    }
+
+    /** Draws something worn under its item.properties name; Iris names armour trims and capes too. */
+    public static void withItem(String name, Runnable draw) {
+        push(items.renderedItemId(name), ChimeraEntityBridge.currentBlockEntityId());
+        try {
+            draw.run();
+        } finally {
+            pop();
+        }
+    }
+
+    public static void withItem(Item item, Runnable draw) {
+        withItem(BuiltInRegistries.ITEM.getKey(item).toString(), draw);
     }
 
     static void push(int itemId, int blockEntityId) {

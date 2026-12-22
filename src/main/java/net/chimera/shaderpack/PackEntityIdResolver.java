@@ -2,9 +2,6 @@
 
 package net.chimera.shaderpack;
 
-import net.minecraft.core.registries.BuiltInRegistries;
-import net.minecraft.world.entity.EntityType;
-
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -13,12 +10,9 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
-import java.util.regex.Pattern;
 
 /** The pack's entity.properties ids, as the entity adapter and the entityId uniform read them. */
 public final class PackEntityIdResolver {
-    private static final Pattern NAME = Pattern.compile("[a-z0-9_.-]+(?::[a-z0-9_./-]+)?");
-
     private final Map<String, Integer> ids;
     private final List<String> deviations;
     private final boolean present;
@@ -78,28 +72,22 @@ public final class PackEntityIdResolver {
 
     /** Vertex attribute id for a registry name: 0 without a map, Iris's unsigned sentinel for an unknown name. */
     public int resolveName(String name) {
-        String normalized = normalizeName(name);
         if (!present) {
             return 0;
         }
-        return normalized == null ? 0xFFFF : ids.getOrDefault(normalized, 0xFFFF);
+        return name == null ? 0xFFFF : ids.getOrDefault(IdMapProperties.namespaced(name), 0xFFFF);
+    }
+
+    /** {@code special}'s id where the pack lists it, else {@code name}'s; {@code special} may be null. */
+    public int resolveFirst(String special, String name) {
+        Integer id = special == null ? null : ids.get(special);
+        return id != null ? id : resolveName(name);
     }
 
     /** The id Iris's entityId uniform reads, where an unknown name in a present map reads -1. */
     public int uniformId(String name) {
         int id = resolveName(name);
         return id == 0xFFFF ? -1 : id;
-    }
-
-    public int resolve(EntityType<?> type) {
-        if (type == null) {
-            return resolveName(null);
-        }
-        try {
-            return resolveName(BuiltInRegistries.ENTITY_TYPE.getKey(type).toString());
-        } catch (RuntimeException ignored) {
-            return resolveName(null);
-        }
     }
 
     public boolean present() {
@@ -112,12 +100,5 @@ public final class PackEntityIdResolver {
 
     public List<String> deviations() {
         return deviations;
-    }
-
-    private static String normalizeName(String value) {
-        if (value == null || value.isBlank() || !NAME.matcher(value).matches()) {
-            return null;
-        }
-        return value.indexOf(':') < 0 ? "minecraft:" + value : value;
     }
 }

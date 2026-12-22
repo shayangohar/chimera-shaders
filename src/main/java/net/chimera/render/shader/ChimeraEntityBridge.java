@@ -15,10 +15,15 @@ import net.chimera.render.vertex.ObjectMotionHistory;
 import net.chimera.shaderpack.PackEntityIdResolver;
 import net.chimera.shaderpack.PackRenderingPhase;
 import net.chimera.shaderpack.SelectorNamespace;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.particle.ParticleRenderType;
 import net.minecraft.client.renderer.GameRenderer;
 import net.minecraft.client.renderer.RenderType;
 import net.minecraft.client.renderer.ShaderInstance;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.monster.ZombieVillager;
+import net.minecraft.world.entity.player.Player;
 import net.vulkanmod.vulkan.shader.GraphicsPipeline;
 import net.vulkanmod.vulkan.texture.VTextureSelector;
 import net.vulkanmod.vulkan.texture.VulkanImage;
@@ -87,8 +92,7 @@ public final class ChimeraEntityBridge {
         SHADOW_TEX_COLOR
     }
 
-    /** The session's lane pipelines and entity ids, installed and dropped whole. */
-    // Flywheel's workers read the entity ids
+    /** The session's lane pipelines and entity ids, installed and dropped whole; Flywheel's workers read the ids. */
     private static volatile InstalledLanes lanes = InstalledLanes.NONE;
     /** The pack's lightning_bolt id as Iris's entityId uniform reads it. */
     private static int lightningBoltEntityId;
@@ -331,7 +335,17 @@ public final class ChimeraEntityBridge {
         return lanes.entityIds();
     }
 
-    /** Opens an entity's context for what EntityRenderDispatcher.render draws, with its entity.properties id. */
+    /** Opens an entity's context by its type, or by Iris's name for the viewer or a curing villager if listed. */
+    public static void beginEntity(Entity entity) {
+        String special = entity instanceof ZombieVillager villager && villager.isConverting()
+                ? "minecraft:zombie_villager_converting"
+                : entity instanceof Player && Minecraft.getInstance().getCameraEntity() == entity
+                ? "minecraft:current_player" : null;
+        String type = BuiltInRegistries.ENTITY_TYPE.getKey(entity.getType()).toString();
+        push(Family.ENTITY, entityIds().resolveFirst(special, type), 0, entity);
+    }
+
+    /** Opens the context of an entity whose id goes by {@code name}. */
     public static void beginEntity(String name, Object entity) {
         push(Family.ENTITY, entityIds().resolveName(name), 0, entity);
     }
@@ -387,11 +401,15 @@ public final class ChimeraEntityBridge {
         return enabled ? currentBlockEntityId : 0;
     }
 
-    /** Iris's setCurrentEntity: replaces the current entity id and returns the one replaced. */
-    public static int replaceEntityId(int entityId) {
+    /** Draws a part of an entity that Iris gives its own entity.properties name, such as its name tag. */
+    public static void withEntityId(String name, Runnable draw) {
         int previous = currentEntityId;
-        if (enabled) currentEntityId = entityId;
-        return previous;
+        if (enabled) currentEntityId = entityIds().resolveName(name);
+        try {
+            draw.run();
+        } finally {
+            currentEntityId = previous;
+        }
     }
 
     /** Iris's setCurrentBlockEntity: replaces the current block entity id and returns the one replaced. */
@@ -409,11 +427,6 @@ public final class ChimeraEntityBridge {
     /** entityId as a host-layout lane reads it: lightning_bolt's id while a bolt draws, else 0, as in Iris. */
     public static int hostLayoutEntityId() {
         return enabled && lightningBoltDraw ? lightningBoltEntityId : 0;
-    }
-
-    /** The entity id Iris gives burning-entity fire: the pack's entity.properties id for minecraft:entity_flame. */
-    public static int flameEntityId() {
-        return lanes.entityIds().resolveName("minecraft:entity_flame");
     }
 
     /**
@@ -606,7 +619,6 @@ public final class ChimeraEntityBridge {
         return enabled && drawActive;
     }
 
-    /** The open draw's pack pipeline, or null when no draw is open. */
     public static GraphicsPipeline pipeline() {
         return isDrawActive() ? activePipeline : null;
     }
@@ -748,7 +760,6 @@ public final class ChimeraEntityBridge {
         }
     }
 
-    /** A shadow pass draw no shadow lane serves, left out of the shadow map. */
     private static void noteShadowDropped(String shader) {
         if (droppedShaders.add(String.valueOf(shader))) {
             ChimeraMod.LOGGER.debug("[chimera] family bridge: shadow pass left out shader={}", shader);

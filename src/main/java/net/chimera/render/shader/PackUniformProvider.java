@@ -218,10 +218,7 @@ public final class PackUniformProvider {
         }
     }
 
-    /**
-     * The renderStage a Colorwheel lane's draws report, Colorwheel's own value, until cleared with -1; the
-     * rendering phase's otherwise.
-     */
+    /** Colorwheel's own renderStage for a lane's draws, until cleared with -1. */
     public static void setColorwheelStage(int stage) {
         INSTANCE.frameState.setColorwheelStage(stage);
         Binding binding = INSTANCE.bindings.get(new UniformKey("renderStage", "int"));

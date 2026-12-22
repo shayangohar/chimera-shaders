@@ -15,7 +15,6 @@ import net.chimera.render.LaneVariants;
 import net.chimera.render.LoadWait;
 import net.chimera.render.shader.ChimeraEntityBridge;
 import net.chimera.render.shader.ChimeraEntityBridge.Family;
-import net.chimera.shaderpack.ColorwheelProgram;
 import net.chimera.shaderpack.GeometryOutputPlan;
 import net.minecraft.world.inventory.InventoryMenu;
 import net.minecraft.core.Vec3i;
@@ -29,7 +28,6 @@ import org.joml.Matrix4fc;
  * stage for the kind of instance it draws ({@link PackProgram}).
  */
 final class PackLanes {
-    /** Records draws with the pack's programs built for them. */
     interface Recorder {
         /** Has the draw's pipeline created on a worker, if it has none. */
         void expect(DrawCall call, PackProgram program);
@@ -64,10 +62,10 @@ final class PackLanes {
             List<DrawCall> drawn = new ArrayList<>();
             List<PackProgram> programs = new ArrayList<>();
             List<DrawCall> rest = new ArrayList<>();
-            if (LoadWait.left() > 0) start(variants, lane, left);
+            if (LoadWait.GAME.left() > 0) start(variants, lane, left);
             for (DrawCall call : left) {
                 try {
-                    PackProgram program = awaited(variants, lane, call.program());
+                    PackProgram program = PackProgram.get(variants, lane, call.program());
                     if (program == null) continue;
                     programs.add(program);
                     drawn.add(call);
@@ -103,38 +101,10 @@ final class PackLanes {
     }
 
     private static void start(LaneVariants variants, Family lane, List<DrawCall> calls) {
-        for (DrawCall call : calls) {
-            try {
-                program(variants, lane, call.program(), 0);
-            } catch (RuntimeException failure) {
-                // the draw meets it too, and takes the next lane
-            }
-        }
+        for (DrawCall call : calls) PackProgram.start(variants, lane, call.program());
     }
 
-    /** {@link #program}, waiting for the compile as long as the load allows. */
-    private static PackProgram awaited(LaneVariants variants, Family lane, ProgramKey key) {
-        PackProgram ready = program(variants, lane, key, 0);
-        long left = ready == null ? LoadWait.left() : 0;
-        if (left == 0) return ready;
-        long start = System.nanoTime();
-        try {
-            return program(variants, lane, key, left);
-        } finally {
-            LoadWait.spent(System.nanoTime() - start);
-        }
-    }
-
-    /**
-     * {@code key}'s build on {@code lane}, or null while it compiles; a Colorwheel lane's also runs the material's
-     * fragment shaders.
-     */
-    private static PackProgram program(LaneVariants variants, Family lane, ProgramKey key, long patience) {
-        return lane.colorwheel() == null ? PackProgram.get(variants, key, terrain(lane), patience)
-                : PackProgram.getColorwheel(variants, key, patience);
-    }
-
-    /** Whether the pack runs its Colorwheel programs, which it does only with clrwl_gbuffers (Colorwheel mode). */
+    /** Whether the pack runs its Colorwheel programs. */
     static boolean colorwheel() {
         ChimeraMainPass pass = ChimeraRenderer.getMainPass();
         return pass != null && pass.laneVariants(Family.COLORWHEEL) != null;
@@ -148,15 +118,14 @@ final class PackLanes {
 
     /** The lane of the Colorwheel program a material asks for, in the level or the shadow pass, as Colorwheel picks. */
     static Family colorwheelLane(Material material, boolean shadow) {
-        ColorwheelProgram program = switch (material.transparency()) {
-            case OPAQUE, CRUMBLING -> shadow ? ColorwheelProgram.SHADOW : ColorwheelProgram.GBUFFERS;
-            case ADDITIVE -> shadow ? ColorwheelProgram.SHADOW_ADDITIVE : ColorwheelProgram.GBUFFERS_ADDITIVE;
-            case LIGHTNING -> shadow ? ColorwheelProgram.SHADOW_LIGHTNING : ColorwheelProgram.GBUFFERS_LIGHTNING;
-            case GLINT -> shadow ? ColorwheelProgram.SHADOW_GLINT : ColorwheelProgram.GBUFFERS_GLINT;
-            case TRANSLUCENT, ORDER_INDEPENDENT -> shadow ? ColorwheelProgram.SHADOW_TRANSLUCENT
-                    : ColorwheelProgram.GBUFFERS_TRANSLUCENT;
+        return switch (material.transparency()) {
+            case OPAQUE, CRUMBLING -> shadow ? Family.COLORWHEEL_SHADOW : Family.COLORWHEEL;
+            case ADDITIVE -> shadow ? Family.COLORWHEEL_SHADOW_ADDITIVE : Family.COLORWHEEL_ADDITIVE;
+            case LIGHTNING -> shadow ? Family.COLORWHEEL_SHADOW_LIGHTNING : Family.COLORWHEEL_LIGHTNING;
+            case GLINT -> shadow ? Family.COLORWHEEL_SHADOW_GLINT : Family.COLORWHEEL_GLINT;
+            case TRANSLUCENT, ORDER_INDEPENDENT -> shadow ? Family.COLORWHEEL_SHADOW_TRANSLUCENT
+                    : Family.COLORWHEEL_TRANSLUCENT;
         };
-        return Family.of(program);
     }
 
     private static void draw(ChimeraMainPass pass, Family lane, List<DrawCall> calls, List<PackProgram> programs,
@@ -203,8 +172,8 @@ final class PackLanes {
     }
 
     private static void record(Family lane, List<DrawCall> calls, List<PackProgram> programs, Recorder recorder) {
-        if (LoadWait.left() > 0) {
-            // all of them first, so that they are created side by side while the draws wait
+        if (LoadWait.GAME.left() > 0) {
+            // all first, so they are created side by side while the draws wait
             for (int i = 0; i < calls.size(); i++) recorder.expect(calls.get(i), programs.get(i));
         }
         for (int i = 0; i < calls.size(); i++) {
@@ -251,8 +220,8 @@ final class PackLanes {
     }
 
     /**
-     * For Flywheel's own cutouts; a tenth for any other. A mod's own predicate cannot run under a pack, whose fragment
-     * stage is the pack's: honouring it would take a fragment build per cutout, as Colorwheel makes.
+     * For Flywheel's own cutouts; a tenth for any other. A mod's own predicate runs only in a Colorwheel lane: in the
+     * others the fragment stage is the pack's alone.
      */
     private static float cutoutReference(CutoutShader cutout) {
         if (cutout == CutoutShaders.OFF) return 0;

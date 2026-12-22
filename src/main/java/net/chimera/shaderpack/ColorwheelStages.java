@@ -9,9 +9,8 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * What Colorwheel's patcher serves a program's stages: gtexture and tex as the material's texture whether the program
- * declares them or not, and in the fragment stage clrwl_computeFragment and Flywheel's values, which the Flywheel
- * backend puts in front of it (ShaderAssembly.packColorwheel).
+ * What Colorwheel's patcher serves a program's stages: gtexture and tex, declared or not, and in the fragment stage
+ * clrwl_computeFragment and Flywheel's values, which ShaderAssembly.packColorwheel puts in front of it.
  */
 final class ColorwheelStages {
     static final String COMPUTE = "clrwl_computeFragment";
@@ -24,7 +23,6 @@ final class ColorwheelStages {
             "clrwl_vertexMidTexCoord", "clrwl_vertexNormal", "clrwl_vertexOverlay", "clrwl_vertexPos",
             "clrwl_vertexTangent", "clrwl_vertexTexCoord", "clrwl_view", "clrwl_viewInverse", "clrwl_viewPrev",
             "clrwl_viewProjection", "clrwl_viewProjectionInverse", "clrwl_viewProjectionPrev");
-    /** Those the fragment stage is served. */
     private static final Set<String> FRAGMENT_NAMES = Set.of("clrwl_computeDiscard", "clrwl_distance",
             "clrwl_materialFragment", "clrwl_overlayColor", "clrwl_shaderLight", "clrwl_vertexColor",
             "clrwl_vertexLight", "clrwl_vertexNormal", "clrwl_vertexOverlay", "clrwl_vertexPos", "clrwl_vertexTangent",
@@ -46,10 +44,7 @@ final class ColorwheelStages {
             + "    return all(lessThan(uvec2(uv), uvec2(textureSize(" + PackResourcePlan.OVERLAY_SAMPLER + ", 0))))\n"
             + "            ? texelFetch(" + PackResourcePlan.OVERLAY_SAMPLER + ", uv, 0) : vec4(0.0, 0.0, 0.0, 1.0);\n"
             + "}\n";
-    /**
-     * Flywheel's values under Colorwheel's names, then neutral values for a fragment stage compiled alone, with no
-     * Flywheel stage in front: the sample as the colour, the vertex's light, no occlusion and no overlay.
-     */
+    /** Flywheel's values under Colorwheel's names, then neutral ones for a fragment stage compiled alone. */
     private static final String SERVED = """
             #define clrwl_vertexPos flw_vertexPos
             #define clrwl_vertexColor flw_vertexColor

@@ -94,7 +94,7 @@ public final class ChimeraEntityBridge {
         SHADOW_BASIC,
         SHADOW_TEX,
         SHADOW_TEX_COLOR,
-        // Flywheel's instances with a pack's Colorwheel programs, a lane for each one a material can ask for
+        // Flywheel's instances with a pack's Colorwheel programs
         COLORWHEEL(ColorwheelProgram.GBUFFERS),
         COLORWHEEL_ADDITIVE(ColorwheelProgram.GBUFFERS_ADDITIVE),
         COLORWHEEL_LIGHTNING(ColorwheelProgram.GBUFFERS_LIGHTNING),
@@ -122,7 +122,6 @@ public final class ChimeraEntityBridge {
             return colorwheel;
         }
 
-        /** The lane of a Colorwheel program. */
         public static Family of(ColorwheelProgram program) {
             for (Family family : values()) {
                 if (family.colorwheel == program) return family;

@@ -2,13 +2,37 @@
 package net.chimera.render.shader;
 
 import net.chimera.config.ChimeraConfig;
+import net.chimera.config.CreateShadows;
 import net.chimera.render.ShadowCullingFrustum;
 import net.chimera.shaderpack.PackDevice;
+import net.chimera.shaderpack.ShadowCasterDirectives;
 
 /** A pack can ask for the level's instances before Flywheel's opaque draw, then draw the see-through parts later. */
 public final class InstancedPasses {
-    /** Which instances the pack casts, while the light's matrices are set. */
-    public record Casters(boolean entities, boolean blockEntities) {}
+    /** Which instances cast: contraptions and packages as entities, every other part as block entities. */
+    public record Casters(boolean entities, boolean blockEntities) {
+        /**
+         * What {@code pack} says of ordinary entities and block entities. Its shadowLightBlockEntities alone casts
+         * none: an instance does not say whether its block gives light.
+         */
+        public static Casters of(ShadowCasterDirectives pack) {
+            return new Casters(pack.entities(), pack.blockEntities());
+        }
+
+        /** These, the pack's own, unless the player's {@code choice} is another. */
+        public Casters under(CreateShadows choice) {
+            return switch (choice) {
+                case PACK -> this;
+                case OFF -> new Casters(false, false);
+                case CONTRAPTIONS -> new Casters(true, false);
+                case ALL -> new Casters(true, true);
+            };
+        }
+
+        public boolean any() {
+            return entities || blockEntities;
+        }
+    }
 
     /** Draws what the opaque passes left for later. */
     public interface Drawer {
@@ -37,7 +61,7 @@ public final class InstancedPasses {
         dispatch = draw;
     }
 
-    /** Null for Flywheel's ordinary draw. */
+    /** Who casts while the light's matrices are set; null for Flywheel's ordinary draw. */
     public static Casters casters() {
         return casters;
     }
@@ -81,11 +105,11 @@ public final class InstancedPasses {
         if (drawer != null) drawer.drawTranslucent();
     }
 
-    public static void drawShadowCasters(boolean entities, boolean blockEntities) {
+    public static void drawShadowCasters(Casters wanted) {
         Runnable draw = dispatch;
         dispatch = null;
-        if (draw == null || !entities && !blockEntities) return;
-        casters = new Casters(entities, blockEntities);
+        if (draw == null || !wanted.any()) return;
+        casters = wanted;
         try {
             draw.run();
         } finally {

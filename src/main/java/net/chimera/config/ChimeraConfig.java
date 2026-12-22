@@ -24,6 +24,8 @@ public final class ChimeraConfig {
     /** Iris's default shadow distance and the slider's top, in chunks (IrisVideoSettings.shadowDistance). */
     public static final int MAX_SHADOW_RENDER_DISTANCE = 32;
     public static final int MAX_SHADER_CACHE_MEGABYTES = 1024;
+    /** In blocks; the slider ends sooner where the pack's shadows do. */
+    public static final int MAX_CREATE_SHADOW_DISTANCE = 512;
     private static final String SHADER_PACK = "shaderPack";
     private static final String ENABLE_SHADERS = "enableShaders";
     private static final String SHADOW_DISTANCE = "maxShadowRenderDistance";
@@ -48,6 +50,8 @@ public final class ChimeraConfig {
     private static final String FLYWHEEL_CHAINS = "flywheelChains";
     private static final String FLYWHEEL_CULLING = "flywheelCulling";
     private static final String FLYWHEEL_PRELOAD = "flywheelPreload";
+    private static final String CREATE_SHADOWS = "createShadows";
+    private static final String CREATE_SHADOW_DISTANCE = "createShadowDistance";
     private static ChimeraConfig instance;
 
     private final Path file;
@@ -75,6 +79,8 @@ public final class ChimeraConfig {
     private volatile boolean flywheelChains = true;
     private volatile boolean flywheelCulling = true;
     private volatile boolean flywheelPreload = true;
+    private volatile CreateShadows createShadows = CreateShadows.PACK;
+    private volatile int createShadowDistance;
 
     private ChimeraConfig(Path file) {
         this.file = file;
@@ -126,6 +132,9 @@ public final class ChimeraConfig {
             config.flywheelChains = flag(properties, FLYWHEEL_CHAINS, config.flywheelChains, file);
             config.flywheelCulling = flag(properties, FLYWHEEL_CULLING, config.flywheelCulling, file);
             config.flywheelPreload = flag(properties, FLYWHEEL_PRELOAD, config.flywheelPreload, file);
+            config.createShadows = named(properties, CREATE_SHADOWS, config.createShadows, file);
+            config.createShadowDistance = clamped(properties, CREATE_SHADOW_DISTANCE, 0, MAX_CREATE_SHADOW_DISTANCE,
+                    config.createShadowDistance, file);
             config.frameGenerationMost = clamped(properties, FRAME_GENERATION_MOST,
                     FrameGenerationSettings.MIN_MULTIPLIER, FrameGenerationSettings.MAX_MULTIPLIER,
                     config.frameGenerationMost, file);
@@ -348,6 +357,26 @@ public final class ChimeraConfig {
         save();
     }
 
+    /** Which of Create's instanced parts cast shadows under a pack. */
+    public CreateShadows createShadows() {
+        return createShadows;
+    }
+
+    public synchronized void setCreateShadows(CreateShadows casters) {
+        this.createShadows = casters == null ? CreateShadows.PACK : casters;
+        save();
+    }
+
+    /** How far away Create's instanced parts cast shadows, in blocks; 0 leaves it to the pack. */
+    public int createShadowDistance() {
+        return createShadowDistance;
+    }
+
+    public synchronized void setCreateShadowDistance(int blocks) {
+        this.createShadowDistance = Math.clamp(blocks, 0, MAX_CREATE_SHADOW_DISTANCE);
+        save();
+    }
+
     /** The most frames the GPU last said it shows for each drawn one; NVIDIA's least until it has said. */
     public int frameGenerationMost() {
         return frameGenerationMost;
@@ -393,6 +422,8 @@ public final class ChimeraConfig {
         properties.setProperty(FLYWHEEL_CHAINS, Boolean.toString(flywheelChains));
         properties.setProperty(FLYWHEEL_CULLING, Boolean.toString(flywheelCulling));
         properties.setProperty(FLYWHEEL_PRELOAD, Boolean.toString(flywheelPreload));
+        properties.setProperty(CREATE_SHADOWS, createShadows.name());
+        properties.setProperty(CREATE_SHADOW_DISTANCE, Integer.toString(createShadowDistance));
         try {
             Files.createDirectories(file.getParent());
             Path temporary = file.resolveSibling(file.getFileName() + ".tmp");

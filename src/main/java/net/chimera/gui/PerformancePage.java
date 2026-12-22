@@ -3,6 +3,7 @@
 package net.chimera.gui;
 
 import net.chimera.config.ChimeraConfig;
+import net.chimera.config.CreateShadows;
 import net.chimera.config.Upscaling;
 import net.chimera.dlss.Dlss;
 import net.chimera.dlss.DlssDownload;
@@ -191,6 +192,8 @@ final class PerformancePage {
         culling.setTooltip(Component.translatable("options.chimera.flywheel.culling.tooltip"));
         culling.setImpact(PerformanceImpact.HIGH);
         culling.setActivationFn(instancing::getNewValue);
+        CyclingOption<CreateShadows> shadows = CreateShadowOptions.shadows(config, instancing);
+        RangeOption distance = CreateShadowOptions.distance(config, instancing, culling, shadows);
         // takes effect at the next load
         SwitchOption preload = new SwitchOption(Component.translatable("options.chimera.flywheel.preload"),
                 config::setFlywheelPreload, config::flywheelPreload);
@@ -201,7 +204,7 @@ final class PerformancePage {
         instancing.setOnChange(() -> chains.setNewValue(instancing.getNewValue()
                 && (!instancing.getAppliedValue() || chains.getAppliedValue())));
         String title = Component.translatable("options.chimera.flywheel.block").getString();
-        return new OptionBlock(title, new Option<?>[]{instancing, chains, culling, preload});
+        return new OptionBlock(title, new Option<?>[]{instancing, chains, culling, shadows, distance, preload});
     }
 
     /** The multiplier goes as far as the GPU has said it generates, which it says once Frame Generation has run. */

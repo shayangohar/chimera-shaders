@@ -55,7 +55,7 @@ final class PackPipelineLoad {
             return;
         }
         new PackPipelineInstaller(pass).installPrograms();
-        LoadWait.packLoaded();
+        LoadWait.GAME.begin();
         installFamilyBridge();
         LOGGER.debug("[chimera] pack stages: {}; {}", CompiledStages.endLoad(), ShaderDiskCache.endLoad());
         if (!enforceMaskCriticalFamilyContract()) {

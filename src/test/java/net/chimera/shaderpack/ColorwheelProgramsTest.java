@@ -70,8 +70,9 @@ final class ColorwheelProgramsTest {
         assertEquals(110806, ColorwheelProgram.GBUFFERS_DAMAGEDBLOCK.phase().value());
         assertEquals(110800, ColorwheelProgram.GBUFFERS_GLINT.phase().value(), "glint draws with the solid");
         assertEquals("gbuffers", PackResourcePlan.textureStage("clrwl_shadow"), "Iris's GBUFFERS_AND_SHADOW");
-        assertTrue(SkippedPrograms.expected("clrwl_gbuffers", List.of("PLAN_INELIGIBLE:clrwl_gbuffers")),
-                "Iris runs them only under Colorwheel");
+        assertTrue(SkippedPrograms.expected("clrwl_shadow", List.of("COLORWHEEL_GBUFFERS_MISSING:clrwl_shadow")));
+        assertFalse(SkippedPrograms.expected("clrwl_gbuffers", List.of("PLAN_INELIGIBLE:clrwl_gbuffers",
+                "COLORWHEEL_INPUT_UNSUPPORTED:clrwl_normal")), "one Chimera refuses is told");
     }
 
     /** As a game with Flywheel loads packs. */

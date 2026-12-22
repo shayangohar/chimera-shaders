@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LGPL-3.0-only
 package net.chimera.render;
 
-import com.google.common.util.concurrent.Uninterruptibles;
+import com.google.common.base.Throwables;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -9,8 +9,6 @@ import java.util.Map;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Future;
 import java.util.concurrent.FutureTask;
-import java.util.concurrent.TimeUnit;
-import java.util.concurrent.TimeoutException;
 import java.util.function.Function;
 import java.util.function.Supplier;
 import net.chimera.shaderpack.PackPipelines.RoutedPipeline;
@@ -34,38 +32,46 @@ public final class LaneVariants {
      */
     @FunctionalInterface
     public interface Compiler {
-        Supplier<RoutedPipeline> compile(VertexVariant variant);
+        Supplier<? extends RoutedPipeline> compile(VertexVariant variant);
     }
 
     private final Compiler compiler;
+    private final LoadWait load;
     private final Map<Object, Object> made = new HashMap<>();
     private final List<GraphicsPipeline> pipelines = new ArrayList<>();
 
-    LaneVariants(Compiler compiler) {
+    LaneVariants(Compiler compiler, LoadWait load) {
         this.compiler = compiler;
+        this.load = load;
+    }
+
+    /** Has the program around {@code variant} compile, unless it was asked for before. */
+    public void start(Object key, VertexVariant variant) {
+        made.computeIfAbsent(key, unused -> compilation(variant));
     }
 
     /**
      * What {@code make} made of the program built around {@code variant}, or null while a worker compiles it, which
-     * this waits for up to {@code patience} nanoseconds. A failure is thrown once known and on every later call, so
-     * a program that does not build is not compiled again each frame.
+     * this waits for only as {@link LoadWait} allows. A failure is thrown once known and on every later call, so a
+     * program that does not build is not compiled again each frame.
      */
     @SuppressWarnings("unchecked")
-    public <T> T get(Object key, Supplier<VertexVariant> variant, long patience, Function<RoutedPipeline, T> make) {
-        Object result = made.computeIfAbsent(key, unused -> compilation(variant.get()));
+    public <T> T get(Object key, VertexVariant variant, Function<RoutedPipeline, T> make) {
+        start(key, variant);
+        Object result = made.get(key);
         if (result instanceof Future<?> compiling) {
-            if (!finished(compiling, patience)) return null;
-            result = create(key, (Future<Supplier<RoutedPipeline>>) compiling, make);
+            if (!load.done(compiling)) return null;
+            result = create(key, (Future<Supplier<? extends RoutedPipeline>>) compiling, make);
             made.put(key, result);
         }
         if (result instanceof Failed failed) throw failed.failure();
         return (T) result;
     }
 
-    private Future<Supplier<RoutedPipeline>> compilation(VertexVariant variant) {
-        FutureTask<Supplier<RoutedPipeline>> compiling = new FutureTask<>(() -> {
+    private Future<?> compilation(VertexVariant variant) {
+        FutureTask<Supplier<? extends RoutedPipeline>> compiling = new FutureTask<>(() -> {
             long start = System.nanoTime();
-            Supplier<RoutedPipeline> compiled = compiler.compile(variant);
+            Supplier<? extends RoutedPipeline> compiled = compiler.compile(variant);
             LOGGER.debug("[chimera] flywheel: compiled {} in {} ms", variant,
                     (System.nanoTime() - start) / 1_000_000);
             return compiled;
@@ -74,18 +80,7 @@ public final class LaneVariants {
         return compiling;
     }
 
-    private static boolean finished(Future<?> compiling, long patience) {
-        if (patience > 0) {
-            try {
-                Uninterruptibles.getUninterruptibly(compiling, patience, TimeUnit.NANOSECONDS);
-            } catch (ExecutionException | TimeoutException unfinished) {
-                // a failure is told when the pipeline is created
-            }
-        }
-        return compiling.isDone();
-    }
-
-    private Object create(Object key, Future<Supplier<RoutedPipeline>> compiled,
+    private Object create(Object key, Future<Supplier<? extends RoutedPipeline>> compiled,
                           Function<RoutedPipeline, ?> make) {
         try {
             RoutedPipeline built = compiled.get().get();
@@ -99,7 +94,9 @@ public final class LaneVariants {
     }
 
     private static Failed failed(Object key, Throwable failure) {
-        LOGGER.warn("[chimera] a pack program did not build for {}: {}", key, failure.toString());
+        // the outer failure names the program, the root one says what is wrong with it
+        LOGGER.warn("[chimera] a pack program did not build for {}: {}: {}", key, failure.getMessage(),
+                Throwables.getRootCause(failure).toString());
         return new Failed(failure instanceof RuntimeException runtime ? runtime : new IllegalStateException(failure));
     }
 

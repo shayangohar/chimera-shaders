@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: LGPL-3.0-only AND MIT
-// Colorwheel's clrwl_computeFragment for a pack's fragment stage, which calls it with its own sample: the material's
-// fragment, light and cutout shaders run per pixel, as in Flywheel's own fragment stage. The face shading is adapted
-// from Flywheel's internal/common.frag, Copyright (c) 2021-2024 Jozufozu, MIT; see NOTICE.
+// Colorwheel's clrwl_computeFragment, which runs the material's fragment, light and cutout shaders per pixel. The face
+// shading is adapted from Flywheel's internal/common.frag, Copyright (c) 2021-2024 Jozufozu, MIT; see NOTICE.
 
 #include "chimera:internal/light.glsl"
 #include "chimera:internal/diffuse.glsl"
@@ -17,7 +16,6 @@ float _chimera_diffuseFactor() {
 
 vec4 clrwl_overlayColor = vec4(0.0);
 
-// the material's fragment shader, then how strongly the hurt tint or flash shows
 void clrwl_materialFragment() {
     flw_materialFragment();
     if (flw_material.useOverlay) {
@@ -29,7 +27,7 @@ void clrwl_materialFragment() {
 void clrwl_shaderLight() {
     flw_shaderLight();
     #ifdef _CHIMERA_OLD_LIGHTING
-    // a pack with oldLighting has Minecraft shade the faces, so a part's are shaded here too
+    // Minecraft shades the faces for such a pack, so a part's are shaded here
     flw_fragColor.rgb *= _chimera_diffuseFactor();
     #endif
 }

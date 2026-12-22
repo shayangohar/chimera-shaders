@@ -35,6 +35,8 @@ import org.lwjgl.system.MemoryUtil;
 
 /** The engine hands each frame's draws to its drawer and steps aside when a draw fails. */
 final class FlywheelEngineTest {
+    private static final InstancedPasses.Casters CONTRAPTIONS = new InstancedPasses.Casters(true, false);
+
     private final List<FlywheelEngine.Frame> drawn = new ArrayList<>();
     private final List<FlywheelEngine.Frame> uploads = new ArrayList<>();
     private final List<FlywheelEngine.Frame> shadows = new ArrayList<>();
@@ -99,7 +101,7 @@ final class FlywheelEngineTest {
                 dot.setChanged();
                 engine.render(view);
             });
-            InstancedPasses.drawShadowCasters(true, false);
+            InstancedPasses.drawShadowCasters(CONTRAPTIONS);
             assertEquals(x, shadows.size());
             assertEquals(x - 1, drawn.size());
             FlywheelEngine.Frame shadow = shadows.get(x - 1);
@@ -121,8 +123,8 @@ final class FlywheelEngineTest {
     void skippedCastersLeavePreparationToTheLevelAndNeverReplayAnOldDispatch() {
         View view = new View();
         InstancedPasses.offerShadowDraw(() -> engine.render(view));
-        InstancedPasses.drawShadowCasters(false, false);
-        InstancedPasses.drawShadowCasters(true, false);
+        InstancedPasses.drawShadowCasters(new InstancedPasses.Casters(false, false));
+        InstancedPasses.drawShadowCasters(CONTRAPTIONS);
         assertTrue(uploads.isEmpty());
         engine.render(view);
         assertEquals(1, uploads.size());
@@ -134,8 +136,8 @@ final class FlywheelEngineTest {
     void aSkippedLevelDrawCannotLendTheNextFrameItsSlot() {
         View first = new View();
         InstancedPasses.offerShadowDraw(() -> engine.render(first));
-        InstancedPasses.drawShadowCasters(true, false);
-        InstancedPasses.drawShadowCasters(true, false);
+        InstancedPasses.drawShadowCasters(CONTRAPTIONS);
+        InstancedPasses.drawShadowCasters(CONTRAPTIONS);
         engine.render(new View());
         assertEquals(1, shadows.size());
         assertEquals(2, uploads.size());

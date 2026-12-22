@@ -35,6 +35,7 @@ import java.util.Arrays;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.function.Supplier;
 
 /** Builds one pack session's pipelines into the pass's pipeline set, recording each outcome in the report. */
@@ -89,7 +90,7 @@ final class PackPipelineInstaller {
             }
             installProgram(program, programPlan, fixedVertex);
         }
-        lendColorwheelLanes();
+        lendColorwheelLanes(pipelines.laneVariants);
     }
 
     /** Why a planned program may not install this session, or null when it may. */
@@ -186,26 +187,26 @@ final class PackPipelineInstaller {
         }
     }
 
-    /**
-     * A Colorwheel program, which only the Flywheel backend draws: its lane builds it around Flywheel's stages on
-     * the descriptors of the terrain, water or shadow program it stands in for.
-     */
+    /** A Colorwheel program, which only the Flywheel backend draws, built around Flywheel's stages at first draw. */
     private void installColorwheel(String name, PackProgramPlan programPlan) {
         ColorwheelProgram program = ColorwheelProgram.forName(name);
         PackAdvancedResourcePlan advanced = advancedResources();
         pipelines.laneVariants.put(ChimeraEntityBridge.Family.of(program), attachedVariants(name, variant ->
                 program.shadow() ? PackPipelines.compileShadowVariant(programPlan, variant, advanced, storage)
                         : PackPipelines.compileTerrainVariant(programPlan, variant, advanced, storage)));
-        if (report != null) report.markRuntime(name, ConformanceReport.RuntimeDisposition.INSTALLED, null);
+        if (report != null) {
+            report.markRuntime(name, ConformanceReport.RuntimeDisposition.INSTALLED,
+                    "COLORWHEEL_BUILT_AT_FIRST_DRAW:" + name);
+        }
     }
 
     /** A Colorwheel program the pack lacks draws with its base, as in Colorwheel: the base's lane serves both. */
-    private void lendColorwheelLanes() {
+    static void lendColorwheelLanes(Map<ChimeraEntityBridge.Family, LaneVariants> lanes) {
         for (ColorwheelProgram program : ColorwheelProgram.values()) {
             ChimeraEntityBridge.Family lane = ChimeraEntityBridge.Family.of(program);
             LaneVariants base = program.base() == null ? null
-                    : pipelines.laneVariants.get(ChimeraEntityBridge.Family.of(program.base()));
-            if (base != null) pipelines.laneVariants.putIfAbsent(lane, base);
+                    : lanes.get(ChimeraEntityBridge.Family.of(program.base()));
+            if (base != null) lanes.putIfAbsent(lane, base);
         }
     }
 
@@ -600,7 +601,7 @@ final class PackPipelineInstaller {
                 programPlan, variant, advanced, storage)));
     }
 
-    private LaneVariants attachedVariants(String name, VariantCompiler compiler) {
+    private LaneVariants attachedVariants(String name, LaneVariants.Compiler compiler) {
         return new LaneVariants(variant -> {
             Supplier<? extends PackPipelines.RoutedPipeline> compiled = compiler.compile(variant);
             return () -> {
@@ -612,13 +613,7 @@ final class PackPipelineInstaller {
                 }
                 return built;
             };
-        });
-    }
-
-    /** One of PackPipelines' variant compiles, whichever kind of pipeline it gives. */
-    @FunctionalInterface
-    private interface VariantCompiler {
-        Supplier<? extends PackPipelines.RoutedPipeline> compile(PackPipelines.VertexVariant variant);
+        }, LoadWait.GAME);
     }
 
     /**

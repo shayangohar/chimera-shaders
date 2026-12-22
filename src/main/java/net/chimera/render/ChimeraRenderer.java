@@ -270,6 +270,11 @@ public final class ChimeraRenderer {
         return culling == null ? OptionalInt.empty() : culling.forcedDistanceChunks();
     }
 
+    /** The loaded pack's own rule for the shadows of Create's parts; null with no pack or one without shadows. */
+    public static PackCreateShadows packCreateShadows() {
+        return chimeraPass != null && chimeraPass.packLoaded() ? chimeraPass.shadowPass.packCreateShadows() : null;
+    }
+
     /** Applies pending pack work before VulkanMod begins a new main command buffer. */
     public static void beforeMainCommandBuffer() {
         if (!ready || chimeraPass == null) {

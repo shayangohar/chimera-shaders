@@ -39,12 +39,16 @@ final class CreateShadowOptions {
         return shadows;
     }
 
-    /** The slider's left end follows the pack. Only culled parts know how far away they are. */
+    /**
+     * The slider's left end follows the pack, and its right end is where the pack's shadows end; a farther saved
+     * distance stays saved for packs that reach it. Only culled parts know how far away they are.
+     */
     static RangeOption distance(ChimeraConfig config, Option<Boolean> instancing, Option<Boolean> culling,
                                 Option<CreateShadows> shadows) {
-        RangeOption distance = new LockableRangeOption(Component.translatable(DISTANCE), 0,
-                ChimeraConfig.MAX_CREATE_SHADOW_DISTANCE, DISTANCE_STEP, CreateShadowOptions::distanceText,
-                config::setCreateShadowDistance, config::createShadowDistance);
+        int most = most(ChimeraRenderer.packCreateShadows());
+        RangeOption distance = new LockableRangeOption(Component.translatable(DISTANCE), 0, most, DISTANCE_STEP,
+                blocks -> distanceText(blocks, ChimeraRenderer.packCreateShadows()),
+                config::setCreateShadowDistance, () -> Math.min(config.createShadowDistance(), most));
         distance.setTooltip(blocks -> {
             if (!instancing.getNewValue()) return tooltip(DISTANCE, Component.translatable(SHADOWS + ".instancing"));
             if (shadows.getNewValue() == CreateShadows.OFF) {
@@ -59,9 +63,16 @@ final class CreateShadowOptions {
         return distance;
     }
 
-    static Component distanceText(int blocks) {
-        return blocks == 0 ? Component.translatable(SHADOWS + ".pack")
-                : Component.translatable(DISTANCE + ".blocks", blocks);
+    /** The slider's right end: the first step at or past where {@code pack}'s shadows end. */
+    static int most(PackCreateShadows pack) {
+        if (pack == null) return ChimeraConfig.MAX_CREATE_SHADOW_DISTANCE;
+        int steps = Math.ceilDiv(pack.reach(), DISTANCE_STEP);
+        return Math.clamp((long) steps * DISTANCE_STEP, DISTANCE_STEP, ChimeraConfig.MAX_CREATE_SHADOW_DISTANCE);
+    }
+
+    static Component distanceText(int blocks, PackCreateShadows pack) {
+        if (blocks == 0) return Component.translatable(SHADOWS + ".pack");
+        return Component.translatable(DISTANCE + ".blocks", pack == null ? blocks : Math.min(blocks, pack.reach()));
     }
 
     /** Which parts cast, and whether that is the pack's doing; {@code pack} is null when it draws no shadows. */
@@ -77,7 +88,7 @@ final class CreateShadowOptions {
     static Component distanceState(int blocks, boolean packLoaded, PackCreateShadows pack) {
         if (pack == null) return noShadows(packLoaded);
         if (blocks == 0) return decided(true, Component.translatable(DISTANCE + ".upTo", pack.distance()));
-        return decided(false, blocks > pack.reach() ? Component.translatable(DISTANCE + ".reach", pack.reach())
+        return decided(false, blocks >= pack.reach() ? Component.translatable(DISTANCE + ".reach", pack.reach())
                 : Component.translatable(DISTANCE + ".upTo", blocks));
     }
 

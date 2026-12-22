@@ -24,8 +24,8 @@ public final class ChimeraConfig {
     /** Iris's default shadow distance and the slider's top, in chunks (IrisVideoSettings.shadowDistance). */
     public static final int MAX_SHADOW_RENDER_DISTANCE = 32;
     public static final int MAX_SHADER_CACHE_MEGABYTES = 1024;
-    /** In blocks. */
-    public static final int MAX_CREATE_SHADOW_DISTANCE = 256;
+    /** In blocks; the slider ends sooner where the pack's shadows do. */
+    public static final int MAX_CREATE_SHADOW_DISTANCE = 512;
     private static final String SHADER_PACK = "shaderPack";
     private static final String ENABLE_SHADERS = "enableShaders";
     private static final String SHADOW_DISTANCE = "maxShadowRenderDistance";

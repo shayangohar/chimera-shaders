@@ -65,12 +65,24 @@ final class CreateShadowOptionsTest {
     void theDistanceTooltipSaysHowFarAndWhoDecides() {
         assertEquals("Following the pack: up to 24 blocks.", distance(0, PACK));
         assertEquals("Overriding the pack: up to 64 blocks.", distance(64, PACK));
-        assertEquals("Overriding the pack: up to 192 blocks.", distance(192, PACK));
-        assertEquals("Overriding the pack: up to 192 blocks, where its shadows end.", distance(208, PACK));
+        assertEquals("Overriding the pack: up to 192 blocks, where its shadows end.", distance(192, PACK));
+        assertEquals("Overriding the pack: up to 192 blocks, where its shadows end.", distance(256, PACK),
+                "saved under a pack that reaches farther");
         assertEquals("This pack draws no shadows.", distance(64, null));
         assertEquals("Needs a shader pack.", text(CreateShadowOptions.distanceState(64, false, null)));
-        assertEquals("Follow Pack", text(CreateShadowOptions.distanceText(0)));
-        assertEquals("64 blocks", text(CreateShadowOptions.distanceText(64)));
+        assertEquals("Follow Pack", text(CreateShadowOptions.distanceText(0, PACK)));
+        assertEquals("64 blocks", text(CreateShadowOptions.distanceText(64, PACK)));
+    }
+
+    @Test
+    void theSliderEndsWhereThePacksShadowsDo() {
+        assertEquals(192, CreateShadowOptions.most(PACK));
+        PackCreateShadows uneven = new PackCreateShadows(new Casters(true, true), 105, 105);
+        assertEquals(112, CreateShadowOptions.most(uneven), "the step that covers it");
+        assertEquals("105 blocks", text(CreateShadowOptions.distanceText(112, uneven)));
+        assertEquals("Overriding the pack: up to 105 blocks, where its shadows end.", distance(112, uneven));
+        assertEquals(512, CreateShadowOptions.most(new PackCreateShadows(new Casters(true, true), 128, 1024)));
+        assertEquals(512, CreateShadowOptions.most(null), "no pack to end it");
     }
 
     @Test

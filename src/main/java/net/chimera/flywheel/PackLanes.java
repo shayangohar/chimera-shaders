@@ -15,15 +15,16 @@ import java.util.function.Consumer;
 import java.util.function.Function;
 import net.chimera.render.ChimeraMainPass;
 import net.chimera.render.ChimeraRenderer;
+import net.chimera.render.DepthLayers;
 import net.chimera.render.LaneVariants;
 import net.chimera.render.LoadWait;
 import net.chimera.render.shader.ChimeraEntityBridge;
 import net.chimera.render.shader.ChimeraEntityBridge.Family;
 import net.chimera.shaderpack.GeometryOutputPlan;
+import net.chimera.shaderpack.PackPipelines;
 import net.minecraft.world.inventory.InventoryMenu;
 import net.minecraft.core.Vec3i;
 import net.minecraft.world.phys.Vec3;
-import net.vulkanmod.vulkan.shader.GraphicsPipeline;
 import org.joml.Matrix4fStack;
 import org.joml.Matrix4fc;
 
@@ -109,14 +110,16 @@ final class PackLanes {
     private static void start(LaneVariants variants, Family lane, List<DrawCall> calls) {
         for (DrawCall call : calls) {
             PackProgram.start(variants, lane, call.program(), false);
-            if (layered(lane, call.material())) PackProgram.start(variants, lane, call.program(), true);
+            if (variants.layers() && layered(lane, call.material())) {
+                PackProgram.start(variants, lane, call.program(), true);
+            }
         }
     }
 
     /** What draws {@code call} on {@code lane}, or null while it compiles. */
     private static Chosen choose(LaneVariants variants, Family lane, DrawCall call) {
         PackProgram depth = null;
-        boolean layered = layered(lane, call.material());
+        boolean layered = variants.layers() && layered(lane, call.material());
         if (layered) {
             try {
                 depth = PackProgram.get(variants, lane, call.program(), true);
@@ -129,14 +132,12 @@ final class PackLanes {
         return program == null || layered && depth == null ? null : new Chosen(call, program, depth);
     }
 
-    /**
-     * Whether a draw on {@code lane} blends in depth order: a material that leaves the order to the backend, on a
-     * lane of the level whose programs place parts as {@link ShaderAssembly#packLayer} does.
-     */
+    /** Whether a draw on {@code lane} blends in depth order, if its program can ({@link LaneVariants#layers}). */
     static boolean layered(Family lane, Material material) {
         return (lane == Family.WATER || lane == Family.COLORWHEEL_TRANSLUCENT) && layered(material);
     }
 
+    /** Whether a material leaves the order its parts blend in to the backend. */
     static boolean layered(Material material) {
         return material.transparency() == Transparency.ORDER_INDEPENDENT
                 && material.depthTest() == DepthTest.LEQUAL && material.writeMask() == WriteMask.COLOR_DEPTH;
@@ -168,29 +169,37 @@ final class PackLanes {
 
     private static void draw(ChimeraMainPass pass, Family lane, List<Chosen> draws, Matrix4fc view,
                              FlywheelEngine.Frame frame, Runnable begin, Recorder recorder, Runnable end) {
+        DepthLayers layers = pass.depthLayers();
+        List<Chosen> listed = draws.stream().filter(draw -> draw.depth() == null).toList();
         List<Chosen> layered = draws.stream().filter(draw -> draw.depth() != null).toList();
-        // what has an order of its own comes first, as Flywheel draws it before order-independent parts
-        List<Chosen> listed = pass.depthLayers().behind() ? List.of()
-                : draws.stream().filter(draw -> draw.depth() == null).toList();
-        if (layered.isEmpty() && listed.isEmpty()) return;
-        // the lane's builds are one program, so they read the same images and write the same outputs
-        GraphicsPipeline pipeline = draws.get(0).program().built().pipeline();
-        GeometryOutputPlan outputs = draws.get(0).program().built().outputPlan();
         Consumer<Runnable> placed = body -> placed(pass, lane, view, frame, begin, body, end);
-        Runnable depths = () -> record(lane, layered, Chosen::depth, recorder, false);
-        if (!layered.isEmpty()) {
-            pass.drawInFamilyWindow(() -> pass.prepareProgramImages(layered.get(0).depth().built().pipeline()), null,
-                    () -> placed.accept(() -> pass.depthLayers().find(depths)));
+        // what has an order of its own comes first, as Flywheel draws it before order-independent parts
+        if (!listed.isEmpty() && !layers.behind()) {
+            inWindow(pass, listed, () -> placed.accept(() ->
+                    record(lane, listed, Chosen::program, recorder, false)));
         }
-        // a frame whose targets are not ready draws none of the lane, as its own batches draw none
-        boolean drawn = pass.drawInFamilyWindow(() -> pass.prepareProgramImages(pipeline),
-                outputs != null && outputs.requiresDynamicAttachments() ? outputs : null, () -> placed.accept(() -> {
-                    record(lane, listed, Chosen::program, recorder, false);
-                    if (!layered.isEmpty()) {
-                        pass.depthLayers().draw(() -> record(lane, layered, Chosen::program, recorder, true));
-                    }
-                }));
-        if (drawn && !layered.isEmpty()) placed.accept(() -> pass.depthLayers().settle(depths));
+        if (!layered.isEmpty()) {
+            Runnable depths = () -> record(lane, layered, Chosen::depth, recorder, false);
+            pass.prepareProgramImages(layered.get(0).depth().built().pipeline());
+            placed.accept(() -> layers.find(depths));
+            if (inWindow(pass, layered, () -> placed.accept(() ->
+                    layers.draw(() -> record(lane, layered, Chosen::program, recorder, true))))) {
+                placed.accept(() -> layers.settle(depths));
+            }
+        }
+        if (view != null && !layers.behind()) pass.markWorldDrawn();
+    }
+
+    /**
+     * Runs {@code body} in the pack's window for the lane. False, drawing none of it, when the frame's targets are
+     * not ready, as the lane's own batches draw none then.
+     */
+    private static boolean inWindow(ChimeraMainPass pass, List<Chosen> draws, Runnable body) {
+        // the lane's builds are one program, so they read the same images and write the same outputs
+        PackPipelines.RoutedPipeline built = draws.get(0).program().built();
+        GeometryOutputPlan outputs = built.outputPlan();
+        return pass.drawInFamilyWindow(() -> pass.prepareProgramImages(built.pipeline()),
+                outputs != null && outputs.requiresDynamicAttachments() ? outputs : null, body);
     }
 
     /** Runs {@code body}, the draws themselves, with the pack's pass open and the lane's view set. */
@@ -219,7 +228,6 @@ final class PackLanes {
         } finally {
             modelView.popMatrix();
             RenderSystem.applyModelViewMatrix();
-            if (view != null) pass.markWorldDrawn();
         }
     }
 

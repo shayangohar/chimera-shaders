@@ -188,6 +188,24 @@ final class ObjectMotionOutputTest {
                 "layout(location = 0) out vec4 taps[COUNT];", "out"), "a size it can't read");
     }
 
+    /** A build for depth alone reads none of the pack's varyings, and some packs leave no location free. */
+    @Test
+    void aVertexStageGivesUpItsVaryings() {
+        String vertex = "layout(location = 0) in vec3 Position;\nlayout(location = 3) flat out float day;\n"
+                + "layout (location = 27) out vec4 lights[4];\nvoid main() { day = 1.0; }\n";
+        assertEquals("layout(location = 0) in vec3 Position;\nfloat day;\nvec4 lights[4];\nvoid main() { day = 1.0; }\n",
+                ObjectMotionOutput.withoutVaryings(vertex));
+    }
+
+    /** Such a build cannot tell where a program that writes its own depth draws. */
+    @Test
+    void aProgramsOwnDepthIsOneItWrites() {
+        assertTrue(PackPipelines.writesDepth("void main() { gl_FragDepth = 0.0; }"));
+        assertTrue(PackPipelines.writesDepth("void main() { gl_FragDepth += 0.1; }"));
+        assertFalse(PackPipelines.writesDepth("layout(depth_greater) out float gl_FragDepth;\nvoid main() {}"));
+        assertFalse(PackPipelines.writesDepth("void main() { // gl_FragDepth = 0.0;\n}"));
+    }
+
     @Test
     void aProgramThatCantTakeItSaysWhy(@TempDir Path pack) throws IOException {
         PackProgramPlan depth = entities(pack, FRAGMENT.replace("gl_FragData[1] = vec4(tbn[2], 1.0);",

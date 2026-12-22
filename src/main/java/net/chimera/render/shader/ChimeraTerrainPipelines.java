@@ -167,11 +167,6 @@ public final class ChimeraTerrainPipelines {
         translucentStandIn = pipeline;
     }
 
-    /** What translucent terrain draws with in place of {@code own}, if anything. */
-    public static GraphicsPipeline translucentStandIn(GraphicsPipeline own) {
-        return translucentStandIn == null ? own : translucentStandIn;
-    }
-
     /** Translucent takes only the water override. */
     public static GraphicsPipeline getTerrainPipeline(TerrainRenderType renderType) {
         if (renderType == TerrainRenderType.TRANSLUCENT && translucentStandIn != null) return translucentStandIn;

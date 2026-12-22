@@ -88,6 +88,7 @@ final class FlywheelDrawTest {
             VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
             VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
             VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER};
+    private static final int LAYER_BOUNDS = Binding.DIFFUSE_TEXTURE.ordinal() + 1;
     /** A mesh's vertex as MeshPool lays it out. */
     private static final int[] FORMATS = {VK_FORMAT_R32G32B32_SFLOAT, VK_FORMAT_R8G8B8A8_UNORM,
             VK_FORMAT_R32G32_SFLOAT, VK_FORMAT_R16G16_SINT, VK_FORMAT_R16G16_SINT, VK_FORMAT_R8G8B8A8_SNORM,
@@ -322,6 +323,8 @@ final class FlywheelDrawTest {
         boolean separateAo;
         /** The pack's stages are a Colorwheel program's, with Flywheel's fragment shaders in front of its own. */
         boolean colorwheel;
+        /** The water's program discards every pixel of it, though its depth covers them. */
+        boolean waterDiscards;
         /** The pack sets oldLighting, so a Colorwheel program's faces are shaded. */
         boolean oldLighting;
         final Embeddings embeddings = new Embeddings(instancers);
@@ -501,18 +504,20 @@ final class FlywheelDrawTest {
         }
 
         /** The pipeline for a part's depth between two bounds; null for no bound. */
-        private GpuDraw.Pipeline layerPipeline(DrawCall call, GpuDraw.Layer nearer, GpuDraw.Layer farthest) {
+        /** @param bounds the nearer layer, the world and the water's surface, as DepthLayers binds them */
+        private GpuDraw.Pipeline layerPipeline(DrawCall call, GpuDraw.Layer... bounds) {
             var stages = assembly.packLayer(call.program(), packVertex, 0);
             target.depthTest(VK_COMPARE_OP_LESS_OR_EQUAL, false);
-            GpuDraw.Pipeline pipeline = compiled(call.program(), stages.vertex(), stages.fragment(), false, 9);
+            GpuDraw.Pipeline pipeline = compiled(call.program(), stages.vertex(), stages.fragment(), false, 10);
             writeBuffers(pipeline);
             pipeline.descriptors.writeImage(Binding.DIFFUSE_TEXTURE.ordinal(),
                     textures.get(call.material().texture()), VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
-            GpuImage none = textures.get(WHITE_TEXTURE);
-            pipeline.descriptors.writeImage(7, nearer == null ? none : nearer.depth,
-                    VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
-            pipeline.descriptors.writeImage(8, farthest == null ? none : farthest.depth,
-                    VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+            for (int i = 0; i < 3; i++) {
+                GpuDraw.Layer bound = i < bounds.length ? bounds[i] : null;
+                pipeline.descriptors.writeImage(LAYER_BOUNDS + i,
+                        bound == null ? textures.get(WHITE_TEXTURE) : bound.depth,
+                        VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+            }
             return pipeline;
         }
 
@@ -567,12 +572,13 @@ final class FlywheelDrawTest {
                 target.end(command);
                 drawInto(stack, command, world, true, opaque, drawn);
                 if (water != null) {
-                    drawInto(stack, command, waterDepth, true, surface, depths(surface, null, null));
-                    drawLayers(stack, command, layers, waterDepth, world, glass, glassAtDepth);
-                    drawInto(stack, command, world, false, surface, waterDrawn);
+                    drawInto(stack, command, waterDepth, true, surface, depths(surface));
+                    drawLayers(stack, command, layers, waterDepth, world, null, glass, glassAtDepth);
+                    if (!waterDiscards) drawInto(stack, command, world, false, surface, waterDrawn);
                 }
-                drawLayers(stack, command, layers, null, world, glass, glassAtDepth);
-                drawInto(stack, command, world, false, glass, depths(glass, null, null));
+                drawLayers(stack, command, layers, null, world, water == null ? null : waterDepth, glass,
+                        glassAtDepth);
+                drawInto(stack, command, world, false, glass, depths(glass));
                 vkCmdCopyImageToBuffer(command, target.colour.image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
                         pixels.buffer, target.colour.region(stack));
                 world.depth.transition(stack, command, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
@@ -584,16 +590,16 @@ final class FlywheelDrawTest {
             }
         }
 
-        private List<GpuDraw.Pipeline> depths(List<DrawCall> calls, GpuDraw.Layer nearer, GpuDraw.Layer farthest) {
-            return calls.stream().map(call -> layerPipeline(call, nearer, farthest)).toList();
+        private List<GpuDraw.Pipeline> depths(List<DrawCall> calls, GpuDraw.Layer... bounds) {
+            return calls.stream().map(call -> layerPipeline(call, bounds)).toList();
         }
 
         private void drawLayers(MemoryStack stack, VkCommandBuffer command, List<GpuDraw.Layer> layers,
-                                GpuDraw.Layer nearest, GpuDraw.Layer farthest, List<DrawCall> calls,
-                                List<GpuDraw.Pipeline> atDepth) {
+                                GpuDraw.Layer nearest, GpuDraw.Layer world, GpuDraw.Layer surface,
+                                List<DrawCall> calls, List<GpuDraw.Pipeline> atDepth) {
             for (int i = 0; i < layers.size(); i++) {
                 drawInto(stack, command, layers.get(i), true, calls,
-                        depths(calls, i == 0 ? nearest : layers.get(i - 1), farthest));
+                        depths(calls, i == 0 ? nearest : layers.get(i - 1), world, surface));
             }
             for (int i = layers.size() - 1; i >= 0; i--) {
                 drawInto(stack, command, layers.get(i), false, calls, atDepth);
@@ -1106,11 +1112,38 @@ final class FlywheelDrawTest {
         }
     }
 
+    /** A pack's water program places parts as the build for their depth does, though it is assembled another way. */
+    @Test
+    void theWaterLaneDrawsPartsAtTheirLayersDepth() {
+        HeadlessVulkan.assumeEnabled();
+        try (Scene scene = new Scene()) {
+            scene.terrain = true;
+            scene.packVertex = InstancedTerrainStageTest.texCoordVertex();
+            scene.packFragment = """
+                    #version 460
+                    layout(location = 0) out vec4 colour;
+                    void main() {
+                        colour = vec4(0.0, 0.0, 1.0, 0.5);
+                    }
+                    """;
+            Material glass = plain().transparency(Transparency.ORDER_INDEPENDENT).build();
+            for (int i = 0; i < 3; i++) glass(scene, glass, -7 + i * 0.37F, 1.3F + i * 0.71F, WHITE);
+            scene.renderLayers(4);
+            // black, then half blue three times
+            assertColour(0x0000DF, scene.colourAt(-5, 2.5F), "each part once");
+        }
+    }
+
     /** Glass under a water surface shows through it, and glass above it over it, whichever side one looks from. */
     @Test
     void whatLiesBehindWaterDrawsBeforeIt() {
         HeadlessVulkan.assumeEnabled();
+        for (boolean discards : new boolean[] {false, true}) whatLiesBehindWaterDrawsBeforeIt(discards);
+    }
+
+    private static void whatLiesBehindWaterDrawsBeforeIt(boolean discards) {
         try (Scene scene = new Scene()) {
+            scene.waterDiscards = discards;
             scene.terrain = true;
             scene.colorwheel = true;
             scene.packVertex = InstancedTerrainStageTest.texCoordVertex();
@@ -1124,7 +1157,8 @@ final class FlywheelDrawTest {
             glass(scene, water, -7, 0, BLUE);
             scene.renderLayers(4, water);
             // white, then red, the water's blue and green over it, each half
-            assertColour(0x3F9F5F, scene.colourAt(-5, 2.5F), "one behind the water and one in front");
+            assertColour(discards ? 0x7FBF3F : 0x3F9F5F, scene.colourAt(-5, 2.5F),
+                    "one behind the water and one in front, each once");
             assertColour(0xFF7F7F, scene.colourAt(5, 2.5F), "no water in front of it");
             assertEquals(0.35F, scene.depthAt(-5, 2.5F), 1e-5F);
             assertEquals(0.65F, scene.depthAt(5, 2.5F), 1e-5F);

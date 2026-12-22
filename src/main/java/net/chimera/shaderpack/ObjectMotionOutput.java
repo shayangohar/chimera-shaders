@@ -7,6 +7,7 @@ import net.chimera.render.vertex.ChimeraVertexFormats;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -53,7 +54,7 @@ public final class ObjectMotionOutput {
             "(?:(?:flat|smooth|noperspective|centroid|sample|invariant|precise|highp|mediump|lowp)\\s+)*";
     private static final Pattern LOCATED = Pattern.compile(
             "layout\\s*\\(\\s*location\\s*=\\s*(\\d+)\\s*\\)\\s*" + QUALIFIERS + "(in|out)\\s+" + QUALIFIERS
-                    + "(\\w+)\\s+\\w+\\s*(\\[[^\\]]*\\])?\\s*;");
+                    + "(\\w+)\\s+(\\w+)\\s*(\\[[^\\]]*\\])?\\s*;");
     private static final Pattern MEMBER = Pattern.compile("(\\w+)\\s*;");
     /** A main's definition up to its parameters. */
     private static final Pattern MAIN = Pattern.compile("\\bvoid\\s+main\\s*\\(\\s*(?:void\\s*)?\\)(?=\\s*\\{)");
@@ -226,6 +227,14 @@ public final class ObjectMotionOutput {
         return varying;
     }
 
+    /** A vertex stage whose varyings nothing reads: plain globals, which leave every location free. */
+    public static String withoutVaryings(String vertex) {
+        return LOCATED.matcher(vertex).replaceAll(located -> located.group(2).equals("out")
+                ? Matcher.quoteReplacement(located.group(3) + " " + located.group(4)
+                        + Objects.requireNonNullElse(located.group(5), "") + ";")
+                : Matcher.quoteReplacement(located.group()));
+    }
+
     private static String varyings(String direction, int location) {
         return "layout(location = " + location + ") " + direction + " vec4 " + CURRENT_VARYING + ";\n"
                 + "layout(location = " + (location + 1) + ") " + direction + " vec4 " + PREVIOUS_VARYING + ";\n";
@@ -287,7 +296,7 @@ public final class ObjectMotionOutput {
         Matcher located = LOCATED.matcher(GlslLexer.stripComments(source));
         while (located.find()) {
             if (!located.group(2).equals(direction)) continue;
-            free = Math.max(free, Integer.parseInt(located.group(1)) + slots(located.group(3), located.group(4)));
+            free = Math.max(free, Integer.parseInt(located.group(1)) + slots(located.group(3), located.group(5)));
         }
         return free;
     }

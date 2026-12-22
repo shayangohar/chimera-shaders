@@ -19,7 +19,7 @@ import java.util.Set;
  * @param jittered whether it draws the world DLSS upscales
  * @param materialMaps whether it samples the maps of each draw's albedo
  * @param storedTargets the targets a world program stores to as colorimgN (a hand program), ascending
- * @param depthOnly whether the build draws depth alone, and so reads no colour target
+ * @param depthOnly whether the build draws depth alone, and so reads neither colour targets nor the world's depth
  */
 record ProgramImages(String name, ProgramImageBindingManifest manifest, Set<String> shadowSamplerSymbols,
                      boolean fullscreen, boolean world, boolean jittered, boolean materialMaps,

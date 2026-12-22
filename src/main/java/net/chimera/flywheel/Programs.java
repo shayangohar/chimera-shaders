@@ -135,11 +135,12 @@ final class Programs {
 
     /** {@code instanced} with the images of a depth layer's fragment stage ({@link ShaderAssembly#packLayer}). */
     static PackDescriptorLayout withLayerSamplers(PackDescriptorLayout instanced, int first) {
-        int[] units = {DIFFUSE_UNIT, SelectorNamespace.NEARER_LAYER_SLOT, SelectorNamespace.FARTHEST_LAYER_SLOT};
+        List<Integer> units = new ArrayList<>(List.of(DIFFUSE_UNIT));
+        units.addAll(SelectorNamespace.LAYER_BOUND_SLOTS);
         List<PackDescriptorLayout.ImageSlot> images = new ArrayList<>(instanced.images());
-        for (int i = 0; i < units.length; i++) {
+        for (int i = 0; i < units.size(); i++) {
             images.add(new PackDescriptorLayout.ImageSlot(first + BUFFERS + i, "sampler2D",
-                    ShaderAssembly.LAYER_SAMPLERS.get(i), units[i]));
+                    ShaderAssembly.LAYER_SAMPLERS.get(i), units.get(i)));
         }
         return instanced.withImages(images);
     }

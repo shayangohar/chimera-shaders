@@ -34,10 +34,10 @@ public final class DepthLayers {
     static final int COUNT = 4;
 
     private final ChimeraMainPass pass;
-    /** The layers, nearest first, then the surface. */
+    /** The layers, nearest first, then translucent terrain's surface. */
     private final List<VulkanImage> images = new ArrayList<>();
-    private final List<DepthSampleView> views = new ArrayList<>();
-    private final DepthSampleView worldView = new DepthSampleView();
+    /** Whether the parts behind the surface draw apart from the rest this frame. */
+    private boolean split;
     private boolean behind;
 
     DepthLayers(ChimeraMainPass pass) {
@@ -51,23 +51,26 @@ public final class DepthLayers {
 
     /**
      * Runs {@code parts} for what lies behind the translucent terrain that {@code terrain} is about to draw, once
-     * its depth is known: not while its program for that compiles, or where the pack has none.
+     * its depth is known: not while its program for that compiles, or where the pack has none. Called each frame
+     * there are parts to draw, {@code visible} when there is such terrain in view.
      */
-    public void behindSurface(Runnable terrain, Runnable parts) {
-        GraphicsPipeline depth = surfaceProgram();
+    public void behindSurface(boolean visible, Runnable terrain, Runnable parts) {
+        split = false;
+        GraphicsPipeline depth = visible ? surfaceProgram() : null;
         if (depth == null) return;
         fit();
         pass.prepareProgramImages(depth);
         ChimeraTerrainPipelines.drawTranslucentWith(depth);
         try {
             window(() -> {
-                into(surface(), true, null, null);
+                into(surface(), true);
                 terrain.run();
             });
         } finally {
             ChimeraTerrainPipelines.drawTranslucentWith(null);
             pass.windows.restorePackResourceWindow();
         }
+        split = true;
         behind = true;
         try {
             parts.run();
@@ -78,7 +81,7 @@ public final class DepthLayers {
 
     private GraphicsPipeline surfaceProgram() {
         LaneVariants water = pass.laneVariants(ChimeraEntityBridge.Family.WATER);
-        if (water == null) return null;
+        if (water == null || !water.layers()) return null;
         SurfaceDepth variant = new SurfaceDepth(ChimeraTerrainPipelines.getTerrainVertexFormat());
         try {
             return water.get(variant, variant, PackPipelines.RoutedPipeline::pipeline);
@@ -92,7 +95,8 @@ public final class DepthLayers {
     private record SurfaceDepth(VertexFormat format) implements PackPipelines.VertexVariant {
         @Override
         public ObjectMotionOutput.Stages stages(String boundVertex, String boundFragment, int firstBinding) {
-            return new ObjectMotionOutput.Stages(boundVertex, "#version 460\nvoid main() {}\n");
+            return new ObjectMotionOutput.Stages(ObjectMotionOutput.withoutVaryings(boundVertex),
+                    "#version 460\nvoid main() {}\n");
         }
 
         @Override
@@ -111,34 +115,32 @@ public final class DepthLayers {
         }
     }
 
-    /** {@code depths} draws the parts' depth alone, where it lies between the bounds bound here. */
+    /** {@code depths} draws the parts' depth alone, where it lies within the bounds bound here. */
     public void find(Runnable depths) {
         fit();
-        VulkanImage world = world();
-        ChimeraDepthViewOverride.bind(world, worldView.ensure(world));
-        try {
-            window(() -> {
-                for (int layer = 0; layer < COUNT; layer++) {
-                    into(images.get(layer), true, layer > 0 ? images.get(layer - 1) : behind ? surface() : null, world);
-                    depths.run();
-                }
-            });
-        } finally {
-            ChimeraDepthViewOverride.clear();
-        }
+        window(() -> {
+            VulkanImage nearer = behind ? surface() : null;
+            for (VulkanImage layer : images.subList(0, COUNT)) {
+                // the terrain's own program may discard what its depth covers, so what has drawn is left out here
+                into(layer, true, nearer, world(), split && !behind ? surface() : null);
+                depths.run();
+                nearer = layer;
+            }
+        });
+        // the others were sampled since they were drawn; without this, the last's depth is tested unsynchronised
+        sampled(images.get(COUNT - 1));
     }
 
     /** {@code parts} draws the parts where their depth equals the layer's, in the lane's window where it has one. */
     public void draw(Runnable parts) {
         Runnable layers = () -> {
             for (int layer = COUNT - 1; layer >= 0; layer--) {
-                into(images.get(layer), false, null, null);
+                into(images.get(layer), false);
                 parts.run();
             }
         };
         if (PackGeometryContext.active()) {
             layers.run();
-            into(world(), false, null, null);
         } else {
             window(layers);
         }
@@ -148,7 +150,7 @@ public final class DepthLayers {
     public void settle(Runnable depths) {
         if (behind) return;
         window(() -> {
-            into(world(), false, null, null);
+            into(world(), false);
             depths.run();
         });
     }
@@ -174,23 +176,33 @@ public final class DepthLayers {
         }
     }
 
-    /** Has what follows draw against {@code depth}, with the bounds bound; null for none. */
-    private void into(VulkanImage depth, boolean clear, VulkanImage nearer, VulkanImage farthest) {
+    /**
+     * Has what follows draw against {@code depth}.
+     *
+     * @param bounds what pack_layer.frag keeps depths within: the nearer layer, the world and the surface; null or
+     *               left out for none
+     */
+    private void into(VulkanImage depth, boolean clear, VulkanImage... bounds) {
         Renderer.getInstance().endRenderPass();
         PackGeometryContext.useDepth(depth, clear);
-        try (MemoryStack stack = MemoryStack.stackPush()) {
-            ImageLayoutBatch layouts = new ImageLayoutBatch(stack, 2);
-            if (nearer != null) layouts.add(nearer, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
-            if (farthest != null) layouts.add(farthest, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
-            layouts.record(Renderer.getCommandBuffer());
+        sampled(bounds);
+        for (int i = 0; i < SelectorNamespace.LAYER_BOUND_SLOTS.size(); i++) {
+            VulkanImage bound = i < bounds.length ? bounds[i] : null;
+            VTextureSelector.bindTexture(SelectorNamespace.LAYER_BOUND_SLOTS.get(i),
+                    bound == null ? VTextureSelector.getWhiteTexture() : bound);
         }
-        bind(SelectorNamespace.NEARER_LAYER_SLOT, nearer);
-        bind(SelectorNamespace.FARTHEST_LAYER_SLOT, farthest);
         pass.rebindMainTarget();
     }
 
-    private static void bind(int slot, VulkanImage bound) {
-        VTextureSelector.bindTexture(slot, bound == null ? VTextureSelector.getWhiteTexture() : bound);
+    /** Leaves {@code images} ready to sample. No render pass may be open. */
+    private static void sampled(VulkanImage... images) {
+        try (MemoryStack stack = MemoryStack.stackPush()) {
+            ImageLayoutBatch layouts = new ImageLayoutBatch(stack, images.length);
+            for (VulkanImage image : images) {
+                if (image != null) layouts.add(image, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+            }
+            layouts.record(Renderer.getCommandBuffer());
+        }
     }
 
     /** Makes the images anew when the world's depth has changed size or format. */
@@ -202,21 +214,13 @@ public final class DepthLayers {
         }
         cleanUp();
         for (int index = 0; index <= COUNT; index++) {
-            VulkanImage image = VulkanImage.createDepthImage(world.format, world.width, world.height,
-                    MainDepthSnapshot.depthAttachmentUsage(), false, true);
-            DepthSampleView view = new DepthSampleView();
-            ChimeraDepthViewOverride.registerOwned(image, view.ensure(image));
-            images.add(image);
-            views.add(view);
+            images.add(VulkanImage.createDepthImage(world.format, world.width, world.height,
+                    MainDepthSnapshot.depthAttachmentUsage(), false, true));
         }
     }
 
     void cleanUp() {
-        images.forEach(ChimeraDepthViewOverride::unregisterOwned);
-        views.forEach(DepthSampleView::destroy);
         images.forEach(VulkanImage::free);
         images.clear();
-        views.clear();
-        worldView.destroy();
     }
 }

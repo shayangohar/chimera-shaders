@@ -213,7 +213,8 @@ final class PackFamilyWindows {
         restorePackResourceWindow();
         // capture the atlas before the transaction; the resolver never reads slot state mid-draw
         DrawMaterialContext drawContext = DrawMaterialContext.captureLive();
-        GraphicsPipeline drawn = translucent ? ChimeraTerrainPipelines.translucentStandIn(terrain.pipeline())
+        // DepthLayers has translucent terrain draw its depth alone
+        GraphicsPipeline drawn = translucent ? ChimeraTerrainPipelines.getTerrainPipeline(renderType)
                 : terrain.pipeline();
         pass.packGeometryBindings = pass.images.bindProgramImages(drawn,
                 pass.packPostTargets.worldImages(), pass.targets.hdrFramebuffer.getColorAttachment(),

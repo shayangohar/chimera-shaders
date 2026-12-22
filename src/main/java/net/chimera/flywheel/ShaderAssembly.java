@@ -36,7 +36,8 @@ final class ShaderAssembly {
     private static final ResourceLocation PACK_MAIN_FRAGMENT = internal("pack_main.frag");
     private static final ResourceLocation PACK_LAYER_FRAGMENT = internal("pack_layer.frag");
     /** What {@link #packLayer}'s fragment stage samples, from the first binding after the buffers. */
-    static final List<String> LAYER_SAMPLERS = List.of("flw_diffuseTex", "_chimera_nearer", "_chimera_farthest");
+    static final List<String> LAYER_SAMPLERS = List.of("flw_diffuseTex", "_chimera_nearer", "_chimera_world",
+            "_chimera_surface");
     /** What a Colorwheel program's vertex stage passes on, at numbered locations for ObjectMotionOutput to see. */
     private static final List<Varying> COLORWHEEL_VARYINGS = List.of(
             new Varying(false, "vec4", "_chimera_vertexPos", "flw_vertexPos"),
@@ -141,21 +142,21 @@ final class ShaderAssembly {
 
     /**
      * The stages that draw a part's depth alone, one layer at a time (DepthLayers): the vertex stage places it as
-     * {@link #packColorwheel}'s does, and the fragment stage is Chimera's own around the material's shaders.
+     * {@link #packColorwheel}'s does, and the fragment stage is Chimera's own around the material's shaders, reading
+     * none of the pack's varyings.
      *
-     * @throws IllegalStateException    when the vertex stage is not a converted terrain stage, or a shader file is
-     *                                  missing
-     * @throws IllegalArgumentException when the vertex stage leaves too few varying locations
+     * @throws IllegalStateException when the vertex stage is not a converted terrain stage, or a shader file is
+     *                               missing
      */
     ObjectMotionOutput.Stages packLayer(ProgramKey key, String packVertex, int firstBinding) {
-        int first = ObjectMotionOutput.freeVaryings(packVertex, "", COLORWHEEL_VARYINGS.size());
         StringBuilder samplers = new StringBuilder();
         for (int i = 0; i < LAYER_SAMPLERS.size(); i++) {
             samplers.append("layout(binding = ").append(firstBinding + Binding.DIFFUSE_TEXTURE.ordinal() + i)
                     .append(") uniform sampler2D ").append(LAYER_SAMPLERS.get(i)).append(";\n");
         }
-        return new ObjectMotionOutput.Stages(colorwheelVertex(key, packVertex, firstBinding, first), "#version 460\n"
-                + fragmentFront(key, firstBinding, first, samplers.toString(), PACK_LAYER_FRAGMENT));
+        String placed = ObjectMotionOutput.withoutVaryings(packVertex);
+        return new ObjectMotionOutput.Stages(colorwheelVertex(key, placed, firstBinding, 0), "#version 460\n"
+                + fragmentFront(key, firstBinding, 0, samplers.toString(), PACK_LAYER_FRAGMENT));
     }
 
     private String colorwheelVertex(ProgramKey key, String packVertex, int firstBinding, int firstVarying) {

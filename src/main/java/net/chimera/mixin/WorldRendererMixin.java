@@ -62,8 +62,8 @@ public abstract class WorldRendererMixin {
                 // the deferred passes, then the entity batches separateEntityDraws held back for them
                 pass.captureOpaqueDepthBeforeTranslucent();
                 FamilyBufferSource.endHeldLevelBatches(pass);
-                if (!ChimeraRenderer.shadowPassActive() && InstancedPasses.layers() && chimera$translucentInView()) {
-                    pass.depthLayers().behindSurface(
+                if (!ChimeraRenderer.shadowPassActive() && InstancedPasses.layers()) {
+                    pass.depthLayers().behindSurface(chimera$translucentInView(),
                             () -> original.call(renderType, camX, camY, camZ, view, projection),
                             InstancedPasses::drawBehindSurface);
                 }

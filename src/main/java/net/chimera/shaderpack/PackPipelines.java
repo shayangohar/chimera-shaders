@@ -39,6 +39,7 @@ import static org.lwjgl.vulkan.VK10.VK_SHADER_STAGE_VERTEX_BIT;
  * shader compilation, which aborts the install.
  */
 public final class PackPipelines {
+    private static final Pattern WRITTEN_DEPTH = Pattern.compile("\\bgl_FragDepth\\s*[-+*/]?=(?!=)");
     private static final Logger LOGGER = LoggerFactory.getLogger("chimera");
     /** An image declaration's qualifiers, with a layout among them in any order, as GLSL 4.20 allows. */
     static final String IMAGE_QUALIFIERS =
@@ -841,6 +842,19 @@ public final class PackPipelines {
             PackAdvancedResourcePlan advancedResources, PackStorageBufferOwner storageOwner
     ) {
         return buildTerrainLikePlan(plan, fixedVertexSource, materialPlan, advancedResources, storageOwner);
+    }
+
+    /**
+     * Whether a terrain or water program draws at the depth its vertex stage gives, which a build for depth alone
+     * ({@link VertexVariant#depthOnly}) then finds too.
+     */
+    public static boolean drawsAtItsVertexDepth(PackProgramPlan plan) {
+        return plan.betweenStages().present().isEmpty() && !writesDepth(plan.convertedFragment());
+    }
+
+    /** Whether a fragment stage gives gl_FragDepth a value; one may only declare it. */
+    static boolean writesDepth(String fragment) {
+        return WRITTEN_DEPTH.matcher(GlslLexer.stripComments(fragment)).find();
     }
 
     /**

@@ -95,8 +95,7 @@ public final class DepthLayers {
     private record SurfaceDepth(VertexFormat format) implements PackPipelines.VertexVariant {
         @Override
         public ObjectMotionOutput.Stages stages(String boundVertex, String boundFragment, int firstBinding) {
-            return new ObjectMotionOutput.Stages(ObjectMotionOutput.withoutVaryings(boundVertex),
-                    "#version 460\nvoid main() {}\n");
+            return new ObjectMotionOutput.Stages(boundVertex, "#version 460\nvoid main() {}\n");
         }
 
         @Override
@@ -127,8 +126,6 @@ public final class DepthLayers {
                 nearer = layer;
             }
         });
-        // the others were sampled since they were drawn; without this, the last's depth is tested unsynchronised
-        sampled(images.get(COUNT - 1));
     }
 
     /** {@code parts} draws the parts where their depth equals the layer's, in the lane's window where it has one. */
@@ -146,9 +143,8 @@ public final class DepthLayers {
         }
     }
 
-    /** Has the world's depth show the nearest parts, as when each wrote its own; the terrain's covers those behind. */
+    /** Has the world's depth show the nearest parts, as when each wrote its own. */
     public void settle(Runnable depths) {
-        if (behind) return;
         window(() -> {
             into(world(), false);
             depths.run();
@@ -185,24 +181,21 @@ public final class DepthLayers {
     private void into(VulkanImage depth, boolean clear, VulkanImage... bounds) {
         Renderer.getInstance().endRenderPass();
         PackGeometryContext.useDepth(depth, clear);
-        sampled(bounds);
+        try (MemoryStack stack = MemoryStack.stackPush()) {
+            // the depth too: draws wait for earlier ones to it only at a change of layout
+            ImageLayoutBatch layouts = new ImageLayoutBatch(stack, bounds.length + 1)
+                    .add(depth, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+            for (VulkanImage bound : bounds) {
+                if (bound != null) layouts.add(bound, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+            }
+            layouts.record(Renderer.getCommandBuffer());
+        }
         for (int i = 0; i < SelectorNamespace.LAYER_BOUND_SLOTS.size(); i++) {
             VulkanImage bound = i < bounds.length ? bounds[i] : null;
             VTextureSelector.bindTexture(SelectorNamespace.LAYER_BOUND_SLOTS.get(i),
                     bound == null ? VTextureSelector.getWhiteTexture() : bound);
         }
         pass.rebindMainTarget();
-    }
-
-    /** Leaves {@code images} ready to sample. No render pass may be open. */
-    private static void sampled(VulkanImage... images) {
-        try (MemoryStack stack = MemoryStack.stackPush()) {
-            ImageLayoutBatch layouts = new ImageLayoutBatch(stack, images.length);
-            for (VulkanImage image : images) {
-                if (image != null) layouts.add(image, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
-            }
-            layouts.record(Renderer.getCommandBuffer());
-        }
     }
 
     /** Makes the images anew when the world's depth has changed size or format. */

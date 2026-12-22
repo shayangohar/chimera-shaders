@@ -340,7 +340,7 @@ final class PackCompileTest {
             if (INSTANCED_TERRAIN_LANES.contains(name) && vertex != null) {
                 ok &= compileInstanced(program, stage, vertexOnly(InstancedStages::aroundTerrain));
             }
-            if (SEE_THROUGH_LANES.contains(name) && vertex != null && PackPipelines.drawsAtItsVertexDepth(program)) {
+            if (SEE_THROUGH_LANES.contains(name) && PackPipelines.takesDepthLayers(program)) {
                 ok &= compileInstanced(program, stage, (bound, fragment, firstBinding) ->
                         InstancedStages.layersOf(bound, firstBinding));
             }

@@ -503,8 +503,11 @@ final class FlywheelDrawTest {
             pipeline.descriptors.writeBuffer(Binding.LIGHT_SECTIONS.ordinal(), slot.lightData.buffer);
         }
 
-        /** The pipeline for a part's depth between two bounds; null for no bound. */
-        /** @param bounds the nearer layer, the world and the water's surface, as DepthLayers binds them */
+        /**
+         * The pipeline for a part's depth.
+         *
+         * @param bounds the nearer layer, the world and the water's surface, as DepthLayers binds them; null for none
+         */
         private GpuDraw.Pipeline layerPipeline(DrawCall call, GpuDraw.Layer... bounds) {
             var stages = assembly.packLayer(call.program(), packVertex, 0);
             target.depthTest(VK_COMPARE_OP_LESS_OR_EQUAL, false);
@@ -1112,13 +1115,25 @@ final class FlywheelDrawTest {
         }
     }
 
-    /** A pack's water program places parts as the build for their depth does, though it is assembled another way. */
+    /**
+     * A pack's water program places parts as the build for their depth does, though it is assembled another way: also
+     * when it works the position out through a varying.
+     */
     @Test
     void theWaterLaneDrawsPartsAtTheirLayersDepth() {
         HeadlessVulkan.assumeEnabled();
+        String plain = InstancedTerrainStageTest.texCoordVertex();
+        String varying = plain.replace("layout(location = 0) out vec2 uv;",
+                "layout(location = 0) out vec2 uv;\nlayout(location = 1) out vec3 world;")
+                .replace("flw_viewProjection * chimeraVertexValue()", "flw_viewProjection * vec4(world - 1000.7, 1.0)")
+                .replace("uv = chimera", "world = chimeraVertexValue().xyz + 1000.7;\n    uv = chimera");
+        for (String vertex : List.of(plain, varying)) theWaterLaneDrawsPartsAtTheirLayersDepth(vertex);
+    }
+
+    private static void theWaterLaneDrawsPartsAtTheirLayersDepth(String vertex) {
         try (Scene scene = new Scene()) {
             scene.terrain = true;
-            scene.packVertex = InstancedTerrainStageTest.texCoordVertex();
+            scene.packVertex = vertex;
             scene.packFragment = """
                     #version 460
                     layout(location = 0) out vec4 colour;

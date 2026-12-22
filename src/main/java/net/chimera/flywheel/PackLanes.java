@@ -182,10 +182,10 @@ final class PackLanes {
             Runnable depths = () -> record(lane, layered, Chosen::depth, recorder, false);
             pass.prepareProgramImages(layered.get(0).depth().built().pipeline());
             placed.accept(() -> layers.find(depths));
-            if (inWindow(pass, layered, () -> placed.accept(() ->
-                    layers.draw(() -> record(lane, layered, Chosen::program, recorder, true))))) {
-                placed.accept(() -> layers.settle(depths));
-            }
+            boolean drawn = inWindow(pass, layered, () -> placed.accept(() ->
+                    layers.draw(() -> record(lane, layered, Chosen::program, recorder, true))));
+            // translucent terrain's own depth will cover what is behind it
+            if (drawn && !layers.behind()) placed.accept(() -> layers.settle(depths));
         }
         if (view != null && !layers.behind()) pass.markWorldDrawn();
     }

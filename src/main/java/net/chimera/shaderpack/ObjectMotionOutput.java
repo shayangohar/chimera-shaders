@@ -7,7 +7,6 @@ import net.chimera.render.vertex.ChimeraVertexFormats;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Objects;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -37,6 +36,8 @@ public final class ObjectMotionOutput {
             new PackDescriptorLayout.Field("float", PREVIOUS_TIME));
     /** The vec4 varyings an NVIDIA stage passes, 128 components; DLSS runs on nothing else. */
     private static final int VARYING_LOCATIONS = 32;
+    /** Those Flywheel's vertex stage passes its fragment shaders (ShaderAssembly). */
+    public static final int FLYWHEEL_VARYINGS = 7;
     private static final String CURRENT_VARYING = "chimeraMotionClip";
     private static final String PREVIOUS_VARYING = "chimeraPreviousMotionClip";
     private static final String MOVE_INPUT = "ChimeraMotionDelta";
@@ -54,7 +55,7 @@ public final class ObjectMotionOutput {
             "(?:(?:flat|smooth|noperspective|centroid|sample|invariant|precise|highp|mediump|lowp)\\s+)*";
     private static final Pattern LOCATED = Pattern.compile(
             "layout\\s*\\(\\s*location\\s*=\\s*(\\d+)\\s*\\)\\s*" + QUALIFIERS + "(in|out)\\s+" + QUALIFIERS
-                    + "(\\w+)\\s+(\\w+)\\s*(\\[[^\\]]*\\])?\\s*;");
+                    + "(\\w+)\\s+\\w+\\s*(\\[[^\\]]*\\])?\\s*;");
     private static final Pattern MEMBER = Pattern.compile("(\\w+)\\s*;");
     /** A main's definition up to its parameters. */
     private static final Pattern MAIN = Pattern.compile("\\bvoid\\s+main\\s*\\(\\s*(?:void\\s*)?\\)(?=\\s*\\{)");
@@ -227,12 +228,8 @@ public final class ObjectMotionOutput {
         return varying;
     }
 
-    /** A vertex stage whose varyings nothing reads: plain globals, which leave every location free. */
-    public static String withoutVaryings(String vertex) {
-        return LOCATED.matcher(vertex).replaceAll(located -> located.group(2).equals("out")
-                ? Matcher.quoteReplacement(located.group(3) + " " + located.group(4)
-                        + Objects.requireNonNullElse(located.group(5), "") + ";")
-                : Matcher.quoteReplacement(located.group()));
+    static boolean sparesVaryings(String vertex, int count) {
+        return freeLocation(vertex, "out") + count <= VARYING_LOCATIONS;
     }
 
     private static String varyings(String direction, int location) {
@@ -296,7 +293,7 @@ public final class ObjectMotionOutput {
         Matcher located = LOCATED.matcher(GlslLexer.stripComments(source));
         while (located.find()) {
             if (!located.group(2).equals(direction)) continue;
-            free = Math.max(free, Integer.parseInt(located.group(1)) + slots(located.group(3), located.group(5)));
+            free = Math.max(free, Integer.parseInt(located.group(1)) + slots(located.group(3), located.group(4)));
         }
         return free;
     }

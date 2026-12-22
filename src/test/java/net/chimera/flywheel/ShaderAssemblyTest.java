@@ -24,6 +24,7 @@ import net.chimera.flywheel.Fixtures.ShapedType;
 import net.chimera.flywheel.ProgramKey.Context;
 import net.chimera.flywheel.chain.ChainInstance;
 import net.chimera.render.shader.GlslCompiler;
+import net.chimera.shaderpack.ObjectMotionOutput;
 import net.minecraft.resources.ResourceLocation;
 import org.junit.jupiter.api.Test;
 import org.lwjgl.system.MemoryUtil;
@@ -58,6 +59,12 @@ final class ShaderAssemblyTest {
         MemoryUtil.memFree(GlslCompiler.compile(key + ".frag", glsl, Shaderc.shaderc_glsl_fragment_shader,
                 GlslCompiler.Settings.OPTIMIZED));
         return glsl;
+    }
+
+    /** The count decides which pack programs can draw a depth layer at a time. */
+    @Test
+    void flywheelsVaryingsAreAsManyAsThePlannerCounts() {
+        assertEquals(ObjectMotionOutput.FLYWHEEL_VARYINGS, ShaderAssembly.COLORWHEEL_VARYINGS.size());
     }
 
     @Test

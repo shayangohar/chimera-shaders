@@ -39,7 +39,7 @@ import static org.lwjgl.vulkan.VK10.VK_SHADER_STAGE_VERTEX_BIT;
  * shader compilation, which aborts the install.
  */
 public final class PackPipelines {
-    private static final Pattern WRITTEN_DEPTH = Pattern.compile("\\bgl_FragDepth\\s*[-+*/]?=(?!=)");
+    private static final Pattern USED_DEPTH = Pattern.compile("(?<!\\bfloat\\s{1,9})\\bgl_FragDepth\\b");
     private static final Logger LOGGER = LoggerFactory.getLogger("chimera");
     /** An image declaration's qualifiers, with a layout among them in any order, as GLSL 4.20 allows. */
     static final String IMAGE_QUALIFIERS =
@@ -845,16 +845,18 @@ public final class PackPipelines {
     }
 
     /**
-     * Whether a terrain or water program draws at the depth its vertex stage gives, which a build for depth alone
-     * ({@link VertexVariant#depthOnly}) then finds too.
+     * Whether a terrain or water program can draw see-through parts a depth layer at a time (DepthLayers): it draws
+     * at the depth its vertex stage gives, and that stage has room for Flywheel's varyings.
      */
-    public static boolean drawsAtItsVertexDepth(PackProgramPlan plan) {
-        return plan.betweenStages().present().isEmpty() && !writesDepth(plan.convertedFragment());
+    public static boolean takesDepthLayers(PackProgramPlan plan) {
+        return plan.convertedVertex() != null && plan.betweenStages().present().isEmpty()
+                && !writesDepth(plan.convertedFragment())
+                && ObjectMotionOutput.sparesVaryings(plan.convertedVertex(), ObjectMotionOutput.FLYWHEEL_VARYINGS);
     }
 
-    /** Whether a fragment stage gives gl_FragDepth a value; one may only declare it. */
+    /** Whether a converted fragment stage may write gl_FragDepth: UnwrittenFragDepth leaves no read of it otherwise. */
     static boolean writesDepth(String fragment) {
-        return WRITTEN_DEPTH.matcher(GlslLexer.stripComments(fragment)).find();
+        return USED_DEPTH.matcher(GlslLexer.stripComments(fragment)).find();
     }
 
     /**

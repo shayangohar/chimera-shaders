@@ -191,7 +191,7 @@ final class PackPipelineInstaller {
     private void installColorwheel(String name, PackProgramPlan programPlan) {
         ColorwheelProgram program = ColorwheelProgram.forName(name);
         PackAdvancedResourcePlan advanced = advancedResources();
-        boolean layers = !program.shadow() && PackPipelines.drawsAtItsVertexDepth(programPlan);
+        boolean layers = !program.shadow() && PackPipelines.takesDepthLayers(programPlan);
         pipelines.laneVariants.put(ChimeraEntityBridge.Family.of(program), attachedVariants(name, layers, variant ->
                 program.shadow() ? PackPipelines.compileShadowVariant(programPlan, variant, advanced, storage)
                         : PackPipelines.compileTerrainVariant(programPlan, variant, advanced, storage)));
@@ -598,7 +598,7 @@ final class PackPipelineInstaller {
     private void putTerrainVariants(ChimeraEntityBridge.Family lane, String name, PackProgramPlan programPlan) {
         if (programPlan.convertedVertex() == null) return;
         PackAdvancedResourcePlan advanced = advancedResources();
-        pipelines.laneVariants.put(lane, attachedVariants(name, PackPipelines.drawsAtItsVertexDepth(programPlan),
+        pipelines.laneVariants.put(lane, attachedVariants(name, PackPipelines.takesDepthLayers(programPlan),
                 variant -> PackPipelines.compileTerrainVariant(programPlan, variant, advanced, storage)));
     }
 

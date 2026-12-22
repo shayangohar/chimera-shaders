@@ -19,6 +19,7 @@ import net.chimera.render.ChimeraMainPass;
 import net.chimera.render.ChimeraRenderer;
 import net.chimera.render.shader.HostPipelineLayout;
 import net.chimera.shaderpack.PackDescriptorLayout;
+import net.chimera.shaderpack.SelectorNamespace;
 import net.minecraft.client.Minecraft;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.packs.resources.Resource;
@@ -130,6 +131,17 @@ final class Programs {
             storage.add(new PackDescriptorLayout.StorageBuffer(first + i, stages, 0, -1 - i));
         }
         return new PackDescriptorLayout(blocks, storage, program.images(), program.pushConstants());
+    }
+
+    /** {@code instanced} with the images of a depth layer's fragment stage ({@link ShaderAssembly#packLayer}). */
+    static PackDescriptorLayout withLayerSamplers(PackDescriptorLayout instanced, int first) {
+        int[] units = {DIFFUSE_UNIT, SelectorNamespace.NEARER_LAYER_SLOT, SelectorNamespace.FARTHEST_LAYER_SLOT};
+        List<PackDescriptorLayout.ImageSlot> images = new ArrayList<>(instanced.images());
+        for (int i = 0; i < units.length; i++) {
+            images.add(new PackDescriptorLayout.ImageSlot(first + BUFFERS + i, "sampler2D",
+                    ShaderAssembly.LAYER_SAMPLERS.get(i), units[i]));
+        }
+        return instanced.withImages(images);
     }
 
     /** The instanced stage's buffer descriptors in {@code pipeline}, the highest bindings of its buffers. */

@@ -607,6 +607,10 @@ final class PackPipelineInstaller {
             return () -> {
                 PackPipelines.RoutedPipeline built = compiled.get();
                 String unattached = attachStorage(name, built.pipeline(), built.imageBindings());
+                if (variant.depthOnly()) {
+                    pass.images.programImages.computeIfPresent(built.pipeline(),
+                            (pipeline, images) -> images.forDepthOnly());
+                }
                 if (unattached != null) {
                     built.pipeline().cleanUp();
                     throw new IllegalStateException("the pack's storage buffers did not attach (" + unattached + ")");

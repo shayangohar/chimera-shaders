@@ -45,6 +45,7 @@ public final class ChimeraTerrainPipelines {
     private static GraphicsPipeline translucentOverride;
     /** True for one translucent draw whose pack inputs are not live this frame. */
     private static boolean translucentOverrideSuspended;
+    private static GraphicsPipeline translucentStandIn;
     /** Read by chunk builders, so it is replaced as one value. */
     private static volatile TerrainShadingDirectives shading = TerrainShadingDirectives.VANILLA;
     /** Rebuild reasons held by rebuildingOnce; null outside one. Render thread only. */
@@ -161,8 +162,19 @@ public final class ChimeraTerrainPipelines {
         return geometryOverride != null ? geometryOverride : fixedPipeline();
     }
 
+    /** Has translucent terrain draw with {@code pipeline}, as for its depth alone; null for its own again. */
+    public static void drawTranslucentWith(GraphicsPipeline pipeline) {
+        translucentStandIn = pipeline;
+    }
+
+    /** What translucent terrain draws with in place of {@code own}, if anything. */
+    public static GraphicsPipeline translucentStandIn(GraphicsPipeline own) {
+        return translucentStandIn == null ? own : translucentStandIn;
+    }
+
     /** Translucent takes only the water override. */
     public static GraphicsPipeline getTerrainPipeline(TerrainRenderType renderType) {
+        if (renderType == TerrainRenderType.TRANSLUCENT && translucentStandIn != null) return translucentStandIn;
         if (renderType == TerrainRenderType.TRANSLUCENT && translucentOverride != null
                 && !translucentOverrideSuspended) {
             return translucentOverride;

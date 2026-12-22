@@ -4,11 +4,15 @@ package net.chimera.flywheel;
 
 import com.mojang.blaze3d.systems.RenderSystem;
 import dev.engine_room.flywheel.api.material.CutoutShader;
+import dev.engine_room.flywheel.api.material.DepthTest;
 import dev.engine_room.flywheel.api.material.Material;
 import dev.engine_room.flywheel.api.material.Transparency;
+import dev.engine_room.flywheel.api.material.WriteMask;
 import dev.engine_room.flywheel.lib.material.CutoutShaders;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.Consumer;
+import java.util.function.Function;
 import net.chimera.render.ChimeraMainPass;
 import net.chimera.render.ChimeraRenderer;
 import net.chimera.render.LaneVariants;
@@ -30,9 +34,14 @@ import org.joml.Matrix4fc;
 final class PackLanes {
     interface Recorder {
         /** Has the draw's pipeline created on a worker, if it has none. */
-        void expect(DrawCall call, PackProgram program);
+        void expect(DrawCall call, PackProgram program, boolean atDepth);
 
-        void record(DrawCall call, PackProgram program);
+        /** @param atDepth whether to draw only where the depth is already the draw's (DepthLayers) */
+        void record(DrawCall call, PackProgram program, boolean atDepth);
+    }
+
+    /** A draw and its program on a lane, with the one for its depth alone when it draws in depth order. */
+    private record Chosen(DrawCall call, PackProgram program, PackProgram depth) {
     }
 
     private PackLanes() {
@@ -59,25 +68,22 @@ final class PackLanes {
             LaneVariants variants = pass.laneVariants(lane);
             if (variants == null) continue;
             // every program is created before the pack's pass opens: that may not happen inside one
-            List<DrawCall> drawn = new ArrayList<>();
-            List<PackProgram> programs = new ArrayList<>();
+            List<Chosen> drawn = new ArrayList<>();
             List<DrawCall> rest = new ArrayList<>();
             if (LoadWait.GAME.left() > 0) start(variants, lane, left);
             for (DrawCall call : left) {
                 try {
-                    PackProgram program = PackProgram.get(variants, lane, call.program());
-                    if (program == null) continue;
-                    programs.add(program);
-                    drawn.add(call);
+                    Chosen chosen = choose(variants, lane, call);
+                    if (chosen != null) drawn.add(chosen);
                 } catch (RuntimeException failure) {
                     failed = failure;
                     rest.add(call);
                 }
             }
-            if (!drawn.isEmpty() && !pass.inputsReady(lane, programs.get(0).built().pipeline())) {
-                rest.addAll(drawn);
+            if (!drawn.isEmpty() && !pass.inputsReady(lane, drawn.get(0).program().built().pipeline())) {
+                drawn.forEach(chosen -> rest.add(chosen.call()));
             } else if (!drawn.isEmpty()) {
-                draw(pass, lane, drawn, programs, view, frame, begin, recorder, end);
+                draw(pass, lane, drawn, view, frame, begin, recorder, end);
             }
             left = rest;
             if (left.isEmpty()) return true;
@@ -101,7 +107,39 @@ final class PackLanes {
     }
 
     private static void start(LaneVariants variants, Family lane, List<DrawCall> calls) {
-        for (DrawCall call : calls) PackProgram.start(variants, lane, call.program());
+        for (DrawCall call : calls) {
+            PackProgram.start(variants, lane, call.program(), false);
+            if (layered(lane, call.material())) PackProgram.start(variants, lane, call.program(), true);
+        }
+    }
+
+    /** What draws {@code call} on {@code lane}, or null while it compiles. */
+    private static Chosen choose(LaneVariants variants, Family lane, DrawCall call) {
+        PackProgram depth = null;
+        boolean layered = layered(lane, call.material());
+        if (layered) {
+            try {
+                depth = PackProgram.get(variants, lane, call.program(), true);
+            } catch (RuntimeException unbuilt) {
+                // LaneVariants logged why; the draw keeps the order it is listed in
+                layered = false;
+            }
+        }
+        PackProgram program = PackProgram.get(variants, lane, call.program(), false);
+        return program == null || layered && depth == null ? null : new Chosen(call, program, depth);
+    }
+
+    /**
+     * Whether a draw on {@code lane} blends in depth order: a material that leaves the order to the backend, on a
+     * lane of the level whose programs place parts as {@link ShaderAssembly#packLayer} does.
+     */
+    static boolean layered(Family lane, Material material) {
+        return (lane == Family.WATER || lane == Family.COLORWHEEL_TRANSLUCENT) && layered(material);
+    }
+
+    static boolean layered(Material material) {
+        return material.transparency() == Transparency.ORDER_INDEPENDENT
+                && material.depthTest() == DepthTest.LEQUAL && material.writeMask() == WriteMask.COLOR_DEPTH;
     }
 
     /** Whether the pack runs its Colorwheel programs. */
@@ -128,22 +166,36 @@ final class PackLanes {
         };
     }
 
-    private static void draw(ChimeraMainPass pass, Family lane, List<DrawCall> calls, List<PackProgram> programs,
-                             Matrix4fc view, FlywheelEngine.Frame frame, Runnable begin, Recorder recorder,
-                             Runnable end) {
+    private static void draw(ChimeraMainPass pass, Family lane, List<Chosen> draws, Matrix4fc view,
+                             FlywheelEngine.Frame frame, Runnable begin, Recorder recorder, Runnable end) {
+        List<Chosen> layered = draws.stream().filter(draw -> draw.depth() != null).toList();
+        // what has an order of its own comes first, as Flywheel draws it before order-independent parts
+        List<Chosen> listed = pass.depthLayers().behind() ? List.of()
+                : draws.stream().filter(draw -> draw.depth() == null).toList();
+        if (layered.isEmpty() && listed.isEmpty()) return;
         // the lane's builds are one program, so they read the same images and write the same outputs
-        GraphicsPipeline pipeline = programs.get(0).built().pipeline();
-        GeometryOutputPlan outputs = programs.get(0).built().outputPlan();
+        GraphicsPipeline pipeline = draws.get(0).program().built().pipeline();
+        GeometryOutputPlan outputs = draws.get(0).program().built().outputPlan();
+        Consumer<Runnable> placed = body -> placed(pass, lane, view, frame, begin, body, end);
+        Runnable depths = () -> record(lane, layered, Chosen::depth, recorder, false);
+        if (!layered.isEmpty()) {
+            pass.drawInFamilyWindow(() -> pass.prepareProgramImages(layered.get(0).depth().built().pipeline()), null,
+                    () -> placed.accept(() -> pass.depthLayers().find(depths)));
+        }
         // a frame whose targets are not ready draws none of the lane, as its own batches draw none
-        pass.drawInFamilyWindow(() -> pass.prepareProgramImages(pipeline),
-                outputs != null && outputs.requiresDynamicAttachments() ? outputs : null,
-                () -> drawOpened(pass, lane, calls, programs, view, frame, begin, recorder, end));
+        boolean drawn = pass.drawInFamilyWindow(() -> pass.prepareProgramImages(pipeline),
+                outputs != null && outputs.requiresDynamicAttachments() ? outputs : null, () -> placed.accept(() -> {
+                    record(lane, listed, Chosen::program, recorder, false);
+                    if (!layered.isEmpty()) {
+                        pass.depthLayers().draw(() -> record(lane, layered, Chosen::program, recorder, true));
+                    }
+                }));
+        if (drawn && !layered.isEmpty()) placed.accept(() -> pass.depthLayers().settle(depths));
     }
 
-    /** The draws themselves, with the pack's pass open. */
-    private static void drawOpened(ChimeraMainPass pass, Family lane, List<DrawCall> calls, List<PackProgram> programs,
-                                   Matrix4fc view, FlywheelEngine.Frame frame, Runnable begin, Recorder recorder,
-                                   Runnable end) {
+    /** Runs {@code body}, the draws themselves, with the pack's pass open and the lane's view set. */
+    private static void placed(ChimeraMainPass pass, Family lane, Matrix4fc view, FlywheelEngine.Frame frame,
+                               Runnable begin, Runnable body, Runnable end) {
         Matrix4fStack modelView = RenderSystem.getModelViewStack();
         modelView.pushMatrix();
         try {
@@ -160,7 +212,7 @@ final class PackLanes {
             RenderSystem.applyModelViewMatrix();
             begin.run();
             try {
-                record(lane, calls, programs, recorder);
+                body.run();
             } finally {
                 end.run();
             }
@@ -171,19 +223,21 @@ final class PackLanes {
         }
     }
 
-    private static void record(Family lane, List<DrawCall> calls, List<PackProgram> programs, Recorder recorder) {
+    private static void record(Family lane, List<Chosen> draws, Function<Chosen, PackProgram> programs,
+                               Recorder recorder, boolean atDepth) {
         if (LoadWait.GAME.left() > 0) {
             // all first, so they are created side by side while the draws wait
-            for (int i = 0; i < calls.size(); i++) recorder.expect(calls.get(i), programs.get(i));
+            draws.forEach(draw -> recorder.expect(draw.call(), programs.apply(draw), atDepth));
         }
-        for (int i = 0; i < calls.size(); i++) {
-            GraphicsPipeline pipeline = programs.get(i).built().pipeline();
+        for (Chosen draw : draws) {
+            PackProgram program = programs.apply(draw);
             // the pack's uniforms for this draw are those of the lane's own models
-            if (!ChimeraEntityBridge.beginDraw(lane, pipeline, alphaReference(lane, calls.get(i).material()))) {
+            if (!ChimeraEntityBridge.beginDraw(lane, program.built().pipeline(),
+                    alphaReference(lane, draw.call().material()))) {
                 throw new IllegalStateException("the pack's " + lane + " lane is not drawing");
             }
             try {
-                recorder.record(calls.get(i), programs.get(i));
+                recorder.record(draw.call(), program, atDepth);
             } finally {
                 ChimeraEntityBridge.endDraw();
             }

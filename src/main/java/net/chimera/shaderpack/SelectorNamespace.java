@@ -41,7 +41,10 @@ public final class SelectorNamespace {
     public static final int DH_DEPTH1_SLOT = DH_DEPTH_SLOT + 1;
     /** iris_centerDepthSmooth, which fullscreen passes read (CenterDepthSmooth). */
     public static final int CENTER_DEPTH_SLOT = DH_DEPTH1_SLOT + 1;
-    public static final int LAST_RESERVED = CENTER_DEPTH_SLOT;
+    /** The depths a layer of see-through parts lies between (DepthLayers). */
+    public static final int NEARER_LAYER_SLOT = CENTER_DEPTH_SLOT + 1;
+    public static final int FARTHEST_LAYER_SLOT = NEARER_LAYER_SLOT + 1;
+    public static final int LAST_RESERVED = FARTHEST_LAYER_SLOT;
     public static final int EXTENDED_CAPACITY = LAST_RESERVED - FIRST_EXTENDED + 1;
     /**
      * Slots pack-owned sampled resources may take, in assignment order. Slots 8 to 11 also carry colortex4..7,

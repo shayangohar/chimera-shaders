@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.engine_room.flywheel.api.material.Material;
 import dev.engine_room.flywheel.api.material.Transparency;
+import dev.engine_room.flywheel.api.material.WriteMask;
 import dev.engine_room.flywheel.lib.material.CutoutShaders;
 import dev.engine_room.flywheel.lib.material.SimpleMaterial;
 import net.chimera.render.shader.ChimeraEntityBridge.Family;
@@ -51,6 +52,20 @@ final class PackLanesTest {
     void anEntityModelKeepsItsOwnCutout() {
         assertFalse(PackLanes.blockGeometry(CHEST));
         assertEquals(0.0F, PackLanes.alphaReference(Family.BLOCK, CHEST));
+    }
+
+    /** The rest keep the order they are listed in, as Flywheel's own translucent parts do. */
+    @Test
+    void orderIndependentPartsOfTheLevelBlendInDepthOrder() {
+        assertTrue(PackLanes.layered(Family.WATER, GLASS));
+        assertTrue(PackLanes.layered(Family.COLORWHEEL_TRANSLUCENT, GLASS));
+        assertFalse(PackLanes.layered(Family.BLOCK, GLASS), "its program places parts another way");
+        assertFalse(PackLanes.layered(Family.COLORWHEEL_SHADOW_TRANSLUCENT, GLASS), "the shadow map keeps the nearest");
+        assertFalse(PackLanes.layered(Family.WATER, SOLID));
+        assertFalse(PackLanes.layered(Family.WATER,
+                SimpleMaterial.builderOf(GLASS).transparency(Transparency.TRANSLUCENT).build()));
+        assertFalse(PackLanes.layered(Family.WATER,
+                SimpleMaterial.builderOf(GLASS).writeMask(WriteMask.COLOR).build()), "it leaves the depth alone");
     }
 
     /** As ClrwlProgramId.fromTransparency picks, for every texture, on terrain inputs and with no alpha test. */

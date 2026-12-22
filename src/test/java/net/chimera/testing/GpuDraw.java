@@ -10,6 +10,7 @@ import org.lwjgl.vulkan.VkCommandBuffer;
 import org.lwjgl.vulkan.VkDevice;
 import org.lwjgl.vulkan.VkFramebufferCreateInfo;
 import org.lwjgl.vulkan.VkGraphicsPipelineCreateInfo;
+import org.lwjgl.vulkan.VkMemoryBarrier;
 import org.lwjgl.vulkan.VkPipelineColorBlendAttachmentState;
 import org.lwjgl.vulkan.VkPipelineColorBlendStateCreateInfo;
 import org.lwjgl.vulkan.VkPipelineDepthStencilStateCreateInfo;
@@ -49,10 +50,15 @@ public final class GpuDraw implements AutoCloseable {
     private final int width;
     private final int height;
     private final List<Pipeline> pipelines = new ArrayList<>();
+    private final List<Layer> layers = new ArrayList<>();
     private Consumer<VkPipelineRasterizationStateCreateInfo> rasterization = raster -> {};
+    private int compare = VK_COMPARE_OP_LESS_OR_EQUAL;
+    private boolean colourWrites = true;
     public final GpuImage colour;
     private final GpuImage depth;
     private long renderPass;
+    private long clearedLayerPass;
+    private long keptLayerPass;
     private long framebuffer;
 
     public GpuDraw(HeadlessVulkan.Device gpu, int width, int height) {
@@ -69,17 +75,23 @@ public final class GpuDraw implements AutoCloseable {
                 VK_IMAGE_ASPECT_COLOR_BIT);
         depth = new GpuImage(gpu, VK_FORMAT_D32_SFLOAT, width, height, VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT,
                 VK_IMAGE_ASPECT_DEPTH_BIT, VK_IMAGE_ASPECT_DEPTH_BIT);
+        renderPass = renderPass(VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_UNDEFINED,
+                VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL);
+        framebuffer = framebuffer(depth);
+    }
+
+    /** A pass that clears what begins undefined and keeps the rest, leaving the colour image to copy from. */
+    private long renderPass(int colourBefore, int depthBefore, int depthAfter) {
         try (MemoryStack stack = MemoryStack.stackPush()) {
             VkAttachmentDescription.Buffer attachments = VkAttachmentDescription.calloc(2, stack);
-            attachments.get(0).format(format).samples(VK_SAMPLE_COUNT_1_BIT)
-                    .loadOp(VK_ATTACHMENT_LOAD_OP_CLEAR).storeOp(VK_ATTACHMENT_STORE_OP_STORE)
+            attachments.get(0).format(colour.format).samples(VK_SAMPLE_COUNT_1_BIT)
+                    .loadOp(load(colourBefore)).storeOp(VK_ATTACHMENT_STORE_OP_STORE)
                     .stencilLoadOp(VK_ATTACHMENT_LOAD_OP_DONT_CARE).stencilStoreOp(VK_ATTACHMENT_STORE_OP_DONT_CARE)
-                    .initialLayout(VK_IMAGE_LAYOUT_UNDEFINED).finalLayout(VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
+                    .initialLayout(colourBefore).finalLayout(VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
             attachments.get(1).format(VK_FORMAT_D32_SFLOAT).samples(VK_SAMPLE_COUNT_1_BIT)
-                    .loadOp(VK_ATTACHMENT_LOAD_OP_CLEAR).storeOp(VK_ATTACHMENT_STORE_OP_DONT_CARE)
+                    .loadOp(load(depthBefore)).storeOp(VK_ATTACHMENT_STORE_OP_STORE)
                     .stencilLoadOp(VK_ATTACHMENT_LOAD_OP_DONT_CARE).stencilStoreOp(VK_ATTACHMENT_STORE_OP_DONT_CARE)
-                    .initialLayout(VK_IMAGE_LAYOUT_UNDEFINED)
-                    .finalLayout(VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL);
+                    .initialLayout(depthBefore).finalLayout(depthAfter);
             VkSubpassDescription.Buffer subpass = VkSubpassDescription.calloc(1, stack)
                     .pipelineBindPoint(VK_PIPELINE_BIND_POINT_GRAPHICS).colorAttachmentCount(1)
                     .pColorAttachments(VkAttachmentReference.calloc(1, stack).attachment(0)
@@ -94,12 +106,69 @@ public final class GpuDraw implements AutoCloseable {
             LongBuffer handle = stack.mallocLong(1);
             ok(vkCreateRenderPass(device, VkRenderPassCreateInfo.calloc(stack).sType$Default()
                     .pAttachments(attachments).pSubpasses(subpass).pDependencies(after), null, handle));
-            renderPass = handle.get(0);
+            return handle.get(0);
+        }
+    }
+
+    private static int load(int before) {
+        return before == VK_IMAGE_LAYOUT_UNDEFINED ? VK_ATTACHMENT_LOAD_OP_CLEAR : VK_ATTACHMENT_LOAD_OP_LOAD;
+    }
+
+    private long framebuffer(GpuImage depth) {
+        try (MemoryStack stack = MemoryStack.stackPush()) {
+            LongBuffer handle = stack.mallocLong(1);
             ok(vkCreateFramebuffer(device, VkFramebufferCreateInfo.calloc(stack).sType$Default()
                     .renderPass(renderPass).pAttachments(stack.longs(colour.view, depth.view)).width(width)
                     .height(height).layers(1), null, handle));
-            framebuffer = handle.get(0);
+            return handle.get(0);
         }
+    }
+
+    /** A depth image to draw against in place of the target's; other passes can sample it, or copy from it. */
+    public final class Layer {
+        public final GpuImage depth = new GpuImage(gpu, VK_FORMAT_D32_SFLOAT, width, height,
+                VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT
+                        | VK_IMAGE_USAGE_TRANSFER_SRC_BIT, VK_IMAGE_ASPECT_DEPTH_BIT, VK_IMAGE_ASPECT_DEPTH_BIT);
+        private final long framebuffer = framebuffer(depth);
+    }
+
+    public Layer layer() {
+        Layer layer = new Layer();
+        layers.add(layer);
+        return layer;
+    }
+
+    /**
+     * Begins a pass over the colours drawn so far against {@code layer}'s depth, cleared to the far plane or as its
+     * last pass left it. {@link #end} leaves the depth readable by shaders.
+     */
+    public void resume(MemoryStack stack, VkCommandBuffer command, Layer layer, boolean clear) {
+        if (clearedLayerPass == 0) {
+            clearedLayerPass = renderPass(VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_IMAGE_LAYOUT_UNDEFINED,
+                    VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+            keptLayerPass = renderPass(VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+                    VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+        }
+        // everything drawn before, colour and depth, is there for this pass
+        vkCmdPipelineBarrier(command, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0,
+                VkMemoryBarrier.calloc(1, stack).sType$Default().srcAccessMask(VK_ACCESS_MEMORY_WRITE_BIT)
+                        .dstAccessMask(VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT), null, null);
+        VkClearValue.Buffer values = VkClearValue.calloc(2, stack);
+        values.get(1).depthStencil().depth(1);
+        vkCmdBeginRenderPass(command, VkRenderPassBeginInfo.calloc(stack).sType$Default()
+                .renderPass(clear ? clearedLayerPass : keptLayerPass).framebuffer(layer.framebuffer)
+                .renderArea(area -> area.extent().set(width, height)).pClearValues(values),
+                VK_SUBPASS_CONTENTS_INLINE);
+    }
+
+    /** Pipelines made after this keep a fragment that {@code compare} passes, and its colour or its depth alone. */
+    public void depthTest(int compare, boolean colourWrites) {
+        this.compare = compare;
+        this.colourWrites = colourWrites;
+    }
+
+    public int compare() {
+        return compare;
     }
 
     /** Begins the pass with the colour image cleared to an opaque colour, lying at {@code depth}; 1 is farthest. */
@@ -174,8 +243,8 @@ public final class GpuDraw implements AutoCloseable {
                                 .srcAlphaBlendFactor(VK_BLEND_FACTOR_ONE)
                                 .dstAlphaBlendFactor(VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA)
                                 .colorBlendOp(VK_BLEND_OP_ADD).alphaBlendOp(VK_BLEND_OP_ADD)
-                                .colorWriteMask(VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT
-                                        | VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT);
+                                .colorWriteMask(colourWrites ? VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT
+                                        | VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT : 0);
                 VkPipelineRasterizationStateCreateInfo raster = VkPipelineRasterizationStateCreateInfo.calloc(stack)
                         .sType$Default().polygonMode(VK_POLYGON_MODE_FILL).cullMode(VK_CULL_MODE_BACK_BIT)
                         .frontFace(VK_FRONT_FACE_COUNTER_CLOCKWISE).lineWidth(1);
@@ -195,7 +264,7 @@ public final class GpuDraw implements AutoCloseable {
                                 .rasterizationSamples(VK_SAMPLE_COUNT_1_BIT))
                         .pDepthStencilState(VkPipelineDepthStencilStateCreateInfo.calloc(stack).sType$Default()
                                 .depthTestEnable(true).depthWriteEnable(true)
-                                .depthCompareOp(VK_COMPARE_OP_LESS_OR_EQUAL))
+                                .depthCompareOp(compare))
                         .pColorBlendState(VkPipelineColorBlendStateCreateInfo.calloc(stack).sType$Default()
                                 .pAttachments(blending))
                         .layout(layout).renderPass(renderPass);
@@ -238,7 +307,13 @@ public final class GpuDraw implements AutoCloseable {
     @Override
     public void close() {
         pipelines.forEach(Pipeline::close);
+        for (Layer layer : layers) {
+            vkDestroyFramebuffer(device, layer.framebuffer, null);
+            layer.depth.close();
+        }
         vkDestroyFramebuffer(device, framebuffer, null);
+        vkDestroyRenderPass(device, clearedLayerPass, null);
+        vkDestroyRenderPass(device, keptLayerPass, null);
         vkDestroyRenderPass(device, renderPass, null);
         depth.close();
         colour.close();

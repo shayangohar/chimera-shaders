@@ -34,6 +34,9 @@ final class ShaderAssembly {
     private static final ResourceLocation PACK_TERRAIN_MAIN_VERTEX = internal("pack_terrain_main.vert");
     private static final ResourceLocation PACK_API_FRAGMENT = internal("pack_api.frag");
     private static final ResourceLocation PACK_MAIN_FRAGMENT = internal("pack_main.frag");
+    private static final ResourceLocation PACK_LAYER_FRAGMENT = internal("pack_layer.frag");
+    /** What {@link #packLayer}'s fragment stage samples, from the first binding after the buffers. */
+    static final List<String> LAYER_SAMPLERS = List.of("flw_diffuseTex", "_chimera_nearer", "_chimera_farthest");
     /** What a Colorwheel program's vertex stage passes on, at numbered locations for ObjectMotionOutput to see. */
     private static final List<Varying> COLORWHEEL_VARYINGS = List.of(
             new Varying(false, "vec4", "_chimera_vertexPos", "flw_vertexPos"),
@@ -43,6 +46,8 @@ final class ShaderAssembly {
             new Varying(false, "vec2", "_chimera_vertexLight", "flw_vertexLight"),
             new Varying(false, "vec3", "_chimera_vertexNormal", "flw_vertexNormal"),
             new Varying(false, "vec4", "_chimera_vertexTangent", "clrwl_vertexTangent"));
+    /** Has the instanced stages pass Flywheel's values on to the fragment stage. */
+    private static final String COLORWHEEL = "#define _CHIMERA_COLORWHEEL\n";
     private static final ResourceLocation INSTANCED_VERTEX = internal("instanced_vertex.glsl");
     private static final ResourceLocation CULL_API = internal("cull_api.glsl");
     private static final ResourceLocation CULL_MAIN = internal("cull_main.glsl");
@@ -112,8 +117,9 @@ final class ShaderAssembly {
 
     private String packTerrainVertex(ProgramKey key, String packVertex, int firstBinding, String defined) {
         if (!MAIN.matcher(packVertex).find()) throw new IllegalStateException("a terrain vertex stage with no main");
-        return inFront(InstancedTerrainStage.fedByGlobals(packVertex),
-                vertexFront(key, firstBinding, defined, PACK_TERRAIN_MAIN_VERTEX));
+        // a see-through part's depth and colour come from two programs, whose positions must agree (DepthLayers)
+        return inFront(InstancedTerrainStage.fedByGlobals(packVertex), "invariant gl_Position;\n"
+                + vertexFront(key, firstBinding, defined, PACK_TERRAIN_MAIN_VERTEX));
     }
 
     /**
@@ -128,18 +134,46 @@ final class ShaderAssembly {
     ObjectMotionOutput.Stages packColorwheel(ProgramKey key, String packVertex, String packFragment,
                                              int firstBinding, boolean oldLighting) {
         int first = ObjectMotionOutput.freeVaryings(packVertex, packFragment, COLORWHEEL_VARYINGS.size());
-        String defined = "#define _CHIMERA_COLORWHEEL\n";
-        String vertex = packTerrainVertex(key, packVertex, firstBinding, defined + varyings("out", first));
-        StringBuilder front = new StringBuilder(defined).append(varyings("in", first));
-        if (!key.cutout().equals(NO_CUTOUT)) front.append("#define _FLW_USE_DISCARD\n");
-        if (oldLighting) front.append("#define _CHIMERA_OLD_LIGHTING\n");
-        front.append(defines(key, firstBinding));
+        return new ObjectMotionOutput.Stages(colorwheelVertex(key, packVertex, firstBinding, first),
+                inFront(packFragment, fragmentFront(key, firstBinding, first,
+                        oldLighting ? "#define _CHIMERA_OLD_LIGHTING\n" : "", PACK_MAIN_FRAGMENT)));
+    }
+
+    /**
+     * The stages that draw a part's depth alone, one layer at a time (DepthLayers): the vertex stage places it as
+     * {@link #packColorwheel}'s does, and the fragment stage is Chimera's own around the material's shaders.
+     *
+     * @throws IllegalStateException    when the vertex stage is not a converted terrain stage, or a shader file is
+     *                                  missing
+     * @throws IllegalArgumentException when the vertex stage leaves too few varying locations
+     */
+    ObjectMotionOutput.Stages packLayer(ProgramKey key, String packVertex, int firstBinding) {
+        int first = ObjectMotionOutput.freeVaryings(packVertex, "", COLORWHEEL_VARYINGS.size());
+        StringBuilder samplers = new StringBuilder();
+        for (int i = 0; i < LAYER_SAMPLERS.size(); i++) {
+            samplers.append("layout(binding = ").append(firstBinding + Binding.DIFFUSE_TEXTURE.ordinal() + i)
+                    .append(") uniform sampler2D ").append(LAYER_SAMPLERS.get(i)).append(";\n");
+        }
+        return new ObjectMotionOutput.Stages(colorwheelVertex(key, packVertex, firstBinding, first), "#version 460\n"
+                + fragmentFront(key, firstBinding, first, samplers.toString(), PACK_LAYER_FRAGMENT));
+    }
+
+    private String colorwheelVertex(ProgramKey key, String packVertex, int firstBinding, int firstVarying) {
+        return packTerrainVertex(key, packVertex, firstBinding, COLORWHEEL + varyings("out", firstVarying));
+    }
+
+    /** Flywheel's fragment stage around the material's shaders, ending in {@code main}. */
+    private String fragmentFront(ProgramKey key, int firstBinding, int firstVarying, String declared,
+                                 ResourceLocation main) {
+        StringBuilder glsl = new StringBuilder(COLORWHEEL).append(varyings("in", firstVarying)).append(declared);
+        if (!key.cutout().equals(NO_CUTOUT)) glsl.append("#define _FLW_USE_DISCARD\n");
+        glsl.append(defines(key, firstBinding));
         Set<ResourceLocation> done = new HashSet<>();
         for (ResourceLocation each : List.of(PACK_API_FRAGMENT, key.materialFragment(), key.light(), key.cutout(),
-                PACK_MAIN_FRAGMENT)) {
-            sources.append(each, done, front);
+                main)) {
+            sources.append(each, done, glsl);
         }
-        return new ObjectMotionOutput.Stages(vertex, inFront(packFragment, front));
+        return glsl.toString();
     }
 
     /** Written as {@code vertex} and read as {@code fragment}. */

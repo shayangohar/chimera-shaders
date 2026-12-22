@@ -111,6 +111,8 @@ public abstract class GraphicsPipelineMrtMixin {
         if (window == null) return chimera$hostPassBlend(attachments, chimera$hostFormat(state));
         int[] formats = window.colorFormats();
         PackBlendPlan.Mode[] blends = MrtPipelineContext.attachmentBlends();
+        // a program of VulkanMod's own pass draws in a window for its depth layers
+        if (blends == null) blends = MrtPipelineContext.hostPassBlends();
         int written = MrtPipelineContext.writtenOutputs(chimera$depthWrites(state));
         // a contract for another attachment set does not describe this window
         if (blends != null && blends.length != attachments.capacity()) blends = null;

@@ -132,9 +132,9 @@ final class ColorwheelProgramsTest {
         ColorwheelProperties properties = ColorwheelProperties.read(shaders, Map.of("ENTITY_SHADOWS_OFF", "1"));
         assertEquals("false", properties.values().get("shadow.enabled"));
         assertFalse(ColorwheelProperties.read(shaders, Map.of()).values().containsKey("shadow.enabled"));
-        assertTrue(properties.deviations().containsAll(List.of("COLORWHEEL_SETTING_NOT_APPLIED:oit",
-                "COLORWHEEL_SETTING_NOT_APPLIED:shadow.enabled", "BLEND_DIRECTIVE_MALFORMED:blend.clrwl_unknown")),
-                properties.deviations().toString());
+        assertEquals(List.of("BLEND_DIRECTIVE_MALFORMED:blend.clrwl_unknown",
+                "COLORWHEEL_SETTING_NOT_APPLIED:shadow.enabled"), properties.deviations(),
+                "parts blend in depth order without the pack's oit settings");
         PackBlendPlan gbuffers = properties.blend("clrwl_gbuffers");
         assertNull(gbuffers.program());
         assertEquals(Map.of(2, PackBlendPlan.Mode.OFF), gbuffers.buffers());

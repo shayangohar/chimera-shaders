@@ -55,6 +55,9 @@ final class PackCompileTest {
     /** The programs it draws block geometry with. */
     private static final Set<String> INSTANCED_TERRAIN_LANES = Set.of("gbuffers_terrain", "gbuffers_water", "shadow");
 
+    /** The programs it draws see-through parts with, a depth layer at a time. */
+    private static final Set<String> SEE_THROUGH_LANES = Set.of("gbuffers_water", "clrwl_gbuffers",
+            "clrwl_gbuffers_translucent");
     // file extension and shaderc kind of each stage between the vertex and fragment stages
     private static final Map<String, String> BETWEEN_EXTENSIONS = Map.of("tess_control", ".tcs",
             "tess_evaluation", ".tes", "geometry", ".gsh");
@@ -311,18 +314,7 @@ final class PackCompileTest {
                 // falling blocks and moving pistons on the block layout, Iris's MOVING_BLOCK
                 ok &= compileLayoutVariant(program, stage, "moving-block input variant", DefaultVertexFormat.BLOCK);
             }
-            if (INSTANCED_LANES.contains(name)) {
-                ok &= compileInstanced(program, stage, vertexOnly(InstancedStages::around));
-            }
-            // a terrain program on Chimera's fixed stage has none to rebuild, and its instances take gbuffers_block
-            if (INSTANCED_TERRAIN_LANES.contains(name) && vertex != null) {
-                ok &= compileInstanced(program, stage, vertexOnly(InstancedStages::aroundTerrain));
-            }
-            // a Colorwheel program has Flywheel's fragment shaders in front of its own fragment stage too
-            if (ColorwheelProgram.isColorwheel(name) && vertex != null) {
-                ok &= compileInstanced(program, stage, (bound, fragment, firstBinding) ->
-                        InstancedStages.aroundColorwheel(bound, PackPipelines.variantInput(fragment), firstBinding));
-            }
+            ok &= compileInstancedVariants(program, stage, vertex);
             if (FamilyAdapterRegistry.isGlintFamily(name)) {
                 // first-person glint: the same program under the hand projection
                 ok &= compileVariant(program, stage, "hand glint variant", EntityVertexBridge.handGlintVertex(vertex));
@@ -332,6 +324,30 @@ final class PackCompileTest {
                     ok &= compileVariant(program, stage, "sky input variant " + contract,
                             HostLayoutVertexBridge.skyVertexForContract(vertex, contract));
                 }
+            }
+            return ok;
+        }
+
+        /** The builds the Flywheel backend draws instances with. */
+        private boolean compileInstancedVariants(PackProgramPlan program, UniformRegistry.Stage stage,
+                                                 String vertex) {
+            String name = program.name();
+            boolean ok = true;
+            if (INSTANCED_LANES.contains(name)) {
+                ok &= compileInstanced(program, stage, vertexOnly(InstancedStages::around));
+            }
+            // a terrain program on Chimera's fixed stage has none to rebuild, and its instances take gbuffers_block
+            if (INSTANCED_TERRAIN_LANES.contains(name) && vertex != null) {
+                ok &= compileInstanced(program, stage, vertexOnly(InstancedStages::aroundTerrain));
+            }
+            if (SEE_THROUGH_LANES.contains(name) && vertex != null) {
+                ok &= compileInstanced(program, stage, (bound, fragment, firstBinding) ->
+                        InstancedStages.layersOf(bound, firstBinding));
+            }
+            // a Colorwheel program has Flywheel's fragment shaders in front of its own fragment stage too
+            if (ColorwheelProgram.isColorwheel(name) && vertex != null) {
+                ok &= compileInstanced(program, stage, (bound, fragment, firstBinding) ->
+                        InstancedStages.aroundColorwheel(bound, PackPipelines.variantInput(fragment), firstBinding));
             }
             return ok;
         }

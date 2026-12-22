@@ -117,6 +117,24 @@ public final class InstancedStages {
     }
 
     /**
+     * The stages for a see-through part's depth, around the same kinds of instance.
+     *
+     * @throws IllegalStateException when the vertex stage is not a converted terrain stage
+     */
+    public static Map<String, ObjectMotionOutput.Stages> layersOf(String boundVertex, int firstBinding) {
+        ShaderAssembly assembly = new ShaderAssembly(new ShaderSources(files()));
+        Map<String, ObjectMotionOutput.Stages> stages = new LinkedHashMap<>();
+        for (Context context : List.of(Context.LEVEL, Context.EMBEDDED)) {
+            stages.put("depth of " + STAND_IN_LABELS.get(context),
+                    assembly.packLayer(standIn(context), boundVertex, firstBinding));
+        }
+        for (InstanceType<?> type : shipped) {
+            stages.put("depth of " + type.vertexShader(), assembly.packLayer(shipped(type), boundVertex, firstBinding));
+        }
+        return stages;
+    }
+
+    /**
      * {@code boundVertex} rebuilt around each kind of instance, by label: the stand-in in every context and, with the
      * Create jar, every shipped kind on a moving structure.
      *

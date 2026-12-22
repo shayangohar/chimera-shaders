@@ -189,16 +189,26 @@ final class VulkanDrawer implements FlywheelEngine.Drawer, InstancedPasses.Drawe
     }
 
     @Override
-    public void drawTranslucent() {
-        timed("instances translucent", this::drawTranslucentLevel);
+    public boolean layers() {
+        return translucent != null
+                && translucent.draws().stream().anyMatch(draw -> PackLanes.layered(draw.material));
     }
 
-    private void drawTranslucentLevel() {
+    @Override
+    public void drawBehindSurface() {
+        timed("instances behind water", () -> drawSeeThrough(translucent, draw -> PackLanes.layered(draw.material)));
+    }
+
+    @Override
+    public void drawTranslucent() {
         FlywheelEngine.Frame frame = translucent;
         translucent = null;
+        timed("instances translucent", () -> drawSeeThrough(frame, SOLID.negate()));
+    }
+
+    private void drawSeeThrough(FlywheelEngine.Frame frame, Predicate<InstancedDraw> seeThrough) {
         // a pack that turned itself off since the opaque draw has no pass left to draw in
         if (frame == null || !underPack()) return;
-        Predicate<InstancedDraw> seeThrough = SOLID.negate();
         Matrix4fc view = frame.context().modelView();
         laterPass(() -> {
             // gbuffers_block stands in for gbuffers_water, as Iris draws moving blocks
@@ -290,7 +300,7 @@ final class VulkanDrawer implements FlywheelEngine.Drawer, InstancedPasses.Drawe
         try {
             for (DrawCall call : calls) {
                 Programs.Program program = Programs.get(call.program());
-                record(call, program.buffers(), program.pipeline(), false, false);
+                record(call, program.buffers(), program.pipeline(), false, false, false);
             }
         } finally {
             end();
@@ -329,15 +339,16 @@ final class VulkanDrawer implements FlywheelEngine.Drawer, InstancedPasses.Drawe
     private boolean drawPack(List<Family> lanes, List<DrawCall> calls, FlywheelEngine.Frame frame, Matrix4fc view) {
         return PackLanes.draw(lanes, calls, view, frame, this::begin, new PackLanes.Recorder() {
             @Override
-            public void expect(DrawCall call, PackProgram program) {
-                MaterialState.apply(call.material());
+            public void expect(DrawCall call, PackProgram program, boolean atDepth) {
+                state(call.material(), atDepth);
                 ExpectedDraws.ready(program.built().pipeline());
             }
 
             @Override
-            public void record(DrawCall call, PackProgram program) {
+            public void record(DrawCall call, PackProgram program, boolean atDepth) {
                 // the casters are drawn with no view of their own
-                VulkanDrawer.this.record(call, program.buffers(), program.built().pipeline(), true, view == null);
+                VulkanDrawer.this.record(call, program.buffers(), program.built().pipeline(), true, view == null,
+                        atDepth);
             }
         }, this::end);
     }
@@ -373,11 +384,12 @@ final class VulkanDrawer implements FlywheelEngine.Drawer, InstancedPasses.Drawe
      * listed draw counts its instances from the cull pass, the shadow pass's for a caster. Under a pack the draw is
      * left out until the driver has compiled its pipeline, or waits for that while the world or pack loads.
      */
-    private void record(DrawCall call, List<UBO> buffers, GraphicsPipeline pipeline, boolean pack, boolean shadow) {
+    private void record(DrawCall call, List<UBO> buffers, GraphicsPipeline pipeline, boolean pack, boolean shadow,
+                        boolean atDepth) {
         Programs.attach(buffers, current);
         current.draws.offset(call.index() * SlotData.DRAW_STEP);
         Material material = call.material();
-        MaterialState.apply(material);
+        state(material, atDepth);
         boolean ready = !pack || ExpectedDraws.ready(pipeline);
         if (!ready && LoadWait.GAME.left() == 0) return;
         TextureManager textures = Minecraft.getInstance().getTextureManager();
@@ -403,6 +415,12 @@ final class VulkanDrawer implements FlywheelEngine.Drawer, InstancedPasses.Drawe
                     mesh.firstIndex(), mesh.baseVertex(), call.firstInstance());
         }
         Renderer.recordRasterWrite();
+    }
+
+    /** The material's state; {@code atDepth} to draw only where the depth is already the part's. */
+    private static void state(Material material, boolean atDepth) {
+        MaterialState.apply(material);
+        if (atDepth) RenderSystem.depthFunc(GL11.GL_EQUAL);
     }
 
     /** The image behind one of the game's texture ids; white where the game has none yet. */

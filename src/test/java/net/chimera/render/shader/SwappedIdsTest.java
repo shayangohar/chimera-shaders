@@ -1,0 +1,82 @@
+// SPDX-License-Identifier: LGPL-3.0-only
+
+package net.chimera.render.shader;
+
+import net.chimera.shaderpack.PackEntityIdResolver;
+import net.chimera.shaderpack.PackItemIdResolver;
+import net.chimera.shaderpack.PackPipelines;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Map;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/** The parts of an entity Iris draws under a name of their own: name tag, fire, ground shadow, worn items. */
+final class SwappedIdsTest {
+    @TempDir
+    Path shaders;
+
+    @AfterEach
+    void uninstall() {
+        ChimeraEntityBridge.install(null);
+        RenderedItemIds.install(null);
+    }
+
+    @Test
+    void aPartTakesItsOwnEntityIdAndTheEntitysComesBack() throws IOException {
+        installEntities("entity.3 = pig\nentity.7 = name_tag\n");
+        ChimeraEntityBridge.beginEntity("minecraft:pig", null);
+        ChimeraEntityBridge.withEntityId("minecraft:name_tag",
+                () -> assertEquals(7, ChimeraEntityBridge.currentEntityId()));
+        assertEquals(3, ChimeraEntityBridge.currentEntityId());
+        ChimeraEntityBridge.withEntityId("minecraft:entity_shadow", () -> assertEquals(0xFFFF,
+                ChimeraEntityBridge.currentEntityId(), "Iris's map default of -1 for an unlisted name, not the pig's"));
+        assertThrows(IllegalStateException.class, () -> ChimeraEntityBridge.withEntityId("minecraft:name_tag", () -> {
+            throw new IllegalStateException("a broken name tag");
+        }));
+        assertEquals(3, ChimeraEntityBridge.currentEntityId(), "a draw that throws leaves the entity's id");
+    }
+
+    /** Iris falls back to the entity's type for a pack that lists no current_player. */
+    @Test
+    void aSpecialNameCountsOnlyWhenThePackListsIt() throws IOException {
+        PackEntityIdResolver ids = entityIds("entity.2 = minecraft:current_player\n");
+        assertTrue(ids.lists("minecraft:current_player"));
+        assertFalse(ids.lists("minecraft:zombie_villager_converting"));
+        assertFalse(ids.lists(null), "an ordinary entity has no special name");
+    }
+
+    @Test
+    void wornArmourAndItsTrimTakeTheirItemIds() throws IOException {
+        Files.writeString(shaders.resolve("item.properties"), "item.40 = iron_helmet\nitem.41 = trim_gold\n");
+        RenderedItemIds.install(PackItemIdResolver.parse(shaders, Map.of()).resolver());
+        RenderedItemIds.withItem("minecraft:iron_helmet", () -> {
+            assertEquals(40, RenderedItemIds.current());
+            RenderedItemIds.withItem("minecraft:trim_gold", () -> assertEquals(41, RenderedItemIds.current()));
+            assertEquals(40, RenderedItemIds.current(), "the glint after a trim is the armour's");
+        });
+        assertEquals(0, RenderedItemIds.current());
+        RenderedItemIds.withItem("minecraft:player_cape",
+                () -> assertEquals(PackItemIdResolver.UNMAPPED, RenderedItemIds.current(), "an unlisted name"));
+    }
+
+    private void installEntities(String properties) throws IOException {
+        ChimeraEntityBridge.install(new InstalledLanes(null, null, null, null, null, null, null, null, null, null,
+                new PackPipelines.PackHand(Map.of()), null, null, null, Map.of(), null, null, null,
+                entityIds(properties), true, true, false));
+        ChimeraEntityBridge.setEnabled(true);
+    }
+
+    private PackEntityIdResolver entityIds(String properties) throws IOException {
+        Files.writeString(shaders.resolve("entity.properties"), properties);
+        return PackEntityIdResolver.parse(shaders, Map.of()).resolver();
+    }
+}

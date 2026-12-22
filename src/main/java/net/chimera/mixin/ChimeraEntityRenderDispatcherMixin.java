@@ -2,7 +2,6 @@
 
 package net.chimera.mixin;
 
-import com.llamalad7.mixinextras.injector.v2.WrapWithCondition;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.mojang.blaze3d.vertex.PoseStack;
@@ -11,7 +10,6 @@ import net.chimera.render.ChimeraRenderer;
 import net.chimera.render.shader.ChimeraEntityBridge;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.entity.EntityRenderDispatcher;
-import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.LevelReader;
 import org.joml.Quaternionf;
@@ -21,8 +19,8 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 /**
- * Everything an entity's render writes, held items and name tag included, carries its entity.properties id,
- * as in Iris's MixinEntityRenderDispatcher.
+ * Everything an entity's render writes, held items included, carries its entity.properties id, as in Iris's
+ * MixinEntityRenderDispatcher. Its fire, ground shadow and name tag (ChimeraEntityRendererMixin) have their own.
  */
 @Mixin(EntityRenderDispatcher.class)
 public abstract class ChimeraEntityRenderDispatcherMixin {
@@ -30,7 +28,7 @@ public abstract class ChimeraEntityRenderDispatcherMixin {
     private <E extends Entity> void chimera$beginEntity(E entity, double x, double y, double z, float yaw,
                                                         float partialTick, PoseStack poses,
                                                         MultiBufferSource buffers, int light, CallbackInfo ci) {
-        ChimeraEntityBridge.beginEntity(BuiltInRegistries.ENTITY_TYPE.getKey(entity.getType()).toString(), entity);
+        ChimeraEntityBridge.beginEntity(entity);
     }
 
     @Inject(method = "render", at = @At("RETURN"), require = 1)
@@ -40,30 +38,28 @@ public abstract class ChimeraEntityRenderDispatcherMixin {
         ChimeraEntityBridge.endContext();
     }
 
-    /** Iris gives burning-entity fire the pack's entity_flame id. */
     @WrapOperation(method = "render", at = @At(value = "INVOKE",
             target = "Lnet/minecraft/client/renderer/entity/EntityRenderDispatcher;renderFlame("
                     + "Lcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/MultiBufferSource;"
                     + "Lnet/minecraft/world/entity/Entity;Lorg/joml/Quaternionf;)V"), require = 1)
     private void chimera$flameId(EntityRenderDispatcher dispatcher, PoseStack poses, MultiBufferSource buffers,
                                  Entity entity, Quaternionf rotation, Operation<Void> original) {
-        int previous = ChimeraEntityBridge.replaceEntityId(ChimeraEntityBridge.flameEntityId());
-        try {
-            original.call(dispatcher, poses, buffers, entity, rotation);
-        } finally {
-            ChimeraEntityBridge.replaceEntityId(previous);
-        }
+        ChimeraEntityBridge.withEntityId("minecraft:entity_flame",
+                () -> original.call(dispatcher, poses, buffers, entity, rotation));
     }
 
-    /** Skips vanilla's ground-shadow decal while the pack renders its own shadow map, as Iris does. */
-    @WrapWithCondition(method = "render", at = @At(value = "INVOKE",
+    /** Vanilla's ground-shadow decal, which Iris skips while the pack renders its own shadow map. */
+    @WrapOperation(method = "render", at = @At(value = "INVOKE",
             target = "Lnet/minecraft/client/renderer/entity/EntityRenderDispatcher;renderShadow("
                     + "Lcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/MultiBufferSource;"
                     + "Lnet/minecraft/world/entity/Entity;FFLnet/minecraft/world/level/LevelReader;F)V"),
             require = 1)
-    private boolean chimera$vanillaEntityShadow(PoseStack poses, MultiBufferSource buffers, Entity entity,
-                                                float weight, float partialTick, LevelReader level, float size) {
+    private void chimera$vanillaEntityShadow(PoseStack poses, MultiBufferSource buffers, Entity entity,
+                                             float weight, float partialTick, LevelReader level, float size,
+                                             Operation<Void> original) {
         ChimeraMainPass pass = ChimeraRenderer.getMainPass();
-        return !(ChimeraRenderer.segmentsActive() && pass != null && pass.packShadowPassActive());
+        if (ChimeraRenderer.segmentsActive() && pass != null && pass.packShadowPassActive()) return;
+        ChimeraEntityBridge.withEntityId("minecraft:entity_shadow",
+                () -> original.call(poses, buffers, entity, weight, partialTick, level, size));
     }
 }

@@ -15,10 +15,15 @@ import net.chimera.render.vertex.ObjectMotionHistory;
 import net.chimera.shaderpack.PackEntityIdResolver;
 import net.chimera.shaderpack.PackRenderingPhase;
 import net.chimera.shaderpack.SelectorNamespace;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.particle.ParticleRenderType;
 import net.minecraft.client.renderer.GameRenderer;
 import net.minecraft.client.renderer.RenderType;
 import net.minecraft.client.renderer.ShaderInstance;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.monster.ZombieVillager;
+import net.minecraft.world.entity.player.Player;
 import net.vulkanmod.vulkan.shader.GraphicsPipeline;
 import net.vulkanmod.vulkan.texture.VTextureSelector;
 import net.vulkanmod.vulkan.texture.VulkanImage;
@@ -331,6 +336,16 @@ public final class ChimeraEntityBridge {
         return lanes.entityIds();
     }
 
+    /** Opens an entity's context under its type's name, or the name Iris gives the viewer or a curing villager. */
+    public static void beginEntity(Entity entity) {
+        String special = entity instanceof ZombieVillager villager && villager.isConverting()
+                ? "minecraft:zombie_villager_converting"
+                : entity instanceof Player && Minecraft.getInstance().getCameraEntity() == entity
+                ? "minecraft:current_player" : null;
+        String type = BuiltInRegistries.ENTITY_TYPE.getKey(entity.getType()).toString();
+        beginEntity(entityIds().lists(special) ? special : type, entity);
+    }
+
     /** Opens an entity's context for what EntityRenderDispatcher.render draws, with its entity.properties id. */
     public static void beginEntity(String name, Object entity) {
         push(Family.ENTITY, entityIds().resolveName(name), 0, entity);
@@ -387,11 +402,15 @@ public final class ChimeraEntityBridge {
         return enabled ? currentBlockEntityId : 0;
     }
 
-    /** Iris's setCurrentEntity: replaces the current entity id and returns the one replaced. */
-    public static int replaceEntityId(int entityId) {
+    /** Draws a part of an entity that Iris gives its own entity.properties name, such as its name tag. */
+    public static void withEntityId(String name, Runnable draw) {
         int previous = currentEntityId;
-        if (enabled) currentEntityId = entityId;
-        return previous;
+        if (enabled) currentEntityId = entityIds().resolveName(name);
+        try {
+            draw.run();
+        } finally {
+            currentEntityId = previous;
+        }
     }
 
     /** Iris's setCurrentBlockEntity: replaces the current block entity id and returns the one replaced. */
@@ -409,11 +428,6 @@ public final class ChimeraEntityBridge {
     /** entityId as a host-layout lane reads it: lightning_bolt's id while a bolt draws, else 0, as in Iris. */
     public static int hostLayoutEntityId() {
         return enabled && lightningBoltDraw ? lightningBoltEntityId : 0;
-    }
-
-    /** The entity id Iris gives burning-entity fire: the pack's entity.properties id for minecraft:entity_flame. */
-    public static int flameEntityId() {
-        return lanes.entityIds().resolveName("minecraft:entity_flame");
     }
 
     /**

@@ -85,6 +85,11 @@ public final class PackEntityIdResolver {
         return normalized == null ? 0xFFFF : ids.getOrDefault(normalized, 0xFFFF);
     }
 
+    /** Whether the pack gives {@code name}, a namespaced one, an id. */
+    public boolean lists(String name) {
+        return name != null && ids.containsKey(name);
+    }
+
     /** The id Iris's entityId uniform reads, where an unknown name in a present map reads -1. */
     public int uniformId(String name) {
         int id = resolveName(name);

@@ -124,6 +124,23 @@ final class SelectorConfigTest {
     }
 
     @Test
+    void createShadowsFollowThePackUntilSetAndAreKept(@TempDir Path root) throws IOException {
+        Path file = root.resolve("config").resolve("chimera.properties");
+        ChimeraConfig fresh = ChimeraConfig.load(file);
+        assertEquals(CreateShadows.PACK, fresh.createShadows());
+        assertEquals(0, fresh.createShadowDistance(), "0 is the pack's own distance");
+        fresh.setCreateShadows(CreateShadows.CONTRAPTIONS);
+        fresh.setCreateShadowDistance(64);
+        ChimeraConfig kept = ChimeraConfig.load(file);
+        assertEquals(CreateShadows.CONTRAPTIONS, kept.createShadows());
+        assertEquals(64, kept.createShadowDistance());
+        Files.writeString(file, "createShadows=SOME\ncreateShadowDistance=9000\n", StandardCharsets.ISO_8859_1);
+        ChimeraConfig edited = ChimeraConfig.load(file);
+        assertEquals(CreateShadows.PACK, edited.createShadows());
+        assertEquals(ChimeraConfig.MAX_CREATE_SHADOW_DISTANCE, edited.createShadowDistance());
+    }
+
+    @Test
     void advancedDlssRoundTrip(@TempDir Path root) throws IOException {
         Path file = root.resolve("config").resolve("chimera.properties");
         ChimeraConfig fresh = ChimeraConfig.load(file);

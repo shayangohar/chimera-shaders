@@ -70,12 +70,12 @@ public final class ChimeraShadowCasters implements AutoCloseable {
      */
     static void render(double cameraX, double cameraY, double cameraZ, Matrix4f lightView,
                        Matrix4f lightProjection, ShadowCasterDirectives directives,
-                       ShadowCullingFrustum culling) {
+                       InstancedPasses.Casters instances, ShadowCullingFrustum culling) {
         Minecraft minecraft = Minecraft.getInstance();
         if (minecraft.level == null) return;
         if (instance == null) instance = new ChimeraShadowCasters();
         instance.draw(minecraft, minecraft.level, cameraX, cameraY, cameraZ, lightView, lightProjection,
-                directives, culling);
+                directives, instances, culling);
     }
 
     public static void destroy() {
@@ -87,7 +87,7 @@ public final class ChimeraShadowCasters implements AutoCloseable {
 
     private void draw(Minecraft minecraft, ClientLevel level, double cameraX, double cameraY, double cameraZ,
                       Matrix4f lightView, Matrix4f lightProjection, ShadowCasterDirectives directives,
-                      ShadowCullingFrustum culling) {
+                      InstancedPasses.Casters instances, ShadowCullingFrustum culling) {
         asCasters(lightView, lightProjection, () -> {
             CasterFrustum frustum = new CasterFrustum(lightView, lightProjection, culling);
             frustum.prepare(cameraX, cameraY, cameraZ);
@@ -100,8 +100,7 @@ public final class ChimeraShadowCasters implements AutoCloseable {
             }
             buffers.endFamilyBatches();
             buffers.endBatch();
-            // shadowLightBlockEntities alone casts none: an instance does not say whether its block gives light
-            InstancedPasses.drawShadowCasters(directives.entities(), directives.blockEntities());
+            InstancedPasses.drawShadowCasters(instances);
             ExpectedDraws.request(ChimeraRenderer.getMainPass());
         });
     }

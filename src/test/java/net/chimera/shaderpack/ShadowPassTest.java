@@ -466,6 +466,32 @@ final class ShadowPassTest {
                 "Iris keeps the default for an unrecognized value: " + malformed);
     }
 
+    /** Create's parts cast as far as the pack lets entities, or as far as the player says. */
+    @Test
+    void createShadowDistance() {
+        var advanced = ShadowCullingPlan.Mode.ADVANCED;
+        int renderDistance = 192;
+        // Complementary's defaults: an eighth of the shadow distance
+        ShadowCullingPlan near = cullingPlan(Map.of(),
+                Map.of("shadowDistanceRenderMul", "1.0", "entityShadowDistanceMul", "0.125"));
+        assertEquals(near.entities(renderDistance, 32), near.instances(renderDistance, 32, 0));
+        assertEquals(16, near.entityReach(32));
+        assertEquals(new ShadowCullingPlan.Culler(advanced, 96.0, 0.0), near.instances(renderDistance, 32, 96),
+                "farther than the pack's own");
+        ShadowCullingPlan far = cullingPlan(Map.of(), Map.of());
+        assertEquals(new ShadowCullingPlan.Culler(advanced, 32.0, 0.0), far.instances(renderDistance, 32, 32));
+        assertEquals(128, far.entityReach(32), "the player's 32 chunks go past what the map holds");
+        assertEquals(64, far.entityReach(4), "Max Shadow Distance, where the pack leaves it to the player");
+
+        ShadowCullingPlan voxels = cullingPlan(Map.of("shadow.culling", "false"), Map.of());
+        assertEquals(new ShadowCullingPlan.Culler(ShadowCullingPlan.Mode.DISTANCE, 32.0, 0.0),
+                voxels.instances(renderDistance, 32, 32), "a pack that culls nothing still takes the distance");
+        assertEquals(128, voxels.entityReach(32));
+        ShadowCullingPlan safeZone = cullingPlan(Map.of("shadow.culling", "reversed"), Map.of("voxelDistance", "32.0"));
+        assertEquals(new ShadowCullingPlan.Culler(ShadowCullingPlan.Mode.SAFE_ZONE, 16.0, 16.0),
+                safeZone.instances(renderDistance, 32, 16), "the safe zone ends with the box");
+    }
+
     /** The shadow culling plan for these shaders.properties entries and shadow constants. */
     private static ShadowCullingPlan cullingPlan(Map<String, String> properties, Map<String, String> constants) {
         return ShadowCullingPlan.of(properties, new PackConfig.ShadowSettings(2048, 128.0F, constants, List.of()));

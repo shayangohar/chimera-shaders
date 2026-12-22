@@ -3,6 +3,7 @@
 package net.chimera.render;
 
 import net.chimera.config.ChimeraConfig;
+import net.chimera.config.CreateShadows;
 import net.chimera.render.shader.ChimeraTerrainPipelines;
 import net.chimera.render.shader.InstancedPasses;
 import net.chimera.render.shader.PackGeometryContext;
@@ -379,13 +380,16 @@ final class PackShadowPass {
             return;
         }
         ShadowCasterDirectives directives = pass.packPlan.shadowCasters();
-        if (!directives.anyEntities() && !directives.anyBlockEntities()) return;
+        InstancedPasses.Casters instances =
+                InstancedPasses.Casters.of(ChimeraConfig.get().createShadows(), directives);
+        if (!directives.anyEntities() && !directives.anyBlockEntities() && !instances.any()) return;
         try {
             pass.prepareProgramImages(pass.pipelines.shadowEntities.pipeline());
             // unopened when shadowTerrain is off, and VulkanMod's own opening keeps the world's viewport
             pass.rebindMainTarget();
             ChimeraShadowCasters.render(cameraX, cameraY, cameraZ, this.shadowMap.getLightView(),
-                    this.shadowMap.getPackLightProjection(), directives, shadowCullingFrustum(true));
+                    this.shadowMap.getPackLightProjection(), directives, instances,
+                    shadowCullingFrustum(ShadowCullingPlan::entities));
         } catch (RuntimeException failure) {
             pass.session.shadowCastersFailed = true;
             if (pass.conformanceReport != null) {
@@ -406,17 +410,21 @@ final class PackShadowPass {
         Matrix4f lightVolume = pack ? null
                 : new Matrix4f(this.shadowMap.getPackLightProjection()).mul(this.shadowMap.getLightView());
         ShadowSectionQueue.begin(grid, grid.getChunkAreaManager().size, lightVolume,
-                shadowCullingFrustum(false), cameraX, cameraY, cameraZ);
+                shadowCullingFrustum(ShadowCullingPlan::terrain), cameraX, cameraY, cameraZ);
     }
 
-    /** This frame's Iris shadow frustum, terrain or entity, with the render distance Iris reads each frame. */
-    ShadowCullingFrustum shadowCullingFrustum(boolean entities) {
+    /** One of a plan's frustums, for a render distance in blocks and a Max Shadow Distance in chunks. */
+    private interface Volume {
+        ShadowCullingPlan.Culler of(ShadowCullingPlan plan, int renderDistance, int shadowChunks);
+    }
+
+    /** This frame's shadow frustum of one kind, with the render distance Iris reads each frame. */
+    private ShadowCullingFrustum shadowCullingFrustum(Volume volume) {
         ShadowCullingPlan culling = pass.session.shadowCulling;
         if (culling == null) return ShadowCullingFrustum.none();
         int renderDistance = Minecraft.getInstance().options.getEffectiveRenderDistance() * 16;
         int shadowChunks = ChimeraConfig.get().maxShadowRenderDistance();
-        ShadowCullingPlan.Culler culler = entities ? culling.entities(renderDistance, shadowChunks)
-                : culling.terrain(renderDistance, shadowChunks);
+        ShadowCullingPlan.Culler culler = volume.of(culling, renderDistance, shadowChunks);
         return new ShadowCullingFrustum(culler, PackUniformProvider.currentCameraViewProjection(new Matrix4f()),
                 PackUniformProvider.currentSunLightVector());
     }
@@ -448,7 +456,9 @@ final class PackShadowPass {
                 PackGeometryContext.close();
             }
             // no pass is open, so Flywheel's instances are culled here for this map and the view
-            InstancedPasses.cullInstances(shadowCullingFrustum(true));
+            int createDistance = ChimeraConfig.get().createShadowDistance();
+            InstancedPasses.cullInstances(shadowCullingFrustum((plan, renderDistance, shadowChunks) ->
+                    plan.instances(renderDistance, shadowChunks, createDistance)));
             try {
                 this.renderShadowMap(cameraX, cameraY, cameraZ);
             } finally {
@@ -623,6 +633,15 @@ final class PackShadowPass {
      */
     private boolean shadowPassObserved() {
         return !usePackShadowRuntime() || (pass.session.shadowUse.runs() && shadowDistanceInForce() != 0);
+    }
+
+    /** The loaded pack's own rule for the shadows of Create's parts; null when it draws no shadows. */
+    PackCreateShadows packCreateShadows() {
+        if (!usePackShadowRuntime() || !shadowPassObserved() || pass.pipelines.shadowEntities == null) return null;
+        ShadowCullingPlan culling = pass.session.shadowCulling;
+        return new PackCreateShadows(InstancedPasses.Casters.of(CreateShadows.PACK, pass.packPlan.shadowCasters()),
+                culling.entityReach(ChimeraConfig.get().maxShadowRenderDistance()),
+                Math.round(culling.halfPlaneLength()));
     }
 
     /** The shadow distance in force, in chunks (ShadowCullingPlan.distanceInForce); the player's before a plan. */

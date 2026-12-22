@@ -34,6 +34,11 @@ public record ShadowCullingPlan(
     public record Culler(Mode mode, double box, double safeZone) {
         public static final Culler NONE = new Culler(Mode.NONE, Double.POSITIVE_INFINITY, 0.0);
 
+        /** The same frustum with its outer box, and any safe zone past it, at {@code blocks}. */
+        Culler within(double blocks) {
+            return new Culler(mode == Mode.NONE ? Mode.DISTANCE : mode, blocks, Math.min(safeZone, blocks));
+        }
+
         public String describe() {
             return switch (mode) {
                 case NONE -> "none";
@@ -93,6 +98,19 @@ public record ShadowCullingPlan(
             return terrain(renderDistanceBlocks, playerShadowChunks);
         }
         return create(renderMultiplier * entityMultiplier, renderDistanceBlocks, playerShadowChunks);
+    }
+
+    /** The frustum of Create's instances: the entity one, out to the player's {@code blocks} unless 0. */
+    public Culler instances(int renderDistanceBlocks, int playerShadowChunks, int blocks) {
+        Culler entities = entities(renderDistanceBlocks, playerShadowChunks);
+        return blocks == 0 ? entities : entities.within(blocks);
+    }
+
+    /** How far from the camera the pack lets entities cast, in blocks: at most as far as its map reaches. */
+    public int entityReach(int playerShadowChunks) {
+        // no render distance, or a box past it would read as none
+        double box = entities(Integer.MAX_VALUE, playerShadowChunks).box();
+        return (int) Math.round(Math.min(box, halfPlaneLength));
     }
 
     private Culler create(float multiplier, int renderDistanceBlocks, int playerShadowChunks) {

@@ -28,11 +28,13 @@ final class LaneVariantsTest {
     private final CountDownLatch finish = new CountDownLatch(1);
     private final List<Thread> compiled = new CopyOnWriteArrayList<>();
     private final List<Thread> created = new CopyOnWriteArrayList<>();
+    /** Closed until a test opens a load. */
+    private final LoadWait load = new LoadWait(() -> true);
     private final LaneVariants variants = new LaneVariants(variant -> {
         compiled.add(Thread.currentThread());
         Uninterruptibles.awaitUninterruptibly(finish);
         return create();
-    });
+    }, load);
 
     /** Without a device there is no pipeline behind it. */
     private record Built() implements RoutedPipeline {
@@ -60,11 +62,7 @@ final class LaneVariantsTest {
     }
 
     private static String ask(LaneVariants variants) {
-        return ask(variants, 0);
-    }
-
-    private static String ask(LaneVariants variants, long patience) {
-        return variants.get("key", () -> null, patience, built -> "made of " + built);
+        return variants.get("key", null, built -> "made of " + built);
     }
 
     private static String await(LaneVariants variants) {
@@ -95,9 +93,22 @@ final class LaneVariantsTest {
 
     @Test
     void aLoadWaitsForTheCompileButNotForEver() {
-        assertNull(ask(variants, 1_000_000), "out of patience");
+        load.begin();
+        load.spent(LoadWait.LIMIT_NANOS - 1_000_000);
+        assertNull(ask(variants), "out of patience");
+        assertEquals(0, load.left(), "the wait counts");
+        load.begin();
         new Thread(finish::countDown).start();
-        assertEquals("made of Built[]", ask(variants, 10_000_000_000L));
+        assertEquals("made of Built[]", ask(variants));
+        assertEquals(1, compiled.size());
+    }
+
+    @Test
+    void whatWasStartedIsNotCompiledAgain() {
+        variants.start("key", null);
+        variants.start("key", null);
+        finish.countDown();
+        assertEquals("made of Built[]", await(variants));
         assertEquals(1, compiled.size());
     }
 
@@ -105,9 +116,10 @@ final class LaneVariantsTest {
     void waitingForAProgramThatDoesNotCompileThrowsItsFailure() {
         LaneVariants broken = new LaneVariants(variant -> {
             throw new IllegalStateException("no such varying");
-        });
-        assertEquals("no such varying", assertThrows(IllegalStateException.class,
-                () -> ask(broken, 10_000_000_000L)).getMessage());
+        }, load);
+        load.begin();
+        assertEquals("no such varying",
+                assertThrows(IllegalStateException.class, () -> ask(broken)).getMessage());
     }
 
     @Test
@@ -115,7 +127,7 @@ final class LaneVariantsTest {
         LaneVariants broken = new LaneVariants(variant -> {
             compiled.add(Thread.currentThread());
             throw new IllegalStateException("no such varying");
-        });
+        }, load);
         for (int i = 0; i < 2; i++) {
             assertEquals("no such varying",
                     assertThrows(IllegalStateException.class, () -> await(broken)).getMessage());
@@ -128,7 +140,7 @@ final class LaneVariantsTest {
         LaneVariants broken = new LaneVariants(variant -> () -> {
             created.add(Thread.currentThread());
             throw new IllegalStateException("the buffers did not attach");
-        });
+        }, load);
         for (int i = 0; i < 2; i++) assertThrows(IllegalStateException.class, () -> await(broken));
         assertEquals(1, created.size());
     }

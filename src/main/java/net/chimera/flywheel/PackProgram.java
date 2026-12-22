@@ -10,6 +10,7 @@ import dev.engine_room.flywheel.api.instance.InstanceType;
 import java.util.List;
 import net.chimera.flywheel.ShaderAssembly.Binding;
 import net.chimera.render.LaneVariants;
+import net.chimera.render.shader.ChimeraEntityBridge.Family;
 import net.chimera.render.shader.ChimeraTerrainPipelines;
 import net.chimera.shaderpack.ObjectMotionOutput;
 import net.chimera.shaderpack.PackDescriptorLayout;
@@ -33,47 +34,41 @@ record PackProgram(PackPipelines.RoutedPipeline built, List<UBO> buffers) {
      */
     record Kind(InstanceType<?> instance, ResourceLocation materialVertex, ResourceLocation light,
                 ProgramKey.Context context, ResourceLocation materialFragment, ResourceLocation cutout) {
-        static Kind of(ProgramKey key) {
-            return new Kind(key.instance(), key.materialVertex(), key.light(), key.context(), null, null);
-        }
-
-        static Kind colorwheel(ProgramKey key) {
-            return new Kind(key.instance(), key.materialVertex(), key.light(), key.context(), key.materialFragment(),
-                    key.cutout());
+        static Kind of(ProgramKey key, boolean colorwheel) {
+            return new Kind(key.instance(), key.materialVertex(), key.light(), key.context(),
+                    colorwheel ? key.materialFragment() : null, colorwheel ? key.cutout() : null);
         }
     }
 
-    /**
-     * The lane's program for {@code key}, or null while it compiles.
-     *
-     * @param terrain  whether the lane's program is a terrain or water program
-     * @param patience how many nanoseconds to wait for the compile
-     * @throws RuntimeException when the program does not build around the instanced stage
-     */
-    static PackProgram get(LaneVariants lane, ProgramKey key, boolean terrain, long patience) {
-        return get(lane, Kind.of(key), new Stage(key, terrain, false), patience);
+    /** Has {@code lane}'s program for {@code key} compile. */
+    static void start(LaneVariants variants, Family lane, ProgramKey key) {
+        Stage stage = new Stage(key, lane);
+        variants.start(stage.kind(), stage);
     }
 
     /**
-     * A Colorwheel lane's program for {@code key}, on terrain inputs, or null while it compiles.
+     * {@code lane}'s program for {@code key}, or null while it compiles.
      *
-     * @param patience how many nanoseconds to wait for the compile
      * @throws RuntimeException when the program does not build around the instanced stages
      */
-    static PackProgram getColorwheel(LaneVariants lane, ProgramKey key, long patience) {
-        return get(lane, Kind.colorwheel(key), new Stage(key, true, true), patience);
-    }
-
-    private static PackProgram get(LaneVariants lane, Kind kind, Stage stage, long patience) {
-        return lane.get(kind, () -> stage, patience,
+    static PackProgram get(LaneVariants variants, Family lane, ProgramKey key) {
+        Stage stage = new Stage(key, lane);
+        return variants.get(stage.kind(), stage,
                 built -> new PackProgram(built, Programs.buffers(built.pipeline())));
     }
 
-    /** @param assembly the shaders as they were when the build was asked for, since a worker runs it */
+    /**
+     * @param terrain  whether the lane's program is a terrain or water program, as every Colorwheel one is
+     * @param assembly the shaders as they were when the build was asked for, since a worker runs it
+     */
     private record Stage(ProgramKey key, boolean terrain, boolean colorwheel, ShaderAssembly assembly)
             implements PackPipelines.VertexVariant {
-        Stage(ProgramKey key, boolean terrain, boolean colorwheel) {
-            this(key, terrain, colorwheel, Programs.assembly());
+        Stage(ProgramKey key, Family lane) {
+            this(key, PackLanes.terrain(lane), lane.colorwheel() != null, Programs.assembly());
+        }
+
+        Kind kind() {
+            return Kind.of(key, colorwheel);
         }
 
         /** As the log names it, such as "Colorwheel rotating.vert LEVEL". */

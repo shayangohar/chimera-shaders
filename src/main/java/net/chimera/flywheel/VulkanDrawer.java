@@ -13,8 +13,6 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.function.BiConsumer;
 import java.util.function.Predicate;
 import net.chimera.render.GpuTimer;
 import net.chimera.render.LoadWait;
@@ -101,12 +99,13 @@ final class VulkanDrawer implements FlywheelEngine.Drawer, InstancedPasses.Drawe
         current = frame.draws().isEmpty() ? null : sync(frame);
         if (!underPack()) return;
         // every frame, or a load would last until the first part came into view
-        LoadWait.frame(Minecraft.getInstance().screen instanceof ReceivingLevelScreen);
+        LoadWait.GAME.frame(Minecraft.getInstance().screen instanceof ReceivingLevelScreen, System.nanoTime());
         if (current == null) return;
         InstancedPasses.set(this);
         // the level's take longest, and the shadow pass waits for its own first
-        if (LoadWait.left() > 0) SOLIDS.forEach(group -> eachLane(group.lanes, calls(frame, group.draws), false,
-                PackLanes::start));
+        if (LoadWait.GAME.left() > 0) {
+            SOLIDS.forEach(group -> byLanes(group.lanes, calls(frame, group.draws), false).forEach(PackLanes::start));
+        }
     }
 
     @Override
@@ -305,30 +304,29 @@ final class VulkanDrawer implements FlywheelEngine.Drawer, InstancedPasses.Drawe
      */
     private boolean drawPack(List<Family> lanes, List<DrawCall> calls, FlywheelEngine.Frame frame, Matrix4fc view,
                              boolean shadow) {
-        AtomicBoolean drawn = new AtomicBoolean(true);
-        eachLane(lanes, calls, shadow, (tried, some) -> {
-            if (!drawPack(tried, some, frame, view)) drawn.set(false);
-        });
-        return drawn.get();
+        boolean drawn = true;
+        for (Map.Entry<List<Family>, List<DrawCall>> each : byLanes(lanes, calls, shadow).entrySet()) {
+            drawn &= drawPack(each.getKey(), each.getValue(), frame, view);
+        }
+        return drawn;
     }
 
     /** {@code calls} by the lanes they try in turn: the material's Colorwheel one, then {@code lanes}. */
-    private static void eachLane(List<Family> lanes, List<DrawCall> calls, boolean shadow,
-                                 BiConsumer<List<Family>, List<DrawCall>> each) {
-        if (calls.isEmpty() || !PackLanes.colorwheel()) {
-            each.accept(lanes, calls);
-            return;
-        }
+    private static Map<List<Family>, List<DrawCall>> byLanes(List<Family> lanes, List<DrawCall> calls,
+                                                             boolean shadow) {
+        if (calls.isEmpty() || !PackLanes.colorwheel()) return Map.of(lanes, calls);
         Map<Family, List<DrawCall>> byLane = new LinkedHashMap<>();
         for (DrawCall call : calls) {
             byLane.computeIfAbsent(PackLanes.colorwheelLane(call.material(), shadow), lane -> new ArrayList<>())
                     .add(call);
         }
+        Map<List<Family>, List<DrawCall>> byLanes = new LinkedHashMap<>();
         byLane.forEach((lane, some) -> {
             List<Family> tried = new ArrayList<>(List.of(lane));
             tried.addAll(lanes);
-            each.accept(tried, some);
+            byLanes.put(tried, some);
         });
+        return byLanes;
     }
 
     /** With the pack's programs, in its pass; false when the pack installed none of {@code lanes}. */
@@ -385,7 +383,7 @@ final class VulkanDrawer implements FlywheelEngine.Drawer, InstancedPasses.Drawe
         Material material = call.material();
         MaterialState.apply(material);
         boolean ready = !pack || ExpectedDraws.ready(pipeline);
-        if (!ready && LoadWait.left() == 0) return;
+        if (!ready && LoadWait.GAME.left() == 0) return;
         TextureManager textures = Minecraft.getInstance().getTextureManager();
         ResourceLocation stage = call.breaking() == DrawCall.WHOLE ? null
                 : ModelBakery.BREAKING_LOCATIONS.get(call.breaking());
@@ -398,7 +396,7 @@ final class VulkanDrawer implements FlywheelEngine.Drawer, InstancedPasses.Drawe
         Renderer renderer = Renderer.getInstance();
         long start = ready ? 0 : System.nanoTime();
         renderer.bindGraphicsPipeline(pipeline);
-        if (!ready) LoadWait.spent(System.nanoTime() - start);
+        if (!ready) LoadWait.GAME.spent(System.nanoTime() - start);
         renderer.uploadAndBindUBOs(pipeline);
         if (call.breaking() == DrawCall.WHOLE && listed(call.draw())) {
             VK10.vkCmdDrawIndexedIndirect(Renderer.getCommandBuffer(), current.drawCommands.buffer().getId(),

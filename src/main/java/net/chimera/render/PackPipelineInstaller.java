@@ -600,7 +600,7 @@ final class PackPipelineInstaller {
                 programPlan, variant, advanced, storage)));
     }
 
-    private LaneVariants attachedVariants(String name, VariantCompiler compiler) {
+    private LaneVariants attachedVariants(String name, LaneVariants.Compiler compiler) {
         return new LaneVariants(variant -> {
             Supplier<? extends PackPipelines.RoutedPipeline> compiled = compiler.compile(variant);
             return () -> {
@@ -612,13 +612,7 @@ final class PackPipelineInstaller {
                 }
                 return built;
             };
-        });
-    }
-
-    /** One of PackPipelines' variant compiles, whichever kind of pipeline it gives. */
-    @FunctionalInterface
-    private interface VariantCompiler {
-        Supplier<? extends PackPipelines.RoutedPipeline> compile(PackPipelines.VertexVariant variant);
+        }, LoadWait.GAME);
     }
 
     /**

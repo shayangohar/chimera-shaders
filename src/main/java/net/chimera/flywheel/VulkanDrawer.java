@@ -18,6 +18,7 @@ import net.chimera.render.GpuTimer;
 import net.chimera.render.ShadowCullingFrustum;
 import net.chimera.render.shader.ChimeraEntityBridge;
 import net.chimera.render.shader.ChimeraEntityBridge.Family;
+import net.chimera.render.shader.ExpectedDraws;
 import net.chimera.render.shader.InstancedPasses;
 import net.chimera.shaderpack.PackPipelines;
 import net.minecraft.client.Minecraft;
@@ -336,13 +337,15 @@ final class VulkanDrawer implements FlywheelEngine.Drawer, InstancedPasses.Drawe
 
     /**
      * A {@code pack}'s program samples the breaking overlay as its texture; Flywheel's own has a unit for it. A
-     * listed draw counts its instances from the cull pass, the shadow pass's for a caster.
+     * listed draw counts its instances from the cull pass, the shadow pass's for a caster. Under a pack the draw is
+     * left out until the driver has compiled its pipeline.
      */
     private void record(DrawCall call, List<UBO> buffers, GraphicsPipeline pipeline, boolean pack, boolean shadow) {
         Programs.attach(buffers, current);
         current.draws.offset(call.index() * SlotData.DRAW_STEP);
         Material material = call.material();
         MaterialState.apply(material);
+        if (pack && !ExpectedDraws.ready(pipeline)) return;
         TextureManager textures = Minecraft.getInstance().getTextureManager();
         ResourceLocation stage = call.breaking() == DrawCall.WHOLE ? null
                 : ModelBakery.BREAKING_LOCATIONS.get(call.breaking());

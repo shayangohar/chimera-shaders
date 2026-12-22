@@ -18,6 +18,8 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentSkipListSet;
 import java.util.function.IntConsumer;
 import java.util.stream.LongStream;
 
@@ -31,10 +33,11 @@ public final class PackStorageBufferOwner implements AutoCloseable {
     private final PackAdvancedResourcePlan plan;
     private final Map<Integer, PackStorageBuffer> buffers = new TreeMap<>();
     private final Map<Integer, String> failures = new TreeMap<>();
-    private final Map<String, String> programFailures = new HashMap<>();
-    private final Set<String> attachedPrograms = new TreeSet<>();
-    private final Set<String> installedPrograms = new TreeSet<>();
-    private final Set<String> verifiedLayouts = new TreeSet<>();
+    // a pack worker verifies the layout of an instanced program, so what that writes is concurrent
+    private final Map<String, String> programFailures = new ConcurrentHashMap<>();
+    private final Set<String> attachedPrograms = new ConcurrentSkipListSet<>();
+    private final Set<String> installedPrograms = new ConcurrentSkipListSet<>();
+    private final Set<String> verifiedLayouts = new ConcurrentSkipListSet<>();
     private final long plannedBytes;
     private int screenWidth;
     private int screenHeight;

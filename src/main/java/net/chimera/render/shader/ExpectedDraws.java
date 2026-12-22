@@ -10,6 +10,7 @@ import net.chimera.render.ChimeraRenderingPass;
 import net.minecraft.client.renderer.RenderType;
 import net.minecraft.client.renderer.entity.ItemRenderer;
 import net.minecraft.resources.ResourceLocation;
+import net.vulkanmod.vulkan.Renderer;
 import net.vulkanmod.vulkan.VRenderSystem;
 import net.vulkanmod.vulkan.framebuffer.RenderPass;
 import net.vulkanmod.vulkan.shader.GraphicsPipeline;
@@ -19,9 +20,10 @@ import java.util.EnumSet;
 import java.util.List;
 
 /**
- * Creates the pipeline variants of draws a level can meet at any moment, such as its first name tag, before it meets
- * them. VulkanMod creates a variant inside the first draw with its state, and in a large pack each stalls that frame
- * for about half a second.
+ * Creates pipeline variants on workers. VulkanMod creates a variant inside the first draw with its state, and in a
+ * large pack each stalls that frame for about half a second. The variants of draws a level can meet at any moment,
+ * such as its first name tag, are made before it meets them; a draw that can be left out waits for its own
+ * ({@link #ready}).
  */
 public final class ExpectedDraws {
     private record Variant(GraphicsPipeline pipeline, PipelineState state) {
@@ -90,6 +92,8 @@ public final class ExpectedDraws {
     /** What a frame at 60 FPS could not absorb. */
     private static final long SLOW_NANOS = 16_000_000L;
     private static final EarlyVariants<Variant> EARLY = new EarlyVariants<>(Variant::create);
+    /** What draws are waiting for, on workers of its own so that it does not queue behind the guesses. */
+    private static final EarlyVariants<Variant> AWAITED = new EarlyVariants<>(Variant::create);
     private static final EnumSet<Window> REQUESTED = EnumSet.noneOf(Window.class);
 
     private ExpectedDraws() {}
@@ -120,9 +124,24 @@ public final class ExpectedDraws {
                 EARLY.outstanding() - before, open.label);
     }
 
+    /**
+     * Whether a draw with {@code pipeline} in the state now set has its variant. Until then a worker creates it, and
+     * a caller that leaves the draw out keeps the frame from waiting.
+     */
+    public static boolean ready(GraphicsPipeline pipeline) {
+        RenderPass bound = Renderer.getInstance().getBoundRenderPass();
+        // the draw creates a variant for VulkanMod's own passes, which can be destroyed while a worker reads them
+        if (!(bound instanceof ChimeraRenderingPass)) return true;
+        Variant variant = new Variant(pipeline, PipelineState.getCurrentPipelineState(bound));
+        return variant.exists() || AWAITED.ready(variant);
+    }
+
     /** The early variant of {@code pipeline} for {@code state}, or null; a worker's own creation gets null. */
     public static Long take(GraphicsPipeline pipeline, PipelineState state) {
-        return RenderSystem.isOnRenderThread() ? EARLY.take(new Variant(pipeline, state)) : null;
+        if (!RenderSystem.isOnRenderThread()) return null;
+        Variant variant = new Variant(pipeline, state);
+        Long awaited = AWAITED.take(variant);
+        return awaited != null ? awaited : EARLY.take(variant);
     }
 
     /** Logs a slow creation, whose thread tells whether a draw waited for it. */
@@ -134,6 +153,7 @@ public final class ExpectedDraws {
 
     /** Ends the workers, which must come before a pipeline they may be reading is destroyed. */
     public static void stop() {
+        AWAITED.stop(Variant::keep);
         EARLY.stop(Variant::keep);
         REQUESTED.clear();
     }

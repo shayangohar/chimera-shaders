@@ -38,7 +38,8 @@ final class PackLanes {
 
     /**
      * Draws each of {@code calls} with the first of {@code lanes} the pack installed whose program builds for its
-     * kind of instance; a kind whose program does not build takes the next lane.
+     * kind of instance; a kind whose program does not build takes the next lane. While a program still compiles, its
+     * draws are left out: another lane's would take as long, and waiting would freeze the frame.
      *
      * @param view  the camera's view; null in the shadow pass, which has the light's set and marks no world drawn
      * @param begin runs once the pack's pass is open, before the first draw, and {@code end} after the last
@@ -54,13 +55,15 @@ final class PackLanes {
         for (Family lane : lanes) {
             LaneVariants variants = pass.laneVariants(lane);
             if (variants == null) continue;
-            // every program is built before the pack's pass opens: a build may not run inside one
+            // every program is created before the pack's pass opens: that may not happen inside one
             List<DrawCall> drawn = new ArrayList<>();
             List<PackProgram> programs = new ArrayList<>();
             List<DrawCall> rest = new ArrayList<>();
             for (DrawCall call : left) {
                 try {
-                    programs.add(build(variants, lane, call.program()));
+                    PackProgram program = program(variants, lane, call.program());
+                    if (program == null) continue;
+                    programs.add(program);
                     drawn.add(call);
                 } catch (RuntimeException failure) {
                     failed = failure;
@@ -81,12 +84,13 @@ final class PackLanes {
         return false;
     }
 
-    /** {@code key}'s build on {@code lane}; a Colorwheel lane's also runs the material's fragment shaders. */
-    private static PackProgram build(LaneVariants variants, Family lane, ProgramKey key) {
-        if (lane.colorwheel() == null) {
-            return variants.get(PackProgram.Kind.of(key), builder -> PackProgram.build(builder, key, terrain(lane)));
-        }
-        return variants.get(PackProgram.Kind.colorwheel(key), builder -> PackProgram.buildColorwheel(builder, key));
+    /**
+     * {@code key}'s build on {@code lane}, or null while it compiles; a Colorwheel lane's also runs the material's
+     * fragment shaders.
+     */
+    private static PackProgram program(LaneVariants variants, Family lane, ProgramKey key) {
+        return lane.colorwheel() == null ? PackProgram.get(variants, key, terrain(lane))
+                : PackProgram.getColorwheel(variants, key);
     }
 
     /** Whether the pack runs its Colorwheel programs, which it does only with clrwl_gbuffers (Colorwheel mode). */

@@ -69,6 +69,12 @@ public final class PackWorkers {
         if (WORKERS > 1) pool(WORKERS).execute(work);
     }
 
+    /** Runs {@code work} once a worker is free, or here on a machine without workers; it is never skipped. */
+    public static void start(Runnable work) {
+        if (WORKERS > 1) pool(WORKERS).execute(work);
+        else work.run();
+    }
+
     /** The pool of {@code workers}; only tests ask for another size than the machine's. */
     private static ForkJoinPool pool(int workers) {
         ForkJoinPool current = pool;

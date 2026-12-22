@@ -2,12 +2,19 @@
 
 package net.chimera.render.shader;
 
+import com.google.common.util.concurrent.Uninterruptibles;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
 
+import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 /**
  * Each stage compiles once per session. The same text with another kind or pack treatment is another
@@ -30,6 +37,41 @@ final class CompiledStagesTest {
 
         stages.moduleOf(1, true, "void main() {}", () -> compiled(compiles, 7, 4));
         assertEquals(3, compiles.get(), "the next load compiled a stage the session already has");
+    }
+
+    /** Parts whose programs share a fragment stage ask for it at once, and it can take half a second. */
+    @Test
+    @Timeout(20)
+    void threadsWantingOneStageShareItsCompile() throws InterruptedException {
+        CompiledStages stages = new CompiledStages(1024);
+        AtomicInteger compiles = new AtomicInteger();
+        CountDownLatch begun = new CountDownLatch(1);
+        CountDownLatch finish = new CountDownLatch(1);
+        List<byte[]> modules = new CopyOnWriteArrayList<>();
+        Runnable want = () -> modules.add(stages.moduleOf(1, true, "a", () -> {
+            begun.countDown();
+            Uninterruptibles.awaitUninterruptibly(finish);
+            return compiled(compiles, 7, 4);
+        }));
+        Thread first = Thread.ofPlatform().start(want);
+        begun.await();
+        Thread second = Thread.ofPlatform().start(want);
+        while (second.getState() != Thread.State.WAITING) Thread.onSpinWait();
+        finish.countDown();
+        first.join();
+        second.join();
+        assertEquals(1, compiles.get());
+        assertSame(modules.get(0), modules.get(1));
+    }
+
+    @Test
+    void aFailedCompileKeepsItsOwnErrorAndIsTriedAgain() {
+        CompiledStages stages = new CompiledStages(1024);
+        IllegalArgumentException error = new IllegalArgumentException("line 3");
+        assertSame(error, assertThrows(IllegalArgumentException.class, () -> stages.moduleOf(1, true, "a", () -> {
+            throw error;
+        })));
+        assertEquals(4, stages.moduleOf(1, true, "a", () -> new byte[4]).length);
     }
 
     @Test

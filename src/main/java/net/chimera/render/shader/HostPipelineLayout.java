@@ -94,16 +94,32 @@ public final class HostPipelineLayout {
     public static GraphicsPipeline create(String name, VertexFormat format, PackDescriptorLayout layout,
                                           String vertexSource, BetweenStages between, String fragmentSource,
                                           UniformSource uniforms, boolean packModules) {
+        return compile(name, format, layout, vertexSource, between, fragmentSource, uniforms, packModules).get();
+    }
+
+    /**
+     * Compiles the stages, on any thread, and returns what creates the pipeline from them, once and on the render
+     * thread.
+     */
+    public static Supplier<GraphicsPipeline> compile(String name, VertexFormat format, PackDescriptorLayout layout,
+                                                     String vertexSource, BetweenStages between,
+                                                     String fragmentSource, UniformSource uniforms,
+                                                     boolean packModules) {
         requireDeviceStages(name, between);
-        Pipeline.Builder builder = new Pipeline.Builder(format, name);
-        builder.setUniforms(uniformBuffers(layout, uniforms), images(layout, packModules));
-        ((ChimeraPipelineBuilderAccessor) builder).chimera$setPushConstants(pushConstants(layout, uniforms));
         List<Stage> stages = new ArrayList<>(5);
         stages.add(new Stage(name + ".vsh", vertexSource, Shaderc.shaderc_glsl_vertex_shader));
         between.present().forEach(stage -> stages.add(betweenStage(name, stage)));
         stages.add(new Stage(name + ".fsh", fragmentSource, Shaderc.shaderc_glsl_fragment_shader));
-        // stages compile on the pack workers, the pipeline on the calling thread
         List<SPIRVUtils.SPIRV> compiled = PackWorkers.map(stages, stage -> compile(stage, packModules));
+        return () -> create(name, format, layout, compiled, between, uniforms, packModules);
+    }
+
+    private static GraphicsPipeline create(String name, VertexFormat format, PackDescriptorLayout layout,
+                                           List<SPIRVUtils.SPIRV> compiled, BetweenStages between,
+                                           UniformSource uniforms, boolean packModules) {
+        Pipeline.Builder builder = new Pipeline.Builder(format, name);
+        builder.setUniforms(uniformBuffers(layout, uniforms), images(layout, packModules));
+        ((ChimeraPipelineBuilderAccessor) builder).chimera$setPushConstants(pushConstants(layout, uniforms));
         SPIRVUtils.SPIRV fragment = compiled.get(compiled.size() - 1);
         builder.setSPIRVs(compiled.get(0), fragment);
         if (between.tessellated()) {

@@ -14,6 +14,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CountDownLatch;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
@@ -65,6 +66,18 @@ final class EarlyVariantsTest {
         variants.request("c");
         assertEquals('c', variants.take("c"), "without waiting for the busy workers");
         assertSame(Thread.currentThread(), creators.get("c"));
+    }
+
+    @Test
+    void aDrawThatCanWaitIsToldWhenItsVariantIsReady() throws InterruptedException {
+        assertFalse(variants.ready("a"), "asking requests it");
+        variants.request("b");
+        begun.await();
+        assertFalse(variants.ready("a"));
+        finish.countDown();
+        while (!variants.ready("a")) Thread.onSpinWait();
+        assertEquals('a', variants.take("a"));
+        assertNotEquals(Thread.currentThread(), creators.get("a"));
     }
 
     @Test

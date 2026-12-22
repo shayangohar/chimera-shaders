@@ -430,6 +430,7 @@ public final class ChimeraMainPass implements MainPass {
 
     /** Drops every lane's builds for other vertex stages, as when the shaders those were built from change. */
     public void forgetLaneVariants() {
+        ExpectedDraws.stop();
         pipelines.laneVariants.values().forEach(LaneVariants::forget);
     }
 

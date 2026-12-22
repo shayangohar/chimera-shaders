@@ -12,6 +12,7 @@ import java.util.List;
 import net.chimera.render.ChimeraMainPass;
 import net.chimera.render.ChimeraRenderer;
 import net.chimera.render.LaneVariants;
+import net.chimera.render.LoadWait;
 import net.chimera.render.shader.ChimeraEntityBridge;
 import net.chimera.render.shader.ChimeraEntityBridge.Family;
 import net.chimera.shaderpack.ColorwheelProgram;
@@ -28,8 +29,11 @@ import org.joml.Matrix4fc;
  * stage for the kind of instance it draws ({@link PackProgram}).
  */
 final class PackLanes {
-    /** Records one draw with the pack's program built for it. */
+    /** Records draws with the pack's programs built for them. */
     interface Recorder {
+        /** Has the draw's pipeline created on a worker, if it has none. */
+        void expect(DrawCall call, PackProgram program);
+
         void record(DrawCall call, PackProgram program);
     }
 
@@ -39,7 +43,8 @@ final class PackLanes {
     /**
      * Draws each of {@code calls} with the first of {@code lanes} the pack installed whose program builds for its
      * kind of instance; a kind whose program does not build takes the next lane. While a program still compiles, its
-     * draws are left out: another lane's would take as long, and waiting would freeze the frame.
+     * draws wait only as {@link LoadWait} lets them and are otherwise left out: another lane's program would take as
+     * long.
      *
      * @param view  the camera's view; null in the shadow pass, which has the light's set and marks no world drawn
      * @param begin runs once the pack's pass is open, before the first draw, and {@code end} after the last
@@ -59,9 +64,10 @@ final class PackLanes {
             List<DrawCall> drawn = new ArrayList<>();
             List<PackProgram> programs = new ArrayList<>();
             List<DrawCall> rest = new ArrayList<>();
+            if (LoadWait.left() > 0) start(variants, lane, left);
             for (DrawCall call : left) {
                 try {
-                    PackProgram program = program(variants, lane, call.program());
+                    PackProgram program = awaited(variants, lane, call.program());
                     if (program == null) continue;
                     programs.add(program);
                     drawn.add(call);
@@ -84,13 +90,48 @@ final class PackLanes {
         return false;
     }
 
+    /** Has the programs {@code calls} will ask for compile side by side, on the first of {@code lanes} installed. */
+    static void start(List<Family> lanes, List<DrawCall> calls) {
+        ChimeraMainPass pass = ChimeraRenderer.getMainPass();
+        if (pass == null) return;
+        for (Family lane : lanes) {
+            LaneVariants variants = pass.laneVariants(lane);
+            if (variants == null) continue;
+            start(variants, lane, calls);
+            return;
+        }
+    }
+
+    private static void start(LaneVariants variants, Family lane, List<DrawCall> calls) {
+        for (DrawCall call : calls) {
+            try {
+                program(variants, lane, call.program(), 0);
+            } catch (RuntimeException failure) {
+                // the draw meets it too, and takes the next lane
+            }
+        }
+    }
+
+    /** {@link #program}, waiting for the compile as long as the load allows. */
+    private static PackProgram awaited(LaneVariants variants, Family lane, ProgramKey key) {
+        PackProgram ready = program(variants, lane, key, 0);
+        long left = ready == null ? LoadWait.left() : 0;
+        if (left == 0) return ready;
+        long start = System.nanoTime();
+        try {
+            return program(variants, lane, key, left);
+        } finally {
+            LoadWait.spent(System.nanoTime() - start);
+        }
+    }
+
     /**
      * {@code key}'s build on {@code lane}, or null while it compiles; a Colorwheel lane's also runs the material's
      * fragment shaders.
      */
-    private static PackProgram program(LaneVariants variants, Family lane, ProgramKey key) {
-        return lane.colorwheel() == null ? PackProgram.get(variants, key, terrain(lane))
-                : PackProgram.getColorwheel(variants, key);
+    private static PackProgram program(LaneVariants variants, Family lane, ProgramKey key, long patience) {
+        return lane.colorwheel() == null ? PackProgram.get(variants, key, terrain(lane), patience)
+                : PackProgram.getColorwheel(variants, key, patience);
     }
 
     /** Whether the pack runs its Colorwheel programs, which it does only with clrwl_gbuffers (Colorwheel mode). */
@@ -162,6 +203,10 @@ final class PackLanes {
     }
 
     private static void record(Family lane, List<DrawCall> calls, List<PackProgram> programs, Recorder recorder) {
+        if (LoadWait.left() > 0) {
+            // all of them first, so that they are created side by side while the draws wait
+            for (int i = 0; i < calls.size(); i++) recorder.expect(calls.get(i), programs.get(i));
+        }
         for (int i = 0; i < calls.size(); i++) {
             GraphicsPipeline pipeline = programs.get(i).built().pipeline();
             // the pack's uniforms for this draw are those of the lane's own models

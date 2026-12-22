@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LGPL-3.0-only
 package net.chimera.render;
 
+import com.google.common.util.concurrent.Uninterruptibles;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -8,6 +9,8 @@ import java.util.Map;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Future;
 import java.util.concurrent.FutureTask;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.function.Function;
 import java.util.function.Supplier;
 import net.chimera.shaderpack.PackPipelines.RoutedPipeline;
@@ -43,15 +46,15 @@ public final class LaneVariants {
     }
 
     /**
-     * What {@code make} made of the program built around {@code variant}, or null while a worker compiles it. A
-     * failure is thrown once known and on every later call, so a program that does not build is not compiled again
-     * each frame.
+     * What {@code make} made of the program built around {@code variant}, or null while a worker compiles it, which
+     * this waits for up to {@code patience} nanoseconds. A failure is thrown once known and on every later call, so
+     * a program that does not build is not compiled again each frame.
      */
     @SuppressWarnings("unchecked")
-    public <T> T get(Object key, Supplier<VertexVariant> variant, Function<RoutedPipeline, T> make) {
+    public <T> T get(Object key, Supplier<VertexVariant> variant, long patience, Function<RoutedPipeline, T> make) {
         Object result = made.computeIfAbsent(key, unused -> compilation(variant.get()));
         if (result instanceof Future<?> compiling) {
-            if (!compiling.isDone()) return null;
+            if (!finished(compiling, patience)) return null;
             result = create(key, (Future<Supplier<RoutedPipeline>>) compiling, make);
             made.put(key, result);
         }
@@ -69,6 +72,17 @@ public final class LaneVariants {
         });
         PackWorkers.start(compiling);
         return compiling;
+    }
+
+    private static boolean finished(Future<?> compiling, long patience) {
+        if (patience > 0) {
+            try {
+                Uninterruptibles.getUninterruptibly(compiling, patience, TimeUnit.NANOSECONDS);
+            } catch (ExecutionException | TimeoutException unfinished) {
+                // a failure is told when the pipeline is created
+            }
+        }
+        return compiling.isDone();
     }
 
     private Object create(Object key, Future<Supplier<RoutedPipeline>> compiled,

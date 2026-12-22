@@ -60,7 +60,11 @@ final class LaneVariantsTest {
     }
 
     private static String ask(LaneVariants variants) {
-        return variants.get("key", () -> null, built -> "made of " + built);
+        return ask(variants, 0);
+    }
+
+    private static String ask(LaneVariants variants, long patience) {
+        return variants.get("key", () -> null, patience, built -> "made of " + built);
     }
 
     private static String await(LaneVariants variants) {
@@ -87,6 +91,23 @@ final class LaneVariantsTest {
         assertEquals(1, compiled.size());
         assertNotEquals(Thread.currentThread(), compiled.get(0));
         assertEquals(List.of(Thread.currentThread()), created);
+    }
+
+    @Test
+    void aLoadWaitsForTheCompileButNotForEver() {
+        assertNull(ask(variants, 1_000_000), "out of patience");
+        new Thread(finish::countDown).start();
+        assertEquals("made of Built[]", ask(variants, 10_000_000_000L));
+        assertEquals(1, compiled.size());
+    }
+
+    @Test
+    void waitingForAProgramThatDoesNotCompileThrowsItsFailure() {
+        LaneVariants broken = new LaneVariants(variant -> {
+            throw new IllegalStateException("no such varying");
+        });
+        assertEquals("no such varying", assertThrows(IllegalStateException.class,
+                () -> ask(broken, 10_000_000_000L)).getMessage());
     }
 
     @Test

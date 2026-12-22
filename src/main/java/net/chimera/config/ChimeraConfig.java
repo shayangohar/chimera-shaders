@@ -47,6 +47,7 @@ public final class ChimeraConfig {
     private static final String FLYWHEEL_INSTANCING = "flywheelInstancing";
     private static final String FLYWHEEL_CHAINS = "flywheelChains";
     private static final String FLYWHEEL_CULLING = "flywheelCulling";
+    private static final String FLYWHEEL_PRELOAD = "flywheelPreload";
     private static ChimeraConfig instance;
 
     private final Path file;
@@ -73,6 +74,7 @@ public final class ChimeraConfig {
     private volatile boolean flywheelInstancing = true;
     private volatile boolean flywheelChains = true;
     private volatile boolean flywheelCulling = true;
+    private volatile boolean flywheelPreload = true;
 
     private ChimeraConfig(Path file) {
         this.file = file;
@@ -123,6 +125,7 @@ public final class ChimeraConfig {
             config.flywheelInstancing = flag(properties, FLYWHEEL_INSTANCING, config.flywheelInstancing, file);
             config.flywheelChains = flag(properties, FLYWHEEL_CHAINS, config.flywheelChains, file);
             config.flywheelCulling = flag(properties, FLYWHEEL_CULLING, config.flywheelCulling, file);
+            config.flywheelPreload = flag(properties, FLYWHEEL_PRELOAD, config.flywheelPreload, file);
             config.frameGenerationMost = clamped(properties, FRAME_GENERATION_MOST,
                     FrameGenerationSettings.MIN_MULTIPLIER, FrameGenerationSettings.MAX_MULTIPLIER,
                     config.frameGenerationMost, file);
@@ -335,6 +338,16 @@ public final class ChimeraConfig {
         save();
     }
 
+    /** Whether a world or pack load waits for the programs of Create's parts. */
+    public boolean flywheelPreload() {
+        return flywheelPreload;
+    }
+
+    public synchronized void setFlywheelPreload(boolean on) {
+        this.flywheelPreload = on;
+        save();
+    }
+
     /** The most frames the GPU last said it shows for each drawn one; NVIDIA's least until it has said. */
     public int frameGenerationMost() {
         return frameGenerationMost;
@@ -379,6 +392,7 @@ public final class ChimeraConfig {
         properties.setProperty(FLYWHEEL_INSTANCING, Boolean.toString(flywheelInstancing));
         properties.setProperty(FLYWHEEL_CHAINS, Boolean.toString(flywheelChains));
         properties.setProperty(FLYWHEEL_CULLING, Boolean.toString(flywheelCulling));
+        properties.setProperty(FLYWHEEL_PRELOAD, Boolean.toString(flywheelPreload));
         try {
             Files.createDirectories(file.getParent());
             Path temporary = file.resolveSibling(file.getFileName() + ".tmp");

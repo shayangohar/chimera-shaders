@@ -46,31 +46,36 @@ record PackProgram(PackPipelines.RoutedPipeline built, List<UBO> buffers) {
     /**
      * The lane's program for {@code key}, or null while it compiles.
      *
-     * @param terrain whether the lane's program is a terrain or water program
+     * @param terrain  whether the lane's program is a terrain or water program
+     * @param patience how many nanoseconds to wait for the compile
      * @throws RuntimeException when the program does not build around the instanced stage
      */
-    static PackProgram get(LaneVariants lane, ProgramKey key, boolean terrain) {
-        return get(lane, Kind.of(key), key, terrain, false);
+    static PackProgram get(LaneVariants lane, ProgramKey key, boolean terrain, long patience) {
+        return get(lane, Kind.of(key), new Stage(key, terrain, false), patience);
     }
 
     /**
      * A Colorwheel lane's program for {@code key}, on terrain inputs, or null while it compiles.
      *
+     * @param patience how many nanoseconds to wait for the compile
      * @throws RuntimeException when the program does not build around the instanced stages
      */
-    static PackProgram getColorwheel(LaneVariants lane, ProgramKey key) {
-        return get(lane, Kind.colorwheel(key), key, true, true);
+    static PackProgram getColorwheel(LaneVariants lane, ProgramKey key, long patience) {
+        return get(lane, Kind.colorwheel(key), new Stage(key, true, true), patience);
     }
 
-    private static PackProgram get(LaneVariants lane, Kind kind, ProgramKey key, boolean terrain,
-                                   boolean colorwheel) {
-        return lane.get(kind, () -> new Stage(key, terrain, colorwheel, Programs.assembly()),
+    private static PackProgram get(LaneVariants lane, Kind kind, Stage stage, long patience) {
+        return lane.get(kind, () -> stage, patience,
                 built -> new PackProgram(built, Programs.buffers(built.pipeline())));
     }
 
     /** @param assembly the shaders as they were when the build was asked for, since a worker runs it */
     private record Stage(ProgramKey key, boolean terrain, boolean colorwheel, ShaderAssembly assembly)
             implements PackPipelines.VertexVariant {
+        Stage(ProgramKey key, boolean terrain, boolean colorwheel) {
+            this(key, terrain, colorwheel, Programs.assembly());
+        }
+
         /** As the log names it, such as "Colorwheel rotating.vert LEVEL". */
         @Override
         public String toString() {

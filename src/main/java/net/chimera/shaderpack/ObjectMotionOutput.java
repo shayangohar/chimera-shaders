@@ -55,6 +55,8 @@ public final class ObjectMotionOutput {
             "layout\\s*\\(\\s*location\\s*=\\s*(\\d+)\\s*\\)\\s*" + QUALIFIERS + "(in|out)\\s+" + QUALIFIERS
                     + "(\\w+)\\s+\\w+\\s*(\\[[^\\]]*\\])?\\s*;");
     private static final Pattern MEMBER = Pattern.compile("(\\w+)\\s*;");
+    /** A main's definition up to its parameters. */
+    private static final Pattern MAIN = Pattern.compile("\\bvoid\\s+main\\s*\\(\\s*(?:void\\s*)?\\)(?=\\s*\\{)");
 
     private ObjectMotionOutput() {}
 
@@ -144,15 +146,8 @@ public final class ObjectMotionOutput {
                 + (terrain ? "    " + CURRENT_VARYING + ".z = 1.0;\n" : "")
                 + "    " + PREVIOUS_VARYING + " = " + PREVIOUS_CLIP
                 + " * vec4(_chimera_lastPosition - flw_cameraPos, 1.0);\n}\n";
-        return new Stages(moving, instanceFragment(vertex, fragment, location));
-    }
-
-    /**
-     * The fragment of {@link #addToInstances}, the same for every kind of instance. A terrain or water program that
-     * writes its own motion has this very fragment, so both share a compiled module.
-     */
-    static String instanceFragment(String vertex, String fragment, int location) {
-        return written(fragment, varyingLocation(vertex, fragment), location, onTerrain(vertex));
+        // a terrain or water program that writes its own motion has this very fragment, so both share a module
+        return new Stages(moving, written(fragment, varying, location, terrain));
     }
 
     private static boolean onTerrain(String vertex) {
@@ -217,8 +212,17 @@ public final class ObjectMotionOutput {
 
     /** The first varying location free in both stages, with two to spare. */
     private static int varyingLocation(String vertex, String fragment) {
+        return freeVaryings(vertex, fragment, 2);
+    }
+
+    /**
+     * The first varying location free in both stages, with {@code count} to spare.
+     *
+     * @throws IllegalArgumentException when they don't fit
+     */
+    public static int freeVaryings(String vertex, String fragment, int count) {
         int varying = Math.max(freeLocation(vertex, "out"), freeLocation(fragment, "in"));
-        if (varying + 2 > VARYING_LOCATIONS) throw new IllegalArgumentException("no varying locations to spare");
+        if (varying + count > VARYING_LOCATIONS) throw new IllegalArgumentException("no varying locations to spare");
         return varying;
     }
 
@@ -257,8 +261,11 @@ public final class ObjectMotionOutput {
      * main; {@code flagged}, it writes zero where the vertex stage set the clip's z to say nothing moved.
      */
     private static String written(String fragment, int varying, int location, boolean flagged) {
-        String renamed = GlslDeclarations.renameMain(fragment, AUTHORED_MAIN);
-        if (renamed == null) throw new IllegalArgumentException("fragment stage has no main");
+        // a pattern: a Colorwheel program's stage keeps Flywheel's directives, some inside blocks, beyond GlslTree
+        Matcher main = MAIN.matcher(GlslLexer.maskComments(fragment));
+        if (!main.find()) throw new IllegalArgumentException("fragment stage has no main");
+        String renamed = fragment.substring(0, main.start()) + "void " + AUTHORED_MAIN + "()"
+                + fragment.substring(main.end());
         return LegacyGlslConverter.insertAfterFirstLine(renamed,
                 varyings("in", varying) + "layout(location = " + location + ") out uvec2 " + OUTPUT + ";\n")
                 + "\nvoid main() {\n"

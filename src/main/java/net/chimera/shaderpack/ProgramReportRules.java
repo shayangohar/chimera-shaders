@@ -371,7 +371,7 @@ final class ProgramReportRules {
                 return PackProgramPlan.CLOUD_AUTHORED_NO_OUTPUT;
             }
             boolean modern = plan.terrainMaterial().modern();
-            String bridge = switch (name) {
+            String bridge = switch (FamilyAdapterRegistry.laneProgram(name)) {
                 case "gbuffers_terrain" -> modern ? bridge("MODERN_TERRAIN", converted)
                         : converted ? "LEGACY_TERRAIN_VERTEX_BRIDGE" : "TERRAIN_VERTEX_BRIDGE_UNSUPPORTED";
                 case "gbuffers_water" -> bridge(modern ? "MODERN_WATER" : "TRANSLUCENT", converted);

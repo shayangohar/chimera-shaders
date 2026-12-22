@@ -4,10 +4,10 @@ package net.chimera.flywheel;
 
 import java.io.IOException;
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import net.minecraft.ResourceLocationException;
@@ -25,7 +25,8 @@ final class ShaderSources {
     private static final Pattern GL_INDEX = Pattern.compile("\\bgl_(Vertex|Instance)ID\\b");
 
     private final Files files;
-    private final Map<ResourceLocation, Source> sources = new HashMap<>();
+    /** Pack workers assemble stages side by side; two may read a file, to the same text. */
+    private final Map<ResourceLocation, Source> sources = new ConcurrentHashMap<>();
 
     /** Where shader files come from. */
     interface Files {

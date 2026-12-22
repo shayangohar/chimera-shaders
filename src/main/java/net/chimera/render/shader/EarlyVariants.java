@@ -46,6 +46,12 @@ final class EarlyVariants<K> {
         workers.execute(creation);
     }
 
+    /** Whether {@code key}'s variant can be taken without waiting; the first call requests it. */
+    boolean ready(K key) {
+        request(key);
+        return requested.get(key).isDone();
+    }
+
     /**
      * Hands over {@code key}'s variant, creating it here if no worker has begun and waiting if one has. Null when it
      * was never requested or failed, which leaves the creation and its error to the caller.

@@ -281,6 +281,7 @@ public final class PackProbe {
          */
         private void addPackDeviations() {
             globalDeviations.addAll(packConfig.deviations());
+            globalDeviations.addAll(settingsPlan.colorwheel().deviations());
             // binding deviations such as standard sampler aliases stay on their program's row
             globalDeviations.addAll(settingsPlan.resourceDeviations());
             settingsPlan.deviations().stream()
@@ -565,6 +566,7 @@ public final class PackProbe {
     }
 
     static String familyOf(String name) {
+        if (ColorwheelProgram.isColorwheel(name)) return "colorwheel";
         if (name.equals("gbuffers_water")) return "gbuffers_water";
         if (name.startsWith("gbuffers_")) return "gbuffers";
         if (name.startsWith("composite")) return "composite";

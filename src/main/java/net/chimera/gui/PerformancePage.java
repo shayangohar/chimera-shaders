@@ -191,11 +191,17 @@ final class PerformancePage {
         culling.setTooltip(Component.translatable("options.chimera.flywheel.culling.tooltip"));
         culling.setImpact(PerformanceImpact.HIGH);
         culling.setActivationFn(instancing::getNewValue);
+        // takes effect at the next load
+        SwitchOption preload = new SwitchOption(Component.translatable("options.chimera.flywheel.preload"),
+                config::setFlywheelPreload, config::flywheelPreload);
+        preload.setTooltip(Component.translatable("options.chimera.flywheel.preload.tooltip"));
+        preload.setImpact(PerformanceImpact.LOW);
+        preload.setActivationFn(instancing::getNewValue);
         // chains follow instancing off; back on, they return to what was applied, or on
         instancing.setOnChange(() -> chains.setNewValue(instancing.getNewValue()
                 && (!instancing.getAppliedValue() || chains.getAppliedValue())));
         String title = Component.translatable("options.chimera.flywheel.block").getString();
-        return new OptionBlock(title, new Option<?>[]{instancing, chains, culling});
+        return new OptionBlock(title, new Option<?>[]{instancing, chains, culling, preload});
     }
 
     /** The multiplier goes as far as the GPU has said it generates, which it says once Frame Generation has run. */

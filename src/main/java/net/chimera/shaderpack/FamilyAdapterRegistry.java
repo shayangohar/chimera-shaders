@@ -107,6 +107,15 @@ public final class FamilyAdapterRegistry {
                     UniformRegistry.Stage.PARTICLE, FamilyAdapterPlan.VertexContract.HOST_POSITION_TEX_COLOR)
     ).collect(Collectors.toUnmodifiableMap(FamilyAdapterPlan::programName, plan -> plan));
 
+    /** Colorwheel's programs, each on its lane program's contract under its own name. */
+    private static final Map<String, FamilyAdapterPlan> COLORWHEEL_CONTRACTS = Stream.of(ColorwheelProgram.values())
+            .map(program -> {
+                FamilyAdapterPlan lane = CONTRACTS.get(program.laneProgram());
+                return new FamilyAdapterPlan(program.programName(), lane.family(), lane.stage(),
+                        lane.vertexContract(), true, List.of());
+            })
+            .collect(Collectors.toUnmodifiableMap(FamilyAdapterPlan::programName, plan -> plan));
+
     private FamilyAdapterRegistry() {}
 
     public static FamilyAdapterPlan forProgram(String name) {
@@ -116,6 +125,10 @@ public final class FamilyAdapterRegistry {
         FamilyAdapterPlan exact = CONTRACTS.get(name);
         if (exact != null) {
             return exact;
+        }
+        FamilyAdapterPlan colorwheel = COLORWHEEL_CONTRACTS.get(name);
+        if (colorwheel != null) {
+            return colorwheel;
         }
         if (PostTargetPlan.isFullscreenProgramName(name)) {
             return new FamilyAdapterPlan(name, FamilyAdapterPlan.Family.POST,
@@ -139,7 +152,7 @@ public final class FamilyAdapterRegistry {
         return FamilyAdapterPlan.unsupported(name);
     }
 
-    /** A shadow program on the terrain layout: shadow, shadow_cutout or shadow_water. */
+    /** A shadow program on the terrain layout: shadow, shadow_cutout, shadow_water or a Colorwheel shadow. */
     public static boolean isShadowTerrain(String name) {
         FamilyAdapterPlan plan = forProgram(name);
         return plan.family() == FamilyAdapterPlan.Family.SHADOW
@@ -148,12 +161,18 @@ public final class FamilyAdapterRegistry {
 
     /** Terrain, water and the shadow terrain programs: the programs the terrain vertex bridge converts. */
     static boolean isTerrainLike(String name) {
-        return name.equals("gbuffers_terrain") || name.equals("gbuffers_water") || isShadowTerrain(name);
+        return isTerrainOrWaterLane(name) || isShadowTerrain(name);
+    }
+
+    /** A program on gbuffers_terrain's or gbuffers_water's lane: those two and Colorwheel's gbuffers programs. */
+    static boolean isTerrainOrWaterLane(String name) {
+        String lane = laneProgram(name);
+        return lane.equals("gbuffers_terrain") || lane.equals("gbuffers_water");
     }
 
     /** Programs whose modern sources are normalised like terrain: terrain, water and every shadow program. */
     static boolean isTerrainMaterialFamily(String name) {
-        return name.equals("gbuffers_terrain") || name.equals("gbuffers_water") || isShadowFamily(name);
+        return isTerrainOrWaterLane(name) || isShadowFamily(name);
     }
 
     /**
@@ -162,12 +181,16 @@ public final class FamilyAdapterRegistry {
      */
     static boolean isGeometryOutputFamily(String name) {
         return isEntityLike(name) || isParticleLike(name) || isWeatherFamily(name) || isHostLayoutFamily(name)
-                || isSkyFamily(name) || isCloudFamily(name)
-                || name.equals("gbuffers_terrain") || name.equals("gbuffers_water");
+                || isSkyFamily(name) || isCloudFamily(name) || isTerrainOrWaterLane(name);
     }
 
-    /** The program whose lane {@code name} runs on: a shadow terrain program on shadow's; any other on its own. */
+    /**
+     * The program whose lane {@code name} runs on: a Colorwheel program on its stand-in's, a shadow terrain program
+     * on shadow's, any other on its own.
+     */
     public static String laneProgram(String name) {
+        ColorwheelProgram colorwheel = ColorwheelProgram.forName(name);
+        if (colorwheel != null) return colorwheel.laneProgram();
         return isShadowTerrain(name) ? "shadow" : name;
     }
 

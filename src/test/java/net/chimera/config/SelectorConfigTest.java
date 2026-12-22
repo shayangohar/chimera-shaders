@@ -106,6 +106,15 @@ final class SelectorConfigTest {
     }
 
     @Test
+    void flywheelPreloadStartsOnAndIsKept(@TempDir Path root) throws IOException {
+        Path file = root.resolve("config").resolve("chimera.properties");
+        ChimeraConfig fresh = ChimeraConfig.load(file);
+        assertTrue(fresh.flywheelPreload());
+        fresh.setFlywheelPreload(false);
+        assertFalse(ChimeraConfig.load(file).flywheelPreload());
+    }
+
+    @Test
     void flywheelCullingStartsOnAndIsKept(@TempDir Path root) throws IOException {
         Path file = root.resolve("config").resolve("chimera.properties");
         ChimeraConfig fresh = ChimeraConfig.load(file);

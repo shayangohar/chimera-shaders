@@ -33,6 +33,8 @@ public final class SkippedPrograms {
     static boolean expected(String name, Collection<String> deviations) {
         // Distant Horizons' programs run only under Distant Horizons, which Chimera does not host
         if (name.startsWith("dh_")) return true;
+        // Iris runs Colorwheel's programs only with Colorwheel; without them, instances keep the Iris lanes
+        if (ColorwheelProgram.isColorwheel(name)) return true;
         return deviations.stream().anyMatch(deviation -> EXPECTED.stream().anyMatch(deviation::startsWith));
     }
 

@@ -1,0 +1,146 @@
+// SPDX-License-Identifier: LGPL-3.0-only
+
+package net.chimera.render;
+
+import com.google.common.util.concurrent.Uninterruptibles;
+import net.chimera.shaderpack.GeometryOutputPlan;
+import net.chimera.shaderpack.PackPipelines.RoutedPipeline;
+import net.chimera.shaderpack.ProgramImageBindingManifest;
+import net.vulkanmod.vulkan.shader.GraphicsPipeline;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
+
+import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
+import java.util.function.Supplier;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+
+/** A lane's other builds compile off the render thread, which creates each once and never waits for one. */
+@Timeout(20)
+final class LaneVariantsTest {
+    private final CountDownLatch finish = new CountDownLatch(1);
+    private final List<Thread> compiled = new CopyOnWriteArrayList<>();
+    private final List<Thread> created = new CopyOnWriteArrayList<>();
+    private final LaneVariants variants = new LaneVariants(variant -> {
+        compiled.add(Thread.currentThread());
+        Uninterruptibles.awaitUninterruptibly(finish);
+        return create();
+    });
+
+    /** Without a device there is no pipeline behind it. */
+    private record Built() implements RoutedPipeline {
+        @Override
+        public GraphicsPipeline pipeline() {
+            return null;
+        }
+
+        @Override
+        public GeometryOutputPlan outputPlan() {
+            return null;
+        }
+
+        @Override
+        public ProgramImageBindingManifest imageBindings() {
+            return null;
+        }
+    }
+
+    private Supplier<RoutedPipeline> create() {
+        return () -> {
+            created.add(Thread.currentThread());
+            return new Built();
+        };
+    }
+
+    private static String ask(LaneVariants variants) {
+        return ask(variants, 0);
+    }
+
+    private static String ask(LaneVariants variants, long patience) {
+        return variants.get("key", () -> null, patience, built -> "made of " + built);
+    }
+
+    private static String await(LaneVariants variants) {
+        String made = ask(variants);
+        while (made == null) {
+            Thread.onSpinWait();
+            made = ask(variants);
+        }
+        return made;
+    }
+
+    @AfterEach
+    void end() {
+        finish.countDown();
+    }
+
+    @Test
+    void aDrawIsNotHeldUpByTheCompile() {
+        assertNull(ask(variants));
+        assertNull(ask(variants), "still compiling");
+        finish.countDown();
+        assertEquals("made of Built[]", await(variants));
+        assertSame(await(variants), await(variants), "kept for later draws");
+        assertEquals(1, compiled.size());
+        assertNotEquals(Thread.currentThread(), compiled.get(0));
+        assertEquals(List.of(Thread.currentThread()), created);
+    }
+
+    @Test
+    void aLoadWaitsForTheCompileButNotForEver() {
+        assertNull(ask(variants, 1_000_000), "out of patience");
+        new Thread(finish::countDown).start();
+        assertEquals("made of Built[]", ask(variants, 10_000_000_000L));
+        assertEquals(1, compiled.size());
+    }
+
+    @Test
+    void waitingForAProgramThatDoesNotCompileThrowsItsFailure() {
+        LaneVariants broken = new LaneVariants(variant -> {
+            throw new IllegalStateException("no such varying");
+        });
+        assertEquals("no such varying", assertThrows(IllegalStateException.class,
+                () -> ask(broken, 10_000_000_000L)).getMessage());
+    }
+
+    @Test
+    void aProgramThatDoesNotCompileIsTriedOnce() {
+        LaneVariants broken = new LaneVariants(variant -> {
+            compiled.add(Thread.currentThread());
+            throw new IllegalStateException("no such varying");
+        });
+        for (int i = 0; i < 2; i++) {
+            assertEquals("no such varying",
+                    assertThrows(IllegalStateException.class, () -> await(broken)).getMessage());
+        }
+        assertEquals(1, compiled.size());
+    }
+
+    @Test
+    void aProgramThatDoesNotCreateIsTriedOnce() {
+        LaneVariants broken = new LaneVariants(variant -> () -> {
+            created.add(Thread.currentThread());
+            throw new IllegalStateException("the buffers did not attach");
+        });
+        for (int i = 0; i < 2; i++) assertThrows(IllegalStateException.class, () -> await(broken));
+        assertEquals(1, created.size());
+    }
+
+    @Test
+    void forgettingDropsACompileUnderWay() {
+        assertNull(ask(variants));
+        while (compiled.isEmpty()) Thread.onSpinWait();
+        variants.forget();
+        finish.countDown();
+        assertEquals("made of Built[]", await(variants));
+        assertEquals(2, compiled.size(), "the shaders may have changed since");
+        assertEquals(1, created.size());
+    }
+}

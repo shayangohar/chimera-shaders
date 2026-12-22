@@ -227,7 +227,12 @@ final class PackImageBindings {
      * reject the draw. depthtex0 counts while it can still be captured before the layer draws.
      */
     boolean packTranslucentInputsReady(PackPipelines.PackTerrain water) {
-        ProgramImages program = this.programImages.get(water.pipeline());
+        return packTranslucentInputsReady(water.pipeline());
+    }
+
+    /** The same for any translucent program's pipeline. */
+    boolean packTranslucentInputsReady(GraphicsPipeline pipeline) {
+        ProgramImages program = this.programImages.get(pipeline);
         if (program == null) return false;
         for (ProgramImageBindingManifest.Entry entry : program.manifest().entries()) {
             boolean ready = switch (entry.kind()) {

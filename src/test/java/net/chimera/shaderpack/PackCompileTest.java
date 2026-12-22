@@ -54,6 +54,23 @@ final class PackCompileTest {
             "gbuffers_damagedblock", "shadow_block", "shadow_entities");
     /** The programs it draws block geometry with. */
     private static final Set<String> INSTANCED_TERRAIN_LANES = Set.of("gbuffers_terrain", "gbuffers_water", "shadow");
+
+
+    /** A program's stages rebuilt for each kind of instance, by label. */
+    @FunctionalInterface
+    private interface Around {
+        Map<String, ObjectMotionOutput.Stages> apply(String boundVertex, String boundFragment, int firstBinding);
+    }
+
+    /** Rebuilds the vertex stage alone. */
+    private static Around vertexOnly(BiFunction<String, Integer, Map<String, String>> around) {
+        return (vertex, fragment, firstBinding) -> {
+            Map<String, ObjectMotionOutput.Stages> stages = new LinkedHashMap<>();
+            around.apply(vertex, firstBinding).forEach((kind, source) ->
+                    stages.put(kind, new ObjectMotionOutput.Stages(source, fragment)));
+            return stages;
+        };
+    }
     // file extension and shaderc kind of each stage between the vertex and fragment stages
     private static final Map<String, String> BETWEEN_EXTENSIONS = Map.of("tess_control", ".tcs",
             "tess_evaluation", ".tes", "geometry", ".gsh");
@@ -62,9 +79,17 @@ final class PackCompileTest {
             "tess_evaluation", Shaderc.shaderc_glsl_tess_evaluation_shader,
             "geometry", Shaderc.shaderc_glsl_geometry_shader);
 
-    record Result(int compiled, List<String> failures, List<String> passComputes) {
+    /**
+     * Compile failures a pack's own source causes, which Iris would hit too: by pack and program, the name the error
+     * reports. The gate skips each and fails once it no longer fails.
+     */
+    private static final Map<String, String> PACK_DEFECTS = Map.of(
+            // it defines TRANSLUCENT, which leaves out the include that defines the function
+            "RenderPearl v2.8.0-beta.4.zip clrwl_gbuffers_lightning", "unpack_un11_11_10");
+
+    record Result(int compiled, List<String> failures, List<String> passComputes, List<String> packDefects) {
         Result(int compiled, List<String> failures) {
-            this(compiled, failures, List.of());
+            this(compiled, failures, List.of(), List.of());
         }
     }
 
@@ -113,16 +138,30 @@ final class PackCompileTest {
                 .forEach(failures::add);
         List<String> passComputes = new ArrayList<>();
         compiled += compilePassComputes(pack, shadersDir, analysis.plan(), failures, passComputes, snapshot);
-        return new Result(compiled, List.copyOf(failures), List.copyOf(passComputes));
+        List<String> defects = failures.stream().filter(failure -> packDefect(pack, failure)).toList();
+        failures.removeAll(defects);
+        return new Result(compiled, List.copyOf(failures), List.copyOf(passComputes), defects);
     }
 
-    /** Compiles the active programs {@code selected} names, without the pack-wide checks; returns the failures. */
+    /** Whether {@code failure} is a listed defect of {@code pack}'s own source. */
+    private static boolean packDefect(Path pack, String failure) {
+        String prefix = pack.getFileName() + " ";
+        return PACK_DEFECTS.entrySet().stream().anyMatch(defect -> defect.getKey().startsWith(prefix)
+                && failure.startsWith(defect.getKey().substring(prefix.length()) + " ")
+                && failure.contains("'" + defect.getValue() + "'"));
+    }
+
+    /**
+     * Compiles the active programs {@code selected} names, without the pack-wide checks; returns the failures but
+     * the pack's listed defects.
+     */
     static List<String> compilePrograms(Path pack, PackProbe.Analysis analysis, Predicate<String> selected) {
         List<String> failures = new ArrayList<>();
         var compiler = new ProgramCompiler(pack, analysis.plan(), failures, null);
         for (PackProgramPlan program : analysis.plan().activePrograms()) {
             if (selected.test(program.name()) && compilable(analysis.plan(), program)) compiler.compiles(program);
         }
+        failures.removeIf(failure -> packDefect(pack, failure));
         return failures;
     }
 
@@ -272,10 +311,17 @@ final class PackCompileTest {
                 // falling blocks and moving pistons on the block layout, Iris's MOVING_BLOCK
                 ok &= compileLayoutVariant(program, stage, "moving-block input variant", DefaultVertexFormat.BLOCK);
             }
-            if (INSTANCED_LANES.contains(name)) ok &= compileInstanced(program, stage, InstancedStages::around);
+            if (INSTANCED_LANES.contains(name)) {
+                ok &= compileInstanced(program, stage, vertexOnly(InstancedStages::around));
+            }
             // a terrain program on Chimera's fixed stage has none to rebuild, and its instances take gbuffers_block
             if (INSTANCED_TERRAIN_LANES.contains(name) && vertex != null) {
-                ok &= compileInstanced(program, stage, InstancedStages::aroundTerrain);
+                ok &= compileInstanced(program, stage, vertexOnly(InstancedStages::aroundTerrain));
+            }
+            // a Colorwheel program has Flywheel's fragment shaders in front of its own fragment stage too
+            if (ColorwheelProgram.isColorwheel(name) && vertex != null) {
+                ok &= compileInstanced(program, stage, (bound, fragment, firstBinding) ->
+                        InstancedStages.aroundColorwheel(bound, PackPipelines.variantInput(fragment), firstBinding));
             }
             if (FamilyAdapterRegistry.isGlintFamily(name)) {
                 // first-person glint: the same program under the hand projection
@@ -291,11 +337,10 @@ final class PackCompileTest {
         }
 
         /**
-         * The program as the Flywheel backend draws instances with it: its vertex stage behind Flywheel's, for
-         * each kind of instance. The stages hold another mod's code, so they are compiled and not kept.
+         * The program as the Flywheel backend draws instances with it: its stages behind Flywheel's, for each kind
+         * of instance. The stages hold another mod's code, so they are compiled and not kept.
          */
-        private boolean compileInstanced(PackProgramPlan program, UniformRegistry.Stage stage,
-                                         BiFunction<String, Integer, Map<String, String>> around) {
+        private boolean compileInstanced(PackProgramPlan program, UniformRegistry.Stage stage, Around around) {
             int before = failures.size();
             try {
                 var prepared = PackPipelines.prepare(program, resources, stage, program.convertedVertex());
@@ -303,15 +348,23 @@ final class PackCompileTest {
                 int firstBinding = layout.descriptorBindings().size();
                 boolean motion = PackPipelines.writesMoves(stage, program.familyAdapter().family())
                         && ObjectMotionOutput.refusal(program, MrtPipelineContext.LOGICAL_LIMIT) == null;
-                around.apply(PackPipelines.variantInput(prepared.vertex()), firstBinding)
-                        .forEach((kind, source) -> {
+                around.apply(PackPipelines.variantInput(prepared.vertex()), prepared.fragment(), firstBinding)
+                        .forEach((kind, stages) -> {
+                            String source = stages.vertex();
                             if (separateAo && INSTANCED_TERRAIN_LANES.contains(program.name())) {
                                 source = ChimeraTerrainPipelines.withSeparateAo(source);
                             }
                             String error = outcome(source, Shaderc.shaderc_glsl_vertex_shader, "pack.vsh").error();
                             if (error != null) failures.add(program.name() + " instanced " + kind + ": " + error);
+                            if (!stages.fragment().equals(prepared.fragment())) {
+                                String fs = outcome(stages.fragment(), Shaderc.shaderc_glsl_fragment_shader,
+                                        "pack.fsh").error();
+                                if (fs != null) {
+                                    failures.add(program.name() + " instanced " + kind + " fragment: " + fs);
+                                }
+                            }
                             if (motion && kind.equals(InstancedStages.EMBEDDED)) {
-                                var written = ObjectMotionOutput.addToInstances(source, prepared.fragment(),
+                                var written = ObjectMotionOutput.addToInstances(source, stages.fragment(),
                                         layout.fields(UniformRegistry.DYNAMIC_TRANSFORMS_BINDING),
                                         program.geometryOutputPlan().objectMotionLocation());
                                 String vs = outcome(written.vertex(), Shaderc.shaderc_glsl_vertex_shader,
@@ -632,6 +685,10 @@ final class PackCompileTest {
         } else {
             failures.addAll(admissionChanges(key, rejected, baseline.get(key), analysis));
         }
+        PACK_DEFECTS.keySet().stream()
+                .filter(defect -> defect.startsWith(key + " ") && result.packDefects().stream().noneMatch(
+                        failure -> failure.startsWith(defect.substring(key.length() + 1) + " ")))
+                .forEach(defect -> failures.add(defect + " no longer fails; drop it from PACK_DEFECTS"));
     }
 
     /** The admission baseline of the current device profile: each pack's rejected programs. */

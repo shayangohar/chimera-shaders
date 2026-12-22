@@ -64,9 +64,10 @@ public final class PackWorkers {
         return ordered;
     }
 
-    /** Runs {@code work} once a worker is free, without waiting for it; a machine without workers skips it. */
-    public static void later(Runnable work) {
+    /** Runs {@code work} once a worker is free, without waiting for it, or here on a machine without workers. */
+    public static void start(Runnable work) {
         if (WORKERS > 1) pool(WORKERS).execute(work);
+        else work.run();
     }
 
     /** The pool of {@code workers}; only tests ask for another size than the machine's. */

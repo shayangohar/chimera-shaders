@@ -51,6 +51,24 @@ public final class InstancedTerrainStageTest {
                 """;
     }
 
+    /** Sends the texture coordinates to the pixel test. */
+    public static String texCoordVertex() {
+        return "#version 460\n" + GlslVertexPreambles.MODERN_TERRAIN_VERTEX_PREAMBLE + """
+                layout(location = 0) out vec2 uv;
+                void main() {
+                    uv = chimeraTexCoord0Value().xy;
+                    gl_Position = flw_viewProjection * chimeraVertexValue();
+                }
+                """;
+    }
+
+    /** A Colorwheel fragment stage as planning serves it, its overlay sampler at the binding the draw test writes. */
+    public static String colorwheelFragment(String fragment, int overlayBinding) {
+        String sampler = "uniform sampler2D " + PackResourcePlan.OVERLAY_SAMPLER + ";";
+        return ColorwheelStages.served(ColorwheelStages.withOverlay(fragment))
+                .replace(sampler, "layout(binding = " + overlayBinding + ") " + sampler);
+    }
+
     /** Reads the real pack helpers in FlywheelDrawTest, with the instance's view block for projection. */
     public static String tangentVertex(boolean terrain) {
         String preamble = terrain ? GlslVertexPreambles.MODERN_TERRAIN_VERTEX_PREAMBLE

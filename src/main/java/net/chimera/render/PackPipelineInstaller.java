@@ -4,13 +4,12 @@ package net.chimera.render;
 
 import com.mojang.blaze3d.vertex.DefaultVertexFormat;
 import com.mojang.blaze3d.vertex.VertexFormat;
-import net.chimera.config.ChimeraConfig;
-import net.chimera.flywheel.FlywheelMod;
 import net.chimera.render.shader.ChimeraEntityBridge;
 import net.chimera.render.shader.ChimeraShaderLoader;
 import net.chimera.render.shader.ChimeraTerrainPipelines;
 import net.chimera.render.shader.HostLayoutLane;
 import net.chimera.render.vertex.ChimeraVertexFormats;
+import net.chimera.shaderpack.ColorwheelProgram;
 import net.chimera.shaderpack.ConformanceReport;
 import net.chimera.shaderpack.FamilyAdapterPlan;
 import net.chimera.shaderpack.FamilyAdapterRegistry;
@@ -36,6 +35,7 @@ import java.util.Arrays;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
+import java.util.function.Supplier;
 
 /** Builds one pack session's pipelines into the pass's pipeline set, recording each outcome in the report. */
 final class PackPipelineInstaller {
@@ -89,6 +89,7 @@ final class PackPipelineInstaller {
             }
             installProgram(program, programPlan, fixedVertex);
         }
+        lendColorwheelLanes();
     }
 
     /** Why a planned program may not install this session, or null when it may. */
@@ -164,7 +165,9 @@ final class PackPipelineInstaller {
     /** Installs one admitted program's pipelines through its family's installer. */
     void installProgram(PackProgram program, PackProgramPlan programPlan, String fixedVertex) {
         String name = program.name();
-        if (FamilyAdapterRegistry.isShadowTerrain(name)) {
+        if (ColorwheelProgram.isColorwheel(name)) {
+            installColorwheel(name, programPlan);
+        } else if (FamilyAdapterRegistry.isShadowTerrain(name)) {
             installShadow(name, programPlan);
         } else if (FamilyAdapterRegistry.isShadowEntityFamily(name)) {
             installShadowEntities(name, programPlan);
@@ -180,6 +183,29 @@ final class PackPipelineInstaller {
             installCloud(name, programPlan);
         } else {
             installFamilyProgram(name, programPlan);
+        }
+    }
+
+    /**
+     * A Colorwheel program, which only the Flywheel backend draws: its lane builds it around Flywheel's stages on
+     * the descriptors of the terrain, water or shadow program it stands in for.
+     */
+    private void installColorwheel(String name, PackProgramPlan programPlan) {
+        ColorwheelProgram program = ColorwheelProgram.forName(name);
+        PackAdvancedResourcePlan advanced = advancedResources();
+        pipelines.laneVariants.put(ChimeraEntityBridge.Family.of(program), attachedVariants(name, variant ->
+                program.shadow() ? PackPipelines.compileShadowVariant(programPlan, variant, advanced, storage)
+                        : PackPipelines.compileTerrainVariant(programPlan, variant, advanced, storage)));
+        if (report != null) report.markRuntime(name, ConformanceReport.RuntimeDisposition.INSTALLED, null);
+    }
+
+    /** A Colorwheel program the pack lacks draws with its base, as in Colorwheel: the base's lane serves both. */
+    private void lendColorwheelLanes() {
+        for (ColorwheelProgram program : ColorwheelProgram.values()) {
+            ChimeraEntityBridge.Family lane = ChimeraEntityBridge.Family.of(program);
+            LaneVariants base = program.base() == null ? null
+                    : pipelines.laneVariants.get(ChimeraEntityBridge.Family.of(program.base()));
+            if (base != null) pipelines.laneVariants.putIfAbsent(lane, base);
         }
     }
 
@@ -234,8 +260,9 @@ final class PackPipelineInstaller {
             pipelines.shadowCutoutPipeline = shadow.pipeline();
         } else {
             pipelines.shadowPipeline = shadow.pipeline();
+            PackAdvancedResourcePlan advanced = advancedResources();
             pipelines.laneVariants.put(ChimeraEntityBridge.Family.SHADOW_TERRAIN, attachedVariants(name,
-                    variant -> PackPipelines.buildShadowVariant(programPlan, variant, advancedResources(), storage)));
+                    variant -> PackPipelines.compileShadowVariant(programPlan, variant, advanced, storage)));
         }
         if (report != null) {
             report.markRuntime(name,
@@ -557,8 +584,9 @@ final class PackPipelineInstaller {
 
     /** {@code name}'s program as other vertex stages draw it, each build attached as the lane's own pipeline is. */
     private LaneVariants laneVariants(String name, PackProgramPlan programPlan, UniformRegistry.Stage stage) {
-        return attachedVariants(name, variant -> PackPipelines.buildVertexVariant(programPlan, stage,
-                "pack_" + name + "_instanced", variant, advancedResources(), storage));
+        PackAdvancedResourcePlan advanced = advancedResources();
+        return attachedVariants(name, variant -> PackPipelines.compileVertexVariant(programPlan, stage,
+                "pack_" + name + "_instanced", variant, advanced, storage));
     }
 
     /**
@@ -567,23 +595,30 @@ final class PackPipelineInstaller {
      */
     private void putTerrainVariants(ChimeraEntityBridge.Family lane, String name, PackProgramPlan programPlan) {
         if (programPlan.convertedVertex() == null) return;
-        pipelines.laneVariants.put(lane, attachedVariants(name, variant -> PackPipelines.buildTerrainVariant(
-                programPlan, variant, advancedResources(), storage)));
-        if (FlywheelMod.loading() && ChimeraConfig.get().flywheelInstancing()) {
-            PackPipelines.compileInstanceFragment(programPlan, advancedResources(), storage);
-        }
+        PackAdvancedResourcePlan advanced = advancedResources();
+        pipelines.laneVariants.put(lane, attachedVariants(name, variant -> PackPipelines.compileTerrainVariant(
+                programPlan, variant, advanced, storage)));
     }
 
-    private LaneVariants attachedVariants(String name, LaneVariants.Builder build) {
+    private LaneVariants attachedVariants(String name, VariantCompiler compiler) {
         return new LaneVariants(variant -> {
-            PackPipelines.RoutedPipeline built = build.build(variant);
-            String unattached = attachStorage(name, built.pipeline(), built.imageBindings());
-            if (unattached != null) {
-                built.pipeline().cleanUp();
-                throw new IllegalStateException("the pack's storage buffers did not attach (" + unattached + ")");
-            }
-            return built;
+            Supplier<? extends PackPipelines.RoutedPipeline> compiled = compiler.compile(variant);
+            return () -> {
+                PackPipelines.RoutedPipeline built = compiled.get();
+                String unattached = attachStorage(name, built.pipeline(), built.imageBindings());
+                if (unattached != null) {
+                    built.pipeline().cleanUp();
+                    throw new IllegalStateException("the pack's storage buffers did not attach (" + unattached + ")");
+                }
+                return built;
+            };
         });
+    }
+
+    /** One of PackPipelines' variant compiles, whichever kind of pipeline it gives. */
+    @FunctionalInterface
+    private interface VariantCompiler {
+        Supplier<? extends PackPipelines.RoutedPipeline> compile(PackPipelines.VertexVariant variant);
     }
 
     /**

@@ -218,6 +218,16 @@ public final class PackUniformProvider {
         }
     }
 
+    /**
+     * The renderStage a Colorwheel lane's draws report, Colorwheel's own value, until cleared with -1; the
+     * rendering phase's otherwise.
+     */
+    public static void setColorwheelStage(int stage) {
+        INSTANCE.frameState.setColorwheelStage(stage);
+        Binding binding = INSTANCE.bindings.get(new UniformKey("renderStage", "int"));
+        if (binding != null) INSTANCE.frameState.write(binding.descriptor, binding.type, binding.buffer);
+    }
+
     /** Returns the previous phase, for the caller to restore in a finally. */
     public static PackRenderingPhase setRenderingPhase(PackRenderingPhase phase) {
         var previous = INSTANCE.frameState.setRenderingPhase(phase);

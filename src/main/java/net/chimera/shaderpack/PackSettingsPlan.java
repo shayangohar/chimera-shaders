@@ -43,7 +43,8 @@ record PackSettingsPlan(
         // throughout the file
         Map<String, String> propertyMacros,
         // resolved during the parse, since propertyValues is sorted and Iris applies these keys in file order
-        ParticleDirectives particleDirectives
+        ParticleDirectives particleDirectives,
+        ColorwheelProperties colorwheel
 ) {
     private static final Gson JSON = new GsonBuilder().disableHtmlEscaping().create();
     // a directive's name follows its '#' directly; PropertiesPreprocessor reads "# define" as a comment
@@ -77,12 +78,26 @@ record PackSettingsPlan(
         samplerSlots = samplerSlots == null
                 ? Map.of() : Collections.unmodifiableMap(new TreeMap<>(samplerSlots));
         particleDirectives = particleDirectives == null ? ParticleDirectives.DEFAULTS : particleDirectives;
+        colorwheel = colorwheel == null ? ColorwheelProperties.empty() : colorwheel;
+    }
+
+    /** Settings without a colorwheel.properties. */
+    PackSettingsPlan(Map<String, Option> options, Map<String, String> defaults, Map<String, Profile> profiles,
+                     Map<String, String> propertyValues, Map<String, Boolean> programEnabled,
+                     Set<String> requiredFeatures, Set<String> optionalFeatures,
+                     Set<String> unsupportedRequiredFeatures, List<String> deviations, String activeProfile,
+                     PackRuntimeSettings runtimeSettings, Map<String, PackResourceDeclaration> resourceDeclarations,
+                     Map<String, Integer> samplerSlots, boolean samplerSlotsFinalized,
+                     Map<String, String> propertyMacros, ParticleDirectives particleDirectives) {
+        this(options, defaults, profiles, propertyValues, programEnabled, requiredFeatures, optionalFeatures,
+                unsupportedRequiredFeatures, deviations, activeProfile, runtimeSettings, resourceDeclarations,
+                samplerSlots, samplerSlotsFinalized, propertyMacros, particleDirectives, null);
     }
 
     static PackSettingsPlan empty() {
         return new PackSettingsPlan(Map.of(), Map.of(), Map.of(), Map.of(), Map.of(),
                 Set.of(), Set.of(), Set.of(), List.of(), "default", PackRuntimeSettings.empty(),
-                Map.of(), Map.of(), false, Map.of(), null);
+                Map.of(), Map.of(), false, Map.of(), null, null);
     }
 
     static PackSettingsPlan parse(List<PackProgram> programs, Path shadersDir) {
@@ -130,6 +145,7 @@ record PackSettingsPlan(
         Map<String, PackResourceDeclaration> resourceDeclarations = new TreeMap<>();
         Path propertyFile = shadersDir == null ? null : shadersDir.resolve("shaders.properties");
         Map<String, String> macros = mergedConditionMacros(environment.macros(), overrides, disabled);
+        ColorwheelProperties colorwheel = ColorwheelProperties.read(shadersDir, macros);
         if (propertyFile != null && Files.isRegularFile(propertyFile)) {
             Set<String> toggles = new TreeSet<>(environment.toggles());
             toggles.addAll(disabled);
@@ -154,7 +170,7 @@ record PackSettingsPlan(
         return new PackSettingsPlan(options, defaults, profiles, properties, programEnabled,
                 required, optional, unsupportedRequired, runtimeSettings.deviations(), "default",
                 runtimeSettings, resourceDeclarations, Map.of(), false, macros,
-                ParticleDirectives.fromOrderedProperties(properties));
+                ParticleDirectives.fromOrderedProperties(properties), colorwheel);
     }
 
     /** Zero as an expression of a custom uniform's {@code type}. */
@@ -366,6 +382,9 @@ record PackSettingsPlan(
         if (!resourceDeclarations.isEmpty()) {
             root.addProperty("resourceFingerprint", resourceFingerprint());
         }
+        if (!colorwheel.values().isEmpty()) {
+            root.add("colorwheel", stringMap(colorwheel.values()));
+        }
         return JSON.toJson(root);
     }
 
@@ -488,7 +507,7 @@ record PackSettingsPlan(
         return new PackSettingsPlan(options, defaults, profiles, propertyValues, programEnabled,
                 requiredFeatures, optionalFeatures, unsupportedRequiredFeatures, deviations,
                 activeProfile, runtimeSettings, resourceDeclarations,
-                resolved == null ? Map.of() : resolved, true, propertyMacros, particleDirectives);
+                resolved == null ? Map.of() : resolved, true, propertyMacros, particleDirectives, colorwheel);
     }
 
     private String resourceFingerprint() {

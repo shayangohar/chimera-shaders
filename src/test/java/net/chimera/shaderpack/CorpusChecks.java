@@ -27,6 +27,8 @@ final class CorpusChecks {
     private CorpusChecks() {}
 
     static void run(int shard) throws Exception {
+        // as a game with Flywheel loads packs: Colorwheel's macros defined and its programs read
+        PackEngineDefines.setColorwheel(true);
         List<Path> packs = TestPacks.shard(TestPacks.corpus(), shard, SHARDS);
         Path baselinePath = PackCompileTest.baselinePath();
         TreeMap<String, TreeSet<String>> baseline = PackCompileTest.readBaseline(baselinePath);

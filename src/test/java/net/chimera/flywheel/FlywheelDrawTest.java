@@ -314,6 +314,10 @@ final class FlywheelDrawTest {
         String packFragment;
         boolean terrain;
         boolean separateAo;
+        /** The pack's stages are a Colorwheel program's, with Flywheel's fragment shaders in front of its own. */
+        boolean colorwheel;
+        /** The pack sets oldLighting, so a Colorwheel program's faces are shaded. */
+        boolean oldLighting;
         final Embeddings embeddings = new Embeddings(instancers);
         final UniformBlock block = new UniformBlock();
         /** The depth the picture is cleared to; the far plane unless a test moves it. */
@@ -440,6 +444,11 @@ final class FlywheelDrawTest {
                                 : assembly.packVertex(program, packVertex, 0);
                         if (separateAo) stage = ChimeraTerrainPipelines.withSeparateAo(stage);
                         String colour = packFragment;
+                        if (colorwheel) {
+                            var stages = assembly.packColorwheel(program, packVertex, packFragment, 0, oldLighting);
+                            stage = stages.vertex();
+                            colour = stages.fragment();
+                        }
                         if (motionView != null) {
                             descriptors[9] = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
                             var motion = InstancedTerrainStageTest.motion(stage);
@@ -872,6 +881,90 @@ final class FlywheelDrawTest {
             assertColour(0xC030FF, scene.colourAt(4.5F, 2.5F), "the eastern section's light");
             assertColour(0x2090FF, scene.colourAt(-5.5F, 2.5F), "the western section's light");
             assertColour(0x000000, scene.colourAt(4.5F, -5.5F), "below both: no section, so the lookup says so");
+        }
+    }
+
+    /** A Colorwheel program's fragment stage, which takes Flywheel's results from clrwl_computeFragment. */
+    private static String colorwheelFragment(String output) {
+        return InstancedTerrainStageTest.colorwheelFragment("""
+                #version 460
+                layout(binding = 6) uniform sampler2D gtexture;
+                layout(location = 0) in vec2 uv;
+                layout(location = 0) out vec4 colour;
+                void main() {
+                    vec4 albedo;
+                    vec2 light;
+                    float ao;
+                    vec4 overlay;
+                    clrwl_computeFragment(texture(gtexture, uv), albedo, light, ao, overlay);
+                """ + output + "}\n", Binding.OVERLAY_TEXTURE.ordinal());
+    }
+
+    @Test
+    void aColorwheelProgramLightsEachPixelByTheMaterialsLightShader() {
+        HeadlessVulkan.assumeEnabled();
+        try (Scene scene = new Scene()) {
+            scene.terrain = true;
+            scene.colorwheel = true;
+            scene.packVertex = InstancedTerrainStageTest.texCoordVertex();
+            scene.packFragment = colorwheelFragment("    colour = vec4(light, ao, 1.0);\n");
+            // east of x 0 the level is lit 12 by blocks and 3 by the sky, west of it 2 and 9
+            scene.light.request(new LongOpenHashSet(new long[] {SectionPos.asLong(0, 0, 0),
+                    SectionPos.asLong(-1, 0, 0)}));
+            scene.light.prepare((x, y, z) -> x >= 0 ? 12 | 3 << 4 : 2 | 9 << 4);
+            Material looked = plain().ambientOcclusion(true)
+                    .light(new SimpleLightShader(ResourceLocation.parse("test:light/lookup.glsl"))).build();
+            scene.place(quad(4), looked, null).at(-2, 2, 1, WHITE);
+            scene.place(quad(1), looked, null).at(4, -6, 1, WHITE);
+            scene.render();
+            // a level above the lookup's: half from the lookup and half from Colorwheel, the middle of its texel
+            assertColour(0x309FFF, scene.colourAt(-1.5F, 2.5F), "the western section's light at this pixel");
+            assertColour(0xCF40FF, scene.colourAt(1.5F, 2.5F), "the eastern section's, on the same quad");
+            assertColour(0x080800, scene.colourAt(4.5F, -5.5F), "no section: the light shader blacks it out");
+        }
+    }
+
+    @Test
+    void aColorwheelProgramRunsTheMaterialsCutoutAndOverlay() {
+        HeadlessVulkan.assumeEnabled();
+        try (Scene scene = new Scene()) {
+            scene.terrain = true;
+            scene.colorwheel = true;
+            scene.packVertex = InstancedTerrainStageTest.texCoordVertex();
+            // the hurt tint over the colour, as a pack applies entityColor
+            scene.packFragment = colorwheelFragment(
+                    "    colour = vec4(mix(albedo.rgb, overlay.rgb, overlay.a), 1.0);\n");
+            Material cutout = plain().texture(HALF_TEXTURE)
+                    .cutout(new SimpleCutoutShader(ResourceLocation.parse("test:cutout/half.glsl"))).build();
+            scene.place(quad(4), cutout, null).at(-6, 2, 0, RED);
+            Placed hurt = scene.place(quad(1), plain().useOverlay(true).build(), null).at(0, 2, 0, WHITE);
+            hurt.overlayU = 3;
+            hurt.overlayV = 5;
+            scene.place(quad(1), plain().build(), null).at(4, 2, 0, BLUE);
+            scene.render();
+            assertColour(RED, scene.colourAt(-5.5F, 2.5F), "the opaque half of the texture");
+            assertColour(CLEAR, scene.colourAt(-2.5F, 2.5F), "the material's cutout discards the clear half");
+            assertColour(OVERLAID, scene.colourAt(0.5F, 2.5F), "the overlay texel, all of it showing");
+            assertColour(BLUE, scene.colourAt(4.5F, 2.5F), "a material without the overlay");
+        }
+    }
+
+    @Test
+    void aPackWithOldLightingHasAColorwheelProgramShadeEachFace() {
+        HeadlessVulkan.assumeEnabled();
+        for (boolean oldLighting : new boolean[] {false, true}) {
+            try (Scene scene = new Scene()) {
+                scene.terrain = true;
+                scene.colorwheel = true;
+                scene.oldLighting = oldLighting;
+                scene.packVertex = InstancedTerrainStageTest.texCoordVertex();
+                scene.packFragment = colorwheelFragment("    colour = vec4(albedo.rgb, 1.0);\n");
+                scene.place(quad(1), plain().cardinalLightingMode(CardinalLightingMode.CHUNK).build(), null)
+                        .at(0, 2, 0, WHITE);
+                scene.render();
+                // a face towards +z is 0.8 bright in chunk shading
+                assertColour(oldLighting ? 0xCCCCCC : WHITE, scene.colourAt(0.5F, 2.5F), "oldLighting " + oldLighting);
+            }
         }
     }
 

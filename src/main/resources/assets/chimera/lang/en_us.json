@@ -73,6 +73,8 @@
   "options.chimera.flywheel.chains.tooltip": "Draws chain conveyor chains as instances too. Turn off if they look wrong.",
   "options.chimera.flywheel.culling": "Off-Screen Culling",
   "options.chimera.flywheel.culling.tooltip": "Skips Create parts outside your view. As with Iris, parts beyond the shader pack's entity shadow distance cast no shadow. Needs shaders.",
+  "options.chimera.flywheel.preload": "Preload Parts",
+  "options.chimera.flywheel.preload.tooltip": "Waits up to 5 seconds when a world or shader pack loads, so Create parts don't appear late. Needs shaders.",
   "chimera.flywheel.stopped": "Chimera turned instanced rendering off after an error. Create still draws, more slowly. The log says why.",
   "options.chimera.frameGeneration.library": "Streamline Libraries",
   "options.chimera.frameGeneration.library.tooltip": "Downloads NVIDIA's Streamline libraries (5 MB). Frame Generation and Reflex need them.",

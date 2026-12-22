@@ -150,7 +150,7 @@ final class ObjectMotionOutputTest {
         }
     }
 
-    /** Compiled stages are kept by their text, so the load can compile what the first instance will need. */
+    /** Compiled stages are kept by their text, so instances take the module the terrain program compiled. */
     @Test
     void instancesReuseTheTerrainProgramsFragment(@TempDir Path pack) throws IOException {
         PackPlan loaded = pack(pack, TERRAIN, SWAYING, TERRAIN_FRAGMENT);
@@ -164,8 +164,6 @@ final class ObjectMotionOutputTest {
                 layout.descriptorBindings().size()).get(InstancedStages.EMBEDDED);
         var instances = ObjectMotionOutput.addToInstances(instanced, prepared.fragment(), fields, 2);
         assertEquals(terrain.fragment(), instances.fragment());
-        assertEquals(instances.fragment(),
-                ObjectMotionOutput.instanceFragment(prepared.vertex(), prepared.fragment(), 2));
         assertTrue(instances.vertex().contains("chimeraMotionClip.z = 1.0;"), "an instance always counts as moved");
         compile(instances.vertex(), Shaderc.shaderc_glsl_vertex_shader);
     }

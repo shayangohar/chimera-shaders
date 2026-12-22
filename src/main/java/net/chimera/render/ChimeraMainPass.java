@@ -420,8 +420,17 @@ public final class ChimeraMainPass implements MainPass {
         return pipelines.laneVariants.get(lane);
     }
 
+    /**
+     * Whether {@code built}, a build of {@code lane}'s program, can draw this frame: a Colorwheel translucent
+     * program waits for its targets and depth copies, as the water lane does.
+     */
+    public boolean inputsReady(ChimeraEntityBridge.Family lane, GraphicsPipeline built) {
+        return lane != ChimeraEntityBridge.Family.COLORWHEEL_TRANSLUCENT || images.packTranslucentInputsReady(built);
+    }
+
     /** Drops every lane's builds for other vertex stages, as when the shaders those were built from change. */
     public void forgetLaneVariants() {
+        ExpectedDraws.stop();
         pipelines.laneVariants.values().forEach(LaneVariants::forget);
     }
 

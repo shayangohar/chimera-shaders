@@ -32,6 +32,13 @@ public final class FlywheelMod {
         return mods != null && mods.getModFileById("flywheel") != null;
     }
 
+    /** Whether a Flywheel the backend works with is loading; like {@link #loading}, safe at the first pack load. */
+    public static boolean supportedLoading() {
+        LoadingModList mods = LoadingModList.get();
+        return mods != null && mods.getMods().stream()
+                .anyMatch(mod -> mod.getModId().equals("flywheel") && supports(mod.getVersion()));
+    }
+
     private static boolean check() {
         ModList mods = ModList.get();
         if (mods == null || !mods.isLoaded("flywheel")) return false;

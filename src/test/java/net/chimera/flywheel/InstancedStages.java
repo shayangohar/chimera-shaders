@@ -12,6 +12,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import net.chimera.flywheel.ProgramKey.Context;
+import net.chimera.shaderpack.ObjectMotionOutput;
 import net.minecraft.resources.ResourceLocation;
 
 /** The vertex stages a shader pack's programs draw instances with, for tests that hold a pack's. */
@@ -35,6 +36,10 @@ public final class InstancedStages {
     private static final ResourceLocation STAND_IN_LIGHT = ResourceLocation.parse("test:light/flat.glsl");
     private static final ResourceLocation SHIPPED_LIGHT =
             ResourceLocation.parse("flywheel:light/smooth_when_embedded.glsl");
+    private static final ResourceLocation STAND_IN_FRAGMENT = ResourceLocation.parse("test:material/none.frag");
+    private static final ResourceLocation STAND_IN_CUTOUT = ResourceLocation.parse("test:cutout/tenth.glsl");
+    private static final ResourceLocation SHIPPED_FRAGMENT = ResourceLocation.parse("flywheel:material/default.frag");
+    private static final ResourceLocation SHIPPED_CUTOUT = ResourceLocation.parse("flywheel:cutout/one_tenth.glsl");
     private static ModShaders files;
     private static List<InstanceType<?>> shipped;
 
@@ -47,6 +52,8 @@ public final class InstancedStages {
                 .put("test:instance/offset.vert",
                         "void flw_instanceVertex(in FlwInstance i) { flw_vertexPos.xyz += i.offset; }\n")
                 .put("test:material/none.vert", "void flw_materialVertex() {}\n")
+                .put("test:material/none.frag", "void flw_materialFragment() {}\n")
+                .put("test:cutout/tenth.glsl", "bool flw_discardPredicate(vec4 color) { return color.a < 0.1; }\n")
                 // as Flywheel's flat light shader, which runs per vertex under a pack
                 .put("test:light/flat.glsl", """
                         void flw_shaderLight() {
@@ -76,7 +83,37 @@ public final class InstancedStages {
     static ProgramKey standIn(Context context) {
         InstanceType<?> type = new Fixtures.ShapedType(new Layouts().vector("offset", FloatRepr.FLOAT, 3).build(),
                 ResourceLocation.parse("test:instance/offset.vert"), (address, dot) -> {});
-        return new ProgramKey(type, STAND_IN_MATERIAL, UNUSED, UNUSED, UNUSED, STAND_IN_LIGHT, context);
+        return new ProgramKey(type, STAND_IN_MATERIAL, STAND_IN_FRAGMENT, UNUSED, STAND_IN_CUTOUT, STAND_IN_LIGHT,
+                context);
+    }
+
+    private static ProgramKey shipped(InstanceType<?> type) {
+        return new ProgramKey(type, SHIPPED_MATERIAL, SHIPPED_FRAGMENT, UNUSED, SHIPPED_CUTOUT, SHIPPED_LIGHT,
+                Context.EMBEDDED);
+    }
+
+    /**
+     * A Colorwheel program's stages rebuilt the same way, with the material's fragment shaders in front of its
+     * fragment stage: the stand-in's in every context, the breaking overlay's included, again for a pack with
+     * oldLighting, and with the Create jar Flywheel's own.
+     *
+     * @throws IllegalStateException when the vertex stage is not a converted terrain stage
+     */
+    public static Map<String, ObjectMotionOutput.Stages> aroundColorwheel(String boundVertex, String boundFragment,
+                                                                        int firstBinding) {
+        ShaderAssembly assembly = new ShaderAssembly(new ShaderSources(files()));
+        Map<String, ObjectMotionOutput.Stages> stages = new LinkedHashMap<>();
+        for (Context context : Context.values()) {
+            stages.put(STAND_IN_LABELS.get(context), assembly.packColorwheel(standIn(context), boundVertex,
+                    boundFragment, firstBinding, false));
+        }
+        stages.put("stand-in with oldLighting", assembly.packColorwheel(standIn(Context.LEVEL), boundVertex,
+                boundFragment, firstBinding, true));
+        for (InstanceType<?> type : shipped) {
+            stages.put(type.vertexShader().toString(), assembly.packColorwheel(shipped(type), boundVertex,
+                    boundFragment, firstBinding, false));
+        }
+        return stages;
     }
 
     /**
@@ -107,8 +144,7 @@ public final class InstancedStages {
                     firstBinding));
         }
         for (InstanceType<?> type : shipped) {
-            stages.put(type.vertexShader().toString(), assembler.assemble(assembly, new ProgramKey(type,
-                    SHIPPED_MATERIAL, UNUSED, UNUSED, UNUSED, SHIPPED_LIGHT, Context.EMBEDDED), boundVertex,
+            stages.put(type.vertexShader().toString(), assembler.assemble(assembly, shipped(type), boundVertex,
                     firstBinding));
         }
         return stages;

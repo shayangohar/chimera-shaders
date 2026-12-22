@@ -13,7 +13,7 @@ import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.PlayerModelPart;
 import org.spongepowered.asm.mixin.Mixin;
 
-/** Worn elytra carry the pack's elytra item id, or elytra_with_cape for a player showing a cape, as in Iris. */
+/** As in Iris, elytra_with_cape goes by the cape alone, even where the skin has its own elytra texture. */
 @Mixin(ElytraLayer.class)
 public abstract class ChimeraElytraLayerMixin {
     @WrapMethod(method = "render(Lcom/mojang/blaze3d/vertex/PoseStack;"

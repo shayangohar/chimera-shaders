@@ -19,7 +19,7 @@ import net.minecraft.world.item.Item;
 import net.minecraft.world.item.armortrim.ArmorTrim;
 import org.spongepowered.asm.mixin.Mixin;
 
-/** Worn armour carries its item.properties id, and its trim trim_&lt;material&gt;'s, as in Iris. */
+/** Worn armour and its trim each carry an item.properties id, as in Iris. */
 @Mixin(HumanoidArmorLayer.class)
 public abstract class ChimeraHumanoidArmorLayerMixin {
     /** NeoForge's method, which vanilla's shorter one calls. */

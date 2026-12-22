@@ -92,8 +92,7 @@ public final class ChimeraEntityBridge {
         SHADOW_TEX_COLOR
     }
 
-    /** The session's lane pipelines and entity ids, installed and dropped whole. */
-    // Flywheel's workers read the entity ids
+    /** The session's lane pipelines and entity ids, installed and dropped whole; Flywheel's workers read the ids. */
     private static volatile InstalledLanes lanes = InstalledLanes.NONE;
     /** The pack's lightning_bolt id as Iris's entityId uniform reads it. */
     private static int lightningBoltEntityId;
@@ -336,17 +335,17 @@ public final class ChimeraEntityBridge {
         return lanes.entityIds();
     }
 
-    /** Opens an entity's context under its type's name, or the name Iris gives the viewer or a curing villager. */
+    /** Opens an entity's context by its type, or by Iris's name for the viewer or a curing villager if listed. */
     public static void beginEntity(Entity entity) {
         String special = entity instanceof ZombieVillager villager && villager.isConverting()
                 ? "minecraft:zombie_villager_converting"
                 : entity instanceof Player && Minecraft.getInstance().getCameraEntity() == entity
                 ? "minecraft:current_player" : null;
         String type = BuiltInRegistries.ENTITY_TYPE.getKey(entity.getType()).toString();
-        beginEntity(entityIds().lists(special) ? special : type, entity);
+        push(Family.ENTITY, entityIds().resolveFirst(special, type), 0, entity);
     }
 
-    /** Opens an entity's context for what EntityRenderDispatcher.render draws, with its entity.properties id. */
+    /** Opens the context of an entity whose id goes by {@code name}. */
     public static void beginEntity(String name, Object entity) {
         push(Family.ENTITY, entityIds().resolveName(name), 0, entity);
     }
@@ -620,7 +619,6 @@ public final class ChimeraEntityBridge {
         return enabled && drawActive;
     }
 
-    /** The open draw's pack pipeline, or null when no draw is open. */
     public static GraphicsPipeline pipeline() {
         return isDrawActive() ? activePipeline : null;
     }
@@ -762,7 +760,6 @@ public final class ChimeraEntityBridge {
         }
     }
 
-    /** A shadow pass draw no shadow lane serves, left out of the shadow map. */
     private static void noteShadowDropped(String shader) {
         if (droppedShaders.add(String.valueOf(shader))) {
             ChimeraMod.LOGGER.debug("[chimera] family bridge: shadow pass left out shader={}", shader);

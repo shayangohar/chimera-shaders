@@ -19,8 +19,8 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 /**
- * Everything an entity's render writes, held items included, carries its entity.properties id, as in Iris's
- * MixinEntityRenderDispatcher. Its fire, ground shadow and name tag (ChimeraEntityRendererMixin) have their own.
+ * Everything an entity's render writes, held items included, carries its entity.properties id, as in Iris, but for
+ * the parts with an id of their own (ChimeraEntityBridge.withEntityId).
  */
 @Mixin(EntityRenderDispatcher.class)
 public abstract class ChimeraEntityRenderDispatcherMixin {
@@ -48,7 +48,7 @@ public abstract class ChimeraEntityRenderDispatcherMixin {
                 () -> original.call(dispatcher, poses, buffers, entity, rotation));
     }
 
-    /** Vanilla's ground-shadow decal, which Iris skips while the pack renders its own shadow map. */
+    /** Iris skips the ground-shadow decal while the pack renders its own shadow map. */
     @WrapOperation(method = "render", at = @At(value = "INVOKE",
             target = "Lnet/minecraft/client/renderer/entity/EntityRenderDispatcher;renderShadow("
                     + "Lcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/MultiBufferSource;"

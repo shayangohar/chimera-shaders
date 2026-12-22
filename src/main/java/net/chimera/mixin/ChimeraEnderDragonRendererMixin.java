@@ -10,7 +10,7 @@ import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.entity.EnderDragonRenderer;
 import org.spongepowered.asm.mixin.Mixin;
 
-/** A crystal's beam, the dragon's or a crystal's own, carries the pack's end_crystal_beam id, as in Iris. */
+/** The beam has an id of its own, as in Iris; EndCrystalRenderer draws a crystal's through here too. */
 @Mixin(EnderDragonRenderer.class)
 public abstract class ChimeraEnderDragonRendererMixin {
     @WrapMethod(method = "renderCrystalBeams")

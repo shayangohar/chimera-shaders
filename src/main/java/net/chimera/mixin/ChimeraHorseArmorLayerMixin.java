@@ -11,7 +11,7 @@ import net.minecraft.client.renderer.entity.layers.HorseArmorLayer;
 import net.minecraft.world.entity.animal.horse.Horse;
 import org.spongepowered.asm.mixin.Mixin;
 
-/** Horse armour carries its item.properties id, as in Iris's MixinHorseArmorLayer. */
+/** Horse armour carries its item.properties id, as in Iris. */
 @Mixin(HorseArmorLayer.class)
 public abstract class ChimeraHorseArmorLayerMixin {
     @WrapMethod(method = "render(Lcom/mojang/blaze3d/vertex/PoseStack;"

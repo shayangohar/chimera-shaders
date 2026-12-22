@@ -12,7 +12,7 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.world.entity.Entity;
 import org.spongepowered.asm.mixin.Mixin;
 
-/** A name tag carries the pack's name_tag id, not its entity's, as in Iris's MixinEntityRenderer. */
+/** A name tag has an id of its own, not its entity's, as in Iris. */
 @Mixin(EntityRenderer.class)
 public abstract class ChimeraEntityRendererMixin {
     @WrapMethod(method = "renderNameTag")

@@ -11,7 +11,7 @@ import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.entity.layers.CapeLayer;
 import org.spongepowered.asm.mixin.Mixin;
 
-/** A cape carries the pack's player_cape item id, as in Iris's MixinCapeLayer. */
+/** Iris draws a cape under an item.properties name of its own. */
 @Mixin(CapeLayer.class)
 public abstract class ChimeraCapeLayerMixin {
     @WrapMethod(method = "render(Lcom/mojang/blaze3d/vertex/PoseStack;"

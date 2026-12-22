@@ -49,13 +49,12 @@ public final class RenderedItemIds {
         return item instanceof BlockItem && !(item instanceof SolidBucketItem);
     }
 
-    /** A block item also sets blockEntityId to 1. */
     public static void beginItem(ItemStack stack) {
         push(idOf(stack), stack != null && isBlockItem(stack.getItem())
                 ? BLOCK_ITEM_ENTITY_ID : ChimeraEntityBridge.currentBlockEntityId());
     }
 
-    /** Draws something worn under its item.properties name, which Iris also gives armour trims and capes. */
+    /** Draws something worn under its item.properties name; Iris names armour trims and capes too. */
     public static void withItem(String name, Runnable draw) {
         push(items.renderedItemId(name), ChimeraEntityBridge.currentBlockEntityId());
         try {
@@ -65,7 +64,6 @@ public final class RenderedItemIds {
         }
     }
 
-    /** {@link #withItem(String, Runnable)} under {@code item}'s own name. */
     public static void withItem(Item item, Runnable draw) {
         withItem(BuiltInRegistries.ITEM.getKey(item).toString(), draw);
     }

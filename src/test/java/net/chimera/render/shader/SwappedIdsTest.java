@@ -15,9 +15,7 @@ import java.nio.file.Path;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** The parts of an entity Iris draws under a name of their own: name tag, fire, ground shadow, worn items. */
 final class SwappedIdsTest {
@@ -48,10 +46,10 @@ final class SwappedIdsTest {
     /** Iris falls back to the entity's type for a pack that lists no current_player. */
     @Test
     void aSpecialNameCountsOnlyWhenThePackListsIt() throws IOException {
-        PackEntityIdResolver ids = entityIds("entity.2 = minecraft:current_player\n");
-        assertTrue(ids.lists("minecraft:current_player"));
-        assertFalse(ids.lists("minecraft:zombie_villager_converting"));
-        assertFalse(ids.lists(null), "an ordinary entity has no special name");
+        PackEntityIdResolver ids = entityIds("entity.2 = current_player\nentity.5 = player zombie_villager\n");
+        assertEquals(2, ids.resolveFirst("minecraft:current_player", "minecraft:player"));
+        assertEquals(5, ids.resolveFirst("minecraft:zombie_villager_converting", "minecraft:zombie_villager"));
+        assertEquals(5, ids.resolveFirst(null, "minecraft:player"), "an ordinary entity has no special name");
     }
 
     @Test
@@ -61,7 +59,7 @@ final class SwappedIdsTest {
         RenderedItemIds.withItem("minecraft:iron_helmet", () -> {
             assertEquals(40, RenderedItemIds.current());
             RenderedItemIds.withItem("minecraft:trim_gold", () -> assertEquals(41, RenderedItemIds.current()));
-            assertEquals(40, RenderedItemIds.current(), "the glint after a trim is the armour's");
+            assertEquals(40, RenderedItemIds.current(), "the armour's id comes back after its trim");
         });
         assertEquals(0, RenderedItemIds.current());
         RenderedItemIds.withItem("minecraft:player_cape",

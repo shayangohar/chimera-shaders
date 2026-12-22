@@ -81,19 +81,6 @@ record PackSettingsPlan(
         colorwheel = colorwheel == null ? ColorwheelProperties.empty() : colorwheel;
     }
 
-    /** Settings without a colorwheel.properties. */
-    PackSettingsPlan(Map<String, Option> options, Map<String, String> defaults, Map<String, Profile> profiles,
-                     Map<String, String> propertyValues, Map<String, Boolean> programEnabled,
-                     Set<String> requiredFeatures, Set<String> optionalFeatures,
-                     Set<String> unsupportedRequiredFeatures, List<String> deviations, String activeProfile,
-                     PackRuntimeSettings runtimeSettings, Map<String, PackResourceDeclaration> resourceDeclarations,
-                     Map<String, Integer> samplerSlots, boolean samplerSlotsFinalized,
-                     Map<String, String> propertyMacros, ParticleDirectives particleDirectives) {
-        this(options, defaults, profiles, propertyValues, programEnabled, requiredFeatures, optionalFeatures,
-                unsupportedRequiredFeatures, deviations, activeProfile, runtimeSettings, resourceDeclarations,
-                samplerSlots, samplerSlotsFinalized, propertyMacros, particleDirectives, null);
-    }
-
     static PackSettingsPlan empty() {
         return new PackSettingsPlan(Map.of(), Map.of(), Map.of(), Map.of(), Map.of(),
                 Set.of(), Set.of(), Set.of(), List.of(), "default", PackRuntimeSettings.empty(),

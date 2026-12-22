@@ -19,7 +19,7 @@ public enum ColorwheelProgram {
     SHADOW("clrwl_shadow", "shadow", null),
     SHADOW_ADDITIVE("clrwl_shadow_additive", "shadow", SHADOW),
     SHADOW_GLINT("clrwl_shadow_glint", "shadow", SHADOW),
-    // Colorwheel gives it no base, so lightning casts only through its own program
+    // Colorwheel gives it no base; without it, lightning casts with the pack's ordinary shadow programs
     SHADOW_LIGHTNING("clrwl_shadow_lightning", "shadow", null),
     SHADOW_TRANSLUCENT("clrwl_shadow_translucent", "shadow", SHADOW);
 

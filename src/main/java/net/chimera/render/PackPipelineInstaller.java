@@ -35,6 +35,7 @@ import java.util.Arrays;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.function.Supplier;
 
 /** Builds one pack session's pipelines into the pass's pipeline set, recording each outcome in the report. */
@@ -89,7 +90,7 @@ final class PackPipelineInstaller {
             }
             installProgram(program, programPlan, fixedVertex);
         }
-        lendColorwheelLanes();
+        lendColorwheelLanes(pipelines.laneVariants);
     }
 
     /** Why a planned program may not install this session, or null when it may. */
@@ -196,16 +197,19 @@ final class PackPipelineInstaller {
         pipelines.laneVariants.put(ChimeraEntityBridge.Family.of(program), attachedVariants(name, variant ->
                 program.shadow() ? PackPipelines.compileShadowVariant(programPlan, variant, advanced, storage)
                         : PackPipelines.compileTerrainVariant(programPlan, variant, advanced, storage)));
-        if (report != null) report.markRuntime(name, ConformanceReport.RuntimeDisposition.INSTALLED, null);
+        if (report != null) {
+            report.markRuntime(name, ConformanceReport.RuntimeDisposition.INSTALLED,
+                    "COLORWHEEL_BUILT_AT_FIRST_DRAW:" + name);
+        }
     }
 
     /** A Colorwheel program the pack lacks draws with its base, as in Colorwheel: the base's lane serves both. */
-    private void lendColorwheelLanes() {
+    static void lendColorwheelLanes(Map<ChimeraEntityBridge.Family, LaneVariants> lanes) {
         for (ColorwheelProgram program : ColorwheelProgram.values()) {
             ChimeraEntityBridge.Family lane = ChimeraEntityBridge.Family.of(program);
             LaneVariants base = program.base() == null ? null
-                    : pipelines.laneVariants.get(ChimeraEntityBridge.Family.of(program.base()));
-            if (base != null) pipelines.laneVariants.putIfAbsent(lane, base);
+                    : lanes.get(ChimeraEntityBridge.Family.of(program.base()));
+            if (base != null) lanes.putIfAbsent(lane, base);
         }
     }
 

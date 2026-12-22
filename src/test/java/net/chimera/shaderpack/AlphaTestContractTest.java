@@ -391,7 +391,7 @@ final class AlphaTestContractTest {
     static PackSettingsPlan settings(Map<String, String> properties) {
         return new PackSettingsPlan(Map.of(), Map.of(), Map.of(), properties, Map.of(),
                 Set.of(), Set.of(), Set.of(), List.of(), "default",
-                PackRuntimeSettings.empty(), Map.of(), Map.of(), false, Map.of(), null);
+                PackRuntimeSettings.empty(), Map.of(), Map.of(), false, Map.of(), null, null);
     }
 
     private static void compile(String source) {

@@ -15,6 +15,7 @@ public final class SkippedPrograms {
     private static final List<String> EXPECTED = List.of(
             "PROGRAM_DISABLED:",             // the pack switched the program off
             "IRIS_PROGRAM_UNUSED:",          // another mod's program; Iris never runs it
+            "COLORWHEEL_GBUFFERS_MISSING:",  // Colorwheel runs none of its programs without clrwl_gbuffers
             "IRIS_FALLBACK_SOURCE_ONLY",     // Iris reads it only as another program's fallback source
             "TERRAIN_LAYER_MERGED_BY_HOST:", // the host draws the layer with gbuffers_terrain
             "MISSING_FRAGMENT_SOURCE",       // no fragment stage, so Iris builds no program from it
@@ -33,8 +34,6 @@ public final class SkippedPrograms {
     static boolean expected(String name, Collection<String> deviations) {
         // Distant Horizons' programs run only under Distant Horizons, which Chimera does not host
         if (name.startsWith("dh_")) return true;
-        // Iris runs Colorwheel's programs only with Colorwheel; without them, instances keep the Iris lanes
-        if (ColorwheelProgram.isColorwheel(name)) return true;
         return deviations.stream().anyMatch(deviation -> EXPECTED.stream().anyMatch(deviation::startsWith));
     }
 

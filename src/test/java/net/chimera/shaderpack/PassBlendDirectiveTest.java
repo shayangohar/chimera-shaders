@@ -164,6 +164,6 @@ final class PassBlendDirectiveTest {
         for (int i = 0; i < keyValues.length; i += 2) values.put(keyValues[i], keyValues[i + 1]);
         return new PackSettingsPlan(Map.of(), Map.of(), Map.of(), values, Map.of(),
                 Set.of(), Set.of(), Set.of(), List.of(), "default",
-                PackRuntimeSettings.empty(), Map.of(), Map.of(), false, Map.of(), null);
+                PackRuntimeSettings.empty(), Map.of(), Map.of(), false, Map.of(), null, null);
     }
 }

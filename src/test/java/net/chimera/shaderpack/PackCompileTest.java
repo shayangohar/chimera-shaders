@@ -55,6 +55,21 @@ final class PackCompileTest {
     /** The programs it draws block geometry with. */
     private static final Set<String> INSTANCED_TERRAIN_LANES = Set.of("gbuffers_terrain", "gbuffers_water", "shadow");
 
+    // file extension and shaderc kind of each stage between the vertex and fragment stages
+    private static final Map<String, String> BETWEEN_EXTENSIONS = Map.of("tess_control", ".tcs",
+            "tess_evaluation", ".tes", "geometry", ".gsh");
+    private static final Map<String, Integer> BETWEEN_KINDS = Map.of(
+            "tess_control", Shaderc.shaderc_glsl_tess_control_shader,
+            "tess_evaluation", Shaderc.shaderc_glsl_tess_evaluation_shader,
+            "geometry", Shaderc.shaderc_glsl_geometry_shader);
+
+    /**
+     * Compile failures a pack's own source causes, which Iris would hit too: by pack and program, the name the error
+     * reports. The gate skips each and fails once it no longer fails.
+     */
+    private static final Map<String, String> PACK_DEFECTS = Map.of(
+            // it defines TRANSLUCENT, which leaves out the include that defines the function
+            "RenderPearl v2.8.0-beta.4.zip clrwl_gbuffers_lightning", "unpack_un11_11_10");
 
     /** A program's stages rebuilt for each kind of instance, by label. */
     @FunctionalInterface
@@ -71,21 +86,6 @@ final class PackCompileTest {
             return stages;
         };
     }
-    // file extension and shaderc kind of each stage between the vertex and fragment stages
-    private static final Map<String, String> BETWEEN_EXTENSIONS = Map.of("tess_control", ".tcs",
-            "tess_evaluation", ".tes", "geometry", ".gsh");
-    private static final Map<String, Integer> BETWEEN_KINDS = Map.of(
-            "tess_control", Shaderc.shaderc_glsl_tess_control_shader,
-            "tess_evaluation", Shaderc.shaderc_glsl_tess_evaluation_shader,
-            "geometry", Shaderc.shaderc_glsl_geometry_shader);
-
-    /**
-     * Compile failures a pack's own source causes, which Iris would hit too: by pack and program, the name the error
-     * reports. The gate skips each and fails once it no longer fails.
-     */
-    private static final Map<String, String> PACK_DEFECTS = Map.of(
-            // it defines TRANSLUCENT, which leaves out the include that defines the function
-            "RenderPearl v2.8.0-beta.4.zip clrwl_gbuffers_lightning", "unpack_un11_11_10");
 
     record Result(int compiled, List<String> failures, List<String> passComputes, List<String> packDefects) {
         Result(int compiled, List<String> failures) {

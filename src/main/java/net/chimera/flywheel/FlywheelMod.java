@@ -26,13 +26,7 @@ public final class FlywheelMod {
         return installed;
     }
 
-    /** Whether some Flywheel is loading; unlike {@link #installed}, safe to ask at the first pack load. */
-    public static boolean loading() {
-        LoadingModList mods = LoadingModList.get();
-        return mods != null && mods.getModFileById("flywheel") != null;
-    }
-
-    /** Whether a Flywheel the backend works with is loading; like {@link #loading}, safe at the first pack load. */
+    /** As {@link #installed}, but safe to ask at the first pack load, while mods still load. */
     public static boolean supportedLoading() {
         LoadingModList mods = LoadingModList.get();
         return mods != null && mods.getMods().stream()

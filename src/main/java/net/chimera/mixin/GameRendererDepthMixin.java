@@ -10,6 +10,7 @@ import net.chimera.render.ChimeraMainPass;
 import net.chimera.render.ChimeraRenderer;
 import net.chimera.render.ChimeraShadowCasters;
 import net.chimera.render.GpuTimer;
+import net.chimera.render.shader.ExpectedDraws;
 import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.client.renderer.GameRenderer;
@@ -51,11 +52,12 @@ public abstract class GameRendererDepthMixin {
         GpuTimer.push("gui");
     }
 
-    /** The hand and shadow-caster renderers close with the game renderer. */
+    /** The hand and shadow-caster renderers close with the game renderer, before VulkanMod's pipeline cache goes. */
     @Inject(method = "close", at = @At("HEAD"), require = 1)
     private void chimera$destroyRenderers(CallbackInfo callback) {
         ChimeraHandRenderer.destroy();
         ChimeraShadowCasters.destroy();
+        ExpectedDraws.stop();
     }
 
     @WrapOperation(method = "renderLevel", at = @At(value = "INVOKE",

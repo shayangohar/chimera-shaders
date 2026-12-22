@@ -4,9 +4,11 @@ package net.chimera.mixin;
 
 import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+import com.llamalad7.mixinextras.sugar.Local;
 import net.chimera.render.ChimeraDevice;
 import net.chimera.render.ChimeraRenderingPass;
 import net.chimera.render.WindowBlendAttachments;
+import net.chimera.render.shader.ExpectedDraws;
 import net.chimera.render.shader.MrtPipelineContext;
 import net.chimera.render.shader.NanGuardSpecialization;
 import net.chimera.shaderpack.IrisColorFormats;
@@ -41,53 +43,62 @@ import static org.lwjgl.vulkan.VK10.VK_NULL_HANDLE;
  */
 @Mixin(value = GraphicsPipeline.class, remap = false)
 public abstract class GraphicsPipelineMrtMixin {
-    /** The window the variant being created renders into; null for a VulkanMod render pass. */
-    @Unique
-    private ChimeraRenderingPass chimera$window;
-
-    /** The colour format of the VulkanMod render pass the variant renders into; 0 when unknown. */
-    @Unique
-    private int chimera$hostFormat;
-
-    /** Whether the variant being created writes depth. */
-    @Unique
-    private boolean chimera$depthWrites;
-
-    /** Scopes the pipeline-creation contract, so a creation that throws cannot leave it for later variants. */
+    /**
+     * Hands over a variant ExpectedDraws created early, else creates it. The pipeline-creation contract is scoped, so
+     * a creation that throws cannot leave it for later variants.
+     */
     @WrapMethod(method = "createGraphicsPipeline")
     private long chimera$variant(PipelineState state, Operation<Long> original) {
-        RenderPass renderPass = ((ChimeraPipelineStateAccessor) state).chimera$renderPass();
-        this.chimera$window = renderPass instanceof ChimeraRenderingPass window ? window : null;
-        this.chimera$hostFormat = renderPass == null || renderPass.getFramebuffer() == null
-                ? 0 : renderPass.getFramebuffer().getFormat();
-        int depth = ((ChimeraPipelineStateAccessor) state).chimera$depthState();
-        // without the test Vulkan writes no depth either
-        this.chimera$depthWrites = PipelineState.DepthState.depthTest(depth)
-                && PipelineState.DepthState.depthMask(depth);
-        MrtPipelineContext.beginPipeline((GraphicsPipeline) (Object) this);
+        GraphicsPipeline pipeline = (GraphicsPipeline) (Object) this;
+        Long early = ExpectedDraws.take(pipeline, state);
+        if (early != null) return early;
+        long start = System.nanoTime();
+        MrtPipelineContext.beginPipeline(pipeline);
         try {
             return original.call(state);
         } finally {
             MrtPipelineContext.endPipeline();
-            this.chimera$window = null;
+            ExpectedDraws.noteCreated(pipeline, System.nanoTime() - start);
         }
+    }
+
+    // two threads can create variants of one pipeline at once, so what a handler needs comes from its state
+
+    /** The window the variant renders into; null for a VulkanMod render pass. */
+    @Unique
+    private static ChimeraRenderingPass chimera$window(PipelineState state) {
+        return ((ChimeraPipelineStateAccessor) state).chimera$renderPass() instanceof ChimeraRenderingPass window
+                ? window : null;
+    }
+
+    /** The colour format of the VulkanMod render pass the variant renders into; 0 when unknown. */
+    @Unique
+    private static int chimera$hostFormat(PipelineState state) {
+        RenderPass renderPass = ((ChimeraPipelineStateAccessor) state).chimera$renderPass();
+        return renderPass == null || renderPass.getFramebuffer() == null ? 0 : renderPass.getFramebuffer().getFormat();
+    }
+
+    @Unique
+    private static boolean chimera$depthWrites(PipelineState state) {
+        int depth = ((ChimeraPipelineStateAccessor) state).chimera$depthState();
+        // without the test Vulkan writes no depth either
+        return PipelineState.DepthState.depthTest(depth) && PipelineState.DepthState.depthMask(depth);
     }
 
     /** A window variant has no render pass. */
     @Redirect(method = "createGraphicsPipeline",
             at = @At(value = "INVOKE", target = "Lnet/vulkanmod/vulkan/framebuffer/RenderPass;getId()J"))
     private long chimera$renderPass(RenderPass renderPass) {
-        return this.chimera$window != null ? VK_NULL_HANDLE : renderPass.getId();
+        return renderPass instanceof ChimeraRenderingPass ? VK_NULL_HANDLE : renderPass.getId();
     }
 
-    @Redirect(method = "createGraphicsPipeline",
+    @ModifyArg(method = "createGraphicsPipeline",
             at = @At(value = "INVOKE", target = "Lorg/lwjgl/vulkan/VkPipelineColorBlendAttachmentState;"
                     + "calloc(ILorg/lwjgl/system/MemoryStack;)"
                     + "Lorg/lwjgl/vulkan/VkPipelineColorBlendAttachmentState$Buffer;"))
-    private VkPipelineColorBlendAttachmentState.Buffer chimera$colorBlendAttachments(int hostCount,
-                                                                                      MemoryStack stack) {
-        int count = this.chimera$window == null ? hostCount : this.chimera$window.colorFormats().length;
-        return VkPipelineColorBlendAttachmentState.calloc(count, stack);
+    private int chimera$attachmentCount(int hostCount, @Local(argsOnly = true) PipelineState state) {
+        ChimeraRenderingPass window = chimera$window(state);
+        return window == null ? hostCount : window.colorFormats().length;
     }
 
     @ModifyArg(method = "createGraphicsPipeline",
@@ -95,15 +106,16 @@ public abstract class GraphicsPipelineMrtMixin {
                     + "pAttachments(Lorg/lwjgl/vulkan/VkPipelineColorBlendAttachmentState$Buffer;)"
                     + "Lorg/lwjgl/vulkan/VkPipelineColorBlendStateCreateInfo;"))
     private VkPipelineColorBlendAttachmentState.Buffer chimera$copyBlendState(
-            VkPipelineColorBlendAttachmentState.Buffer attachments) {
-        if (this.chimera$window == null) return chimera$hostPassBlend(attachments);
+            VkPipelineColorBlendAttachmentState.Buffer attachments, @Local(argsOnly = true) PipelineState state) {
+        ChimeraRenderingPass window = chimera$window(state);
+        if (window == null) return chimera$hostPassBlend(attachments, chimera$hostFormat(state));
+        int[] formats = window.colorFormats();
         PackBlendPlan.Mode[] blends = MrtPipelineContext.attachmentBlends();
-        int written = MrtPipelineContext.writtenOutputs(this.chimera$depthWrites);
+        int written = MrtPipelineContext.writtenOutputs(chimera$depthWrites(state));
         // a contract for another attachment set does not describe this window
         if (blends != null && blends.length != attachments.capacity()) blends = null;
         // without independentBlend every attachment must blend and mask alike: one shared blend, or none
         if (!ChimeraDevice.independentBlend()) {
-            int[] formats = this.chimera$window.colorFormats();
             boolean[] integer = new boolean[attachments.capacity()];
             for (int index = 0; index < integer.length; index++) {
                 integer[index] = IrisColorFormats.integer(formats[index]);
@@ -112,18 +124,18 @@ public abstract class GraphicsPipelineMrtMixin {
             // a depth-only module masks every attachment alike; any other mask must cover them all
             if (written != 0) written = SpirvOutputWrites.ALL;
         }
-        WindowBlendAttachments.fill(attachments, blends, written, this.chimera$window.colorFormats());
+        WindowBlendAttachments.fill(attachments, blends, written, formats);
         return attachments;
     }
 
     /** A VulkanMod render pass's attachments with the pack pipeline's directive, where it has one. */
     @Unique
-    private VkPipelineColorBlendAttachmentState.Buffer chimera$hostPassBlend(
-            VkPipelineColorBlendAttachmentState.Buffer attachments) {
+    private static VkPipelineColorBlendAttachmentState.Buffer chimera$hostPassBlend(
+            VkPipelineColorBlendAttachmentState.Buffer attachments, int hostFormat) {
         PackBlendPlan.Mode[] blends = MrtPipelineContext.hostPassBlends();
         if (blends == null || blends.length != attachments.capacity()) return attachments;
         int[] formats = new int[attachments.capacity()];
-        Arrays.fill(formats, this.chimera$hostFormat);
+        Arrays.fill(formats, hostFormat);
         WindowBlendAttachments.fill(attachments, blends, SpirvOutputWrites.ALL, formats);
         return attachments;
     }
@@ -134,15 +146,17 @@ public abstract class GraphicsPipelineMrtMixin {
                     + "Lorg/lwjgl/vulkan/VkDevice;JLorg/lwjgl/vulkan/VkGraphicsPipelineCreateInfo$Buffer;"
                     + "Lorg/lwjgl/vulkan/VkAllocationCallbacks;Ljava/nio/LongBuffer;)I"),
             index = 2)
-    private VkGraphicsPipelineCreateInfo.Buffer chimera$nanGuard(VkGraphicsPipelineCreateInfo.Buffer infos) {
+    private VkGraphicsPipelineCreateInfo.Buffer chimera$nanGuard(VkGraphicsPipelineCreateInfo.Buffer infos,
+                                                                 @Local(argsOnly = true) PipelineState state) {
         VkGraphicsPipelineCreateInfo info = infos.get(0);
+        ChimeraRenderingPass window = chimera$window(state);
         int[] formats;
-        if (this.chimera$window != null) {
-            formats = this.chimera$window.colorFormats();
+        if (window != null) {
+            formats = window.colorFormats();
         } else {
             VkPipelineColorBlendStateCreateInfo blend = info.pColorBlendState();
             formats = new int[blend == null ? 0 : blend.attachmentCount()];
-            Arrays.fill(formats, this.chimera$hostFormat);
+            Arrays.fill(formats, chimera$hostFormat(state));
         }
         NanGuardSpecialization.apply(info, formats, stackGet());
         return infos;
@@ -154,13 +168,15 @@ public abstract class GraphicsPipelineMrtMixin {
                     + "Lorg/lwjgl/vulkan/VkDevice;JLorg/lwjgl/vulkan/VkGraphicsPipelineCreateInfo$Buffer;"
                     + "Lorg/lwjgl/vulkan/VkAllocationCallbacks;Ljava/nio/LongBuffer;)I"),
             index = 2)
-    private VkGraphicsPipelineCreateInfo.Buffer chimera$renderingFormats(VkGraphicsPipelineCreateInfo.Buffer infos) {
-        if (this.chimera$window == null) return infos;
+    private VkGraphicsPipelineCreateInfo.Buffer chimera$renderingFormats(VkGraphicsPipelineCreateInfo.Buffer infos,
+                                                                         @Local(argsOnly = true) PipelineState state) {
+        ChimeraRenderingPass window = chimera$window(state);
+        if (window == null) return infos;
         MemoryStack stack = stackGet();
-        int depth = this.chimera$window.depthFormat();
+        int depth = window.depthFormat();
         VkPipelineRenderingCreateInfoKHR rendering = VkPipelineRenderingCreateInfoKHR.calloc(stack)
                 .sType(VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO_KHR)
-                .pColorAttachmentFormats(stack.ints(this.chimera$window.colorFormats()))
+                .pColorAttachmentFormats(stack.ints(window.colorFormats()))
                 .depthAttachmentFormat(depth == 0 ? VK_FORMAT_UNDEFINED : depth)
                 .stencilAttachmentFormat(VulkanImage.hasStencilComponent(depth) ? depth : VK_FORMAT_UNDEFINED);
         infos.get(0).pNext(rendering.address());

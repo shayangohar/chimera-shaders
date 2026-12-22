@@ -8,6 +8,7 @@ import net.chimera.mixin.ChimeraRendererAccessor;
 import net.chimera.render.shader.ChimeraEntityBridge;
 import net.chimera.render.shader.ChimeraPostPipelines;
 import net.chimera.render.shader.ChimeraTerrainPipelines;
+import net.chimera.render.shader.ExpectedDraws;
 import net.chimera.render.shader.PackGeometryContext;
 import net.chimera.shaderpack.ConformanceReport;
 import net.chimera.shaderpack.CullingDirectives;
@@ -342,6 +343,7 @@ public final class ChimeraMainPass implements MainPass {
         if (!this.levelPhase || this.targets.hdrFramebuffer == null) {
             return;
         }
+        ExpectedDraws.request(this);
         GpuTimer.pop("world");
         GpuTimer.push("post");
         try {
@@ -398,6 +400,12 @@ public final class ChimeraMainPass implements MainPass {
         GeometryOutputPlan outputs = pipelines.laneOutputs(lane);
         return outputs != null && outputs.requiresDynamicAttachments() && !shadowPass.shadowPassActive
                 ? outputs : null;
+    }
+
+    /** The render pass {@code lane}'s draws bind: its window's, or the open pass without one; null when none opens. */
+    public RenderPass laneRenderPass(ChimeraEntityBridge.Family lane) {
+        GeometryOutputPlan outputs = laneWindowOutputs(lane);
+        return outputs == null ? Renderer.getInstance().getBoundRenderPass() : windows.renderPass(outputs);
     }
 
     /**

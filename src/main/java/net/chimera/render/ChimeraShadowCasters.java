@@ -8,6 +8,7 @@ import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexSorting;
 import net.chimera.mixin.ChimeraLevelRendererAccessor;
 import net.chimera.render.shader.ChimeraEntityBridge;
+import net.chimera.render.shader.ExpectedDraws;
 import net.chimera.render.shader.FamilyBufferSource;
 import net.chimera.render.shader.InstancedPasses;
 import net.chimera.shaderpack.ShadowCasterDirectives;
@@ -101,6 +102,7 @@ public final class ChimeraShadowCasters implements AutoCloseable {
             buffers.endBatch();
             // shadowLightBlockEntities alone casts none: an instance does not say whether its block gives light
             InstancedPasses.drawShadowCasters(directives.entities(), directives.blockEntities());
+            ExpectedDraws.request(ChimeraRenderer.getMainPass());
         });
     }
 

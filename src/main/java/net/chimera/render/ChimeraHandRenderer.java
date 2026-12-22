@@ -7,6 +7,7 @@ import com.mojang.blaze3d.vertex.ByteBufferBuilder;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexSorting;
 import net.chimera.mixin.ChimeraGameRendererHandAccess;
+import net.chimera.render.shader.ExpectedDraws;
 import net.chimera.render.shader.FamilyBufferSource;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.MultiBufferSource;
@@ -112,6 +113,7 @@ public final class ChimeraHandRenderer implements AutoCloseable {
             // pack lanes first, then glint in its own lane over the depth they wrote (Iris ShaderKey.GLINT)
             buffers.endFamilyBatches();
             buffers.endBatch();
+            ExpectedDraws.request(ChimeraRenderer.getMainPass());
         } finally {
             translucentPhase = null;
             modelView.popMatrix();

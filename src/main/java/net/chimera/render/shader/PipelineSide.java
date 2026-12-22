@@ -6,15 +6,22 @@ import net.chimera.shaderpack.PackBlendPlan;
 import net.chimera.shaderpack.SpirvOutputWrites;
 import net.vulkanmod.vulkan.shader.GraphicsPipeline;
 import net.vulkanmod.vulkan.shader.Pipeline;
+import net.vulkanmod.vulkan.shader.PipelineState;
 
 /**
  * What Chimera keeps on one VulkanMod GraphicsPipeline (ChimeraPipelineSideMixin). A pack load writes it on the
- * render thread, before VulkanMod creates the pipeline's later variants there.
+ * render thread, before any thread creates the pipeline's later variants.
  */
 public final class PipelineSide {
     /** A GraphicsPipeline, through ChimeraPipelineSideMixin. */
     public interface Holder {
         PipelineSide chimera$side();
+
+        /** Whether the pipeline has its variant for {@code state}. */
+        boolean chimera$holds(PipelineState state);
+
+        /** Creates a variant the pipeline does not keep, on any thread. */
+        long chimera$create(PipelineState state);
     }
 
     /** Null for the pass's. */

@@ -2,6 +2,8 @@
 
 package net.chimera.mixin;
 
+import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.mojang.blaze3d.vertex.PoseStack;
 import net.chimera.render.shader.RenderedItemIds;
 import net.minecraft.client.renderer.MultiBufferSource;
@@ -10,9 +12,6 @@ import net.minecraft.client.resources.model.BakedModel;
 import net.minecraft.world.item.ItemDisplayContext;
 import net.minecraft.world.item.ItemStack;
 import org.spongepowered.asm.mixin.Mixin;
-import org.spongepowered.asm.mixin.injection.At;
-import org.spongepowered.asm.mixin.injection.Inject;
-import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 /**
  * As Iris's MixinItemRenderer: while an item renders, its id is the current rendered item id, and a block
@@ -20,17 +19,11 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
  */
 @Mixin(ItemRenderer.class)
 public abstract class ChimeraItemRendererMixin {
-    @Inject(method = "render", at = @At("HEAD"), require = 1)
-    private void chimera$beginItem(ItemStack stack, ItemDisplayContext context, boolean leftHand, PoseStack poses,
-                                   MultiBufferSource buffers, int light, int overlay, BakedModel model,
-                                   CallbackInfo ci) {
-        RenderedItemIds.beginItem(stack);
-    }
-
-    @Inject(method = "render", at = @At("RETURN"), require = 1)
-    private void chimera$endItem(ItemStack stack, ItemDisplayContext context, boolean leftHand, PoseStack poses,
-                                 MultiBufferSource buffers, int light, int overlay, BakedModel model,
-                                 CallbackInfo ci) {
-        RenderedItemIds.pop();
+    @WrapMethod(method = "render")
+    private void chimera$itemId(ItemStack stack, ItemDisplayContext context, boolean leftHand, PoseStack poses,
+                                MultiBufferSource buffers, int light, int overlay, BakedModel model,
+                                Operation<Void> original) {
+        RenderedItemIds.withItem(stack,
+                () -> original.call(stack, context, leftHand, poses, buffers, light, overlay, model));
     }
 }

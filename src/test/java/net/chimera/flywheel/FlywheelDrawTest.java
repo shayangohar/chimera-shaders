@@ -442,8 +442,9 @@ final class FlywheelDrawTest {
         /** The pipeline for a draw, with this frame's buffers and the draw's texture in its descriptor set. */
         private GpuDraw.Pipeline pipeline(DrawCall call) {
             ProgramKey program = call.program();
-            boolean blend = call.material().transparency() == Transparency.TRANSLUCENT
-                    || call.material().transparency() == Transparency.ORDER_INDEPENDENT;
+            // motion goes to integers, which do not blend
+            boolean blend = motionView == null && (call.material().transparency() == Transparency.TRANSLUCENT
+                    || call.material().transparency() == Transparency.ORDER_INDEPENDENT);
             boolean breaking = call.breaking() != DrawCall.WHOLE;
             var key = List.of(program, blend, call.material().texture(), target.compare());
             GpuDraw.Pipeline pipeline = pipelines.computeIfAbsent(key,
@@ -548,8 +549,7 @@ final class FlywheelDrawTest {
          * behind the parts of {@code water} before those, and the rest after.
          */
         void renderLayers(int count, Material water) {
-            embeddings.flush(false);
-            List<InstancedDraw> draws = instancers.prepare(false);
+            List<InstancedDraw> draws = prepare(1);
             slot.sync(block, instancers, embeddings, light, 0, draw -> false);
             meshes.sync(instancers.meshes);
             List<DrawCall> opaque = new ArrayList<>();
@@ -641,15 +641,19 @@ final class FlywheelDrawTest {
             render(seconds, null);
         }
 
-        /** As {@link #render(float)}, but each draw takes only the instances {@code list} names, as culled. */
-        void render(float seconds, int[] list) {
+        private List<InstancedDraw> prepare(float seconds) {
             boolean motion = motionView != null;
             embeddings.flush(motion);
             if (motion) {
                 block.keepLastClocks(embeddings.previousOffset());
                 block.set(FlwUniform.RENDER_SECONDS, seconds);
             }
-            List<InstancedDraw> draws = instancers.prepare(motion);
+            return instancers.prepare(motion);
+        }
+
+        /** As {@link #render(float)}, but each draw takes only the instances {@code list} names, as culled. */
+        void render(float seconds, int[] list) {
+            List<InstancedDraw> draws = prepare(seconds);
             boolean listed = list != null;
             // the list where the cull pass would put the first instancer's
             int listStart = instancers.instanceWords();
@@ -1146,6 +1150,20 @@ final class FlywheelDrawTest {
             scene.renderLayers(4);
             // black, then half blue three times
             assertColour(0x0000DF, scene.colourAt(-5, 2.5F), "each part once");
+        }
+    }
+
+    /** With DLSS a part's program also works out its motion, which the build for its depth leaves out. */
+    @Test
+    void aMovingPartDrawsItsMotionAtItsLayersDepth() {
+        HeadlessVulkan.assumeEnabled();
+        try (Scene scene = new Scene(true)) {
+            Material glass = plain().transparency(Transparency.ORDER_INDEPENDENT).build();
+            Placed pane = scene.place(quad(1), glass, null).at(2.37F, 0.11F, 0, WHITE);
+            scene.render(0);
+            pane.at(3.37F, 0.11F, 0, WHITE);
+            scene.renderLayers(4);
+            scene.assertMotion(3.9F, 0.6F, -4, 0);
         }
     }
 

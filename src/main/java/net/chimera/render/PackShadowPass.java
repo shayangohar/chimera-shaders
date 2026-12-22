@@ -3,7 +3,6 @@
 package net.chimera.render;
 
 import net.chimera.config.ChimeraConfig;
-import net.chimera.config.CreateShadows;
 import net.chimera.render.shader.ChimeraTerrainPipelines;
 import net.chimera.render.shader.InstancedPasses;
 import net.chimera.render.shader.PackGeometryContext;
@@ -381,7 +380,7 @@ final class PackShadowPass {
         }
         ShadowCasterDirectives directives = pass.packPlan.shadowCasters();
         InstancedPasses.Casters instances =
-                InstancedPasses.Casters.of(ChimeraConfig.get().createShadows(), directives);
+                InstancedPasses.Casters.of(directives).under(ChimeraConfig.get().createShadows());
         if (!directives.anyEntities() && !directives.anyBlockEntities() && !instances.any()) return;
         try {
             pass.prepareProgramImages(pass.pipelines.shadowEntities.pipeline());
@@ -639,7 +638,7 @@ final class PackShadowPass {
     PackCreateShadows packCreateShadows() {
         if (!usePackShadowRuntime() || !shadowPassObserved() || pass.pipelines.shadowEntities == null) return null;
         ShadowCullingPlan culling = pass.session.shadowCulling;
-        return new PackCreateShadows(InstancedPasses.Casters.of(CreateShadows.PACK, pass.packPlan.shadowCasters()),
+        return new PackCreateShadows(InstancedPasses.Casters.of(pass.packPlan.shadowCasters()),
                 culling.entityReach(ChimeraConfig.get().maxShadowRenderDistance()),
                 Math.round(culling.halfPlaneLength()));
     }

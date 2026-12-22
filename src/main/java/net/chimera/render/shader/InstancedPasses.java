@@ -12,12 +12,17 @@ public final class InstancedPasses {
     /** Which instances cast: contraptions and packages as entities, every other part as block entities. */
     public record Casters(boolean entities, boolean blockEntities) {
         /**
-         * The player's {@code choice}, or what {@code pack} says of ordinary entities and block entities. Its
-         * shadowLightBlockEntities alone casts none: an instance does not say whether its block gives light.
+         * What {@code pack} says of ordinary entities and block entities. Its shadowLightBlockEntities alone casts
+         * none: an instance does not say whether its block gives light.
          */
-        public static Casters of(CreateShadows choice, ShadowCasterDirectives pack) {
+        public static Casters of(ShadowCasterDirectives pack) {
+            return new Casters(pack.entities(), pack.blockEntities());
+        }
+
+        /** These, the pack's own, unless the player's {@code choice} is another. */
+        public Casters under(CreateShadows choice) {
             return switch (choice) {
-                case PACK -> new Casters(pack.entities(), pack.blockEntities());
+                case PACK -> this;
                 case OFF -> new Casters(false, false);
                 case CONTRAPTIONS -> new Casters(true, false);
                 case ALL -> new Casters(true, true);

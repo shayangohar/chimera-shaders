@@ -32,7 +32,7 @@ final class CreateShadowOptions {
                 CreateShadows.values(), config::setCreateShadows, config::createShadows);
         shadows.setTranslator(choice -> Component.translatable(SHADOWS + "." + PerformancePage.key(choice)));
         shadows.setTooltip(choice -> tooltip(SHADOWS, instancing.getNewValue()
-                ? shadowsState(choice, packLoaded(), ChimeraRenderer.packCreateShadows())
+                ? shadowsState(choice, ChimeraRenderer.packCreateShadows(), withoutShadows())
                 : Component.translatable(SHADOWS + ".instancing")));
         shadows.setImpact(PerformanceImpact.HIGH);
         shadows.setActivationFn(instancing::getNewValue);
@@ -51,16 +51,22 @@ final class CreateShadowOptions {
                 config::setCreateShadowDistance, () -> Math.min(config.createShadowDistance(), most));
         distance.setTooltip(blocks -> {
             if (!instancing.getNewValue()) return tooltip(DISTANCE, Component.translatable(SHADOWS + ".instancing"));
-            if (shadows.getNewValue() == CreateShadows.OFF) {
-                return tooltip(DISTANCE, Component.translatable(DISTANCE + ".off"));
+            PackCreateShadows pack = ChimeraRenderer.packCreateShadows();
+            if (noneCast(shadows.getNewValue(), pack)) {
+                return tooltip(DISTANCE, Component.translatable(DISTANCE + ".none"));
             }
             if (!culling.getNewValue()) return tooltip(DISTANCE, Component.translatable(DISTANCE + ".culling"));
-            return tooltip(DISTANCE, distanceState(blocks, packLoaded(), ChimeraRenderer.packCreateShadows()));
+            return tooltip(DISTANCE, distanceState(blocks, pack, withoutShadows()));
         });
         distance.setImpact(PerformanceImpact.MEDIUM);
         distance.setActivationFn(() -> instancing.getNewValue() && culling.getNewValue()
-                && shadows.getNewValue() != CreateShadows.OFF);
+                && !noneCast(shadows.getNewValue(), ChimeraRenderer.packCreateShadows()));
         return distance;
+    }
+
+    /** Whether {@code choice} lets no part cast, which leaves the distance nothing to do. */
+    static boolean noneCast(CreateShadows choice, PackCreateShadows pack) {
+        return choice == CreateShadows.OFF || pack != null && !pack.casters().under(choice).any();
     }
 
     /** The slider's right end: the first step at or past where {@code pack}'s shadows end. */
@@ -75,33 +81,33 @@ final class CreateShadowOptions {
         return Component.translatable(DISTANCE + ".blocks", pack == null ? blocks : Math.min(blocks, pack.reach()));
     }
 
-    /** Which parts cast, and whether that is the pack's doing; {@code pack} is null when it draws no shadows. */
-    static Component shadowsState(CreateShadows choice, boolean packLoaded, PackCreateShadows pack) {
-        if (pack == null) return noShadows(packLoaded);
-        Casters casters = choice == CreateShadows.PACK ? pack.casters() : Casters.of(choice, null);
+    /** Which parts cast, and whether that is the pack's doing; {@code without} when no {@code pack} draws shadows. */
+    static Component shadowsState(CreateShadows choice, PackCreateShadows pack, Component without) {
+        if (pack == null) return without;
+        Casters casters = pack.casters().under(choice);
         String who = casters.entities() ? casters.blockEntities() ? "all" : "contraptions"
                 : casters.blockEntities() ? "static" : "none";
         return decided(choice == CreateShadows.PACK, Component.translatable(SHADOWS + ".casts." + who));
     }
 
     /** How far away parts cast, and whether that is the pack's doing. */
-    static Component distanceState(int blocks, boolean packLoaded, PackCreateShadows pack) {
-        if (pack == null) return noShadows(packLoaded);
+    static Component distanceState(int blocks, PackCreateShadows pack, Component without) {
+        if (pack == null) return without;
         if (blocks == 0) return decided(true, Component.translatable(DISTANCE + ".upTo", pack.distance()));
         return decided(false, blocks >= pack.reach() ? Component.translatable(DISTANCE + ".reach", pack.reach())
                 : Component.translatable(DISTANCE + ".upTo", blocks));
     }
 
-    private static Component noShadows(boolean packLoaded) {
-        return Component.translatable(SHADOWS + (packLoaded ? ".noShadows" : ".noPack"));
+    /** Why no shadows are drawn, when none are. */
+    private static Component withoutShadows() {
+        if (ChimeraRenderer.loadedPack() == null) return Component.translatable(SHADOWS + ".noPack");
+        boolean off = ChimeraConfig.get().maxShadowRenderDistance() == 0
+                && ChimeraRenderer.forcedShadowDistance().isEmpty();
+        return Component.translatable(SHADOWS + (off ? ".maxDistance" : ".noShadows"));
     }
 
     private static Component decided(boolean byPack, Component what) {
         return Component.translatable(SHADOWS + (byPack ? ".following" : ".overriding"), what);
-    }
-
-    private static boolean packLoaded() {
-        return ChimeraRenderer.loadedPack() != null;
     }
 
     private static MutableComponent tooltip(String option, Component state) {

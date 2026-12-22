@@ -28,19 +28,33 @@ final class CreateShadowOptionsTest {
     /** Complementary's defaults, whose map reaches 192 blocks. */
     private static final PackCreateShadows PACK = new PackCreateShadows(new Casters(true, false), 24, 192);
 
+    private static final Component NO_SHADOWS = Component.translatable("options.chimera.createShadows.noShadows");
+
     private final JsonObject english = english();
 
     CreateShadowOptionsTest() throws IOException {}
 
     @Test
     void theChoiceReplacesThePacksOwnSettings() {
-        ShadowCasterDirectives none = directives(false, false);
-        ShadowCasterDirectives contraptions = directives(true, false);
-        assertEquals(new Casters(true, false), Casters.of(CreateShadows.PACK, contraptions));
-        assertFalse(Casters.of(CreateShadows.PACK, none).any());
-        assertFalse(Casters.of(CreateShadows.OFF, contraptions).any());
-        assertEquals(new Casters(true, false), Casters.of(CreateShadows.CONTRAPTIONS, none));
-        assertEquals(new Casters(true, true), Casters.of(CreateShadows.ALL, none));
+        Casters none = Casters.of(directives(false, false));
+        Casters contraptions = Casters.of(directives(true, false));
+        assertEquals(new Casters(true, false), contraptions.under(CreateShadows.PACK));
+        assertFalse(none.under(CreateShadows.PACK).any());
+        assertFalse(contraptions.under(CreateShadows.OFF).any());
+        assertEquals(new Casters(true, false), none.under(CreateShadows.CONTRAPTIONS));
+        assertEquals(new Casters(true, true), none.under(CreateShadows.ALL));
+    }
+
+    /** Solas and Miniature cast no entity or block entity by default. */
+    @Test
+    void theDistanceNeedsSomethingThatCasts() {
+        PackCreateShadows none = new PackCreateShadows(new Casters(false, false), 10, 192);
+        assertTrue(CreateShadowOptions.noneCast(CreateShadows.PACK, none));
+        assertFalse(CreateShadowOptions.noneCast(CreateShadows.ALL, none));
+        assertFalse(CreateShadowOptions.noneCast(CreateShadows.PACK, PACK));
+        assertTrue(CreateShadowOptions.noneCast(CreateShadows.OFF, PACK));
+        assertTrue(CreateShadowOptions.noneCast(CreateShadows.OFF, null));
+        assertFalse(CreateShadowOptions.noneCast(CreateShadows.PACK, null), "set for the next pack");
     }
 
     @Test
@@ -57,8 +71,6 @@ final class CreateShadowOptionsTest {
                 shadows(CreateShadows.CONTRAPTIONS, PACK));
         assertEquals("Overriding the pack: all parts cast shadows.", shadows(CreateShadows.ALL, PACK));
         assertEquals("This pack draws no shadows.", shadows(CreateShadows.ALL, null));
-        assertEquals("Needs a shader pack.",
-                text(CreateShadowOptions.shadowsState(CreateShadows.PACK, false, null)));
     }
 
     @Test
@@ -69,7 +81,6 @@ final class CreateShadowOptionsTest {
         assertEquals("Overriding the pack: up to 192 blocks, where its shadows end.", distance(256, PACK),
                 "saved under a pack that reaches farther");
         assertEquals("This pack draws no shadows.", distance(64, null));
-        assertEquals("Needs a shader pack.", text(CreateShadowOptions.distanceState(64, false, null)));
         assertEquals("Follow Pack", text(CreateShadowOptions.distanceText(0, PACK)));
         assertEquals("64 blocks", text(CreateShadowOptions.distanceText(64, PACK)));
     }
@@ -92,19 +103,20 @@ final class CreateShadowOptionsTest {
             assertTrue(english.has(key), key);
         }
         for (String key : List.of("options.chimera.createShadows", "options.chimera.createShadows.tooltip",
+                "options.chimera.createShadows.noPack", "options.chimera.createShadows.maxDistance",
                 "options.chimera.createShadows.instancing", "options.chimera.createShadowDistance",
                 "options.chimera.createShadowDistance.tooltip", "options.chimera.createShadowDistance.culling",
-                "options.chimera.createShadowDistance.off")) {
+                "options.chimera.createShadowDistance.none")) {
             assertTrue(english.has(key), key);
         }
     }
 
     private String shadows(CreateShadows choice, PackCreateShadows pack) {
-        return text(CreateShadowOptions.shadowsState(choice, true, pack));
+        return text(CreateShadowOptions.shadowsState(choice, pack, NO_SHADOWS));
     }
 
     private String distance(int blocks, PackCreateShadows pack) {
-        return text(CreateShadowOptions.distanceState(blocks, true, pack));
+        return text(CreateShadowOptions.distanceState(blocks, pack, NO_SHADOWS));
     }
 
     /** As the game shows it, from the mod's own language file. */

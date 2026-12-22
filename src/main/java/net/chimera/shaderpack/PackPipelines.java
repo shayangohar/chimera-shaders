@@ -464,9 +464,8 @@ public final class PackPipelines {
         VertexFormat format();
 
         /**
-         * The vertex stage as {@link #variantInput} gives it, and the fragment stage as bound, which a variant that
-         * adds code to it gives to variantInput first. {@code firstBinding} is the first descriptor binding the
-         * program leaves free.
+         * {@code boundVertex} has been through {@link #variantInput}; a variant that adds code to the fragment stage
+         * passes that through first. {@code firstBinding} is the first descriptor binding left free.
          */
         ObjectMotionOutput.Stages stages(String boundVertex, String boundFragment, int firstBinding);
 
@@ -611,13 +610,11 @@ public final class PackPipelines {
         return ObjectMotionScope.terrain();
     }
 
-    /** Compiles a program's stages against a layout, giving what creates the pipeline. */
     @FunctionalInterface
     private interface StageCompiler {
         Supplier<GraphicsPipeline> compile(ObjectMotionOutput.Stages stages, PackDescriptorLayout layout);
     }
 
-    /** A pipeline still to be created, and the stages compiled for it. */
     private record Compiled(Supplier<GraphicsPipeline> pipeline, ObjectMotionOutput.Stages stages) {
         /** On the render thread; {@code motion} when the program takes object motion, written or not. */
         GraphicsPipeline create(boolean motion, GeometryOutputPlan output) {

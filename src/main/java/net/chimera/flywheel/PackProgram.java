@@ -40,7 +40,6 @@ record PackProgram(PackPipelines.RoutedPipeline built, List<UBO> buffers) {
         }
     }
 
-    /** Has {@code lane}'s program for {@code key} compile. */
     static void start(LaneVariants variants, Family lane, ProgramKey key) {
         Stage stage = new Stage(key, lane);
         variants.start(stage.kind(), stage);
@@ -57,10 +56,7 @@ record PackProgram(PackPipelines.RoutedPipeline built, List<UBO> buffers) {
                 built -> new PackProgram(built, Programs.buffers(built.pipeline())));
     }
 
-    /**
-     * @param terrain  whether the lane's program is a terrain or water program, as every Colorwheel one is
-     * @param assembly the shaders as they were when the build was asked for, since a worker runs it
-     */
+    /** @param assembly the shaders as they were when the build was asked for, since a worker runs it */
     private record Stage(ProgramKey key, boolean terrain, boolean colorwheel, ShaderAssembly assembly)
             implements PackPipelines.VertexVariant {
         Stage(ProgramKey key, Family lane) {

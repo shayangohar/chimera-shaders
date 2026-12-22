@@ -65,7 +65,6 @@ public final class CompiledStages {
                 reused++;
             }
         }
-        // the thread that comes first compiles, and the rest wait for it
         compilation.run();
         try {
             return Uninterruptibles.getUninterruptibly(compilation);

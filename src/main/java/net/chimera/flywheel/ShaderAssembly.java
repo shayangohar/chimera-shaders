@@ -34,10 +34,7 @@ final class ShaderAssembly {
     private static final ResourceLocation PACK_TERRAIN_MAIN_VERTEX = internal("pack_terrain_main.vert");
     private static final ResourceLocation PACK_API_FRAGMENT = internal("pack_api.frag");
     private static final ResourceLocation PACK_MAIN_FRAGMENT = internal("pack_main.frag");
-    /**
-     * Flywheel's values on their way to a Colorwheel program's fragment stage: what pack_terrain_main.vert writes and
-     * what pack_api.frag reads, each at a location given as a number for ObjectMotionOutput to see.
-     */
+    /** What a Colorwheel program's vertex stage passes on, at numbered locations for ObjectMotionOutput to see. */
     private static final List<Varying> COLORWHEEL_VARYINGS = List.of(
             new Varying(false, "vec4", "_chimera_vertexPos", "flw_vertexPos"),
             new Varying(false, "vec4", "_chimera_vertexColor", "flw_vertexColor"),
@@ -120,11 +117,9 @@ final class ShaderAssembly {
     }
 
     /**
-     * A Colorwheel program's stages made to draw instances of block geometry. The vertex stage is
-     * {@link #packTerrainVertex}'s, which passes Flywheel's values on after the pack's varyings. In front of the
-     * fragment stage go the material's fragment, light and cutout shaders and the clrwl_computeFragment that runs
-     * them, so a part lights and discards per pixel, as Flywheel's own fragment stage does. With the pack's
-     * {@code oldLighting} the light also shades each face, as Colorwheel's CLRWL_OLD_LIGHTING does.
+     * A Colorwheel program's stages made to draw instances. The vertex stage is {@link #packTerrainVertex}'s, passing
+     * Flywheel's values on. The material's fragment, light and cutout shaders go in front of the fragment stage, so a
+     * part lights and discards per pixel. {@code oldLighting} is Colorwheel's CLRWL_OLD_LIGHTING.
      *
      * @throws IllegalStateException    when the vertex stage is not a converted terrain stage, or a shader file is
      *                                  missing
@@ -147,11 +142,10 @@ final class ShaderAssembly {
         return new ObjectMotionOutput.Stages(vertex, inFront(packFragment, front));
     }
 
-    /** A value a Colorwheel program's vertex stage passes, written as {@code vertex} and read as {@code fragment}. */
+    /** Written as {@code vertex} and read as {@code fragment}. */
     private record Varying(boolean flat, String type, String vertex, String fragment) {
     }
 
-    /** Flywheel's values as the vertex stage writes them ({@code out}) or the fragment stage reads them. */
     private static String varyings(String direction, int first) {
         StringBuilder glsl = new StringBuilder();
         for (int i = 0; i < COLORWHEEL_VARYINGS.size(); i++) {

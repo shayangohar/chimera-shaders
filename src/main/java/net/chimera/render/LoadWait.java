@@ -33,7 +33,6 @@ public final class LoadWait {
     private long waited;
     private boolean loading;
 
-    /** Waits only while {@code on}. */
     LoadWait(BooleanSupplier on) {
         this.on = on;
     }
@@ -79,7 +78,7 @@ public final class LoadWait {
             try {
                 Uninterruptibles.getUninterruptibly(work, left(), TimeUnit.NANOSECONDS);
             } catch (ExecutionException | TimeoutException unfinished) {
-                // a failure is done too, and told where the result is used
+                // told where the result is used
             }
             spent(System.nanoTime() - start);
         }

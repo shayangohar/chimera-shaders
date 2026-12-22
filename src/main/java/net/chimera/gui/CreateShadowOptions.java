@@ -15,10 +15,7 @@ import net.vulkanmod.config.option.Option;
 import net.vulkanmod.config.option.PerformanceImpact;
 import net.vulkanmod.config.option.RangeOption;
 
-/**
- * Which of Create's parts cast shadows, and how far away. Both leave it to the pack until changed, and their tooltips
- * say what the loaded pack does as it is set now. Both take effect on the next frame.
- */
+/** Which of Create's parts cast shadows, and how far away; both follow the pack until changed. */
 final class CreateShadowOptions {
     /** In blocks. */
     private static final int DISTANCE_STEP = 16;
@@ -90,7 +87,6 @@ final class CreateShadowOptions {
         return decided(choice == CreateShadows.PACK, Component.translatable(SHADOWS + ".casts." + who));
     }
 
-    /** How far away parts cast, and whether that is the pack's doing. */
     static Component distanceState(int blocks, PackCreateShadows pack, Component without) {
         if (pack == null) return without;
         if (blocks == 0) return decided(true, Component.translatable(DISTANCE + ".upTo", pack.distance()));
@@ -98,7 +94,6 @@ final class CreateShadowOptions {
                 : Component.translatable(DISTANCE + ".upTo", blocks));
     }
 
-    /** Why no shadows are drawn, when none are. */
     private static Component withoutShadows() {
         if (ChimeraRenderer.loadedPack() == null) return Component.translatable(SHADOWS + ".noPack");
         boolean off = ChimeraConfig.get().maxShadowRenderDistance() == 0

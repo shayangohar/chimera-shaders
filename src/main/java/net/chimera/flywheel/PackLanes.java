@@ -28,7 +28,6 @@ import org.joml.Matrix4fc;
  * stage for the kind of instance it draws ({@link PackProgram}).
  */
 final class PackLanes {
-    /** Records draws with the pack's programs built for them. */
     interface Recorder {
         /** Has the draw's pipeline created on a worker, if it has none. */
         void expect(DrawCall call, PackProgram program);
@@ -105,7 +104,7 @@ final class PackLanes {
         for (DrawCall call : calls) PackProgram.start(variants, lane, call.program());
     }
 
-    /** Whether the pack runs its Colorwheel programs, which it does only with clrwl_gbuffers (Colorwheel mode). */
+    /** Whether the pack runs its Colorwheel programs. */
     static boolean colorwheel() {
         ChimeraMainPass pass = ChimeraRenderer.getMainPass();
         return pass != null && pass.laneVariants(Family.COLORWHEEL) != null;
@@ -174,7 +173,7 @@ final class PackLanes {
 
     private static void record(Family lane, List<DrawCall> calls, List<PackProgram> programs, Recorder recorder) {
         if (LoadWait.GAME.left() > 0) {
-            // all of them first, so that they are created side by side while the draws wait
+            // all first, so they are created side by side while the draws wait
             for (int i = 0; i < calls.size(); i++) recorder.expect(calls.get(i), programs.get(i));
         }
         for (int i = 0; i < calls.size(); i++) {

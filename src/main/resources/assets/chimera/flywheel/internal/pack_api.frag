@@ -3,8 +3,6 @@
 
 #include "chimera:internal/api.glsl"
 
-// in front of a Colorwheel program's fragment stage, which ShaderAssembly gives Flywheel's values as inputs
-
 // Sable's replacement light shaders read these three, as in api.frag
 const uint flw_vertexLightingSceneId = 0u;
 const float flw_skyLightScale = 1.0;

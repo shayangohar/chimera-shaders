@@ -59,7 +59,6 @@ final class VulkanDrawer implements FlywheelEngine.Drawer, InstancedPasses.Drawe
             new Group(SOLID.and(BLOCK_GEOMETRY), List.of(Family.TERRAIN, Family.BLOCK)),
             new Group(SOLID.and(BLOCK_GEOMETRY.negate()), List.of(Family.BLOCK)));
 
-    /** Draws that try the same lanes in turn. */
     private record Group(Predicate<InstancedDraw> draws, List<Family> lanes) {
     }
 
@@ -298,10 +297,7 @@ final class VulkanDrawer implements FlywheelEngine.Drawer, InstancedPasses.Drawe
         }
     }
 
-    /**
-     * As {@link #drawPack(List, List, FlywheelEngine.Frame, Matrix4fc)}, each draw first trying the lane of the
-     * Colorwheel program its material asks for in the level or {@code shadow} pass, when the pack runs them.
-     */
+    /** As the other {@code drawPack}, each draw first trying its material's Colorwheel lane. */
     private boolean drawPack(List<Family> lanes, List<DrawCall> calls, FlywheelEngine.Frame frame, Matrix4fc view,
                              boolean shadow) {
         boolean drawn = true;

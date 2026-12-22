@@ -417,7 +417,7 @@ final class PackShadowPass {
         ShadowCullingPlan.Culler of(ShadowCullingPlan plan, int renderDistance, int shadowChunks);
     }
 
-    /** This frame's shadow frustum of one kind, with the render distance Iris reads each frame. */
+    /** With the render distance read each frame, as in Iris. */
     private ShadowCullingFrustum shadowCullingFrustum(Volume volume) {
         ShadowCullingPlan culling = pass.session.shadowCulling;
         if (culling == null) return ShadowCullingFrustum.none();

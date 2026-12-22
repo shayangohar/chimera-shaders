@@ -187,10 +187,7 @@ final class PackPipelineInstaller {
         }
     }
 
-    /**
-     * A Colorwheel program, which only the Flywheel backend draws: its lane builds it around Flywheel's stages on
-     * the descriptors of the terrain, water or shadow program it stands in for.
-     */
+    /** A Colorwheel program, which only the Flywheel backend draws, built around Flywheel's stages at first draw. */
     private void installColorwheel(String name, PackProgramPlan programPlan) {
         ColorwheelProgram program = ColorwheelProgram.forName(name);
         PackAdvancedResourcePlan advanced = advancedResources();

@@ -337,6 +337,18 @@ final class SlotDataTest {
         assertIds(slot, 3, 0, 65535);
         assertIds(slot, 4, 0, 0);
         assertIds(slot, 5, 0, 0);
+        assertColorwheelIds(slot, 0, 53000, -1);
+        assertColorwheelIds(slot, 1, -1, -1);
+        assertColorwheelIds(slot, 2, -1, 42);
+        assertColorwheelIds(slot, 3, -1, -1);
+        assertColorwheelIds(slot, 4, -1, -1);
+    }
+
+    /** An id the pack does not list is -1, and so is the one of the other kind of owner. */
+    private static void assertColorwheelIds(SlotData<Memory> slot, int draw, int entity, int block) {
+        int at = draw * SlotData.DRAW_STEP / Integer.BYTES;
+        assertEquals(entity, slot.draws.word(at + 10));
+        assertEquals(block, slot.draws.word(at + 11));
     }
 
     private static void assertIds(SlotData<Memory> slot, int draw, int entity, int block) {

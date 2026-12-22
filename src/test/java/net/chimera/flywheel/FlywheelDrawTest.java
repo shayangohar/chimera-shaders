@@ -950,6 +950,32 @@ final class FlywheelDrawTest {
     }
 
     @Test
+    void aColorwheelProgramReadsTheIdsOfAPartsOwner(@TempDir Path shaders) throws IOException {
+        HeadlessVulkan.assumeEnabled();
+        try (Scene scene = new Scene()) {
+            scene.terrain = true;
+            scene.colorwheel = true;
+            scene.packVertex = InstancedTerrainStageTest.texCoordVertex();
+            scene.packFragment = colorwheelFragment("""
+                        colour = vec4(chimeraVisualIds.x == 53000 ? 1.0 : 0.0, chimeraVisualIds.y == 42 ? 1.0 : 0.0,
+                                chimeraVisualIds == ivec2(-1) ? 1.0 : 0.0, 1.0);
+                    """);
+            scene.ids.readEntities(shaders, "entity.53000=create:package\n");
+            Model model = Fixtures.model(new Model.ConfiguredMesh(plain().build(), quad(1)));
+            var owners = List.of(scene.instancers.owners.entity("create:package"),
+                    scene.instancers.owners.blockEntity(7), VisualOwner.NONE);
+            for (int i = 0; i < owners.size(); i++) {
+                scene.instancers.instancer(new InstancerKey<>(null, owners.get(i), TYPE, model, 0)).createInstance()
+                        .at(4 * i - 4, 2, 0, WHITE);
+            }
+            scene.render();
+            assertColour(0xFF0000, scene.colourAt(-3.5F, 2.5F), "an entity's part");
+            assertColour(0x00FF00, scene.colourAt(0.5F, 2.5F), "a block entity's");
+            assertColour(0x0000FF, scene.colourAt(4.5F, 2.5F), "neither's");
+        }
+    }
+
+    @Test
     void aPackWithOldLightingHasAColorwheelProgramShadeEachFace() {
         HeadlessVulkan.assumeEnabled();
         for (boolean oldLighting : new boolean[] {false, true}) {

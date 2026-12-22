@@ -43,8 +43,9 @@ final class InstancedDraw {
     static final int UNIFORM_BYTES = 12 * Integer.BYTES;
 
     /**
-     * Writes the draw values, EntityIds.xy, where last frame's poses start and how many there are, and whether the
-     * instances come through the cull list, with the overlay's material when the block is breaking.
+     * Writes the draw values, EntityIds.xy, where last frame's poses start and how many there are, whether the
+     * instances come through the cull list, and the ids a Colorwheel program reads, with the overlay's material when
+     * the block is breaking.
      */
     void writeUniform(long address, Material as, boolean listed) {
         Embedding embedding = instancer.key.embedding();
@@ -58,6 +59,8 @@ final class InstancedDraw {
         MemoryUtil.memPutInt(address + 24, instancer.previousBase);
         MemoryUtil.memPutInt(address + 28, instancer.previousCount);
         MemoryUtil.memPutInt(address + 32, listed ? 1 : 0);
+        MemoryUtil.memPutInt(address + 40, visual.entityId());
+        MemoryUtil.memPutInt(address + 44, visual.blockEntityId());
     }
 
     void delete(MeshPool meshes) {

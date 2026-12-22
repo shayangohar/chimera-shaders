@@ -8,4 +8,18 @@ package net.chimera.flywheel;
  */
 record VisualOwner(boolean entity, int id) {
     static final VisualOwner NONE = new VisualOwner(false, 0);
+
+    /** entityId as Colorwheel gives it: -1 for what is no entity, or one the pack does not list. */
+    int entityId() {
+        return entity ? listed() : -1;
+    }
+
+    /** blockEntityId as Colorwheel gives it, -1 likewise. */
+    int blockEntityId() {
+        return entity || equals(NONE) ? -1 : listed();
+    }
+
+    private int listed() {
+        return id == 0xFFFF ? -1 : id;
+    }
 }

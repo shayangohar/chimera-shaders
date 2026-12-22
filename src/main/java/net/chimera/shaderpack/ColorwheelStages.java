@@ -3,14 +3,16 @@
 package net.chimera.shaderpack;
 
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * What Colorwheel's patcher serves a program's stages: gtexture and tex, declared or not, and in the fragment stage
- * clrwl_computeFragment and Flywheel's values, which ShaderAssembly.packColorwheel puts in front of it.
+ * What Colorwheel's patcher serves a program's stages: gtexture and tex, declared or not, the ids of the part's owner,
+ * and in the fragment stage clrwl_computeFragment and Flywheel's values, which ShaderAssembly.packColorwheel puts in
+ * front of it.
  */
 final class ColorwheelStages {
     static final String COMPUTE = "clrwl_computeFragment";
@@ -34,6 +36,11 @@ final class ColorwheelStages {
      */
     private static final String OVERLAY = "uniform sampler2D " + PackResourcePlan.OVERLAY_SAMPLER + ";\n"
             + "ivec2 chimeraOverlaySize;\n";
+    /** The part's entityId and blockEntityId, in the draw's values (InstancedDraw). */
+    private static final String IDS = "chimeraVisualIds";
+    private static final String NEUTRAL_IDS = "#ifndef _CHIMERA_COLORWHEEL\nconst ivec2 " + IDS
+            + " = ivec2(-1);\n#endif\n";
+    private static final Pattern OVERLAY_COLOUR = Pattern.compile("(?m)^[ \\t]*uniform\\s+vec4\\s+entityColor\\s*;");
     private static final String OVERLAY_READ = "\n    chimeraOverlaySize = textureSize("
             + PackResourcePlan.OVERLAY_SAMPLER + ", 0);";
     private static final Pattern MAIN = Pattern.compile("\\bvoid\\s+main\\s*\\(\\s*(?:void\\s*)?\\)\\s*\\{");
@@ -91,9 +98,27 @@ final class ColorwheelStages {
         return declarations.isEmpty() ? stage : IrisCoreProfile.insertAfterHeader(stage, declarations.toString());
     }
 
-    /** {@code fragment} with the overlay sampler, planned as the program's own; one with no main is unchanged. */
+    /** {@code stage} reading the ids of the part's owner for entityId and blockEntityId. */
+    static String withIds(String stage) {
+        return IrisCoreProfile.withIdentities(stage, IDS + ".x", IDS + ".y");
+    }
+
+    /** A converted stage, whose ids are -1 when it is compiled alone. */
+    static String servedIds(String stage) {
+        return stage == null || !GlslTokenRewriter.containsIdentifier(stage, IDS) ? stage
+                : IrisCoreProfile.insertAfterHeader(stage, NEUTRAL_IDS);
+    }
+
+    /**
+     * {@code fragment} with the overlay sampler, planned as the program's own, and entityColor read as the overlay's
+     * colour; one with no main is unchanged.
+     */
     static String withOverlay(String fragment) {
         if (fragment == null) return null;
+        if (OVERLAY_COLOUR.matcher(fragment).find()) {
+            fragment = GlslScopedReferences.replace(OVERLAY_COLOUR.matcher(fragment).replaceAll(""),
+                    Map.of("entityColor", "clrwl_overlayColor"));
+        }
         Matcher main = MAIN.matcher(GlslLexer.maskComments(fragment));
         if (!main.find()) return fragment;
         String read = fragment.substring(0, main.end()) + OVERLAY_READ + fragment.substring(main.end());

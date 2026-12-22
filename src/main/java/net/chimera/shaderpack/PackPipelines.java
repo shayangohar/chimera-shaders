@@ -854,24 +854,6 @@ public final class PackPipelines {
         return () -> variantStep(name, compiled);
     }
 
-    /**
-     * Compiles on a worker the fragment that writes the motion of instances on a terrain or water program. A large
-     * pack's takes half a second, otherwise spent at the first instance in view.
-     */
-    public static void compileInstanceFragment(PackProgramPlan plan, PackAdvancedResourcePlan advancedResources,
-                                               PackStorageBufferOwner storageOwner) {
-        UniformRegistry.Stage stage = FamilyAdapterRegistry.stageFor(plan.name());
-        if (!takesInstanceMotion(plan, stage, "pack_" + plan.name() + "_instanced")) return;
-        try {
-            BoundTerrain terrain = bindTerrain(plan, stage, null, advancedResources, storageOwner);
-            HostPipelineLayout.compileFragmentLater("pack_" + plan.name() + "_instanced",
-                    ObjectMotionOutput.instanceFragment(terrain.vertex(), terrain.fragment(),
-                            plan.geometryOutputPlan().objectMotionLocation()));
-        } catch (RuntimeException failure) {
-            // the first instance's build fails the same way, and draws without motion
-        }
-    }
-
     /** Builds the shadow pipeline on the pack-wide terrain format, so its vertices match the terrain builder's. */
     public static PackShadow buildShadow(
             PackProgramPlan plan,

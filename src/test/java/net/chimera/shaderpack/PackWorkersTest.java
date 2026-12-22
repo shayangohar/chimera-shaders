@@ -66,10 +66,10 @@ final class PackWorkersTest {
     }
 
     @Test
-    void laterRunsWithoutBeingWaitedFor() throws InterruptedException {
+    void startRunsWithoutBeingWaitedFor() throws InterruptedException {
         CountDownLatch started = new CountDownLatch(1);
         CountDownLatch release = new CountDownLatch(1);
-        PackWorkers.later(() -> {
+        PackWorkers.start(() -> {
             started.countDown();
             try {
                 release.await();

@@ -146,15 +146,8 @@ public final class ObjectMotionOutput {
                 + (terrain ? "    " + CURRENT_VARYING + ".z = 1.0;\n" : "")
                 + "    " + PREVIOUS_VARYING + " = " + PREVIOUS_CLIP
                 + " * vec4(_chimera_lastPosition - flw_cameraPos, 1.0);\n}\n";
-        return new Stages(moving, instanceFragment(vertex, fragment, location));
-    }
-
-    /**
-     * The fragment of {@link #addToInstances}, the same for every kind of instance. A terrain or water program that
-     * writes its own motion has this very fragment, so both share a compiled module.
-     */
-    static String instanceFragment(String vertex, String fragment, int location) {
-        return written(fragment, varyingLocation(vertex, fragment), location, onTerrain(vertex));
+        // a terrain or water program that writes its own motion has this very fragment, so both share a module
+        return new Stages(moving, written(fragment, varying, location, terrain));
     }
 
     private static boolean onTerrain(String vertex) {

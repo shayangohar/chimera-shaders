@@ -279,18 +279,6 @@ public final class HostPipelineLayout {
         }
     }
 
-    /** Compiles a pack's fragment stage on a worker, for a later pipeline to find among the session's modules. */
-    public static void compileFragmentLater(String name, String source) {
-        Stage stage = new Stage(name + ".fsh", source, Shaderc.shaderc_glsl_fragment_shader);
-        PackWorkers.later(() -> {
-            try {
-                compile(stage, true);
-            } catch (RuntimeException failure) {
-                // the pipeline that needs it reports the failure
-            }
-        });
-    }
-
     /** In a garbage-collected buffer, so a pipeline whose other stage fails leaves nothing to release. */
     private static SPIRVUtils.SPIRV compile(Stage stage, boolean packModule) {
         byte[] module = CompiledStages.module(stage.kind(), packModule, stage.source(),

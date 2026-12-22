@@ -4,8 +4,6 @@ package net.chimera.render;
 
 import com.mojang.blaze3d.vertex.DefaultVertexFormat;
 import com.mojang.blaze3d.vertex.VertexFormat;
-import net.chimera.config.ChimeraConfig;
-import net.chimera.flywheel.FlywheelMod;
 import net.chimera.render.shader.ChimeraEntityBridge;
 import net.chimera.render.shader.ChimeraShaderLoader;
 import net.chimera.render.shader.ChimeraTerrainPipelines;
@@ -600,9 +598,6 @@ final class PackPipelineInstaller {
         PackAdvancedResourcePlan advanced = advancedResources();
         pipelines.laneVariants.put(lane, attachedVariants(name, variant -> PackPipelines.compileTerrainVariant(
                 programPlan, variant, advanced, storage)));
-        if (FlywheelMod.loading() && ChimeraConfig.get().flywheelInstancing()) {
-            PackPipelines.compileInstanceFragment(programPlan, advanced, storage);
-        }
     }
 
     private LaneVariants attachedVariants(String name, VariantCompiler compiler) {

@@ -4,6 +4,7 @@ package net.chimera.render.shader;
 
 import com.mojang.blaze3d.systems.RenderSystem;
 import net.chimera.ChimeraMod;
+import net.chimera.render.ChimeraHandRenderer;
 import net.chimera.render.ChimeraMainPass;
 import net.chimera.render.ChimeraRenderingPass;
 import net.minecraft.client.renderer.RenderType;
@@ -14,6 +15,7 @@ import net.vulkanmod.vulkan.framebuffer.RenderPass;
 import net.vulkanmod.vulkan.shader.GraphicsPipeline;
 import net.vulkanmod.vulkan.shader.PipelineState;
 
+import java.util.EnumSet;
 import java.util.List;
 
 /**
@@ -41,45 +43,72 @@ public final class ExpectedDraws {
         }
     }
 
+    /** Where a draw's type picks its lane. */
+    private enum Window {
+        WORLD("the world"),
+        SHADOW("shadow casters"),
+        HAND("the hand"),
+        TRANSLUCENT_HAND("translucent held blocks");
+
+        private final String label;
+
+        Window(String label) {
+            this.label = label;
+        }
+
+        /** The open window, or null outside them all. */
+        static Window open() {
+            if (ChimeraEntityBridge.isShadowCasterPass()) return SHADOW;
+            if (!ChimeraEntityBridge.routesWorldBuffers()) return null;
+            if (!ChimeraHandRenderer.active()) return WORLD;
+            return ChimeraHandRenderer.translucentPhase() ? TRANSLUCENT_HAND : HAND;
+        }
+
+        /** Text comes first, as clearing its state leaves the depth and blend state other draws start from. */
+        List<RenderType> types() {
+            // the texture is not part of a variant
+            ResourceLocation texture = ItemRenderer.ENCHANTED_GLINT_ENTITY;
+            return switch (this) {
+                case WORLD, SHADOW -> List.of(RenderType.text(texture), RenderType.textSeeThrough(texture),
+                        RenderType.textBackground(), RenderType.textBackgroundSeeThrough(),
+                        RenderType.entityCutoutNoCull(texture), RenderType.entityCutout(texture),
+                        RenderType.entitySolid(texture), RenderType.entityTranslucent(texture),
+                        RenderType.entityTranslucentCull(texture), RenderType.armorCutoutNoCull(texture),
+                        RenderType.eyes(texture), RenderType.entityTranslucentEmissive(texture),
+                        RenderType.energySwirl(texture, 0.0F, 0.0F), RenderType.armorEntityGlint(),
+                        RenderType.entityGlintDirect(), RenderType.glint(), RenderType.leash(),
+                        RenderType.lightning());
+                // a map, a flat item, a block, a shulker box, the arm's sleeve and enchantment glint
+                case HAND -> List.of(RenderType.text(texture), RenderType.entityTranslucentCull(texture),
+                        RenderType.entityCutout(texture), RenderType.entityCutoutNoCull(texture),
+                        RenderType.entityTranslucent(texture), RenderType.glint());
+                case TRANSLUCENT_HAND -> List.of(RenderType.entityTranslucentCull(texture));
+            };
+        }
+    }
+
     /** What a frame at 60 FPS could not absorb. */
     private static final long SLOW_NANOS = 16_000_000L;
     private static final EarlyVariants<Variant> EARLY = new EarlyVariants<>(Variant::create);
-    private static boolean worldRequested;
-    private static boolean shadowRequested;
+    private static final EnumSet<Window> REQUESTED = EnumSet.noneOf(Window.class);
 
     private ExpectedDraws() {}
 
-    /** Text comes first, as clearing its state leaves the depth and blend state other draws start from. */
-    private static List<RenderType> types() {
-        // the texture is not part of a variant
-        ResourceLocation texture = ItemRenderer.ENCHANTED_GLINT_ENTITY;
-        return List.of(RenderType.text(texture), RenderType.textSeeThrough(texture), RenderType.textBackground(),
-                RenderType.textBackgroundSeeThrough(), RenderType.entityCutoutNoCull(texture),
-                RenderType.entityCutout(texture), RenderType.entitySolid(texture),
-                RenderType.entityTranslucent(texture), RenderType.entityTranslucentCull(texture),
-                RenderType.armorCutoutNoCull(texture), RenderType.eyes(texture),
-                RenderType.entityTranslucentEmissive(texture), RenderType.energySwirl(texture, 0.0F, 0.0F),
-                RenderType.armorEntityGlint(), RenderType.entityGlintDirect(), RenderType.glint(),
-                RenderType.leash());
-    }
-
-    /** Requests the open pass's variants, the world's or the shadow casters', once per pack session. */
+    /** Requests the open window's variants, once per pack session. */
     public static void request(ChimeraMainPass pass) {
-        boolean shadow = ChimeraEntityBridge.isShadowCasterPass();
-        if (shadow ? shadowRequested : worldRequested || !ChimeraEntityBridge.routesWorldBuffers()) return;
-        if (shadow) shadowRequested = true;
-        else worldRequested = true;
+        Window open = Window.open();
+        if (open == null || !REQUESTED.add(open)) return;
         int before = EARLY.outstanding();
         int texture = RenderSystem.getShaderTexture(0);
-        for (RenderType type : types()) {
+        for (RenderType type : open.types()) {
             type.setupRenderState();
             try {
                 VRenderSystem.setPrimitiveTopology(type.mode());
                 ChimeraEntityBridge.lanesFor(type).forEach((lane, pipeline) -> {
-                    RenderPass window = pass.laneRenderPass(lane);
+                    RenderPass bound = pass.laneRenderPass(lane);
                     // VulkanMod's own passes can be destroyed while a worker reads them
-                    if (!(window instanceof ChimeraRenderingPass)) return;
-                    Variant variant = new Variant(pipeline, PipelineState.getCurrentPipelineState(window));
+                    if (!(bound instanceof ChimeraRenderingPass)) return;
+                    Variant variant = new Variant(pipeline, PipelineState.getCurrentPipelineState(bound));
                     if (!variant.exists()) EARLY.request(variant);
                 });
             } finally {
@@ -88,7 +117,7 @@ public final class ExpectedDraws {
         }
         RenderSystem.setShaderTexture(0, texture);
         ChimeraMod.LOGGER.debug("[chimera] {} pipeline variants requested early for {}",
-                EARLY.outstanding() - before, shadow ? "shadow casters" : "the world");
+                EARLY.outstanding() - before, open.label);
     }
 
     /** The early variant of {@code pipeline} for {@code state}, or null; a worker's own creation gets null. */
@@ -106,7 +135,6 @@ public final class ExpectedDraws {
     /** Ends the workers, which must come before a pipeline they may be reading is destroyed. */
     public static void stop() {
         EARLY.stop(Variant::keep);
-        worldRequested = false;
-        shadowRequested = false;
+        REQUESTED.clear();
     }
 }

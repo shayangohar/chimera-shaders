@@ -20,7 +20,7 @@ public abstract class ChimeraHorseArmorLayerMixin {
     private void chimera$armorId(PoseStack poses, MultiBufferSource buffers, int light, Horse horse, float limbSwing,
                                  float limbSwingAmount, float partialTick, float age, float headYaw, float headPitch,
                                  Operation<Void> original) {
-        RenderedItemIds.withItem(horse.getBodyArmorItem().getItem(), () -> original.call(poses, buffers, light, horse,
+        RenderedItemIds.withItem(horse.getBodyArmorItem(), () -> original.call(poses, buffers, light, horse,
                 limbSwing, limbSwingAmount, partialTick, age, headYaw, headPitch));
     }
 }

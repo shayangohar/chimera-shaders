@@ -66,6 +66,20 @@ final class SwappedIdsTest {
                 () -> assertEquals(PackItemIdResolver.UNMAPPED, RenderedItemIds.current(), "an unlisted name"));
     }
 
+    /** A mod's item renderer can throw, and every later entity draw would then carry the item's ids. */
+    @Test
+    void anItemDrawThatThrowsLeavesNoIdsBehind() throws IOException {
+        installEntities("");
+        assertThrows(IllegalStateException.class, () -> RenderedItemIds.withIds(5,
+                RenderedItemIds.BLOCK_ITEM_ENTITY_ID, () -> {
+                    assertEquals(5, RenderedItemIds.current());
+                    assertEquals(1, ChimeraEntityBridge.currentBlockEntityId());
+                    throw new IllegalStateException("a broken item renderer");
+                }));
+        assertEquals(0, RenderedItemIds.current());
+        assertEquals(0, ChimeraEntityBridge.currentBlockEntityId());
+    }
+
     private void installEntities(String properties) throws IOException {
         ChimeraEntityBridge.install(new InstalledLanes(null, null, null, null, null, null, null, null, null, null,
                 new PackPipelines.PackHand(Map.of()), null, null, null, Map.of(), null, null, null,

@@ -15,19 +15,15 @@ import net.minecraft.world.item.SolidBucketItem;
  */
 public final class RenderedItemIds {
     /** The blockEntityId Iris sets while a block item renders. */
-    public static final int BLOCK_ITEM_ENTITY_ID = 1;
+    static final int BLOCK_ITEM_ENTITY_ID = 1;
 
     private static PackItemIdResolver items = PackItemIdResolver.empty();
-    private static final int[] previousItems = new int[8];
-    private static final int[] previousBlockEntities = new int[8];
-    private static int depth;
     private static int current;
 
     private RenderedItemIds() {}
 
     public static void install(PackItemIdResolver next) {
         items = next == null ? PackItemIdResolver.empty() : next;
-        depth = 0;
         current = 0;
     }
 
@@ -49,53 +45,26 @@ public final class RenderedItemIds {
         return item instanceof BlockItem && !(item instanceof SolidBucketItem);
     }
 
-    public static void beginItem(ItemStack stack) {
-        push(idOf(stack), stack != null && isBlockItem(stack.getItem())
-                ? BLOCK_ITEM_ENTITY_ID : ChimeraEntityBridge.currentBlockEntityId());
+    public static void withItem(ItemStack stack, Runnable draw) {
+        withIds(idOf(stack), stack != null && isBlockItem(stack.getItem())
+                ? BLOCK_ITEM_ENTITY_ID : ChimeraEntityBridge.currentBlockEntityId(), draw);
     }
 
     /** Draws something worn under its item.properties name; Iris names armour trims and capes too. */
     public static void withItem(String name, Runnable draw) {
-        push(items.renderedItemId(name), ChimeraEntityBridge.currentBlockEntityId());
+        withIds(items.renderedItemId(name), ChimeraEntityBridge.currentBlockEntityId(), draw);
+    }
+
+    static void withIds(int itemId, int blockEntityId, Runnable draw) {
+        int previousItem = current;
+        int previousBlockEntity = ChimeraEntityBridge.replaceBlockEntityId(blockEntityId);
+        current = itemId;
         try {
             draw.run();
         } finally {
-            pop();
+            current = previousItem;
+            ChimeraEntityBridge.replaceBlockEntityId(previousBlockEntity);
         }
-    }
-
-    public static void withItem(Item item, Runnable draw) {
-        withItem(BuiltInRegistries.ITEM.getKey(item).toString(), draw);
-    }
-
-    static void push(int itemId, int blockEntityId) {
-        if (depth < previousItems.length) {
-            previousItems[depth] = current;
-            previousBlockEntities[depth] = ChimeraEntityBridge.replaceBlockEntityId(blockEntityId);
-        } else {
-            ChimeraEntityBridge.replaceBlockEntityId(blockEntityId);
-        }
-        depth++;
-        current = itemId;
-    }
-
-    public static void pop() {
-        if (depth <= 0) return;
-        depth--;
-        boolean saved = depth < previousItems.length;
-        current = saved ? previousItems[depth] : 0;
-        ChimeraEntityBridge.replaceBlockEntityId(saved ? previousBlockEntities[depth] : 0);
-    }
-
-    /**
-     * Pops every open item. ItemRenderer.render has no finally, so a renderer that throws would leave its ids on
-     * every later entity draw.
-     */
-    static void unwind() {
-        if (depth <= 0) return;
-        current = previousItems[0];
-        ChimeraEntityBridge.replaceBlockEntityId(previousBlockEntities[0]);
-        depth = 0;
     }
 
     public static int current() {

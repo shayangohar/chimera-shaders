@@ -15,7 +15,7 @@ import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.item.ArmorItem;
 import net.minecraft.world.item.ArmorMaterial;
-import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.armortrim.ArmorTrim;
 import org.spongepowered.asm.mixin.Mixin;
 
@@ -30,10 +30,10 @@ public abstract class ChimeraHumanoidArmorLayerMixin {
                                  int light, HumanoidModel<?> model, float limbSwing, float limbSwingAmount,
                                  float partialTick, float age, float headYaw, float headPitch,
                                  Operation<Void> original) {
-        Item item = wearer.getItemBySlot(slot).getItem();
+        ItemStack armor = wearer.getItemBySlot(slot);
         Runnable draw = () -> original.call(poses, buffers, wearer, slot, light, model, limbSwing, limbSwingAmount,
                 partialTick, age, headYaw, headPitch);
-        if (item instanceof ArmorItem) RenderedItemIds.withItem(item, draw);
+        if (armor.getItem() instanceof ArmorItem) RenderedItemIds.withItem(armor, draw);
         else draw.run();
     }
 

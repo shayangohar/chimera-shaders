@@ -3,6 +3,7 @@
 package net.chimera.render;
 
 import net.chimera.render.shader.ChimeraEntityBridge;
+import net.chimera.render.shader.ExpectedDraws;
 import net.chimera.render.shader.HostLayoutLane;
 import net.chimera.render.shader.InstalledLanes;
 import net.chimera.shaderpack.GeometryOutputPlan;
@@ -99,6 +100,7 @@ final class PackPipelineSet {
 
     /** Destroys every installed pipeline. */
     void destroy() {
+        ExpectedDraws.stop();
         postStages.forEach(post -> post.pipeline().cleanUp());
         shadowcompStages.forEach(post -> post.pipeline().cleanUp());
         Stream.of(terrainPipeline, waterPipeline, shadowPipeline, shadowWaterPipeline, shadowCutoutPipeline)

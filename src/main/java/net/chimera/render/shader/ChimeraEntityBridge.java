@@ -28,9 +28,12 @@ import net.vulkanmod.vulkan.shader.GraphicsPipeline;
 import net.vulkanmod.vulkan.texture.VTextureSelector;
 import net.vulkanmod.vulkan.texture.VulkanImage;
 
+import java.util.EnumMap;
 import java.util.EnumSet;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
@@ -448,6 +451,19 @@ public final class ChimeraEntityBridge {
             family = fallback(family, format);
         }
         return family != null && pipelineFor(family, widenedFormat(family, format)) != null ? family : null;
+    }
+
+    /** The pipelines that would draw {@code type} now, from an entity and from a block entity, by lane. */
+    static Map<Family, GraphicsPipeline> lanesFor(RenderType type) {
+        Map<Family, GraphicsPipeline> found = new EnumMap<>(Family.class);
+        for (Family context : List.of(Family.ENTITY, Family.BLOCK)) {
+            push(context, 0, 0, null);
+            Family lane = familyFor(type);
+            if (lane == null) lane = hostLaneFor(shaderOf(type), type.format());
+            if (lane != null) found.put(lane, pipelineFor(lane, widenedFormat(lane, type.format())));
+            endContext();
+        }
+        return found;
     }
 
     /**

@@ -117,11 +117,8 @@ final class PackFamilyWindows {
     }
 
     public boolean beginPackFamilyWindow(GeometryOutputPlan outputs) {
-        if (outputs == null || !outputs.requiresDynamicAttachments()
-                || !pass.session.packTargetResourcesReady || pass.shadowPass.shadowPassActive
-                || pass.targets.hdrFramebuffer == null
-                || pass.targets.hdrFramebuffer.getDepthAttachment() == null
-                || !pass.packPostTargets.isConfigured()) {
+        if (outputs == null || !outputs.requiresDynamicAttachments() || pass.shadowPass.shadowPassActive
+                || !targetsReady()) {
             return false;
         }
         if (PackGeometryContext.active()) {
@@ -143,11 +140,24 @@ final class PackFamilyWindows {
         }
     }
 
+    private boolean targetsReady() {
+        return pass.session.packTargetResourcesReady && pass.targets.hdrFramebuffer != null
+                && pass.targets.hdrFramebuffer.getDepthAttachment() != null && pass.packPostTargets.isConfigured();
+    }
+
     /** A window's colour attachments: the program's targets, then DLSS's object motion when it writes it. */
     List<VulkanImage> windowColors(GeometryOutputPlan outputs) {
         List<VulkanImage> colors = new ArrayList<>(pass.packPostTargets.geometryAttachments(outputs.targetSlots()));
         if (outputs.objectMotion()) colors.add(pass.upscale.objectMotionTarget());
         return colors;
+    }
+
+    /** The render pass VulkanMod sees while the window for {@code outputs} is open; null when it cannot open. */
+    ChimeraRenderingPass renderPass(GeometryOutputPlan outputs) {
+        if (!targetsReady()) return null;
+        // the world's GL row order
+        return ChimeraRenderingPass.of(windowColors(outputs).stream().mapToInt(image -> image.format).toArray(),
+                pass.targets.hdrFramebuffer.getDepthAttachment().format, true);
     }
 
     /** Commits the family window's auxiliary outputs and reopens the HDR pass. */

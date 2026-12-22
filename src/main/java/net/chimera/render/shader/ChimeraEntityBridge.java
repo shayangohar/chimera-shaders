@@ -211,9 +211,8 @@ public final class ChimeraEntityBridge {
     /** Opens the world window at LevelRenderer.renderLevel's head; world buffers route families inside it. */
     public static void beginWorldWindow() {
         InstancedPasses.reset();
-        // RenderType.draw and ItemRenderer.render have no finally, so a throw can leave their state open
+        // RenderType.draw has no finally, so a throw can leave its state open
         closeOpenDraw();
-        RenderedItemIds.unwind();
         worldWindow = enabled;
         contextDepth = 0;
         currentOwner = null;
@@ -253,7 +252,6 @@ public final class ChimeraEntityBridge {
 
     public static void endShadowCasters() {
         closeOpenDraw();
-        RenderedItemIds.unwind();
         shadowCasterPass = false;
     }
 

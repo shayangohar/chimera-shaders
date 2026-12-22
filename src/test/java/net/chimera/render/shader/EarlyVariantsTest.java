@@ -27,21 +27,28 @@ final class EarlyVariantsTest {
     private final Map<String, Thread> creators = new ConcurrentHashMap<>();
     private final CountDownLatch begun = new CountDownLatch(SLOW.size());
     private final CountDownLatch finish = new CountDownLatch(1);
+    /** Both busy workers have been told to end. */
+    private final CountDownLatch stopping = new CountDownLatch(SLOW.size());
     private final EarlyVariants<String> variants = new EarlyVariants<>(this::create);
 
     private long create(String key) {
         assertNull(creators.put(key, Thread.currentThread()), key + " was created twice");
         if (SLOW.contains(key)) {
             begun.countDown();
-            awaitUninterruptibly(finish);
+            awaitAsDriver();
         }
         if (key.equals("broken")) throw new IllegalStateException("the driver refused it");
         return key.charAt(0);
     }
 
-    /** As a driver call, which an interrupt does not end. */
-    private static void awaitUninterruptibly(CountDownLatch latch) {
-        Uninterruptibles.awaitUninterruptibly(latch);
+    /** Waits for {@link #finish} as a driver call would, which an interrupt does not end. */
+    private void awaitAsDriver() {
+        try {
+            finish.await();
+        } catch (InterruptedException ended) {
+            stopping.countDown();
+            Uninterruptibles.awaitUninterruptibly(finish);
+        }
     }
 
     @AfterEach
@@ -79,7 +86,11 @@ final class EarlyVariantsTest {
         occupyWorkers();
         variants.request("a");
         variants.request("c");
-        new Thread(finish::countDown).start();
+        // only once the workers are ending, or a free one would begin "c"
+        new Thread(() -> {
+            Uninterruptibles.awaitUninterruptibly(stopping);
+            finish.countDown();
+        }).start();
         List<Long> kept = new ArrayList<>();
         variants.stop(key -> kept.add(variants.take(key)));
         assertEquals(List.of((long) 'a', (long) 'b'), kept.stream().sorted().toList());

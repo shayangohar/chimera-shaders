@@ -14,11 +14,14 @@ import org.slf4j.LoggerFactory;
 public final class LoadWait {
     private static final Logger LOGGER = LoggerFactory.getLogger("chimera");
     static final long LIMIT_NANOS = 5_000_000_000L;
-    /** How many frames after a load still belong to it: a world's parts can take a few to arrive. */
-    static final int FRAMES = 60;
+    /** How long after a load its parts may still arrive, as their chunks compile; the waits don't count. */
+    static final long SETTLE_NANOS = 3_000_000_000L;
     private static final LoadWait GAME = new LoadWait();
 
-    private int frames;
+    private boolean open;
+    /** When the load closes, once a frame of the level has started the clock. */
+    private long closes;
+    private boolean timed;
     private long waited;
     private boolean loading;
 
@@ -29,9 +32,9 @@ public final class LoadWait {
         GAME.begin();
     }
 
-    /** Counts a frame of the level, parts or not; {@code loadingScreen} while the game shows one over it. */
+    /** Follows a frame of the level, parts or not; {@code loadingScreen} while the game shows one over it. */
     public static void frame(boolean loadingScreen) {
-        GAME.count(loadingScreen);
+        GAME.count(loadingScreen, System.nanoTime());
     }
 
     /** How many nanoseconds a draw may still wait; 0 in play, or with the option off. */
@@ -46,25 +49,32 @@ public final class LoadWait {
     }
 
     void begin() {
-        frames = FRAMES;
+        open = true;
+        timed = false;
         waited = 0;
     }
 
-    void count(boolean loadingScreen) {
+    void count(boolean loadingScreen, long now) {
         if (loadingScreen && !loading) begin();
         loading = loadingScreen;
-        if (loadingScreen) {
-            frames = FRAMES;
-        } else if (frames > 0 && --frames == 0 && waited > 0) {
-            LOGGER.debug("[chimera] flywheel: loading waited {} ms for parts", waited / 1_000_000);
+        if (!open) return;
+        if (loadingScreen || !timed) {
+            closes = now + SETTLE_NANOS;
+            timed = true;
+        } else if (now - closes >= 0) {
+            open = false;
+            if (waited > 0) {
+                LOGGER.debug("[chimera] flywheel: loading waited {} ms for parts", waited / 1_000_000);
+            }
         }
     }
 
     long remaining() {
-        return frames > 0 ? Math.max(0, LIMIT_NANOS - waited) : 0;
+        return open ? Math.max(0, LIMIT_NANOS - waited) : 0;
     }
 
     void spend(long nanos) {
         waited += nanos;
+        closes += nanos;
     }
 }

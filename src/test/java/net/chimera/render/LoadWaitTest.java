@@ -8,34 +8,50 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 
 /** Draws may hold a frame for a part's program only around a load, and only so long. */
 final class LoadWaitTest {
+    private static final long FRAME = 2_500_000L;
     private final LoadWait wait = new LoadWait();
+    private long now = Long.MAX_VALUE - LoadWait.SETTLE_NANOS / 2;
 
-    private void frames(int count, boolean loadingScreen) {
-        for (int i = 0; i < count; i++) wait.count(loadingScreen);
+    /** Frames for {@code nanos}, at 400 FPS. */
+    private void play(long nanos, boolean loadingScreen) {
+        for (long end = now + nanos; now - end < 0; now += FRAME) wait.count(loadingScreen, now);
     }
 
     @Test
     void nothingWaitsInPlay() {
         assertEquals(0, wait.remaining());
-        frames(1, false);
+        play(FRAME, false);
         assertEquals(0, wait.remaining());
     }
 
     @Test
-    void theFirstFramesOfAPackMayWait() {
+    void partsThatArriveSoonAfterAPackMayWait() {
         wait.begin();
-        frames(LoadWait.FRAMES - 1, false);
-        assertEquals(LoadWait.LIMIT_NANOS, wait.remaining());
-        frames(1, false);
+        // a pack can load in the menu, long before a level draws
+        now += 10 * LoadWait.SETTLE_NANOS;
+        play(LoadWait.SETTLE_NANOS, false);
+        assertEquals(LoadWait.LIMIT_NANOS, wait.remaining(), "however many frames that is");
+        play(FRAME, false);
         assertEquals(0, wait.remaining(), "later parts come into view in play");
     }
 
     @Test
     void aLoadingScreenKeepsTheLoadOpen() {
-        frames(10 * LoadWait.FRAMES, true);
+        play(10 * LoadWait.SETTLE_NANOS, true);
         assertEquals(LoadWait.LIMIT_NANOS, wait.remaining());
-        frames(LoadWait.FRAMES, false);
+        play(LoadWait.SETTLE_NANOS + FRAME, false);
         assertEquals(0, wait.remaining());
+    }
+
+    @Test
+    void waitingForSomePartsLeavesTheRestTheirTime() {
+        wait.begin();
+        play(FRAME, false);
+        long waited = LoadWait.SETTLE_NANOS + 1;
+        wait.spend(waited);
+        now += waited;
+        play(LoadWait.SETTLE_NANOS - 2 * FRAME, false);
+        assertEquals(LoadWait.LIMIT_NANOS - waited, wait.remaining());
     }
 
     @Test
@@ -45,10 +61,10 @@ final class LoadWaitTest {
         assertEquals(1, wait.remaining());
         wait.spend(LoadWait.LIMIT_NANOS);
         assertEquals(0, wait.remaining());
-        frames(5, true);
+        play(5 * FRAME, true);
         assertEquals(LoadWait.LIMIT_NANOS, wait.remaining(), "another world is another load");
         wait.spend(LoadWait.LIMIT_NANOS);
-        frames(5, true);
+        play(5 * FRAME, true);
         assertEquals(0, wait.remaining(), "the same screen is the same load");
     }
 }

@@ -11,6 +11,7 @@ import dev.ryanhcode.sable.sublevel.render.dispatcher.VanillaSubLevelRenderDispa
 import it.unimi.dsi.fastutil.longs.Long2ObjectMap;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import java.util.Collection;
+import java.util.Set;
 import net.minecraft.client.Camera;
 import net.minecraft.client.PrioritizeChunkUpdates;
 import net.minecraft.client.renderer.chunk.RenderRegionCache;
@@ -145,7 +146,11 @@ final class ShipRenderData implements SubLevelRenderData {
 
     @Override
     public void rebuild() {
-        sections.values().forEach(section -> section.setDirty(true));
+        sections.values().forEach(section -> {
+            // the level may have dropped them, and a build adds only those the section does not count as added
+            section.updateGlobalBlockEntities(Set.of());
+            section.setDirty(true);
+        });
     }
 
     @Override

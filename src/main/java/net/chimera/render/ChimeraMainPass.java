@@ -435,6 +435,8 @@ public final class ChimeraMainPass implements MainPass {
     public void forgetLaneVariants() {
         ExpectedDraws.stop();
         pipelines.laneVariants.values().forEach(LaneVariants::forget);
+        // every part would vanish until its program is built again
+        LoadWait.GAME.begin();
     }
 
     /** Draws buffered family batches inside their lanes' pack windows (FamilyBufferSource). */

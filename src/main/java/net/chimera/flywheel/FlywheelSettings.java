@@ -17,8 +17,9 @@ import org.slf4j.LoggerFactory;
  * @param debugMode           the ordinal of Flywheel's {@code DebugMode}; 0 is off
  */
 record FlywheelSettings(int lightSmoothness, boolean innerFaceCorrection, int debugMode) {
-    /** Light smoothed as chunk meshing smooths it, and no debug view. */
-    static final FlywheelSettings DEFAULT = new FlywheelSettings(2, false, 0);
+    /** Light smoothed as chunk meshing smooths it. */
+    static final int SMOOTH = 2;
+    static final FlywheelSettings DEFAULT = new FlywheelSettings(SMOOTH, false, 0);
 
     /** The settings as Flywheel's config and commands last left them. */
     static FlywheelSettings current() {
@@ -36,8 +37,8 @@ record FlywheelSettings(int lightSmoothness, boolean innerFaceCorrection, int de
         return switch (light) {
             case "FLAT" -> new FlywheelSettings(0, false, debugMode);
             case "TRI_LINEAR" -> new FlywheelSettings(1, false, debugMode);
-            case "SMOOTH_INNER_FACE_CORRECTED" -> new FlywheelSettings(2, true, debugMode);
-            default -> new FlywheelSettings(2, false, debugMode);
+            case "SMOOTH_INNER_FACE_CORRECTED" -> new FlywheelSettings(SMOOTH, true, debugMode);
+            default -> new FlywheelSettings(SMOOTH, false, debugMode);
         };
     }
 

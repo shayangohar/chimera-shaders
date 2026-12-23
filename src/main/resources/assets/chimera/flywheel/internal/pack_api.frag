@@ -8,6 +8,7 @@ const uint flw_vertexLightingSceneId = 0u;
 const float flw_skyLightScale = 1.0;
 #define flw_vertexLightingPos flw_vertexPos
 
+vec2 flw_vertexLight;
 float flw_distance;
 vec4 flw_sampleColor;
 bool flw_fragDiffuse;

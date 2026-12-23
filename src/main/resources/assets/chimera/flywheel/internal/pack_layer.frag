@@ -15,6 +15,7 @@ float _chimera_bound(sampler2D depths, float none) {
 
 void main() {
     _flw_unpackMaterialProperties(uint(_chimera_draw.x), flw_material);
+    flw_vertexLight = _chimera_vertexLight.xy;
     flw_sampleColor = texture(flw_diffuseTex, flw_vertexTexCoord);
     flw_fragColor = flw_sampleColor * flw_vertexColor;
     flw_fragOverlay = flw_vertexOverlay;

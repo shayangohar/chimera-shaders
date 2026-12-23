@@ -100,6 +100,18 @@ final class FlywheelDrawTest {
             .vector("color", FloatRepr.NORMALIZED_UNSIGNED_BYTE, 4).vector("light", IntegerRepr.SHORT, 2)
             .vector("overlay", IntegerRepr.SHORT, 2).build();
     private static final PlacedType TYPE = new PlacedType();
+    /** A light shader half a texel on, to the middle of the lightmap's texel for a whole light level. */
+    private static final String LOOKUP = """
+            void flw_shaderLight() {
+                FlwLightAo light;
+                if (flw_light(flw_vertexPos.xyz, flw_vertexNormal, light)) {
+                    flw_fragLight = light.light + 0.5 / 16.0;
+                    flw_fragColor.rgb *= light.ao;
+                } else {
+                    flw_fragColor.rgb = vec3(0.0);
+                }
+            }
+            """;
 
     /** An instance with a pose, a colour, a light and an overlay coordinate, as Flywheel's own have. */
     private static final class Placed implements Instance {
@@ -301,18 +313,8 @@ final class FlywheelDrawTest {
                 .put("flywheel:cutout/one_tenth.glsl",
                         "bool flw_discardPredicate(vec4 color) { return color.a < 0.1; }\n")
                 .put("flywheel:light/smooth_when_embedded.glsl", "void flw_shaderLight() {}\n")
-                // half a texel on, to the middle of the lightmap's texel for a whole light level
-                .put("test:light/lookup.glsl", """
-                        void flw_shaderLight() {
-                            FlwLightAo light;
-                            if (flw_light(flw_vertexPos.xyz, flw_vertexNormal, light)) {
-                                flw_fragLight = light.light + 0.5 / 16.0;
-                                flw_fragColor.rgb *= light.ao;
-                            } else {
-                                flw_fragColor.rgb = vec3(0.0);
-                            }
-                        }
-                        """);
+                .put("flywheel:light/smooth.glsl", LOOKUP)
+                .put("test:light/lookup.glsl", LOOKUP);
         private final ShaderAssembly assembly = new ShaderAssembly(new ShaderSources(files));
         final Fixtures.Ids ids = new Fixtures.Ids();
         final Instancers instancers = new Instancers(ids, () -> ids.entities);
@@ -1031,6 +1033,33 @@ final class FlywheelDrawTest {
             assertColour(0x309FFF, scene.colourAt(-1.5F, 2.5F), "the western section's light at this pixel");
             assertColour(0xCF40FF, scene.colourAt(1.5F, 2.5F), "the eastern section's, on the same quad");
             assertColour(0x080800, scene.colourAt(4.5F, -5.5F), "no section: the light shader blacks it out");
+        }
+    }
+
+    /** Flywheel's own light shader runs at a narrow face's corners, and at each pixel of a wider one. */
+    @Test
+    void aNarrowFaceIsLitAtItsCorners() {
+        HeadlessVulkan.assumeEnabled();
+        try (Scene scene = new Scene()) {
+            scene.terrain = true;
+            scene.colorwheel = true;
+            scene.packVertex = InstancedTerrainStageTest.texCoordVertex();
+            scene.packFragment = colorwheelFragment("    colour = vec4(light, ao, 1.0);\n");
+            scene.light.request(new LongOpenHashSet(new long[] {SectionPos.asLong(0, 0, 0),
+                    SectionPos.asLong(-1, 0, 0)}));
+            scene.light.prepare((x, y, z) -> x == -5 && y == 5 && z == 1 ? LightSections.SOLID
+                    : x >= 0 ? 12 | 3 << 4 : 2 | 9 << 4);
+            Material smooth = plain().ambientOcclusion(true)
+                    .light(new SimpleLightShader(ResourceLocation.parse("flywheel:light/smooth.glsl"))).build();
+            scene.place(quad(1), smooth, null).at(0.5F, 2, 1, WHITE);
+            scene.place(quad(2), smooth, null).at(0.5F, 4, 1, WHITE);
+            scene.place(quad(2), smooth, null).at(-6, 4, 1, WHITE);
+            scene.render();
+            // block light rises from 7 at x 0 to 12 at x 1 and stays there; sky light falls from 6 to 3
+            assertColour(0xC049FF, scene.colourAt(1.1F, 2.5F), "between the corners' 9.5 and 12");
+            assertColour(0xCF40FF, scene.colourAt(1.1F, 4.5F), "this pixel's own");
+            assertColour(0x309FD2, scene.colourAt(-4.5F, 4.9F), "the solid block above darkens the edge below it");
+            assertColour(0x309FD8, scene.colourAt(-5.1F, 4.9F), "and the corner of the block beside");
         }
     }
 

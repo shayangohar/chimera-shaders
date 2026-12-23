@@ -11,7 +11,8 @@ layout(location = 1) in vec4 _flw_aColor;
 layout(location = 2) in vec2 _flw_aTexCoord;
 layout(location = 3) in ivec2 _flw_aOverlay;
 layout(location = 4) in ivec2 _flw_aLight;
-layout(location = 5) in vec3 _flw_aNormal;
+// w is 1 on a face no wider than a block (MeshPool)
+layout(location = 5) in vec4 _flw_aNormal;
 
 #ifdef CHIMERA_SEPARATE_AO
 layout(location = 10) in int _chimera_aSeparateAo;
@@ -40,7 +41,7 @@ void _chimera_applyInstance(FlwInstance instance, vec3 position) {
     flw_vertexTexCoord = _flw_aTexCoord;
     flw_vertexOverlay = _flw_aOverlay;
     flw_vertexLight = vec2(_flw_aLight) / 256.0;
-    flw_vertexNormal = _flw_aNormal;
+    flw_vertexNormal = _flw_aNormal.xyz;
 
     flw_instanceVertex(instance);
 }

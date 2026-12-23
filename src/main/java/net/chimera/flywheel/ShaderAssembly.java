@@ -44,9 +44,16 @@ final class ShaderAssembly {
             new Varying(false, "vec4", "_chimera_vertexColor", "flw_vertexColor"),
             new Varying(false, "vec2", "_chimera_vertexTexCoord", "flw_vertexTexCoord"),
             new Varying(true, "ivec2", "_chimera_vertexOverlay", "flw_vertexOverlay"),
-            new Varying(false, "vec2", "_chimera_vertexLight", "flw_vertexLight"),
+            new Varying(false, "vec3", "_chimera_vertexLight", "_chimera_vertexLight"),
             new Varying(false, "vec3", "_chimera_vertexNormal", "flw_vertexNormal"),
             new Varying(false, "vec4", "_chimera_vertexTangent", "clrwl_vertexTangent"));
+    /**
+     * Flywheel's own light shaders, run at the corners of a face no wider than a block, as terrain is lit. Smoothing
+     * light per pixel looks the same there and is slow on an integrated GPU.
+     */
+    private static final Set<ResourceLocation> CORNER_LIGHTS = Set.of(
+            ResourceLocation.fromNamespaceAndPath("flywheel", "light/smooth.glsl"),
+            ResourceLocation.fromNamespaceAndPath("flywheel", "light/smooth_when_embedded.glsl"));
     /** Has the instanced stages pass Flywheel's values on to the fragment stage. */
     private static final String COLORWHEEL = "#define _CHIMERA_COLORWHEEL\n";
     private static final ResourceLocation INSTANCED_VERTEX = internal("instanced_vertex.glsl");
@@ -267,6 +274,9 @@ final class ShaderAssembly {
         // how flw_light smooths the light it looks up, as Flywheel's setting has it
         glsl.append("#define _FLW_LIGHT_SMOOTHNESS ").append(settings.lightSmoothness()).append('\n');
         if (settings.innerFaceCorrection()) glsl.append("#define _FLW_INNER_FACE_CORRECTION\n");
+        if (settings.lightSmoothness() == FlywheelSettings.SMOOTH && CORNER_LIGHTS.contains(key.light())) {
+            glsl.append("#define _CHIMERA_CORNER_LIGHT\n");
+        }
         for (Binding binding : Binding.values()) {
             glsl.append("#define _CHIMERA_").append(binding).append(' ').append(firstBinding + binding.ordinal())
                     .append('\n');

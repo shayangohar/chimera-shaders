@@ -37,9 +37,22 @@ void main() {
     flw_vertexTexCoord = _flw_crumblingCoord();
     #endif
 
+    #ifdef _CHIMERA_COLORWHEEL
+    // the fragment stage runs the light shader per pixel where the occlusion here is negative
+    _chimera_vertexLight = vec3(flw_vertexLight, -1.0);
+    #ifdef _CHIMERA_CORNER_LIGHT
+    if (_flw_aNormal.w > 0.5) {
+        flw_fragColor = vec4(1.0);
+        flw_fragLight = flw_vertexLight;
+        flw_shaderLight();
+        _chimera_vertexLight = vec3(flw_fragLight, flw_fragColor.r);
+    }
+    #endif
+    #endif
+
     flw_fragColor = flw_vertexColor;
     #ifdef _CHIMERA_COLORWHEEL
-    // the fragment stage runs the light shader per pixel, so the pack's vertex stage reads Flywheel's own values
+    // the pack's vertex stage reads Flywheel's own values
     flw_fragLight = flw_vertexLight;
     #else
     // the material's light shader, per vertex, as in pack_main.vert
@@ -73,7 +86,6 @@ void main() {
     _chimera_vertexColor = flw_vertexColor;
     _chimera_vertexTexCoord = flw_vertexTexCoord;
     _chimera_vertexOverlay = flw_vertexOverlay;
-    _chimera_vertexLight = flw_vertexLight;
     _chimera_vertexNormal = flw_vertexNormal;
     _chimera_vertexTangent = chimeraInstancedTangent;
     #endif

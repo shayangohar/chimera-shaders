@@ -13,6 +13,7 @@ import net.vulkanmod.render.chunk.buffer.DrawBuffers;
 import net.vulkanmod.render.chunk.buffer.UploadManager;
 import net.vulkanmod.render.chunk.build.RenderRegion;
 import net.vulkanmod.render.chunk.build.RenderRegionBuilder;
+import net.vulkanmod.render.chunk.build.TaskDispatcher;
 import net.vulkanmod.render.chunk.build.UploadBuffer;
 import net.vulkanmod.render.chunk.build.task.BuildTask;
 import net.vulkanmod.render.chunk.build.task.ChunkTask;
@@ -64,11 +65,13 @@ final class ShipBuilds {
     /** Has {@code data}'s changed sections built, a new ship's here and now while the frame has time. */
     void build(ShipRenderData data, Vector3dc camera) {
         RenderRegionBuilder regions = null;
+        TaskDispatcher builders = WorldRenderer.getInstance().getTaskDispatcher();
         boolean first = !data.shown();
         boolean here = false;
         for (ShipSection section : data.sections()) {
             if (!section.due()) continue;
-            if (first ? builtFor > FIRST_NANOS && readFor > READ_NANOS : readFor > READ_NANOS) break;
+            boolean now = first && builtFor <= FIRST_NANOS;
+            if (!now && (readFor > READ_NANOS || !builders.hasTaskCapacity())) break;
             long start = System.nanoTime();
             if (regions == null) {
                 // a fresh one each time, as nothing tells it of a ship's changes
@@ -83,14 +86,14 @@ final class ShipBuilds {
                 ((ShipRegion) region).chimera$onShip();
                 BuildTask task = ChunkTask.createBuildTask(section, region, true, section.begin());
                 section.building(task);
-                if (first && builtFor <= FIRST_NANOS) {
+                if (now) {
                     buildHere(task);
                     builtFor += System.nanoTime() - start;
                     here = true;
                     continue;
                 }
-                if (!WorldRenderer.getInstance().getTaskDispatcher().schedule(task)) {
-                    // the builders' queue is full
+                if (!builders.schedule(task)) {
+                    // the builders are stopping
                     section.ended(true);
                     break;
                 }

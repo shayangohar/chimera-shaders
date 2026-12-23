@@ -9,6 +9,7 @@ import java.util.EnumSet;
 import java.util.List;
 import net.chimera.render.ChimeraMainPass;
 import net.chimera.render.ChimeraRenderer;
+import net.chimera.render.ChimeraTextures;
 import net.chimera.render.GpuTimer;
 import net.chimera.render.GrownBuffer;
 import net.chimera.render.ShipLane;
@@ -22,16 +23,13 @@ import net.chimera.render.shader.ExpectedDraws;
 import net.chimera.shaderpack.GeometryOutputPlan;
 import net.chimera.shaderpack.ShipTerrainStage;
 import net.minecraft.client.renderer.RenderType;
-import net.vulkanmod.gl.GlTexture;
 import net.vulkanmod.render.chunk.TerrainRenderState;
 import net.vulkanmod.render.chunk.buffer.AreaBuffer;
-import net.vulkanmod.render.chunk.buffer.DrawBuffers;
 import net.vulkanmod.render.vertex.TerrainRenderType;
 import net.vulkanmod.vulkan.Renderer;
 import net.vulkanmod.vulkan.VRenderSystem;
 import net.vulkanmod.vulkan.shader.GraphicsPipeline;
 import net.vulkanmod.vulkan.texture.VTextureSelector;
-import net.vulkanmod.vulkan.texture.VulkanImage;
 import org.joml.Matrix4f;
 import org.joml.Vector3d;
 import org.joml.Vector3dc;
@@ -52,6 +50,8 @@ final class ShipDrawer implements ShipPasses.Drawer {
     private final TerrainBatches batch = TerrainBatches.ofSections(512);
     /** The sections drawn this frame in the order of their records, nearest first. */
     private final List<ShipSection> drawn = new ArrayList<>();
+    /** The layers any of them has something of. */
+    private final EnumSet<TerrainRenderType> layers = EnumSet.noneOf(TerrainRenderType.class);
     private long laidOutIn = -1;
     /** The lanes whose pipeline the driver has made for {@link #madeFor}. */
     private final EnumSet<ShipLane> made = EnumSet.noneOf(ShipLane.class);
@@ -74,7 +74,7 @@ final class ShipDrawer implements ShipPasses.Drawer {
         ChimeraMainPass pass = ChimeraRenderer.getMainPass();
         if (program == null || pass == null) return;
         try {
-            if (!due(lane, new Vector3d(cameraX, cameraY, cameraZ))) return;
+            if (!due(layer, lane, new Vector3d(cameraX, cameraY, cameraZ))) return;
             if (lane == ShipLane.WATER && !pass.translucentInputsReady(program.pipeline())) return;
             GpuTimer.push("ships", layer.name());
             try {
@@ -84,7 +84,8 @@ final class ShipDrawer implements ShipPasses.Drawer {
                     pass.rebindMainTarget();
                     record(layer, lane, type, program, view, projection);
                 });
-                if (!shadow) pass.markWorldDrawn();
+                if (shadow) pass.recordShadowDraw();
+                else pass.markWorldDrawn();
             } finally {
                 GpuTimer.pop("ships", layer.name());
             }
@@ -94,26 +95,27 @@ final class ShipDrawer implements ShipPasses.Drawer {
     }
 
     /** Whether there are ships to draw, or, while Sable draws them, a pipeline to ask the driver for. */
-    private boolean due(ShipLane lane, Vector3dc camera) {
+    private boolean due(TerrainRenderType layer, ShipLane lane, Vector3dc camera) {
         if (madeFor != Ships.program(ShipLane.TERRAIN)) {
             madeFor = Ships.program(ShipLane.TERRAIN);
             made.clear();
         }
         if (!Ships.drawing()) return !made.contains(lane);
         layOut(camera);
-        return !drawn.isEmpty();
+        return layers.contains(layer);
     }
 
     /** Lets go of the sections drawn last, which hold their level. */
     void forget() {
         drawn.clear();
+        layers.clear();
     }
 
     /** Lists this frame's sections and writes their records, once a frame. */
     private void layOut(Vector3dc camera) {
         if (laidOutIn == Ships.frame()) return;
         laidOutIn = Ships.frame();
-        drawn.clear();
+        forget();
         List<ShipRenderData> ships = new ArrayList<>(Ships.LIVE);
         ships.sort(Comparator.comparingDouble(ship ->
                 ship.getSubLevel().renderPose().position().distanceSquared(camera)));
@@ -125,7 +127,7 @@ final class ShipDrawer implements ShipPasses.Drawer {
         GrownBuffer buffer = records.get(slot);
         buffer.ensure((long) count * ShipTerrainStage.RECORD_BYTES);
         for (ShipRenderData ship : ships) {
-            ship.pose(Ships.frame());
+            ship.place(Ships.frame());
             ship.aim(camera);
             List<ShipSection> visible = new ArrayList<>();
             for (ShipSection section : ship.sections()) {
@@ -136,6 +138,9 @@ final class ShipDrawer implements ShipPasses.Drawer {
                 ship.write(section, camera, buffer.address()
                         + (long) drawn.size() * ShipTerrainStage.RECORD_BYTES);
                 drawn.add(section);
+                for (TerrainRenderType layer : TerrainRenderType.VALUES) {
+                    if (!parameters(section, layer).chimera$empty()) layers.add(layer);
+                }
             }
         }
         buffer.wrote(0, (long) drawn.size() * ShipTerrainStage.RECORD_BYTES);
@@ -159,7 +164,9 @@ final class ShipDrawer implements ShipPasses.Drawer {
         try {
             if (!open) return;
             // the atlas and the lightmap
-            for (int unit : new int[] {0, 2}) VTextureSelector.bindTexture(unit, shaderTexture(unit));
+            for (int unit : new int[] {0, 2}) {
+                VTextureSelector.bindTexture(unit, ChimeraTextures.imageOrWhite(RenderSystem.getShaderTexture(unit)));
+            }
             if (!Ships.drawing()) {
                 // Sable still draws, so the driver can take its time
                 if (ExpectedDraws.ready(pipeline)) made.add(lane);
@@ -178,12 +185,6 @@ final class ShipDrawer implements ShipPasses.Drawer {
             type.clearRenderState();
             VRenderSystem.applyMVP(RenderSystem.getModelViewMatrix(), RenderSystem.getProjectionMatrix());
         }
-    }
-
-    private static VulkanImage shaderTexture(int unit) {
-        GlTexture texture = GlTexture.getTexture(RenderSystem.getShaderTexture(unit));
-        VulkanImage image = texture == null ? null : texture.getVulkanImage();
-        return image == null ? VTextureSelector.getWhiteTexture() : image;
     }
 
     private static void bind(AreaBuffer vertices, TerrainRenderType layer) {
@@ -205,10 +206,13 @@ final class ShipDrawer implements ShipPasses.Drawer {
         boolean farthestFirst = layer == TerrainRenderType.TRANSLUCENT;
         for (int i = 0; i < drawn.size(); i++) {
             int record = farthestFirst ? drawn.size() - 1 - i : i;
-            DrawBuffers.DrawParameters parameters = drawn.get(record).getDrawParameters(layer);
-            if (batch.full()) batch.submit(null);
-            ((TerrainBatches.Parameters) parameters).chimera$drawAs(batch, record);
+            if (batch.full()) batch.submit();
+            parameters(drawn.get(record), layer).chimera$drawAs(batch, record);
         }
-        batch.submit(null);
+        batch.submit();
+    }
+
+    private static TerrainBatches.Parameters parameters(ShipSection section, TerrainRenderType layer) {
+        return (TerrainBatches.Parameters) section.getDrawParameters(layer);
     }
 }

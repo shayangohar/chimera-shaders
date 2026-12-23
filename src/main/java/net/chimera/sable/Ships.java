@@ -32,7 +32,7 @@ import org.slf4j.LoggerFactory;
 /**
  * Decides who draws Sable's ships: Chimera while a pack is loaded that it can build ship programs from, else Sable's
  * own renderer, which knows no packs. Sable's keeps drawing until Chimera's programs and meshes are ready, and takes
- * over again if Chimera's fails. Render thread only, but for {@link #finished}.
+ * over again if Chimera's fails. Render thread only, but for {@link #holds}, {@link #finished} and {@link #camera}.
  */
 public final class Ships {
     static final Logger LOGGER = LoggerFactory.getLogger("chimera");
@@ -42,7 +42,8 @@ public final class Ships {
     /** How long the meshes get before Chimera takes over with what there is. */
     private static final long PATIENCE_NANOS = 10_000_000_000L;
     private static final ShipDrawer DRAWER = new ShipDrawer();
-    private static ShipDispatcher dispatcher;
+    private static final ShipDispatcher DISPATCHER = new ShipDispatcher();
+    private static boolean drawing;
     /** The meshes being made while Sable still draws; null when none are. */
     private static Map<ClientSubLevel, ShipRenderData> prepared;
     private static long preparedSince;
@@ -63,11 +64,11 @@ public final class Ships {
 
     /** Chimera's dispatcher while it draws the ships, else null for Sable's. */
     public static SubLevelRenderDispatcher dispatcher() {
-        return dispatcher;
+        return drawing ? DISPATCHER : null;
     }
 
     static boolean drawing() {
-        return dispatcher != null;
+        return drawing;
     }
 
     static long frame() {
@@ -102,18 +103,9 @@ public final class Ships {
         BUILDS.finished(result);
     }
 
-    /** Sorts from a camera, given from a section's origin. */
-    @FunctionalInterface
-    public interface Sorter {
-        void sort(float x, float y, float z);
-    }
-
-    /** Has {@code sorter} sort from the camera as {@code section}'s ship sees it; false for one of the world's. */
-    public static boolean sort(RenderSection section, Sorter sorter) {
-        if (!(section instanceof ShipSection ship)) return false;
-        Vector3fc camera = ship.camera();
-        sorter.sort(camera.x(), camera.y(), camera.z());
-        return true;
+    /** The camera from {@code section}'s origin as its ship sees it, on any thread; null for one of the world's. */
+    public static Vector3fc camera(RenderSection section) {
+        return section instanceof ShipSection ship ? ship.camera() : null;
     }
 
     /** At the start of every frame, once VulkanMod has taken up the world's meshes. */
@@ -127,11 +119,11 @@ public final class Ships {
         try {
             boolean ready = programs();
             if (!ready) {
-                if (drawing()) handOver(level, null);
+                if (drawing) handOver(level, false);
                 dropPrepared();
             }
             BUILDS.upload(false);
-            if (ready && !drawing() && DRAWER.pipelinesReady()) prepare(level);
+            if (ready && !drawing && DRAWER.pipelinesReady()) prepare(level);
         } catch (RuntimeException | LinkageError failure) {
             fail(failure);
         }
@@ -169,20 +161,18 @@ public final class Ships {
             settled &= data.settled();
         }
         if (failed == current) return;
-        if (settled || System.nanoTime() - preparedSince > PATIENCE_NANOS) handOver(level, new ShipDispatcher());
+        if (settled || System.nanoTime() - preparedSince > PATIENCE_NANOS) handOver(level, true);
     }
 
-    /** Gives the ships to {@code next}, or back to Sable when null. */
-    private static void handOver(ClientLevel level, ShipDispatcher next) {
-        ShipDispatcher last = dispatcher;
-        dispatcher = next;
+    /** Gives the ships to Chimera, or back to Sable. */
+    private static void handOver(ClientLevel level, boolean ours) {
+        drawing = ours;
         in(level).forEach(ClientSubLevel::updateRenderData);
-        if (last != null) last.free();
         // ships that went while their meshes were made
         dropPrepared();
         // nothing is left in the buffers
-        if (next == null) reset();
-        LOGGER.debug("[chimera] ships: {} draws {}", next == null ? "Sable" : "Chimera", in(level).size());
+        if (!ours) reset();
+        LOGGER.debug("[chimera] ships: {} draws {}", ours ? "Chimera" : "Sable", in(level).size());
     }
 
     private static void dropPrepared() {
@@ -224,7 +214,7 @@ public final class Ships {
 
     /** The level is about to change, and Sable closes nothing it held in the old one. */
     public static void leaveLevel() {
-        dispatcher = null;
+        drawing = false;
         dropPrepared();
         List.copyOf(LIVE).forEach(ShipRenderData::close);
         reset();

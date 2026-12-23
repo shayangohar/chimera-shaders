@@ -3,7 +3,6 @@
 package net.chimera.sable;
 
 import dev.ryanhcode.sable.companion.math.BoundingBox3ic;
-import dev.ryanhcode.sable.companion.math.Pose3d;
 import dev.ryanhcode.sable.companion.math.Pose3dc;
 import dev.ryanhcode.sable.sublevel.ClientSubLevel;
 import dev.ryanhcode.sable.sublevel.render.SubLevelRenderData;
@@ -18,22 +17,20 @@ import net.minecraft.client.renderer.chunk.RenderRegionCache;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.SectionPos;
 import net.minecraft.world.level.LightLayer;
-import net.vulkanmod.render.vertex.VertexBuilder;
-import org.joml.Matrix3d;
 import org.joml.Vector3d;
 import org.joml.Vector3dc;
 import org.lwjgl.system.MemoryUtil;
 
 /** A ship's sections as Chimera meshes and draws them, and where the ship stands. */
 final class ShipRenderData implements SubLevelRenderData {
-    /** What VulkanMod's compressed vertices leave out of every position. */
-    private static final double BIAS = -VertexBuilder.CompressedVertexBuilder.POS_OFFSET;
     private final ClientSubLevel ship;
     private final Long2ObjectMap<ShipSection> sections = new Long2ObjectOpenHashMap<>();
-    private final Pose3d pose = new Pose3d();
-    private final Pose3d lastPose = new Pose3d();
-    private long posedIn = -1;
+    private final ShipPlacement placed = new ShipPlacement();
+    private final ShipPlacement placedLast = new ShipPlacement();
+    private long placedIn = -1;
     private float blockLight;
+    /** The camera where the ship's blocks are stored; builders read it. */
+    private volatile Vector3dc camera = new Vector3d();
 
     ShipRenderData(ClientSubLevel ship) {
         this.ship = ship;
@@ -75,9 +72,10 @@ final class ShipRenderData implements SubLevelRenderData {
             for (int y = bounds.minY() >> 4; y <= bounds.maxY() >> 4; y++) {
                 for (int z = bounds.minZ() >> 4; z <= bounds.maxZ() >> 4; z++) {
                     long key = SectionPos.asLong(x, y, z);
-                    if (!sections.containsKey(key)) {
-                        sections.put(key, new ShipSection(x << 4, y << 4, z << 4, Ships.BUILDS.pool()));
-                    }
+                    if (sections.containsKey(key)) continue;
+                    ShipSection section = new ShipSection(() -> camera, x << 4, y << 4, z << 4);
+                    section.setChunkArea(Ships.BUILDS.pool());
+                    sections.put(key, section);
                 }
             }
         }
@@ -89,54 +87,35 @@ final class ShipRenderData implements SubLevelRenderData {
     }
 
     /** Tells the sections where the camera is as the ship sees it. */
-    void aim(Vector3dc camera) {
-        Vector3d here = ship.renderPose().transformPositionInverse(new Vector3d(camera));
-        for (ShipSection section : sections.values()) section.aim(here);
+    void aim(Vector3dc world) {
+        camera = ship.renderPose().transformPositionInverse(new Vector3d(world));
     }
 
-    /** Takes up the ship's pose for {@code frame}, keeping the one before. */
-    void pose(long frame) {
-        if (posedIn == frame) return;
-        Pose3dc now = ship.renderPose();
+    /** Takes up where the ship stands in {@code frame}, keeping the frame before. */
+    void place(long frame) {
+        if (placedIn == frame) return;
+        Pose3dc pose = ship.renderPose();
+        placedLast.set(placed);
+        placed.set(pose.position(), pose.orientation(), pose.scale(), pose.rotationPoint());
         // a ship not drawn last frame has moved from nowhere
-        lastPose.set(posedIn == frame - 1 ? pose : now);
-        pose.set(now);
-        posedIn = frame;
-        blockLight = VanillaSubLevelRenderDispatcher.isSingleBlock(ship) ? 16.0F * worldBlockLight() : 0.0F;
+        if (placedIn != frame - 1) placedLast.set(placed);
+        placedIn = frame;
+        blockLight = VanillaSubLevelRenderDispatcher.isSingleBlock(ship) ? 16.0F * worldBlockLight(pose) : 0.0F;
     }
 
     /** A ship of one block takes the block light of where it is, as Sable gives it; a larger one has its own. */
-    private int worldBlockLight() {
+    private int worldBlockLight(Pose3dc pose) {
         Vector3dc at = pose.position();
         return ship.getLevel().getBrightness(LightLayer.BLOCK, BlockPos.containing(at.x(), at.y(), at.z()));
     }
 
     /** Writes a section's record for ShipTerrainStage at {@code address}, seen from {@code camera}. */
     void write(ShipSection section, Vector3dc camera, long address) {
-        rows(pose, section, camera, address);
-        rows(lastPose, section, camera, address + 48);
+        placed.write(section.xOffset, section.yOffset, section.zOffset, camera, address);
+        placedLast.write(section.xOffset, section.yOffset, section.zOffset, camera, address + 48);
         MemoryUtil.memPutFloat(address + 96, ship.getLatestSkyLightScale() / 15.0F);
         MemoryUtil.memPutFloat(address + 100, blockLight);
         MemoryUtil.memSet(address + 104, 0, 8);
-    }
-
-    /** In doubles until it is near the camera: a ship's blocks are stored where a float steps by two blocks. */
-    private static void rows(Pose3dc pose, ShipSection section, Vector3dc camera, long address) {
-        Vector3dc pivot = pose.rotationPoint();
-        Matrix3d turn = new Matrix3d().rotation(pose.orientation()).scale(pose.scale());
-        Vector3d origin = turn.transform(new Vector3d(section.xOffset + BIAS - pivot.x(),
-                section.yOffset + BIAS - pivot.y(), section.zOffset + BIAS - pivot.z()))
-                .add(pose.position()).sub(camera);
-        row(address, turn.m00, turn.m10, turn.m20, origin.x);
-        row(address + 16, turn.m01, turn.m11, turn.m21, origin.y);
-        row(address + 32, turn.m02, turn.m12, turn.m22, origin.z);
-    }
-
-    private static void row(long address, double x, double y, double z, double offset) {
-        MemoryUtil.memPutFloat(address, (float) x);
-        MemoryUtil.memPutFloat(address + 4, (float) y);
-        MemoryUtil.memPutFloat(address + 8, (float) z);
-        MemoryUtil.memPutFloat(address + 12, (float) offset);
     }
 
     @Override

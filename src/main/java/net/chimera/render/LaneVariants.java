@@ -20,8 +20,8 @@ import org.slf4j.LoggerFactory;
 
 /**
  * A lane's program built again around other vertex stages, each asked for at its first draw and kept until the pack's
- * pipelines go. The stages compile on pack workers, as a large pack's take half a second. The Flywheel backend draws
- * its instances with these. Render thread only.
+ * pipelines go. The stages compile on pack workers, as a large pack's take half a second. Flywheel's instances and
+ * Sable's ships draw with these. Render thread only.
  */
 public final class LaneVariants {
     private static final Logger LOGGER = LoggerFactory.getLogger("chimera");

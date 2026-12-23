@@ -106,7 +106,7 @@ public final class GrownBuffer implements WrittenMemory {
     private static boolean direct() {
         if (direct == null) {
             direct = !Boolean.getBoolean(IGNORE_RESIZABLE_BAR) && writable(DeviceManager.memoryProperties);
-            LOGGER.info("[chimera] flywheel: instancing buffers {}", direct ? "written in device memory"
+            LOGGER.info("[chimera] instance and ship buffers {}", direct ? "written in device memory"
                     : "staged to device memory");
         }
         return direct;

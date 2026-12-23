@@ -24,6 +24,9 @@ public final class TerrainBatches {
 
         /** Every face, with {@code instance} as the draw's first instance. */
         void chimera$drawAs(TerrainBatches batch, int instance);
+
+        /** Whether the section has nothing of the layer. */
+        boolean chimera$empty();
     }
 
     private static final int STRIDE = 5 * Integer.BYTES;
@@ -48,9 +51,9 @@ public final class TerrainBatches {
         return commands.remaining() < RUNS * STRIDE;
     }
 
-    /** Draws what was gathered, through {@code indirect} unless null, and starts over. */
-    public void submit(IndirectBuffer indirect) {
-        submit(commands, indirect);
+    /** Draws what was gathered and starts over. */
+    public void submit() {
+        submit(commands, null);
         commands.clear();
     }
 

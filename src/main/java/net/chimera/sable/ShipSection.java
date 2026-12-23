@@ -2,7 +2,7 @@
 
 package net.chimera.sable;
 
-import net.vulkanmod.render.chunk.ChunkArea;
+import java.util.function.Supplier;
 import net.vulkanmod.render.chunk.RenderSection;
 import net.vulkanmod.render.chunk.build.task.BuildTask;
 import net.vulkanmod.render.chunk.build.task.CompiledSection;
@@ -20,43 +20,41 @@ final class ShipSection extends RenderSection {
     private static final int ATTEMPTS = 3;
     /** Changes when a build is asked for, which makes an earlier one's result stale. */
     private volatile long revision;
-    private volatile boolean dirty = true;
-    private volatile BuildTask building;
-    private volatile int failures;
-    /** The camera from the section's origin, in the ship's space; builders read it. */
-    private volatile Vector3fc camera = new Vector3f();
+    private boolean dirty = true;
+    private BuildTask building;
+    private int failures;
+    /** The camera where the ship's blocks are stored. */
+    private final Supplier<Vector3dc> camera;
     /** Changes when an order is asked for, as {@link #revision} does for a build. */
     private volatile long sorting;
     /** Where the camera was for the last order asked for; null when none was. */
-    private Vector3fc sortedFrom;
+    private Vector3dc sortedFrom;
 
-    ShipSection(int x, int y, int z, ChunkArea area) {
+    ShipSection(Supplier<Vector3dc> camera, int x, int y, int z) {
         super(-1, x, y, z);
-        setChunkArea(area);
+        this.camera = camera;
     }
 
-    /** @param here the camera where the ship's blocks are stored */
-    void aim(Vector3dc here) {
-        camera = new Vector3f((float) (here.x() - xOffset), (float) (here.y() - yOffset),
+    /** The camera from the section's origin, on any thread. */
+    Vector3fc camera() {
+        Vector3dc here = camera.get();
+        return new Vector3f((float) (here.x() - xOffset), (float) (here.y() - yOffset),
                 (float) (here.z() - zOffset));
     }
 
-    Vector3fc camera() {
-        return camera;
-    }
-
     /** From the camera to the section's middle, squared. */
-    float distance() {
-        return camera.distanceSquared(8, 8, 8);
+    double distance() {
+        return camera.get().distanceSquared(xOffset + 8.0, yOffset + 8.0, zOffset + 8.0);
     }
 
     /** What orders its see-through faces anew, or null while the order still looks right from the camera. */
     SortTransparencyTask sort() {
         CompiledSection compiled = getCompiledSection();
         if (dirty || building != null || !compiled.hasTransparencyState()) return null;
+        Vector3dc here = camera.get();
         // an order goes wrong with the angle, so more slowly from far away
-        if (sortedFrom != null && camera.distanceSquared(sortedFrom) < Math.max(1, distance() / 64)) return null;
-        sortedFrom = camera;
+        if (sortedFrom != null && here.distanceSquared(sortedFrom) < Math.max(1, distance() / 64)) return null;
+        sortedFrom = here;
         return new SortTransparencyTask(this, compiled.getTransparencyState(), revision, ++sorting);
     }
 
@@ -78,7 +76,7 @@ final class ShipSection extends RenderSection {
     long begin() {
         dirty = false;
         // a build orders them too
-        sortedFrom = camera;
+        sortedFrom = camera.get();
         return ++revision;
     }
 

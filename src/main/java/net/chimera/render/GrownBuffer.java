@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: LGPL-3.0-only
 
-package net.chimera.flywheel;
+package net.chimera.render;
 
 import static org.lwjgl.vulkan.VK10.VK_BUFFER_USAGE_INDEX_BUFFER_BIT;
 import static org.lwjgl.vulkan.VK10.VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT;
@@ -29,7 +29,7 @@ import org.slf4j.LoggerFactory;
  * there by the CPU where the device maps enough of it (Resizable BAR), or else written to host memory and staged over
  * by {@link #upload}.
  */
-final class GrownBuffer implements SlotData.Buffer {
+public final class GrownBuffer implements WrittenMemory {
     private static final Logger LOGGER = LoggerFactory.getLogger("chimera");
     /** Stages every buffer, as without Resizable BAR, to try that path on a GPU with it. */
     private static final String IGNORE_RESIZABLE_BAR = "chimera.flywheel.ignoreResizableBar";
@@ -52,11 +52,11 @@ final class GrownBuffer implements SlotData.Buffer {
     private long dirtyTo;
 
     /** Written in device memory where the device maps enough of it, else staged. */
-    GrownBuffer() {
+    public GrownBuffer() {
         this(!direct());
     }
 
-    GrownBuffer(boolean staged) {
+    public GrownBuffer(boolean staged) {
         this.staged = staged;
     }
 
@@ -165,7 +165,7 @@ final class GrownBuffer implements SlotData.Buffer {
     }
 
     /** Copies what was written since the last upload to the GPU's copy, when staged. */
-    void upload(Uploads uploads) {
+    public void upload(Uploads uploads) {
         if (dirtyTo <= dirtyFrom) return;
         uploads.copy(written.getId(), dirtyFrom, copy.getId(), dirtyFrom, dirtyTo - dirtyFrom);
         dirtyFrom = Long.MAX_VALUE;
@@ -173,12 +173,12 @@ final class GrownBuffer implements SlotData.Buffer {
     }
 
     /** Where in the buffer VulkanMod points a descriptor bound from it next. */
-    void offset(int bytes) {
+    public void offset(int bytes) {
         bound().offset(bytes);
     }
 
     /** The buffer as VulkanMod's descriptors and raw binds take it; null before the first {@link #ensure}. */
-    UniformBuffer buffer() {
+    public UniformBuffer buffer() {
         return bound();
     }
 

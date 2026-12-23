@@ -13,6 +13,7 @@ import java.util.ArrayList;
 import java.util.List;
 import net.chimera.flywheel.Fixtures.Dot;
 import net.chimera.flywheel.Fixtures.DotType;
+import net.chimera.render.WrittenMemory;
 import net.minecraft.core.SectionPos;
 import net.minecraft.core.Vec3i;
 import org.joml.Matrix3f;
@@ -36,7 +37,7 @@ final class SlotDataTest {
     private final LightSections light = new LightSections();
 
     /** Mapped memory with some room to start with, replaced by just enough when that runs out. */
-    private final class Memory implements SlotData.Buffer {
+    private final class Memory implements WrittenMemory {
         private long address;
         private long bytes;
 

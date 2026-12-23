@@ -6,6 +6,7 @@ import dev.engine_room.flywheel.api.material.Material;
 import java.util.List;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
+import net.chimera.render.WrittenMemory;
 import org.lwjgl.system.MemoryUtil;
 
 /**
@@ -13,7 +14,7 @@ import org.lwjgl.system.MemoryUtil;
  * the GPU reads for one frame must not change under it: each slot keeps its own buffers and catches up when its
  * turn comes round.
  */
-final class SlotData<B extends SlotData.Buffer> {
+final class SlotData<B extends WrittenMemory> {
     final B uniforms;
     final B instances;
     final B embeddings;
@@ -38,28 +39,6 @@ final class SlotData<B extends SlotData.Buffer> {
     private long lightVersion = -1;
     /** The overlay draws the room after the frame's draws holds; grows when the overlay wants more. */
     private int extraDraws = EXTRA_DRAWS;
-
-    /** Memory the CPU writes for the GPU, grown by being replaced. */
-    interface Buffer {
-        /** Makes room for {@code bytes}; true when the memory was replaced and holds nothing. */
-        boolean ensure(long bytes);
-
-        long address();
-
-        /** Notes {@code bytes} written at {@code offset}, for memory that copies them over to the GPU's. */
-        default void wrote(long offset, long bytes) {
-        }
-
-        /** Copies {@code bytes} from {@code from} to {@code offset}. */
-        default void put(long from, long offset, long bytes) {
-            MemoryUtil.memCopy(from, address() + offset, bytes);
-            wrote(offset, bytes);
-        }
-
-        /** Gives the memory back once the frames using it are done. */
-        default void free() {
-        }
-    }
 
     SlotData(Supplier<B> buffers) {
         this.uniforms = buffers.get();

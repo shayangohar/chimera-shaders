@@ -4,12 +4,13 @@ package net.chimera.flywheel;
 
 import java.util.List;
 import java.util.function.Supplier;
+import net.chimera.render.WrittenMemory;
 
 /**
  * The pool's vertices and indices as the GPU reads them: one copy for every frame slot, as the pool changes only when
  * meshes come or go. A change takes new buffers, so frames still drawing with the old ones are left alone.
  */
-final class MeshBuffers<B extends SlotData.Buffer> {
+final class MeshBuffers<B extends WrittenMemory> {
     private final Supplier<B> buffers;
     B vertices;
     B indices;
@@ -32,7 +33,7 @@ final class MeshBuffers<B extends SlotData.Buffer> {
         version = meshes.version();
     }
 
-    private static void copy(SlotData.Buffer to, long from, long bytes, long least) {
+    private static void copy(WrittenMemory to, long from, long bytes, long least) {
         to.ensure(Math.max(least, bytes));
         to.put(from, 0, bytes);
     }

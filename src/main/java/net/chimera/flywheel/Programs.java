@@ -16,6 +16,7 @@ import java.util.Optional;
 import net.chimera.flywheel.ShaderAssembly.Binding;
 import net.chimera.render.ChimeraMainPass;
 import net.chimera.render.ChimeraRenderer;
+import net.chimera.render.GrownBuffer;
 import net.chimera.render.shader.HostPipelineLayout;
 import net.chimera.shaderpack.PackDescriptorLayout;
 import net.chimera.shaderpack.SelectorNamespace;

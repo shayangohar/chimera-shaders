@@ -9,6 +9,7 @@ import dev.engine_room.flywheel.api.instance.Instancer;
 import java.util.ArrayList;
 import java.util.BitSet;
 import java.util.List;
+import net.chimera.render.WrittenMemory;
 import org.lwjgl.system.MemoryUtil;
 
 /** One model's instances, packed for the GPU. Any thread may add, change or remove them; the render thread packs. */
@@ -194,7 +195,7 @@ final class PackedInstancer<I extends Instance> implements Instancer<I>, Handle.
         return saved ? start + previousCount * (stride / Integer.BYTES) : start;
     }
 
-    void copyPrevious(SlotData.Buffer buffer) {
+    void copyPrevious(WrittenMemory buffer) {
         if (saved) buffer.put(previous, (long) previousBase * Integer.BYTES, (long) previousCount * stride);
     }
 

@@ -82,12 +82,13 @@ final class FlywheelDrawTest {
     private static final int BROKEN = 0x305070;
     private static final int CRACKED = 0x705030;
     private static final ResourceLocation BREAKING_TEXTURE = ResourceLocation.parse("test:breaking");
-    /** A program's descriptors in the order of their bindings; the last is the breaking overlay's texture. */
+    /** A program's descriptors in the order of their bindings; a layer's take all of its images. */
     private static final int[] DESCRIPTORS = {VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,
             VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
             VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
             VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
-            VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER};
+            VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
+            VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER};
     private static final int LAYER_BOUNDS = Binding.DIFFUSE_TEXTURE.ordinal() + 1;
     /** A mesh's vertex as MeshPool lays it out. */
     private static final int[] FORMATS = {VK_FORMAT_R32G32B32_SFLOAT, VK_FORMAT_R8G8B8A8_UNORM,
@@ -504,15 +505,16 @@ final class FlywheelDrawTest {
             pipeline.descriptors.writeBuffer(Binding.LIGHT_SECTIONS.ordinal(), slot.lightData.buffer);
         }
 
-        /** @param bounds the nearer layer, the world and the water's surface, as DepthLayers binds them */
+        /** @param bounds as DepthLayers.into takes them */
         private GpuDraw.Pipeline layerPipeline(DrawCall call, GpuDraw.Layer... bounds) {
             var stages = assembly.packLayer(call.program(), packVertex, 0);
             target.depthTest(VK_COMPARE_OP_LESS_OR_EQUAL, false);
-            GpuDraw.Pipeline pipeline = compiled(call.program(), stages.vertex(), stages.fragment(), false, 10);
+            GpuDraw.Pipeline pipeline = compiled(call.program(), stages.vertex(), stages.fragment(), false,
+                    DESCRIPTORS.length);
             writeBuffers(pipeline);
             pipeline.descriptors.writeImage(Binding.DIFFUSE_TEXTURE.ordinal(),
                     textures.get(call.material().texture()), VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
-            for (int i = 0; i < 3; i++) {
+            for (int i = 0; i < 4; i++) {
                 GpuDraw.Layer bound = i < bounds.length ? bounds[i] : null;
                 pipeline.descriptors.writeImage(LAYER_BOUNDS + i,
                         bound == null ? textures.get(WHITE_TEXTURE) : bound.depth,
@@ -577,7 +579,7 @@ final class FlywheelDrawTest {
                 }
                 drawLayers(stack, command, layers, null, world, water == null ? null : waterDepth, glass,
                         glassAtDepth);
-                drawInto(stack, command, world, false, glass, depths(glass));
+                drawInto(stack, command, world, false, glass, depths(glass, null, null, null, layers.get(0)));
                 vkCmdCopyImageToBuffer(command, target.colour.image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
                         pixels.buffer, target.colour.region(stack));
                 world.depth.transition(stack, command, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
@@ -598,7 +600,8 @@ final class FlywheelDrawTest {
                                 List<DrawCall> calls, List<GpuDraw.Pipeline> atDepth) {
             for (int i = 0; i < layers.size(); i++) {
                 drawInto(stack, command, layers.get(i), true, calls,
-                        depths(calls, i == 0 ? nearest : layers.get(i - 1), world, surface));
+                        depths(calls, i == 0 ? nearest : layers.get(i - 1), world, surface,
+                                i == layers.size() - 1 ? layers.get(0) : null));
             }
             for (int i = layers.size() - 1; i >= 0; i--) {
                 drawInto(stack, command, layers.get(i), false, calls, atDepth);
@@ -1188,6 +1191,28 @@ final class FlywheelDrawTest {
             assertColour(0xFF7F7F, scene.colourAt(5, 2.5F), "no water in front of it");
             assertEquals(0.35F, scene.depthAt(-5, 2.5F), 1e-5F);
             assertEquals(0.65F, scene.depthAt(5, 2.5F), 1e-5F);
+        }
+    }
+
+    /** A window is clear between its frames, where a pack may still draw what it reflects. */
+    @Test
+    void aClearPixelDrawsWhatThePackAddsToIt() {
+        HeadlessVulkan.assumeEnabled();
+        try (Scene scene = new Scene()) {
+            scene.terrain = true;
+            scene.colorwheel = true;
+            scene.packVertex = InstancedTerrainStageTest.texCoordVertex();
+            scene.packFragment = colorwheelFragment("    colour = vec4(albedo.rgb, 0.5);\n");
+            Material glass = plain().transparency(Transparency.ORDER_INDEPENDENT).build();
+            Material window = plain().texture(HALF_TEXTURE).transparency(Transparency.ORDER_INDEPENDENT).build();
+            scene.place(quad(16), plain().build(), null).at(-8, 2, -6, WHITE);
+            glass(scene, glass, 0, -2, BLUE);
+            for (int z = 0; z < 3; z++) scene.place(quad(8), window, null).at(-4, 2, z, RED);
+            scene.renderLayers(3);
+            // white, then blue and two of the three reds; the last layer is the blue's, not a third clear pixel's
+            assertColour(0xDF1F3F, scene.colourAt(2, 2.5F), "clear");
+            assertEquals(0.6F, scene.depthAt(2, 2.5F), 1e-5F, "the depth is what shows by itself");
+            assertEquals(0.4F, scene.depthAt(-2, 2.5F), 1e-5F, "the window's own where it is not clear");
         }
     }
 

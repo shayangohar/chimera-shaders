@@ -30,7 +30,7 @@ import static org.lwjgl.vulkan.VK10.VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
  * through a water surface from either side.
  */
 public final class DepthLayers {
-    /** A part behind this many others at a pixel is not drawn there. */
+    /** A part behind this many others at a pixel is not drawn there. The last layer skips clear pixels. */
     static final int COUNT = 4;
 
     private final ChimeraMainPass pass;
@@ -119,9 +119,12 @@ public final class DepthLayers {
         fit();
         window(() -> {
             VulkanImage nearer = behind ? surface() : null;
-            for (VulkanImage layer : images.subList(0, COUNT)) {
+            for (int index = 0; index < COUNT; index++) {
+                VulkanImage layer = images.get(index);
                 // the terrain's own program may discard what its depth covers, so what has drawn is left out here
-                into(layer, true, nearer, world(), split && !behind ? surface() : null);
+                into(layer, true, nearer, world(), split && !behind ? surface() : null,
+                        // no clear pixel lies nearer than the first layer, so a window frame behind many panes shows
+                        index == COUNT - 1 ? images.get(0) : null);
                 depths.run();
                 nearer = layer;
             }
@@ -143,10 +146,10 @@ public final class DepthLayers {
         }
     }
 
-    /** Has the world's depth show the nearest parts, as when each wrote its own. */
+    /** Has the world's depth show the nearest parts, as when each wrote its own, but not where they are clear. */
     public void settle(Runnable depths) {
         window(() -> {
-            into(world(), false);
+            into(world(), false, null, null, null, images.get(0));
             depths.run();
         });
     }
@@ -175,8 +178,8 @@ public final class DepthLayers {
     /**
      * Has what follows draw against {@code depth}.
      *
-     * @param bounds what pack_layer.frag keeps depths within: the nearer layer, the world and the surface; null or
-     *               left out for none
+     * @param bounds what pack_layer.frag keeps depths within: the nearer layer, the world, the surface, and the depth
+     *               clear pixels stay in front of; null or left out for none
      */
     private void into(VulkanImage depth, boolean clear, VulkanImage... bounds) {
         Renderer.getInstance().endRenderPass();

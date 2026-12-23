@@ -37,7 +37,7 @@ final class ShaderAssembly {
     private static final ResourceLocation PACK_LAYER_FRAGMENT = internal("pack_layer.frag");
     /** What {@link #packLayer}'s fragment stage samples, from the first binding after the buffers. */
     static final List<String> LAYER_SAMPLERS = List.of("flw_diffuseTex", "_chimera_nearer", "_chimera_world",
-            "_chimera_surface");
+            "_chimera_surface", "_chimera_clear");
     /** What a Colorwheel program's vertex stage passes on, at numbered locations for ObjectMotionOutput to see. */
     static final List<Varying> COLORWHEEL_VARYINGS = List.of(
             new Varying(false, "vec4", "_chimera_vertexPos", "flw_vertexPos"),

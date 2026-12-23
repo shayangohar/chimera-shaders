@@ -7,13 +7,16 @@ import dev.ryanhcode.sable.companion.math.Pose3d;
 import dev.ryanhcode.sable.companion.math.Pose3dc;
 import dev.ryanhcode.sable.sublevel.ClientSubLevel;
 import dev.ryanhcode.sable.sublevel.render.SubLevelRenderData;
+import dev.ryanhcode.sable.sublevel.render.dispatcher.VanillaSubLevelRenderDispatcher;
 import it.unimi.dsi.fastutil.longs.Long2ObjectMap;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import java.util.Collection;
 import net.minecraft.client.Camera;
 import net.minecraft.client.PrioritizeChunkUpdates;
 import net.minecraft.client.renderer.chunk.RenderRegionCache;
+import net.minecraft.core.BlockPos;
 import net.minecraft.core.SectionPos;
+import net.minecraft.world.level.LightLayer;
 import net.vulkanmod.render.vertex.VertexBuilder;
 import org.joml.Matrix3d;
 import org.joml.Vector3d;
@@ -29,6 +32,7 @@ final class ShipRenderData implements SubLevelRenderData {
     private final Pose3d pose = new Pose3d();
     private final Pose3d lastPose = new Pose3d();
     private long posedIn = -1;
+    private float blockLight;
 
     ShipRenderData(ClientSubLevel ship) {
         this.ship = ship;
@@ -97,6 +101,13 @@ final class ShipRenderData implements SubLevelRenderData {
         lastPose.set(posedIn == frame - 1 ? pose : now);
         pose.set(now);
         posedIn = frame;
+        blockLight = VanillaSubLevelRenderDispatcher.isSingleBlock(ship) ? 16.0F * worldBlockLight() : 0.0F;
+    }
+
+    /** A ship of one block takes the block light of where it is, as Sable gives it; a larger one has its own. */
+    private int worldBlockLight() {
+        Vector3dc at = pose.position();
+        return ship.getLevel().getBrightness(LightLayer.BLOCK, BlockPos.containing(at.x(), at.y(), at.z()));
     }
 
     /** Writes a section's record for ShipTerrainStage at {@code address}, seen from {@code camera}. */
@@ -104,7 +115,8 @@ final class ShipRenderData implements SubLevelRenderData {
         rows(pose, section, camera, address);
         rows(lastPose, section, camera, address + 48);
         MemoryUtil.memPutFloat(address + 96, ship.getLatestSkyLightScale() / 15.0F);
-        MemoryUtil.memSet(address + 100, 0, 12);
+        MemoryUtil.memPutFloat(address + 100, blockLight);
+        MemoryUtil.memSet(address + 104, 0, 8);
     }
 
     /** In doubles until it is near the camera: a ship's blocks are stored where a float steps by two blocks. */

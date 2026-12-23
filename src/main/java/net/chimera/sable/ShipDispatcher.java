@@ -7,9 +7,7 @@ import dev.ryanhcode.sable.mixinterface.BlockEntityRenderDispatcherExtension;
 import dev.ryanhcode.sable.sublevel.ClientSubLevel;
 import dev.ryanhcode.sable.sublevel.render.SubLevelRenderData;
 import dev.ryanhcode.sable.sublevel.render.dispatcher.SubLevelRenderDispatcher;
-import dev.ryanhcode.sable.sublevel.render.dispatcher.VanillaSubLevelRenderDispatcher;
 import foundry.veil.api.client.render.CullFrustum;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Consumer;
 import net.minecraft.client.Minecraft;
@@ -24,15 +22,12 @@ import org.joml.Vector3f;
 
 /**
  * Sable's view of Chimera's ship renderer. Chimera draws ships' blocks with the world's terrain ({@link ShipDrawer}),
- * so only their block entities draw when Sable asks. Ships of one block stay with Sable's renderer.
+ * so only their block entities draw when Sable asks.
  */
 final class ShipDispatcher implements SubLevelRenderDispatcher {
-    private final VanillaSubLevelRenderDispatcher sable = new VanillaSubLevelRenderDispatcher();
-
     /** Must not throw: Sable crashes the game when it does. */
     @Override
     public SubLevelRenderData createRenderData(ClientSubLevel ship) {
-        if (VanillaSubLevelRenderDispatcher.isSingleBlock(ship)) return sable.createRenderData(ship);
         ShipRenderData data = Ships.takePrepared(ship);
         if (data == null) data = new ShipRenderData(ship);
         Ships.build(data, Minecraft.getInstance().gameRenderer.getMainCamera());
@@ -41,21 +36,13 @@ final class ShipDispatcher implements SubLevelRenderDispatcher {
 
     @Override
     public SubLevelRenderData resize(ClientSubLevel ship, SubLevelRenderData data) {
-        if (data instanceof ShipRenderData ours && !VanillaSubLevelRenderDispatcher.isSingleBlock(ship)) {
+        if (data instanceof ShipRenderData ours) {
             ours.resize();
             Ships.build(ours, Minecraft.getInstance().gameRenderer.getMainCamera());
             return ours;
         }
         data.close();
         return createRenderData(ship);
-    }
-
-    private static List<ClientSubLevel> notOurs(Iterable<ClientSubLevel> ships) {
-        List<ClientSubLevel> rest = new ArrayList<>();
-        for (ClientSubLevel ship : ships) {
-            if (!(ship.getRenderData() instanceof ShipRenderData)) rest.add(ship);
-        }
-        return rest;
     }
 
     @Override
@@ -67,22 +54,16 @@ final class ShipDispatcher implements SubLevelRenderDispatcher {
     public void renderSectionLayer(Iterable<ClientSubLevel> ships, RenderType type, ShaderInstance shader,
                                    double cameraX, double cameraY, double cameraZ, Matrix4f view,
                                    Matrix4f projection, float partialTick) {
-        List<ClientSubLevel> rest = notOurs(ships);
-        if (rest.isEmpty()) return;
-        sable.renderSectionLayer(rest, type, shader, cameraX, cameraY, cameraZ, view, projection, partialTick);
     }
 
     @Override
     public void renderAfterSections(Iterable<ClientSubLevel> ships, double cameraX, double cameraY, double cameraZ,
                                     Matrix4f view, Matrix4f projection, float partialTick) {
-        sable.renderAfterSections(notOurs(ships), cameraX, cameraY, cameraZ, view, projection, partialTick);
     }
 
     @Override
     public void renderBlockEntities(Iterable<ClientSubLevel> ships, BlockEntityRenderer renderer, double cameraX,
                                     double cameraY, double cameraZ, float partialTick) {
-        List<ClientSubLevel> rest = notOurs(ships);
-        if (!rest.isEmpty()) sable.renderBlockEntities(rest, renderer, cameraX, cameraY, cameraZ, partialTick);
         var positions = (BlockEntityRenderDispatcherExtension) renderer.getBlockEntityRenderDispatcher();
         try {
             for (ClientSubLevel ship : ships) {
@@ -120,11 +101,9 @@ final class ShipDispatcher implements SubLevelRenderDispatcher {
 
     @Override
     public void onResourceManagerReload(ResourceManager resources) {
-        sable.onResourceManagerReload(resources);
     }
 
     @Override
     public void free() {
-        sable.free();
     }
 }

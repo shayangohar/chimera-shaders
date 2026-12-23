@@ -72,8 +72,9 @@ final class ShipTerrainStageTest {
         // every corner agrees on the block's centre
         assertColour(0x689780, drawn("(chimeraWorldPosition() + chimeraMidBlockValue().xyz / 64.0) / 16.0 + 0.5",
                 -1.5F, 1.5F));
-        assertColour(0x507800, drawn("vec3(chimeraTexCoord1Value().xy / 255.0, 0.0)", -1.5F, 1.5F),
-                "half the sky light, all of the block light");
+        String light = "vec3(chimeraTexCoord1Value().xy / 255.0, 0.0)";
+        assertColour(0x507800, drawn(light, -1.5F, 1.5F), "half the sky light, all of the block light");
+        assertColour(0xA07800, drawn(light, -1.5F, 1.5F, 160), "the block light of where it stands");
         // last frame it stood two blocks lower
         assertColour(0x006000, drawn("vec3(0.0, chimeraLastWorldPosition().y - chimeraWorldPosition().y, 0.0)"
                 + " * -0.1882353", -1.5F, 1.5F));
@@ -93,6 +94,10 @@ final class ShipTerrainStageTest {
 
     /** The colour at a point of a world 16 blocks square around the camera, with {@code shown} as the block's. */
     private static int drawn(String shown, float x, float y) {
+        return drawn(shown, x, y, 0);
+    }
+
+    private static int drawn(String shown, float x, float y, float blockLight) {
         String vertex = ShipTerrainStage.of("#version 460\n" + GlslVertexPreambles.MODERN_TERRAIN_VERTEX_PREAMBLE + """
                 layout(location = 0) out vec3 shown;
                 void main() {
@@ -111,7 +116,7 @@ final class ShipTerrainStageTest {
              HostBuffer pixels = new HostBuffer(gpu, size * size * 4, VK_BUFFER_USAGE_TRANSFER_DST_BIT)) {
             MemoryUtil.memSet(view.mapped, 0);
             // the second record, so the draw's first instance has to pick it
-            record(records.mapped, ShipTerrainStage.RECORD_BYTES);
+            record(records.mapped, ShipTerrainStage.RECORD_BYTES, blockLight);
             for (int corner = 0; corner < 4; corner++) corner(vertices.mapped, corner);
             for (int index : new int[] {0, 1, 2, 0, 2, 3}) indices.mapped.putInt(index);
             var pipeline = target.pipeline(compiled(vertex, Shaderc.shaderc_glsl_vertex_shader),
@@ -139,11 +144,11 @@ final class ShipTerrainStageTest {
     }
 
     /** x becomes y and y becomes -x, then 2 along x; positions are stored 4 less than they are. */
-    private static void record(ByteBuffer records, int at) {
+    private static void record(ByteBuffer records, int at, float blockLight) {
         float[] now = {0, -1, 0, 2 - 4, 1, 0, 0, 4, 0, 0, 1, 4};
         float[] last = {0, -1, 0, 2 - 4, 1, 0, 0, 2, 0, 0, 1, 4};
         for (int i = 0; i < 12; i++) records.putFloat(at + i * 4, now[i]).putFloat(at + 48 + i * 4, last[i]);
-        records.putFloat(at + 96, 0.5F);
+        records.putFloat(at + 96, 0.5F).putFloat(at + 100, blockLight);
     }
 
     /** The face of the block at (1, 3, 0) whose normal says x, so that the turn shows. */

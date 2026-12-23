@@ -53,9 +53,10 @@ public final class ShipTerrainStage {
                     return chimeraPlaced(chimeraShipSections[gl_InstanceIndex].rows, chimeraSectionPoint());
                 }
                 """);
-        // the ship's plot is always under open sky; the light is what the sky gives where it flies
-        moved = GlslVertexPreambles.replaceOnce(moved, "float((light >> 8u) & 0xFFu)",
-                "float((light >> 8u) & 0xFFu) * chimeraShipSections[gl_InstanceIndex].light.x");
+        // the ship's plot is always under open sky; x is what the sky gives where it flies, y the least block light
+        moved = GlslVertexPreambles.replaceOnce(moved, "float(light & 0xFFu), float((light >> 8u) & 0xFFu)",
+                "max(float(light & 0xFFu), chimeraShipSections[gl_InstanceIndex].light.y), "
+                        + "float((light >> 8u) & 0xFFu) * chimeraShipSections[gl_InstanceIndex].light.x");
         // a stage keeps only the optional inputs it reads (TerrainVertexInputs)
         if (moved.contains(TerrainVertexInputs.TANGENT.section())) {
             moved = turnedTangent(moved);

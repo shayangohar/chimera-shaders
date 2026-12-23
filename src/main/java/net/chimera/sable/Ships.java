@@ -6,7 +6,6 @@ import dev.ryanhcode.sable.api.sublevel.ClientSubLevelContainer;
 import dev.ryanhcode.sable.api.sublevel.SubLevelContainer;
 import dev.ryanhcode.sable.sublevel.ClientSubLevel;
 import dev.ryanhcode.sable.sublevel.render.dispatcher.SubLevelRenderDispatcher;
-import dev.ryanhcode.sable.sublevel.render.dispatcher.VanillaSubLevelRenderDispatcher;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
@@ -156,7 +155,6 @@ public final class Ships {
         }
         boolean settled = true;
         for (ClientSubLevel ship : in(level)) {
-            if (VanillaSubLevelRenderDispatcher.isSingleBlock(ship)) continue;
             ShipRenderData data = prepared.computeIfAbsent(ship, ShipRenderData::new);
             build(data, Minecraft.getInstance().gameRenderer.getMainCamera());
             settled &= data.settled();

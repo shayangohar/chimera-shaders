@@ -41,6 +41,24 @@ public final class PipelineSide {
         return ((Holder) (Object) pipeline).chimera$side();
     }
 
+    /** Per attachment of a window, the pipeline's own or else the open pass's; null to keep the host's. */
+    public PackBlendPlan.Mode[] attachmentBlends() {
+        return contract != null ? contract.blends() : MrtPipelineContext.passBlends();
+    }
+
+    public PackBlendPlan.Mode[] hostPassBlends() {
+        return hostPassBlends;
+    }
+
+    /**
+     * A bit per output location a variant writes. One that writes no depth leaves the object motion attachment
+     * alone: its depth tag would name a surface it isn't (CameraMotion).
+     */
+    public int writtenOutputs(boolean depthWrites) {
+        return depthWrites || objectMotionAttachment < 0 ? writtenOutputs
+                : writtenOutputs & ~(1 << objectMotionAttachment);
+    }
+
     /** Null when the pipeline is not a GraphicsPipeline. */
     static PipelineSide ofBound(Pipeline pipeline) {
         return pipeline instanceof Holder holder ? holder.chimera$side() : null;

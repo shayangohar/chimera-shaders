@@ -9,8 +9,8 @@ import net.chimera.render.ChimeraDevice;
 import net.chimera.render.ChimeraRenderingPass;
 import net.chimera.render.WindowBlendAttachments;
 import net.chimera.render.shader.ExpectedDraws;
-import net.chimera.render.shader.MrtPipelineContext;
 import net.chimera.render.shader.NanGuardSpecialization;
+import net.chimera.render.shader.PipelineSide;
 import net.chimera.shaderpack.IrisColorFormats;
 import net.chimera.shaderpack.PackBlendPlan;
 import net.chimera.shaderpack.SpirvOutputWrites;
@@ -50,16 +50,17 @@ public abstract class GraphicsPipelineMrtMixin {
         Long early = ExpectedDraws.take(pipeline, state);
         if (early != null) return early;
         long start = System.nanoTime();
-        MrtPipelineContext.beginPipeline(pipeline);
-        try {
-            return original.call(state);
-        } finally {
-            MrtPipelineContext.endPipeline();
-            ExpectedDraws.noteCreated(pipeline, System.nanoTime() - start);
-        }
+        long created = original.call(state);
+        ExpectedDraws.noteCreated(pipeline, System.nanoTime() - start);
+        return created;
     }
 
     // two threads can create variants of one pipeline at once, so what a handler needs comes from its state
+
+    @Unique
+    private PipelineSide chimera$pipelineSide() {
+        return ((PipelineSide.Holder) this).chimera$side();
+    }
 
     /** The window the variant renders into; null for a VulkanMod render pass. */
     @Unique
@@ -107,10 +108,10 @@ public abstract class GraphicsPipelineMrtMixin {
         ChimeraRenderingPass window = chimera$window(state);
         if (window == null) return chimera$hostPassBlend(attachments, chimera$hostFormat(state));
         int[] formats = window.colorFormats();
-        PackBlendPlan.Mode[] blends = MrtPipelineContext.attachmentBlends();
+        PackBlendPlan.Mode[] blends = chimera$pipelineSide().attachmentBlends();
         // a program of VulkanMod's own pass draws in a window for its depth layers
-        if (blends == null) blends = MrtPipelineContext.hostPassBlends();
-        int written = MrtPipelineContext.writtenOutputs(chimera$depthWrites(state));
+        if (blends == null) blends = chimera$pipelineSide().hostPassBlends();
+        int written = chimera$pipelineSide().writtenOutputs(chimera$depthWrites(state));
         // a contract for another attachment set does not describe this window
         if (blends != null && blends.length != attachments.capacity()) blends = null;
         // without independentBlend every attachment must blend and mask alike: one shared blend, or none
@@ -129,9 +130,9 @@ public abstract class GraphicsPipelineMrtMixin {
 
     /** A VulkanMod render pass's attachments with the pack pipeline's directive, where it has one. */
     @Unique
-    private static VkPipelineColorBlendAttachmentState.Buffer chimera$hostPassBlend(
+    private VkPipelineColorBlendAttachmentState.Buffer chimera$hostPassBlend(
             VkPipelineColorBlendAttachmentState.Buffer attachments, int hostFormat) {
-        PackBlendPlan.Mode[] blends = MrtPipelineContext.hostPassBlends();
+        PackBlendPlan.Mode[] blends = chimera$pipelineSide().hostPassBlends();
         if (blends == null || blends.length != attachments.capacity()) return attachments;
         int[] formats = new int[attachments.capacity()];
         Arrays.fill(formats, hostFormat);

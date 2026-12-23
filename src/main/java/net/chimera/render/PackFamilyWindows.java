@@ -157,8 +157,11 @@ final class PackFamilyWindows {
     /** The render pass of the window for {@code outputs}; null when it cannot open. */
     ChimeraRenderingPass renderPass(GeometryOutputPlan outputs) {
         if (!targetsReady()) return null;
+        List<VulkanImage> colors = windowColors(outputs);
+        // DLSS's motion target, when it could not be allocated
+        if (colors.contains(null)) return null;
         // the world's GL row order
-        return ChimeraRenderingPass.of(windowColors(outputs).stream().mapToInt(image -> image.format).toArray(),
+        return ChimeraRenderingPass.of(colors.stream().mapToInt(image -> image.format).toArray(),
                 pass.targets.hdrFramebuffer.getDepthAttachment().format, true);
     }
 

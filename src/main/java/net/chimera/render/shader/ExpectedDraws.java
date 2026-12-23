@@ -78,7 +78,9 @@ public final class ExpectedDraws {
                         RenderType.eyes(texture), RenderType.entityTranslucentEmissive(texture),
                         RenderType.energySwirl(texture, 0.0F, 0.0F), RenderType.armorEntityGlint(),
                         RenderType.entityGlintDirect(), RenderType.glint(), RenderType.leash(),
-                        RenderType.lightning());
+                        RenderType.lightning(), RenderType.lines(), RenderType.crumbling(texture),
+                        // moving blocks, solid and cutout ones in the same state
+                        RenderType.cutoutMipped(), RenderType.translucentMovingBlock());
                 // a map, a flat item, a block, a shulker box, the arm's sleeve and enchantment glint
                 case HAND -> List.of(RenderType.text(texture), RenderType.entityTranslucentCull(texture),
                         RenderType.entityCutout(texture), RenderType.entityCutoutNoCull(texture),

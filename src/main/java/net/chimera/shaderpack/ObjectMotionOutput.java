@@ -36,6 +36,8 @@ public final class ObjectMotionOutput {
             new PackDescriptorLayout.Field("float", PREVIOUS_TIME));
     /** The vec4 varyings an NVIDIA stage passes, 128 components; DLSS runs on nothing else. */
     private static final int VARYING_LOCATIONS = 32;
+    /** Those Flywheel's vertex stage passes its fragment shaders (ShaderAssembly). */
+    public static final int FLYWHEEL_VARYINGS = 7;
     private static final String CURRENT_VARYING = "chimeraMotionClip";
     private static final String PREVIOUS_VARYING = "chimeraPreviousMotionClip";
     private static final String MOVE_INPUT = "ChimeraMotionDelta";
@@ -224,6 +226,10 @@ public final class ObjectMotionOutput {
         int varying = Math.max(freeLocation(vertex, "out"), freeLocation(fragment, "in"));
         if (varying + count > VARYING_LOCATIONS) throw new IllegalArgumentException("no varying locations to spare");
         return varying;
+    }
+
+    static boolean sparesVaryings(String vertex, int count) {
+        return freeLocation(vertex, "out") + count <= VARYING_LOCATIONS;
     }
 
     private static String varyings(String direction, int location) {

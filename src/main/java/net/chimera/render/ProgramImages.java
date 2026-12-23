@@ -19,10 +19,11 @@ import java.util.Set;
  * @param jittered whether it draws the world DLSS upscales
  * @param materialMaps whether it samples the maps of each draw's albedo
  * @param storedTargets the targets a world program stores to as colorimgN (a hand program), ascending
+ * @param depthOnly whether the build draws depth alone, and so reads neither colour targets nor the world's depth
  */
 record ProgramImages(String name, ProgramImageBindingManifest manifest, Set<String> shadowSamplerSymbols,
                      boolean fullscreen, boolean world, boolean jittered, boolean materialMaps,
-                     List<Integer> storedTargets) {
+                     List<Integer> storedTargets, boolean depthOnly) {
     static ProgramImages of(String name, ProgramImageBindingManifest manifest, Set<String> shadowSamplerSymbols) {
         boolean world = TargetImages.world(name);
         List<Integer> stored = !world ? List.of() : manifest.entries().stream()
@@ -31,6 +32,11 @@ record ProgramImages(String name, ProgramImageBindingManifest manifest, Set<Stri
         boolean materialMaps = manifest.entries().stream()
                 .anyMatch(entry -> entry.kind() == ProgramImageBindingManifest.Kind.MATERIAL_MAP);
         return new ProgramImages(name, manifest, shadowSamplerSymbols, PostTargetPlan.isFullscreenProgramName(name),
-                world, WorldJitter.worldProgram(name), materialMaps, stored);
+                world, WorldJitter.worldProgram(name), materialMaps, stored, false);
+    }
+
+    ProgramImages forDepthOnly() {
+        return new ProgramImages(name, manifest, shadowSamplerSymbols, fullscreen, world, jittered, materialMaps,
+                storedTargets, true);
     }
 }

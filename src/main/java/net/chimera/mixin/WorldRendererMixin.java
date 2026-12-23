@@ -17,10 +17,14 @@ import net.chimera.render.shader.TerrainVertexUniforms;
 import net.minecraft.client.Camera;
 import net.minecraft.client.renderer.RenderType;
 import net.minecraft.client.renderer.culling.Frustum;
+import net.vulkanmod.render.chunk.ChunkArea;
 import net.vulkanmod.render.chunk.WorldRenderer;
+import net.vulkanmod.render.chunk.graph.SectionGraph;
 import net.vulkanmod.render.vertex.TerrainRenderType;
 import org.joml.Matrix4f;
 import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Shadow;
+import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
@@ -32,6 +36,8 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
  */
 @Mixin(value = WorldRenderer.class, remap = false)
 public abstract class WorldRendererMixin {
+    @Shadow
+    private SectionGraph sectionGraph;
 
     @WrapMethod(method = "renderSectionLayer")
     private void chimera$terrainLayer(RenderType renderType, double camX, double camY, double camZ,
@@ -56,6 +62,11 @@ public abstract class WorldRendererMixin {
                 // the deferred passes, then the entity batches separateEntityDraws held back for them
                 pass.captureOpaqueDepthBeforeTranslucent();
                 FamilyBufferSource.endHeldLevelBatches(pass);
+                if (!ChimeraRenderer.shadowPassActive() && InstancedPasses.layers()) {
+                    pass.depthLayers().behindSurface(chimera$translucentInView(),
+                            () -> original.call(renderType, camX, camY, camZ, view, projection),
+                            InstancedPasses::drawBehindSurface);
+                }
             }
             GpuTimer.push("terrain", type.name());
             try {
@@ -78,14 +89,28 @@ public abstract class WorldRendererMixin {
             } finally {
                 GpuTimer.pop("terrain", type.name());
             }
-            // Flywheel's see-through parts come after water, as Colorwheel draws them: water shows through a
-            // train's windows, though the windows no longer show from under water
+            // Flywheel's see-through parts come after water, as Colorwheel draws them, so that water shows through a
+            // train's windows; those behind the water have drawn (DepthLayers)
             if (type == TerrainRenderType.TRANSLUCENT && !ChimeraRenderer.shadowPassActive()) {
                 InstancedPasses.drawTranslucent();
             }
         } finally {
             PackUniformProvider.setRenderingPhase(previous);
         }
+    }
+
+    /** As renderSectionLayer finds what to draw. */
+    @Unique
+    private boolean chimera$translucentInView() {
+        var areas = this.sectionGraph.getChunkAreaQueue().queue();
+        for (int index = 0; index < areas.size(); index++) {
+            ChunkArea area = areas.get(index);
+            if (area.sectionQueue.size() > 0
+                    && area.getDrawBuffers().getAreaBuffer(TerrainRenderType.TRANSLUCENT) != null) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**

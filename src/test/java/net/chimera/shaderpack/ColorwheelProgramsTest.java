@@ -132,9 +132,9 @@ final class ColorwheelProgramsTest {
         ColorwheelProperties properties = ColorwheelProperties.read(shaders, Map.of("ENTITY_SHADOWS_OFF", "1"));
         assertEquals("false", properties.values().get("shadow.enabled"));
         assertFalse(ColorwheelProperties.read(shaders, Map.of()).values().containsKey("shadow.enabled"));
-        assertTrue(properties.deviations().containsAll(List.of("COLORWHEEL_SETTING_NOT_APPLIED:oit",
-                "COLORWHEEL_SETTING_NOT_APPLIED:shadow.enabled", "BLEND_DIRECTIVE_MALFORMED:blend.clrwl_unknown")),
-                properties.deviations().toString());
+        assertEquals(List.of("BLEND_DIRECTIVE_MALFORMED:blend.clrwl_unknown",
+                "COLORWHEEL_SETTING_NOT_APPLIED:shadow.enabled"), properties.deviations(),
+                "parts blend in depth order without the pack's oit settings");
         PackBlendPlan gbuffers = properties.blend("clrwl_gbuffers");
         assertNull(gbuffers.program());
         assertEquals(Map.of(2, PackBlendPlan.Mode.OFF), gbuffers.buffers());
@@ -206,6 +206,27 @@ final class ColorwheelProgramsTest {
         PackProbe.Analysis analysis = PackProbe.analyze(root);
         PackProgramPlan program = analysis.plan().program("clrwl_gbuffers");
         assertTrue(program.executable(), program.deviations().toString());
+        var compiled = PackCompileTest.run(root, analysis);
+        assertTrue(compiled.failures().isEmpty(), compiled.failures().toString());
+    }
+
+    /** Colorwheel serves the ids of the part's owner in both stages, and entityColor from the part's overlay. */
+    @Test
+    void theOwnersIdsAndTheOverlayStandInForIrissUniforms(@TempDir Path root) throws IOException {
+        Path shaders = Files.createDirectory(root.resolve("shaders"));
+        Files.writeString(shaders.resolve("clrwl_gbuffers.vsh"), VERTEX.replace("in vec4 mc_Entity;",
+                "in vec4 mc_Entity;\nuniform int entityId;").replace("mc_Entity.x > 0.0", "entityId > 0"));
+        Files.writeString(shaders.resolve("clrwl_gbuffers.fsh"), FRAGMENT.replace("uniform sampler2D tex;", """
+                uniform sampler2D tex;
+                uniform float blockEntityId;
+                uniform vec4 entityColor;
+                """).replace("albedo.a + overlay.a", "blockEntityId + entityColor.a"));
+        PackProbe.Analysis analysis = PackProbe.analyze(root);
+        PackProgramPlan program = analysis.plan().program("clrwl_gbuffers");
+        assertTrue(program.executable(), program.deviations().toString());
+        assertTrue(program.convertedVertex().contains("(chimeraVisualIds.x) > 0"), program.convertedVertex());
+        assertTrue(program.convertedFragment().contains("float(chimeraVisualIds.y) + clrwl_overlayColor.a"),
+                program.convertedFragment());
         var compiled = PackCompileTest.run(root, analysis);
         assertTrue(compiled.failures().isEmpty(), compiled.failures().toString());
     }

@@ -39,6 +39,7 @@ import static org.lwjgl.vulkan.VK10.VK_SHADER_STAGE_VERTEX_BIT;
  * shader compilation, which aborts the install.
  */
 public final class PackPipelines {
+    private static final Pattern USED_DEPTH = Pattern.compile("(?<!\\bfloat\\s{1,9})\\bgl_FragDepth\\b");
     private static final Logger LOGGER = LoggerFactory.getLogger("chimera");
     /** An image declaration's qualifiers, with a layout among them in any order, as GLSL 4.20 allows. */
     static final String IMAGE_QUALIFIERS =
@@ -160,14 +161,13 @@ public final class PackPipelines {
     /** The same with the stages {@code between} the vertex and fragment stages. */
     static GraphicsPipeline createNative(String name, VertexFormat format, PackDescriptorLayout layout,
             String vertex, BetweenStages between, String fragment, ProgramImageBindingManifest imageBindings) {
-        return compileNative(name, format, layout, vertex, between, fragment, imageBindings).get();
+        imageBindings.verify(layout.descriptorBindings());
+        return compileNative(name, format, layout, vertex, between, fragment).get();
     }
 
     /** {@link #createNative} in two steps: the stages compile here, on any thread, and the render thread creates. */
     private static Supplier<GraphicsPipeline> compileNative(String name, VertexFormat format,
-            PackDescriptorLayout layout, String vertex, BetweenStages between, String fragment,
-            ProgramImageBindingManifest imageBindings) {
-        imageBindings.verify(layout.descriptorBindings());
+            PackDescriptorLayout layout, String vertex, BetweenStages between, String fragment) {
         Supplier<GraphicsPipeline> compiled = typed(() -> HostPipelineLayout.compile(name, format, layout, vertex,
                 between, fragment, PackUniformProvider.shared()::supplier, true));
         return () -> typed(compiled);
@@ -470,6 +470,11 @@ public final class PackPipelines {
         ObjectMotionOutput.Stages stages(String boundVertex, String boundFragment, int firstBinding);
 
         PackDescriptorLayout descriptors(PackDescriptorLayout program, int firstBinding);
+
+        /** Whether the build draws depth alone: no colours, no object motion, and no colour target to sample. */
+        default boolean depthOnly() {
+            return false;
+        }
     }
 
     /**
@@ -482,7 +487,10 @@ public final class PackPipelines {
 
     /** A program's stages and descriptors as a variant rebuilds them, or as they are without one. */
     private record Rebuilt(String vertex, String fragment, PackDescriptorLayout descriptors) {
-        static Rebuilt by(VertexVariant variant, String vertex, String fragment, PackDescriptorLayout descriptors) {
+        static Rebuilt by(VertexVariant variant, String vertex, String fragment, PackDescriptorLayout descriptors,
+                          ProgramImageBindingManifest images) {
+            // before the variant's own images, which the manifest does not list
+            images.verify(descriptors.descriptorBindings());
             if (variant == null) return new Rebuilt(vertex, fragment, descriptors);
             int firstBinding = descriptors.descriptorBindings().size();
             // the fragment stage stays as bound unless the variant adds code, so it keeps its compiled module
@@ -573,10 +581,10 @@ public final class PackPipelines {
                 plan.name(), advancedResources);
         PackDescriptorContracts.verifyAdvancedLayout(descriptors, plan.name(), advancedResources, vertexSource,
                 between, fragmentSource, storageOwner);
-        Rebuilt rebuilt = Rebuilt.by(variant, vertexSource, fragmentSource, descriptors);
         ProgramImageBindingManifest imageBindings = ProgramImageBindingManifest.from(layout, ordinary);
+        Rebuilt rebuilt = Rebuilt.by(variant, vertexSource, fragmentSource, descriptors, imageBindings);
         boolean motion = variant == null ? takesObjectMotion(plan, stage, format, pipelineName)
-                : takesInstanceMotion(plan, stage, pipelineName);
+                : !variant.depthOnly() && takesInstanceMotion(plan, stage, pipelineName);
         GeometryOutputPlan outputPlan = stage.shadowPass() ? null
                 : motion ? plan.geometryOutputPlan().withObjectMotion() : plan.geometryOutputPlan();
         int[] attachmentFormats = stage.shadowPass() ? shadowAttachmentFormats(plan)
@@ -588,7 +596,7 @@ public final class PackPipelines {
         PackBlendPlan.Mode programBlend = blendFuncOverride(plan, stage);
         StageCompiler compiler = (stages, bound) ->
                 compileRouted(pipelineName, format, bound, stages.vertex(), between, stages.fragment(),
-                        imageBindings, attachmentFormats, attachmentBlends, programBlend);
+                        attachmentFormats, attachmentBlends, programBlend);
         ObjectMotionOutput.Stages plain = new ObjectMotionOutput.Stages(rebuilt.vertex(), rebuilt.fragment());
         Compiled compiled = compileStages(plain, rebuilt.descriptors(), variant, format, stage, outputPlan,
                 pipelineName, compiler);
@@ -741,11 +749,10 @@ public final class PackPipelines {
      */
     private static Supplier<GraphicsPipeline> compileRouted(
             String name, VertexFormat format, PackDescriptorLayout layout, String vertex, BetweenStages between,
-            String fragment, ProgramImageBindingManifest imageBindings, int[] attachmentFormats,
-            PackBlendPlan.Mode[] attachmentBlends, PackBlendPlan.Mode programBlend
+            String fragment, int[] attachmentFormats, PackBlendPlan.Mode[] attachmentBlends,
+            PackBlendPlan.Mode programBlend
     ) {
-        Supplier<GraphicsPipeline> compiled = compileNative(name, format, layout, vertex, between, fragment,
-                imageBindings);
+        Supplier<GraphicsPipeline> compiled = compileNative(name, format, layout, vertex, between, fragment);
         return () -> createRouted(compiled, attachmentFormats, attachmentBlends, programBlend);
     }
 
@@ -838,6 +845,21 @@ public final class PackPipelines {
     }
 
     /**
+     * Whether a terrain or water program can draw see-through parts a depth layer at a time (DepthLayers): it draws
+     * at the depth its vertex stage gives, and that stage has room for Flywheel's varyings.
+     */
+    public static boolean takesDepthLayers(PackProgramPlan plan) {
+        return plan.convertedVertex() != null && plan.betweenStages().present().isEmpty()
+                && !writesDepth(plan.convertedFragment())
+                && ObjectMotionOutput.sparesVaryings(plan.convertedVertex(), ObjectMotionOutput.FLYWHEEL_VARYINGS);
+    }
+
+    /** Whether a converted fragment stage may write gl_FragDepth: UnwrittenFragDepth leaves no read of it otherwise. */
+    static boolean writesDepth(String fragment) {
+        return USED_DEPTH.matcher(GlslLexer.stripComments(fragment)).find();
+    }
+
+    /**
      * A terrain or water program with its vertex stage rebuilt by {@code variant}, which reads the converted stage.
      *
      * @throws RuntimeException when the build fails; the program itself is left as it was
@@ -902,11 +924,10 @@ public final class PackPipelines {
         PackDescriptorContracts.verifyAdvancedLayout(layout, plan.name(), advancedResources, vertexSource,
                 prepared.between(), fragmentSource, storageOwner);
         int[] attachmentFormats = shadowAttachmentFormats(plan);
-        Rebuilt rebuilt = Rebuilt.by(variant, vertexSource, fragmentSource, layout);
+        Rebuilt rebuilt = Rebuilt.by(variant, vertexSource, fragmentSource, layout, prepared.imageBindings());
         Supplier<GraphicsPipeline> compiled = compileRouted(
                 "pack_" + plan.name() + (variant == null ? "" : "_instanced"), format,
-                rebuilt.descriptors(), rebuilt.vertex(), prepared.between(), rebuilt.fragment(),
-                prepared.imageBindings(), attachmentFormats,
+                rebuilt.descriptors(), rebuilt.vertex(), prepared.between(), rebuilt.fragment(), attachmentFormats,
                 plan.blendPlan().shadowAttachments(attachmentFormats.length),
                 blendFuncOverride(plan, UniformRegistry.Stage.SHADOW));
         return () -> new PackShadow(compiled.get(), slots, rebuilt.fragment(), prepared.imageBindings());
@@ -968,7 +989,7 @@ public final class PackPipelines {
         BoundTerrain terrain = bindTerrain(plan, stage, fixedVertexSource, advancedResources, storageOwner);
         String pipelineName = "pack_" + plan.name() + (variant == null ? "" : "_instanced");
         boolean motion = variant == null ? takesTerrainMotion(plan, stage, terrain.vertex(), pipelineName)
-                : takesInstanceMotion(plan, stage, pipelineName);
+                : !variant.depthOnly() && takesInstanceMotion(plan, stage, pipelineName);
         // an authored route takes its own attachments; otherwise the layer draws in the host pass
         GeometryOutputPlan outputPlan = motion ? plan.geometryOutputPlan().withObjectMotion()
                 : plan.geometryOutputPlan();
@@ -978,8 +999,9 @@ public final class PackPipelines {
         PackBlendPlan.Mode programBlend = blendFuncOverride(plan, stage);
         StageCompiler compiler = (stages, bound) ->
                 compileRouted(pipelineName, format, bound, stages.vertex(), terrain.between(), stages.fragment(),
-                        terrain.imageBindings(), attachmentFormats, attachmentBlends, programBlend);
-        Rebuilt rebuilt = Rebuilt.by(variant, terrain.vertex(), terrain.fragment(), terrain.descriptors());
+                        attachmentFormats, attachmentBlends, programBlend);
+        Rebuilt rebuilt = Rebuilt.by(variant, terrain.vertex(), terrain.fragment(), terrain.descriptors(),
+                terrain.imageBindings());
         PackDescriptorLayout descriptors = rebuilt.descriptors();
         ObjectMotionOutput.Stages plain = new ObjectMotionOutput.Stages(rebuilt.vertex(), rebuilt.fragment());
         Compiled compiled = compileStages(plain, descriptors, variant, format, stage, outputPlan, pipelineName,

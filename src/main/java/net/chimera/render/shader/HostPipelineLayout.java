@@ -33,6 +33,7 @@ import org.lwjgl.util.shaderc.Shaderc;
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
 import java.util.BitSet;
+import java.util.Comparator;
 import java.util.List;
 import java.util.function.Supplier;
 import java.util.function.UnaryOperator;
@@ -171,8 +172,9 @@ public final class HostPipelineLayout {
     }
 
     /**
-     * Uniform blocks, then storage buffers. The host sizes a descriptor set by its count, so bindings must run
-     * from 0 without a gap.
+     * Uniform blocks and storage buffers in binding order: the host sends a dynamic offset for each in the order
+     * listed, and Vulkan reads them by binding. It sizes a descriptor set by its count, so bindings must run from 0
+     * without a gap.
      */
     public static List<UBO> uniformBuffers(PackDescriptorLayout layout, UniformSource uniforms) {
         requireDenseBindings(layout);
@@ -194,6 +196,7 @@ public final class HostPipelineLayout {
             buffers.add(new PackStorageBufferDescriptor(storage.binding(), storage.stages(), storage.size(),
                     storage.logicalIndex()));
         }
+        buffers.sort(Comparator.comparingInt(UBO::getBinding));
         return buffers;
     }
 

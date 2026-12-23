@@ -83,7 +83,7 @@ final class MaterialState {
                     DestFactor.ONE);
             case CRUMBLING -> RenderSystem.blendFuncSeparate(SourceFactor.DST_COLOR, DestFactor.SRC_COLOR,
                     SourceFactor.ONE, DestFactor.ZERO);
-            // order-independent transparency is not built; such a material blends as a translucent one
+            // an order-independent material blends as a translucent one, in depth order (DepthLayers)
             default -> RenderSystem.blendFuncSeparate(SourceFactor.SRC_ALPHA, DestFactor.ONE_MINUS_SRC_ALPHA,
                     SourceFactor.ONE, DestFactor.ONE_MINUS_SRC_ALPHA);
         }

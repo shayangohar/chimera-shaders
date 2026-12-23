@@ -242,7 +242,7 @@ public final class PackPlanBuilder {
         PackProgramPlan plan() {
             prepareIrisCoreProfile();
             if (ColorwheelProgram.isColorwheel(name)) {
-                eachStage((programStage, source) -> ColorwheelStages.withTextures(source));
+                eachStage((programStage, source) -> ColorwheelStages.withIds(ColorwheelStages.withTextures(source)));
                 fragment = ColorwheelStages.withOverlay(fragment);
             }
             prepareHostLayout();
@@ -961,7 +961,8 @@ public final class PackPlanBuilder {
             if (convertedGeometry != null) deviations.add("COLORWHEEL_STAGE_UNSUPPORTED:geometry");
             if (convertedTessellation != null) deviations.add("COLORWHEEL_STAGE_UNSUPPORTED:tessellation");
             if (unserved.isEmpty() && convertedGeometry == null && convertedTessellation == null) {
-                convertedFragment = ColorwheelStages.served(convertedFragment);
+                convertedVertex = ColorwheelStages.servedIds(convertedVertex);
+                convertedFragment = ColorwheelStages.servedIds(ColorwheelStages.served(convertedFragment));
             } else {
                 executable = false;
             }

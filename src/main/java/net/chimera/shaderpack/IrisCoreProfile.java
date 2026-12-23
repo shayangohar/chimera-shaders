@@ -330,33 +330,41 @@ final class IrisCoreProfile {
      * 0 except while a lightning bolt draws.
      */
     public static String prepareHostLayoutIdentity(String source) {
-        if (source == null) return null;
+        String folded = withIdentities(source, UniformRegistry.HOST_ENTITY_ID, "-1");
+        return identityTypes(source).containsKey("entityId")
+                ? insertAfterHeader(folded, "uniform int " + UniformRegistry.HOST_ENTITY_ID + ";\n") : folded;
+    }
+
+    /** The entity identities {@code source} declares, with their types. */
+    private static Map<String, String> identityTypes(String source) {
         Map<String, String> types = new HashMap<>();
+        if (source == null) return types;
         for (EntityDeclarations.IdentityDeclaration declaration
                 : EntityDeclarations.identityDeclarations(stripComments(source))) {
             for (String name : declaration.names()) {
                 if (EntityIdRewrites.ENTITY_ID_NAMES.contains(name)) types.put(name, declaration.type());
             }
         }
+        return types;
+    }
+
+    /**
+     * {@code source} reading these int expressions for its entityId and blockEntityId uniforms, and -1 for
+     * currentRenderedItemId, the constant CommonUniforms registers.
+     */
+    static String withIdentities(String source, String entityId, String blockEntityId) {
+        Map<String, String> types = identityTypes(source);
         if (types.isEmpty()) return source;
-        String src = EntityDeclarations.removeEntityIdDeclarations(source);
+        Map<String, String> values = Map.of("entityId", entityId, "blockEntityId", blockEntityId,
+                "currentRenderedItemId", "-1");
         Map<String, String> replacements = new HashMap<>();
-        String entityId = UniformRegistry.HOST_ENTITY_ID;
-        if (types.containsKey("entityId")) {
-            replacements.put("entityId", "float".equals(types.get("entityId")) ? "float(" + entityId + ")"
-                    : "(" + entityId + ")");
-        }
-        if (types.containsKey("blockEntityId")) {
-            replacements.put("blockEntityId", "float".equals(types.get("blockEntityId")) ? "(-1.0)" : "(-1)");
-        }
-        // CommonUniforms registers currentRenderedItemId as the constant -1, not CapturedRenderingState's item
-        if (types.containsKey("currentRenderedItemId")) {
-            replacements.put("currentRenderedItemId",
-                    "float".equals(types.get("currentRenderedItemId")) ? "(-1.0)" : "(-1)");
-        }
+        types.forEach((name, type) -> {
+            String value = values.get(name);
+            replacements.put(name, !"float".equals(type) ? "(" + value + ")"
+                    : value.equals("-1") ? "(-1.0)" : "float(" + value + ")");
+        });
         // Iris leaves the uniforms named, so a parameter or local of the same name keeps its own
-        String folded = GlslScopedReferences.replace(src, replacements);
-        return types.containsKey("entityId") ? insertAfterHeader(folded, "uniform int " + entityId + ";\n") : folded;
+        return GlslScopedReferences.replace(EntityDeclarations.removeEntityIdDeclarations(source), replacements);
     }
 
     static String expandIncludes(String source, Path sourceFile) {

@@ -36,13 +36,25 @@ public final class LaneVariants {
     }
 
     private final Compiler compiler;
+    private final boolean layers;
     private final LoadWait load;
     private final Map<Object, Object> made = new HashMap<>();
     private final List<GraphicsPipeline> pipelines = new ArrayList<>();
 
     LaneVariants(Compiler compiler, LoadWait load) {
+        this(compiler, false, load);
+    }
+
+    /** @param layers {@link #layers()} */
+    LaneVariants(Compiler compiler, boolean layers, LoadWait load) {
         this.compiler = compiler;
+        this.layers = layers;
         this.load = load;
+    }
+
+    /** Whether the program can draw a depth layer at a time (DepthLayers). */
+    public boolean layers() {
+        return layers;
     }
 
     /** Has the program around {@code variant} compile, unless it was asked for before. */

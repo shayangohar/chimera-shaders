@@ -15,7 +15,8 @@ import java.util.TreeMap;
 
 /**
  * colorwheel.properties, read as Colorwheel 1.3.3 reads it: preprocessed with the macros shaders.properties starts
- * from, not the defines that file adds. Its blend keys alone set Colorwheel programs' blending.
+ * from, not the defines that file adds. Its blend keys alone set Colorwheel programs' blending. Its oit keys tell
+ * Colorwheel how to approximate the order parts blend in, which Chimera draws them in (DepthLayers).
  */
 record ColorwheelProperties(Map<String, String> values, List<String> deviations) {
     static final String FILE = "colorwheel.properties";
@@ -44,6 +45,7 @@ record ColorwheelProperties(Map<String, String> values, List<String> deviations)
             return new ColorwheelProperties(Map.of(), List.of("COLORWHEEL_PROPERTIES_MALFORMED"));
         }
         for (String key : values.keySet()) {
+            if (key.equals("oit") || key.startsWith("oit.")) continue;
             if (!key.startsWith("blend.")) {
                 deviations.add("COLORWHEEL_SETTING_NOT_APPLIED:" + key);
             } else if (!ColorwheelProgram.isColorwheel(key.split("\\.", -1)[1])) {

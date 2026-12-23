@@ -128,6 +128,11 @@ final class PackImageBindings {
             if (pass.materials.materialMapOwner == null) return null;
             return pass.materials.materialMapOwner.resolveDrawMaterial(drawContext, entry.resourceKey());
         }
+        if (bound.depthOnly() && (entry.kind() == ProgramImageBindingManifest.Kind.COLOR_TARGET
+                || entry.kind() == ProgramImageBindingManifest.Kind.DEPTH_TARGET)) {
+            // a colour target may be the attachment, and the depth would be captured for nothing
+            return new ChimeraTextureBindingState.Snapshot(VTextureSelector.getWhiteTexture(), 0L);
+        }
         VulkanImage image = entry.kind() == ProgramImageBindingManifest.Kind.TARGET_IMAGE
                 && bound.world()
                 ? pass.packPostTargets.worldStorageImage(PackResourcePlan.targetIndex(entry.resourceKey()))

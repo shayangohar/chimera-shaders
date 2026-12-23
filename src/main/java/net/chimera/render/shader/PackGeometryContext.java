@@ -36,10 +36,10 @@ public final class PackGeometryContext {
     private static final boolean TRACE = Boolean.getBoolean("chimera.traceTransitions");
 
     /**
-     * {@code shadowClears} applies only to the window's first rendering, so later terrain layers load; a null
-     * entry loads that colour.
+     * {@code clears} applies only to the window's next rendering, whose depth it clears too, so later terrain
+     * layers load; a null entry loads that colour.
      */
-    private record Window(List<VulkanImage> colors, VulkanImage depth, List<float[]> shadowClears) {
+    private record Window(List<VulkanImage> colors, VulkanImage depth, List<float[]> clears) {
         Window opened() {
             return new Window(this.colors, this.depth, null);
         }
@@ -53,9 +53,14 @@ public final class PackGeometryContext {
         open(colorImages, depthImage, null);
     }
 
+    /** Has the open window's next rendering draw against {@code depth}, cleared first when {@code clear}. */
+    public static void useDepth(VulkanImage depth, boolean clear) {
+        window = new Window(window.colors(), depth, clear ? Collections.nCopies(window.colors().size(), null) : null);
+    }
+
     /** Whether a shadow window is open whose first rendering, the one that clears, has not begun. */
     public static boolean clearsPending() {
-        return window != null && window.shadowClears() != null;
+        return window != null && window.clears() != null;
     }
 
     /** Clears depth and each colour once, at the first rendering; a null clear colour keeps its contents. */
@@ -66,13 +71,13 @@ public final class PackGeometryContext {
         open(colorImages, depthImage, Collections.unmodifiableList(new ArrayList<>(clears)));
     }
 
-    private static void open(List<VulkanImage> colorImages, VulkanImage depthImage, List<float[]> shadowClears) {
+    private static void open(List<VulkanImage> colorImages, VulkanImage depthImage, List<float[]> clears) {
         if (window != null) throw new IllegalStateException("pack geometry context already active");
         if (colorImages == null || colorImages.isEmpty() || colorImages.stream().anyMatch(value -> value == null)
                 || depthImage == null) {
             throw new IllegalArgumentException("pack geometry attachments are incomplete");
         }
-        window = new Window(List.copyOf(colorImages), depthImage, shadowClears);
+        window = new Window(List.copyOf(colorImages), depthImage, clears);
         trace("begin colors=" + window.colors().stream()
                 .map(value -> Long.toString(value.getId())).toList()
                 + " depth=" + depthImage.getId());
@@ -126,7 +131,7 @@ public final class PackGeometryContext {
         VkRenderingAttachmentInfo.Buffer colorAttachments =
                 VkRenderingAttachmentInfo.calloc(colors.size(), stack);
         for (int index = 0; index < colors.size(); index++) {
-            float[] clearColor = open.shadowClears() != null ? open.shadowClears().get(index) : null;
+            float[] clearColor = open.clears() != null ? open.clears().get(index) : null;
             VkRenderingAttachmentInfo info = colorAttachments.get(index);
             info.sType(VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO_KHR)
                     .imageView(PackPostTargets.attachmentView(colors.get(index)))
@@ -143,7 +148,7 @@ public final class PackGeometryContext {
     }
 
     private static VkRenderingAttachmentInfo depthAttachment(Window open, MemoryStack stack) {
-        boolean clear = open.shadowClears() != null;
+        boolean clear = open.clears() != null;
         VkRenderingAttachmentInfo depthInfo = VkRenderingAttachmentInfo.calloc(stack);
         depthInfo.sType(VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO_KHR)
                 .imageView(open.depth().getImageView())

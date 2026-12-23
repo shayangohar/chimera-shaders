@@ -68,7 +68,7 @@ final class MaterialPlanTest {
         assertTrue(!SelectorNamespace.PACK_SELECTOR_SLOTS.contains(25)
                 && !SelectorNamespace.PACK_SELECTOR_SLOTS.contains(26),
                 "material selectors entered the pack texture pool");
-        assertEquals(77, SelectorNamespace.LAST_RESERVED + 1, "selector range changed");
+        assertEquals(80, SelectorNamespace.LAST_RESERVED + 1, "selector range changed");
         assertEquals(74, SelectorNamespace.DH_DEPTH_SLOT, "the DH depth selectors follow the extended slots");
         assertEquals(75, SelectorNamespace.DH_DEPTH1_SLOT);
         assertEquals(76, SelectorNamespace.CENTER_DEPTH_SLOT, "the centre depth selector closes the range");

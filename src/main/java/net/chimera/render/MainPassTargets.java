@@ -91,6 +91,7 @@ final class MainPassTargets {
         pass.packPostTargets.cleanUp();
         pass.postTail.cleanUp();
         pass.packDepthTargets.cleanUp();
+        pass.depthLayers().cleanUp();
         cleanUpFramebuffersAndPasses();
         pass.cleanUpPipelines();
 

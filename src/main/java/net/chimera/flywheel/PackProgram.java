@@ -33,46 +33,54 @@ record PackProgram(PackPipelines.RoutedPipeline built, List<UBO> buffers) {
      * Flywheel's shaders or settings change ({@link Programs#clear}).
      */
     record Kind(InstanceType<?> instance, ResourceLocation materialVertex, ResourceLocation light,
-                ProgramKey.Context context, ResourceLocation materialFragment, ResourceLocation cutout) {
-        static Kind of(ProgramKey key, boolean colorwheel) {
+                ProgramKey.Context context, ResourceLocation materialFragment, ResourceLocation cutout,
+                boolean layer) {
+        static Kind of(ProgramKey key, boolean materialFragments, boolean layer) {
             return new Kind(key.instance(), key.materialVertex(), key.light(), key.context(),
-                    colorwheel ? key.materialFragment() : null, colorwheel ? key.cutout() : null);
+                    materialFragments ? key.materialFragment() : null, materialFragments ? key.cutout() : null, layer);
         }
     }
 
-    static void start(LaneVariants variants, Family lane, ProgramKey key) {
-        Stage stage = new Stage(key, lane);
+    /** @param layer whether to draw only depth, a layer at a time (DepthLayers) */
+    static void start(LaneVariants variants, Family lane, ProgramKey key, boolean layer) {
+        Stage stage = new Stage(key, lane, layer);
         variants.start(stage.kind(), stage);
     }
 
     /**
      * {@code lane}'s program for {@code key}, or null while it compiles.
      *
+     * @param layer whether to draw only depth, a layer at a time (DepthLayers)
      * @throws RuntimeException when the program does not build around the instanced stages
      */
-    static PackProgram get(LaneVariants variants, Family lane, ProgramKey key) {
-        Stage stage = new Stage(key, lane);
+    static PackProgram get(LaneVariants variants, Family lane, ProgramKey key, boolean layer) {
+        Stage stage = new Stage(key, lane, layer);
         return variants.get(stage.kind(), stage,
                 built -> new PackProgram(built, Programs.buffers(built.pipeline())));
     }
 
     /** @param assembly the shaders as they were when the build was asked for, since a worker runs it */
-    private record Stage(ProgramKey key, boolean terrain, boolean colorwheel, ShaderAssembly assembly)
+    private record Stage(ProgramKey key, boolean terrain, boolean colorwheel, boolean layer, ShaderAssembly assembly)
             implements PackPipelines.VertexVariant {
-        Stage(ProgramKey key, Family lane) {
-            this(key, PackLanes.terrain(lane), lane.colorwheel() != null, Programs.assembly());
+        Stage(ProgramKey key, Family lane, boolean layer) {
+            this(key, PackLanes.terrain(lane), lane.colorwheel() != null, layer, Programs.assembly());
         }
 
         Kind kind() {
-            return Kind.of(key, colorwheel);
+            return Kind.of(key, colorwheel || layer, layer);
+        }
+
+        @Override
+        public boolean depthOnly() {
+            return layer;
         }
 
         /** As the log names it, such as "Colorwheel rotating.vert LEVEL". */
         @Override
         public String toString() {
             String instance = key.instance().vertexShader().getPath();
-            return (colorwheel ? "Colorwheel " : "") + instance.substring(instance.lastIndexOf('/') + 1) + " "
-                    + key.context();
+            return (layer ? "depth of " : "") + (colorwheel ? "Colorwheel " : "")
+                    + instance.substring(instance.lastIndexOf('/') + 1) + " " + key.context();
         }
 
         @Override
@@ -82,6 +90,7 @@ record PackProgram(PackPipelines.RoutedPipeline built, List<UBO> buffers) {
 
         @Override
         public ObjectMotionOutput.Stages stages(String boundVertex, String boundFragment, int firstBinding) {
+            if (layer) return assembly.packLayer(key, boundVertex, firstBinding);
             // the fragment stage takes the light and its occlusion per pixel, so separateAo stays out
             if (colorwheel) {
                 return assembly.packColorwheel(key, boundVertex, PackPipelines.variantInput(boundFragment),
@@ -98,7 +107,7 @@ record PackProgram(PackPipelines.RoutedPipeline built, List<UBO> buffers) {
 
         @Override
         public PackDescriptorLayout descriptors(PackDescriptorLayout program, int firstBinding) {
-            int stages = colorwheel ? VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT
+            int stages = colorwheel || layer ? VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT
                     : VK_SHADER_STAGE_VERTEX_BIT;
             PackDescriptorLayout layout = Programs.withInstanceBuffers(program, firstBinding, stages,
                     PackPipelines.drawsMotion() ? FlwUniform.MOTION_BYTES : FlwUniform.BYTES);
@@ -107,7 +116,7 @@ record PackProgram(PackPipelines.RoutedPipeline built, List<UBO> buffers) {
                 throw new IllegalStateException("the device binds " + limit + " storage buffers a draw; the pack's "
                         + "program and the instances need " + layout.storageBuffers().size());
             }
-            return layout;
+            return layer ? Programs.withLayerSamplers(layout, firstBinding) : layout;
         }
     }
 }

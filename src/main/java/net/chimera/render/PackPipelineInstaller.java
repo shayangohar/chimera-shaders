@@ -91,6 +91,12 @@ final class PackPipelineInstaller {
             installProgram(program, programPlan, fixedVertex);
         }
         lendColorwheelLanes(pipelines.laneVariants);
+        LaneVariants seeThrough = pipelines.laneVariants.getOrDefault(
+                ChimeraEntityBridge.Family.COLORWHEEL_TRANSLUCENT,
+                pipelines.laneVariants.get(ChimeraEntityBridge.Family.WATER));
+        if (seeThrough != null) {
+            LOGGER.debug("[chimera] pack see-through instances: {} order", seeThrough.layers() ? "depth" : "listed");
+        }
     }
 
     /** Why a planned program may not install this session, or null when it may. */
@@ -191,7 +197,8 @@ final class PackPipelineInstaller {
     private void installColorwheel(String name, PackProgramPlan programPlan) {
         ColorwheelProgram program = ColorwheelProgram.forName(name);
         PackAdvancedResourcePlan advanced = advancedResources();
-        pipelines.laneVariants.put(ChimeraEntityBridge.Family.of(program), attachedVariants(name, variant ->
+        boolean layers = !program.shadow() && PackPipelines.takesDepthLayers(programPlan);
+        pipelines.laneVariants.put(ChimeraEntityBridge.Family.of(program), attachedVariants(name, layers, variant ->
                 program.shadow() ? PackPipelines.compileShadowVariant(programPlan, variant, advanced, storage)
                         : PackPipelines.compileTerrainVariant(programPlan, variant, advanced, storage)));
         if (report != null) {
@@ -262,7 +269,7 @@ final class PackPipelineInstaller {
         } else {
             pipelines.shadowPipeline = shadow.pipeline();
             PackAdvancedResourcePlan advanced = advancedResources();
-            pipelines.laneVariants.put(ChimeraEntityBridge.Family.SHADOW_TERRAIN, attachedVariants(name,
+            pipelines.laneVariants.put(ChimeraEntityBridge.Family.SHADOW_TERRAIN, attachedVariants(name, false,
                     variant -> PackPipelines.compileShadowVariant(programPlan, variant, advanced, storage)));
         }
         if (report != null) {
@@ -586,7 +593,7 @@ final class PackPipelineInstaller {
     /** {@code name}'s program as other vertex stages draw it, each build attached as the lane's own pipeline is. */
     private LaneVariants laneVariants(String name, PackProgramPlan programPlan, UniformRegistry.Stage stage) {
         PackAdvancedResourcePlan advanced = advancedResources();
-        return attachedVariants(name, variant -> PackPipelines.compileVertexVariant(programPlan, stage,
+        return attachedVariants(name, false, variant -> PackPipelines.compileVertexVariant(programPlan, stage,
                 "pack_" + name + "_instanced", variant, advanced, storage));
     }
 
@@ -597,23 +604,27 @@ final class PackPipelineInstaller {
     private void putTerrainVariants(ChimeraEntityBridge.Family lane, String name, PackProgramPlan programPlan) {
         if (programPlan.convertedVertex() == null) return;
         PackAdvancedResourcePlan advanced = advancedResources();
-        pipelines.laneVariants.put(lane, attachedVariants(name, variant -> PackPipelines.compileTerrainVariant(
-                programPlan, variant, advanced, storage)));
+        pipelines.laneVariants.put(lane, attachedVariants(name, PackPipelines.takesDepthLayers(programPlan),
+                variant -> PackPipelines.compileTerrainVariant(programPlan, variant, advanced, storage)));
     }
 
-    private LaneVariants attachedVariants(String name, LaneVariants.Compiler compiler) {
+    private LaneVariants attachedVariants(String name, boolean layers, LaneVariants.Compiler compiler) {
         return new LaneVariants(variant -> {
             Supplier<? extends PackPipelines.RoutedPipeline> compiled = compiler.compile(variant);
             return () -> {
                 PackPipelines.RoutedPipeline built = compiled.get();
                 String unattached = attachStorage(name, built.pipeline(), built.imageBindings());
+                if (variant.depthOnly()) {
+                    pass.images.programImages.computeIfPresent(built.pipeline(),
+                            (pipeline, images) -> images.forDepthOnly());
+                }
                 if (unattached != null) {
                     built.pipeline().cleanUp();
                     throw new IllegalStateException("the pack's storage buffers did not attach (" + unattached + ")");
                 }
                 return built;
             };
-        }, LoadWait.GAME);
+        }, layers, LoadWait.GAME);
     }
 
     /**

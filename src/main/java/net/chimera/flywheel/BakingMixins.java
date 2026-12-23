@@ -4,12 +4,8 @@ package net.chimera.flywheel;
 
 import java.util.List;
 import java.util.Set;
-import net.neoforged.fml.loading.LoadingModList;
-import net.neoforged.fml.loading.moddiscovery.ModFileInfo;
-import net.neoforged.neoforgespi.language.IModInfo;
+import net.chimera.LoadedMods;
 import org.apache.maven.artifact.versioning.ArtifactVersion;
-import org.apache.maven.artifact.versioning.InvalidVersionSpecificationException;
-import org.apache.maven.artifact.versioning.VersionRange;
 import org.objectweb.asm.tree.ClassNode;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -31,33 +27,17 @@ public final class BakingMixins implements IMixinConfigPlugin {
 
     @Override
     public void onLoad(String mixinPackage) {
-        ArtifactVersion version = version("flywheel");
+        ArtifactVersion version = LoadedMods.version("flywheel");
         if (version == null) return;
-        apply = within(version, WRITTEN_FOR);
+        apply = LoadedMods.within(version, WRITTEN_FOR);
         if (!apply) {
             LOGGER.warn("[chimera] Flywheel {} loaded; instanced block ids, separate AO and shadows need Flywheel {}",
                     version, WRITTEN_FOR);
         }
-        ArtifactVersion create = version("create");
-        chains = apply && create != null && within(create, CHAINS_WRITTEN_FOR);
+        ArtifactVersion create = LoadedMods.version("create");
+        chains = apply && create != null && LoadedMods.within(create, CHAINS_WRITTEN_FOR);
         if (create != null && !chains) {
             LOGGER.info("[chimera] Create {} loaded; instanced chains need Create {}", create, CHAINS_WRITTEN_FOR);
-        }
-    }
-
-    private static ArtifactVersion version(String id) {
-        LoadingModList mods = LoadingModList.get();
-        ModFileInfo file = mods == null ? null : mods.getModFileById(id);
-        if (file == null) return null;
-        return file.getMods().stream().filter(mod -> mod.getModId().equals(id)).findFirst()
-                .map(IModInfo::getVersion).orElse(null);
-    }
-
-    private static boolean within(ArtifactVersion version, String range) {
-        try {
-            return VersionRange.createFromVersionSpec(range).containsVersion(version);
-        } catch (InvalidVersionSpecificationException failure) {
-            throw new IllegalStateException(failure);
         }
     }
 

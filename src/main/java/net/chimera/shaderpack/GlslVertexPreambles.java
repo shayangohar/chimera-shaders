@@ -154,6 +154,13 @@ final class GlslVertexPreambles {
             + TerrainVertexInputs.MID_TEX_COORD.section() + TerrainVertexInputs.MID_BLOCK.section()
             + TerrainVertexInputs.TANGENT.section();
 
+    /** The terrain preamble's function opened by {@code signature}, up to the line holding only its closing brace. */
+    static String function(String signature) {
+        int start = MODERN_TERRAIN_VERTEX_PREAMBLE.indexOf(signature);
+        return MODERN_TERRAIN_VERTEX_PREAMBLE.substring(start,
+                MODERN_TERRAIN_VERTEX_PREAMBLE.indexOf("\n}\n", start) + 3);
+    }
+
     /**
      * A preamble derived from another by exact edits. Each target must occur exactly once, or the class fails
      * to load; a missing target would leave an input of the base silently bound at its location.

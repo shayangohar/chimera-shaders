@@ -339,6 +339,7 @@ final class PackCompileTest {
             if (INSTANCED_TERRAIN_LANES.contains(name) && vertex != null) {
                 ok &= compileInstanced(program, stage, vertexOnly(InstancedStages::aroundTerrain));
             }
+            if (INSTANCED_TERRAIN_LANES.contains(name) && vertex != null) ok &= compileOnShips(program, stage);
             if (SEE_THROUGH_LANES.contains(name) && PackPipelines.takesDepthLayers(program)) {
                 ok &= compileInstanced(program, stage, (bound, fragment, firstBinding) ->
                         InstancedStages.layersOf(bound, firstBinding));
@@ -392,6 +393,30 @@ final class PackCompileTest {
                         });
             } catch (RuntimeException failure) {
                 failures.add(program.name() + " instanced: " + failure);
+            }
+            return failures.size() == before;
+        }
+
+        /** The program as it draws the blocks of Sable's ships. */
+        private boolean compileOnShips(PackProgramPlan program, UniformRegistry.Stage stage) {
+            int before = failures.size();
+            try {
+                var prepared = PackPipelines.prepare(program, resources, stage, program.convertedVertex());
+                var layout = PackPipelines.prepareLayout(prepared, program.name(), resources);
+                String vertex = ShipTerrainStage.of(PackPipelines.variantInput(prepared.vertex()),
+                        layout.descriptorBindings().size());
+                String error = outcome(vertex, Shaderc.shaderc_glsl_vertex_shader, "pack.vsh").error();
+                if (error != null) failures.add(program.name() + " on ships: " + error);
+                if (PackPipelines.writesMoves(stage, program.familyAdapter().family())
+                        && ObjectMotionOutput.refusal(program, MrtPipelineContext.LOGICAL_LIMIT) == null) {
+                    var written = ShipTerrainStage.withMotion(vertex, prepared.fragment(),
+                            layout.fields(UniformRegistry.DYNAMIC_TRANSFORMS_BINDING),
+                            program.geometryOutputPlan().objectMotionLocation());
+                    String moving = outcome(written.vertex(), Shaderc.shaderc_glsl_vertex_shader, "pack.vsh").error();
+                    if (moving != null) failures.add(program.name() + " motion on ships: " + moving);
+                }
+            } catch (RuntimeException failure) {
+                failures.add(program.name() + " on ships: " + failure);
             }
             return failures.size() == before;
         }

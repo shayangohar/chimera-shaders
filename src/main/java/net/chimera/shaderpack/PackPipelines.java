@@ -475,6 +475,15 @@ public final class PackPipelines {
         default boolean depthOnly() {
             return false;
         }
+
+        /**
+         * The variant's {@code plain} stages also writing DLSS's object motion at {@code location}, as Flywheel's
+         * instances do unless the variant places its vertices another way.
+         */
+        default ObjectMotionOutput.Stages withMotion(ObjectMotionOutput.Stages plain,
+                                                     List<PackDescriptorLayout.Field> hostFields, int location) {
+            return ObjectMotionOutput.addToInstances(plain.vertex(), plain.fragment(), hostFields, location);
+        }
     }
 
     /**
@@ -647,8 +656,7 @@ public final class PackPipelines {
             List<PackDescriptorLayout.Field> fields = ObjectMotionOutput.FIELDS;
             ObjectMotionOutput.Stages written;
             if (variant != null) {
-                written = ObjectMotionOutput.addToInstances(plain.vertex(), plain.fragment(), layout.fields(binding),
-                        location);
+                written = variant.withMotion(plain, layout.fields(binding), location);
             } else if (ObjectMotionOutput.appliesToTerrain(stage)) {
                 fields = ObjectMotionOutput.TERRAIN_FIELDS;
                 written = ObjectMotionOutput.addToTerrain(plain.vertex(), plain.fragment(), layout.fields(binding),

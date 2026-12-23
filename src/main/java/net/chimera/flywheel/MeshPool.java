@@ -24,6 +24,10 @@ final class MeshPool {
     static final int FLYWHEEL_BYTES = (int) FullVertexView.STRIDE;
     private static final int COLOUR_OFFSET = 12;
     private static final int NORMAL_OFFSET = 32;
+    /** The normal's spare byte: 127 on a quad no wider than a block, which is lit at its corners. */
+    static final int NARROW_OFFSET = NORMAL_OFFSET + 3;
+    /** A block, and what a model's rounding adds. */
+    private static final float NARROW = 1.001F;
     private static final int BLOCK_OFFSET = FLYWHEEL_BYTES + 2 * Float.BYTES;
     static final int TANGENT_OFFSET = BLOCK_OFFSET + 2 * Integer.BYTES;
     static final int SEPARATE_AO_OFFSET = TANGENT_OFFSET + Integer.BYTES;
@@ -160,6 +164,7 @@ final class MeshPool {
             boolean quad = last - first == 4 && faceNormal(from, first);
             int normal = quad ? ChimeraEntityVertexData.pack(face[0], face[1], face[2], 0) : 0;
             int tangent = quad ? tangent(from, first) : 0;
+            byte narrow = (byte) (last - first == 4 && narrow(from, first) ? 127 : 0);
             for (int vertex = first; vertex < last; vertex++) {
                 long target = to + (long) vertex * VERTEX_BYTES;
                 MemoryUtil.memCopy(from.ptr() + (long) vertex * FLYWHEEL_BYTES, target, FLYWHEEL_BYTES);
@@ -167,6 +172,7 @@ final class MeshPool {
                 if (quad && (MemoryUtil.memGetInt(target + NORMAL_OFFSET) & 0xFFFFFF) == 0) {
                     MemoryUtil.memPutInt(target + NORMAL_OFFSET, normal);
                 }
+                MemoryUtil.memPutByte(target + NARROW_OFFSET, narrow);
                 MemoryUtil.memPutFloat(target + FLYWHEEL_BYTES, u / distinct);
                 MemoryUtil.memPutFloat(target + FLYWHEEL_BYTES + 4, v / distinct);
                 int packed = quad ? tangent : ChimeraEntityVertexData.fallbackTangent(
@@ -174,6 +180,20 @@ final class MeshPool {
                 MemoryUtil.memPutInt(target + TANGENT_OFFSET, packed);
             }
         }
+    }
+
+    /** Whether the quad spans at most a block along each axis, before its instance places it. */
+    private static boolean narrow(FullVertexView from, int first) {
+        for (int corner = first + 1; corner < first + 4; corner++) {
+            for (int other = first; other < corner; other++) {
+                if (Math.abs(from.x(corner) - from.x(other)) > NARROW
+                        || Math.abs(from.y(corner) - from.y(other)) > NARROW
+                        || Math.abs(from.z(corner) - from.z(other)) > NARROW) {
+                    return false;
+                }
+            }
+        }
+        return true;
     }
 
     /** Whether a corner of the quad before {@code vertex} has its UV. */

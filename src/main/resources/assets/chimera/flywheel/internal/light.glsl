@@ -94,17 +94,6 @@ uvec2 _flw_lightAt(uint sectionOffset, uvec3 blockInSectionPos) {
     return uvec2(block, sky);
 }
 
-bool _flw_isSolid(uint sectionOffset, uvec3 blockInSectionPos) {
-    uint bitOffset = blockInSectionPos.x + blockInSectionPos.z * 18u + blockInSectionPos.y * 18u * 18u;
-
-    uint uintOffset = bitOffset >> 5u;
-    uint bitInWordOffset = bitOffset & 31u;
-
-    uint word = _flw_indexLight(sectionOffset + _FLW_SOLID_START_INTS + uintOffset);
-
-    return (word & (1u << bitInWordOffset)) != 0u;
-}
-
 bool flw_lightFetch(ivec3 blockPos, out vec2 lightCoord) {
     uint lightSectionIndex;
     if (_flw_chunkCoordToSectionIndex(blockPos >> 4, lightSectionIndex)) {
@@ -120,56 +109,24 @@ bool flw_lightFetch(ivec3 blockPos, out vec2 lightCoord) {
 }
 
 
+/// The first block of a row of three along x in the 3x3x3 area, as the section's data numbers blocks.
+/// Rows count along z, then y.
+uint _chimera_row(ivec3 blockInSectionPos, int row) {
+    ivec3 first = blockInSectionPos + ivec3(-1, row / 3 - 1, row % 3 - 1);
+    return uint(first.x + first.z * 18 + first.y * 18 * 18);
+}
+
+/// A bit for each block of the 3x3x3 area, counted along x, then z, then y.
 uint _flw_fetchSolid3x3x3(uint sectionOffset, ivec3 blockInSectionPos) {
     uint ret = 0u;
-
-    // The formatter does NOT like these macros
-    // @formatter:off
-
-    #define _FLW_FETCH_SOLID(x, y, z, i) { \
-        bool flag = _flw_isSolid(sectionOffset, uvec3(blockInSectionPos + ivec3(x, y, z))); \
-        ret |= uint(flag) << i; \
+    for (int row = 0; row < 9; row++) {
+        uint first = _chimera_row(blockInSectionPos, row);
+        uint word = sectionOffset + _FLW_SOLID_START_INTS + (first >> 5u);
+        uint shift = first & 31u;
+        uint bits = _flw_indexLight(word) >> shift;
+        if (shift > 29u) bits |= _flw_indexLight(word + 1u) << (32u - shift);
+        ret |= (bits & 7u) << (row * 3);
     }
-
-    /// fori y, z, x: unrolled
-    _FLW_FETCH_SOLID(-1, -1, -1, 0)
-    _FLW_FETCH_SOLID(0, -1, -1, 1)
-    _FLW_FETCH_SOLID(1, -1, -1, 2)
-
-    _FLW_FETCH_SOLID(-1, -1, 0, 3)
-    _FLW_FETCH_SOLID(0, -1, 0, 4)
-    _FLW_FETCH_SOLID(1, -1, 0, 5)
-
-    _FLW_FETCH_SOLID(-1, -1, 1, 6)
-    _FLW_FETCH_SOLID(0, -1, 1, 7)
-    _FLW_FETCH_SOLID(1, -1, 1, 8)
-
-    _FLW_FETCH_SOLID(-1, 0, -1, 9)
-    _FLW_FETCH_SOLID(0, 0, -1, 10)
-    _FLW_FETCH_SOLID(1, 0, -1, 11)
-
-    _FLW_FETCH_SOLID(-1, 0, 0, 12)
-    _FLW_FETCH_SOLID(0, 0, 0, 13)
-    _FLW_FETCH_SOLID(1, 0, 0, 14)
-
-    _FLW_FETCH_SOLID(-1, 0, 1, 15)
-    _FLW_FETCH_SOLID(0, 0, 1, 16)
-    _FLW_FETCH_SOLID(1, 0, 1, 17)
-
-    _FLW_FETCH_SOLID(-1, 1, -1, 18)
-    _FLW_FETCH_SOLID(0, 1, -1, 19)
-    _FLW_FETCH_SOLID(1, 1, -1, 20)
-
-    _FLW_FETCH_SOLID(-1, 1, 0, 21)
-    _FLW_FETCH_SOLID(0, 1, 0, 22)
-    _FLW_FETCH_SOLID(1, 1, 0, 23)
-
-    _FLW_FETCH_SOLID(-1, 1, 1, 24)
-    _FLW_FETCH_SOLID(0, 1, 1, 25)
-    _FLW_FETCH_SOLID(1, 1, 1, 26)
-
-    // @formatter:on
-
     return ret;
 }
 
@@ -183,52 +140,19 @@ uint _flw_fetchSolid3x3x3(uint sectionOffset, ivec3 blockInSectionPos) {
 /// together with room to spare before overflowing into the next component.
 uint[27] _flw_fetchLight3x3x3(uint sectionOffset, ivec3 blockInSectionPos, uint solidMask) {
     uint[27] lights;
-
-    // @formatter:off
-    #define _FLW_FETCH_LIGHT(_x, _y, _z, i) { \
-        uvec2 light = _flw_lightAt(sectionOffset, uvec3(blockInSectionPos + ivec3(_x, _y, _z))); \
-        lights[i] = (light.x) | ((light.y) << 10) | (uint((solidMask & (1u << i)) == 0u) << 20); \
+    for (int row = 0; row < 9; row++) {
+        uint first = _chimera_row(blockInSectionPos, row);
+        uint word = sectionOffset + _FLW_LIGHT_START_INTS + (first >> 2u);
+        uint shift = (first & 3u) << 3u;
+        uint bytes = _flw_indexLight(word) >> shift;
+        if (shift > 8u) bytes |= _flw_indexLight(word + 1u) << (32u - shift);
+        for (int x = 0; x < 3; x++) {
+            int i = row * 3 + x;
+            uint valid = uint((solidMask & (1u << i)) == 0u);
+            lights[i] = (bytes & 0xFu) | (((bytes >> 4u) & 0xFu) << 10u) | (valid << 20u);
+            bytes >>= 8u;
+        }
     }
-
-    /// fori y, z, x: unrolled
-    _FLW_FETCH_LIGHT(-1, -1, -1, 0)
-    _FLW_FETCH_LIGHT(0, -1, -1, 1)
-    _FLW_FETCH_LIGHT(1, -1, -1, 2)
-
-    _FLW_FETCH_LIGHT(-1, -1, 0, 3)
-    _FLW_FETCH_LIGHT(0, -1, 0, 4)
-    _FLW_FETCH_LIGHT(1, -1, 0, 5)
-
-    _FLW_FETCH_LIGHT(-1, -1, 1, 6)
-    _FLW_FETCH_LIGHT(0, -1, 1, 7)
-    _FLW_FETCH_LIGHT(1, -1, 1, 8)
-
-    _FLW_FETCH_LIGHT(-1, 0, -1, 9)
-    _FLW_FETCH_LIGHT(0, 0, -1, 10)
-    _FLW_FETCH_LIGHT(1, 0, -1, 11)
-
-    _FLW_FETCH_LIGHT(-1, 0, 0, 12)
-    _FLW_FETCH_LIGHT(0, 0, 0, 13)
-    _FLW_FETCH_LIGHT(1, 0, 0, 14)
-
-    _FLW_FETCH_LIGHT(-1, 0, 1, 15)
-    _FLW_FETCH_LIGHT(0, 0, 1, 16)
-    _FLW_FETCH_LIGHT(1, 0, 1, 17)
-
-    _FLW_FETCH_LIGHT(-1, 1, -1, 18)
-    _FLW_FETCH_LIGHT(0, 1, -1, 19)
-    _FLW_FETCH_LIGHT(1, 1, -1, 20)
-
-    _FLW_FETCH_LIGHT(-1, 1, 0, 21)
-    _FLW_FETCH_LIGHT(0, 1, 0, 22)
-    _FLW_FETCH_LIGHT(1, 1, 0, 23)
-
-    _FLW_FETCH_LIGHT(-1, 1, 1, 24)
-    _FLW_FETCH_LIGHT(0, 1, 1, 25)
-    _FLW_FETCH_LIGHT(1, 1, 1, 26)
-
-    // @formatter:on
-
     return lights;
 }
 

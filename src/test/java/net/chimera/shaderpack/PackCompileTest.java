@@ -56,8 +56,7 @@ final class PackCompileTest {
     private static final Set<String> INSTANCED_TERRAIN_LANES = Set.of("gbuffers_terrain", "gbuffers_water", "shadow");
 
     /** The programs it draws see-through parts with, a depth layer at a time. */
-    private static final Set<String> SEE_THROUGH_LANES = Set.of("gbuffers_water", "clrwl_gbuffers",
-            "clrwl_gbuffers_translucent");
+    private static final Set<String> SEE_THROUGH_LANES = Set.of("clrwl_gbuffers", "clrwl_gbuffers_translucent");
     // file extension and shaderc kind of each stage between the vertex and fragment stages
     private static final Map<String, String> BETWEEN_EXTENSIONS = Map.of("tess_control", ".tcs",
             "tess_evaluation", ".tes", "geometry", ".gsh");

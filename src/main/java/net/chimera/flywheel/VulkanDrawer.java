@@ -189,34 +189,20 @@ final class VulkanDrawer implements FlywheelEngine.Drawer, InstancedPasses.Drawe
     }
 
     @Override
-    public boolean layers() {
-        return translucent != null
-                && translucent.draws().stream().anyMatch(draw -> PackLanes.layered(draw.material));
-    }
-
-    @Override
-    public void drawBehindSurface() {
-        timed("instances behind water", () -> drawSeeThrough(translucent, draw -> PackLanes.layered(draw.material)));
-    }
-
-    @Override
     public void drawTranslucent() {
         FlywheelEngine.Frame frame = translucent;
         translucent = null;
-        timed("instances translucent", () -> drawSeeThrough(frame, SOLID.negate()));
-    }
-
-    private void drawSeeThrough(FlywheelEngine.Frame frame, Predicate<InstancedDraw> seeThrough) {
         // a pack that turned itself off since the opaque draw has no pass left to draw in
         if (frame == null || !underPack()) return;
         Matrix4fc view = frame.context().modelView();
-        laterPass(() -> {
+        Predicate<InstancedDraw> seeThrough = SOLID.negate();
+        timed("instances translucent", () -> laterPass(() -> {
             // gbuffers_block stands in for gbuffers_water, as Iris draws moving blocks
             drawPack(List.of(Family.WATER, Family.BLOCK), calls(frame, seeThrough.and(BLOCK_GEOMETRY)), frame, view,
                     false);
             drawPack(List.of(Family.BLOCK_TRANSLUCENT, Family.BLOCK),
                     calls(frame, seeThrough.and(BLOCK_GEOMETRY.negate())), frame, view, false);
-        });
+        }));
     }
 
     @Override
@@ -345,10 +331,10 @@ final class VulkanDrawer implements FlywheelEngine.Drawer, InstancedPasses.Drawe
             }
 
             @Override
-            public void record(DrawCall call, PackProgram program, boolean atDepth) {
+            public boolean record(DrawCall call, PackProgram program, boolean atDepth) {
                 // the casters are drawn with no view of their own
-                VulkanDrawer.this.record(call, program.buffers(), program.built().pipeline(), true, view == null,
-                        atDepth);
+                return VulkanDrawer.this.record(call, program.buffers(), program.built().pipeline(), true,
+                        view == null, atDepth);
             }
         }, this::end);
     }
@@ -383,15 +369,17 @@ final class VulkanDrawer implements FlywheelEngine.Drawer, InstancedPasses.Drawe
      * A {@code pack}'s program samples the breaking overlay as its texture; Flywheel's own has a unit for it. A
      * listed draw counts its instances from the cull pass, the shadow pass's for a caster. Under a pack the draw is
      * left out until the driver has compiled its pipeline, or waits for that while the world or pack loads.
+     *
+     * @return whether it drew
      */
-    private void record(DrawCall call, List<UBO> buffers, GraphicsPipeline pipeline, boolean pack, boolean shadow,
-                        boolean atDepth) {
+    private boolean record(DrawCall call, List<UBO> buffers, GraphicsPipeline pipeline, boolean pack, boolean shadow,
+                           boolean atDepth) {
         Programs.attach(buffers, current);
         current.draws.offset(call.index() * SlotData.DRAW_STEP);
         Material material = call.material();
         state(material, atDepth);
         boolean ready = !pack || ExpectedDraws.ready(pipeline);
-        if (!ready && LoadWait.GAME.left() == 0) return;
+        if (!ready && LoadWait.GAME.left() == 0) return false;
         TextureManager textures = Minecraft.getInstance().getTextureManager();
         ResourceLocation stage = call.breaking() == DrawCall.WHOLE ? null
                 : ModelBakery.BREAKING_LOCATIONS.get(call.breaking());
@@ -415,6 +403,7 @@ final class VulkanDrawer implements FlywheelEngine.Drawer, InstancedPasses.Drawe
                     mesh.firstIndex(), mesh.baseVertex(), call.firstInstance());
         }
         Renderer.recordRasterWrite();
+        return true;
     }
 
     /** The material's state; {@code atDepth} to draw only where the depth is already the part's. */

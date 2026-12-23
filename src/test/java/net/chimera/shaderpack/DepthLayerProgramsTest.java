@@ -12,7 +12,7 @@ import java.nio.file.Path;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/** Which water programs can draw see-through parts a depth layer at a time. */
+/** Which programs can draw see-through parts a depth layer at a time. */
 final class DepthLayerProgramsTest {
     @Test
     void anOrdinaryOneCan(@TempDir Path root) throws IOException {

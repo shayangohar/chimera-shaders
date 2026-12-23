@@ -3,7 +3,6 @@
 package net.chimera.render;
 
 import net.chimera.render.shader.ChimeraEntityBridge;
-import net.chimera.render.shader.ChimeraTerrainPipelines;
 import net.chimera.render.shader.FamilyRenderType;
 import net.chimera.render.shader.PackGeometryContext;
 import net.chimera.shaderpack.GeometryOutputPlan;
@@ -11,7 +10,6 @@ import net.chimera.shaderpack.PackPipelines;
 import net.minecraft.client.renderer.RenderType;
 import net.vulkanmod.render.vertex.TerrainRenderType;
 import net.vulkanmod.vulkan.Renderer;
-import net.vulkanmod.vulkan.shader.GraphicsPipeline;
 import net.vulkanmod.vulkan.texture.VTextureSelector;
 import net.vulkanmod.vulkan.texture.VulkanImage;
 
@@ -157,8 +155,11 @@ final class PackFamilyWindows {
     /** The render pass of the window for {@code outputs}; null when it cannot open. */
     ChimeraRenderingPass renderPass(GeometryOutputPlan outputs) {
         if (!targetsReady()) return null;
+        List<VulkanImage> colors = windowColors(outputs);
+        // DLSS's motion target, when it could not be allocated
+        if (colors.contains(null)) return null;
         // the world's GL row order
-        return ChimeraRenderingPass.of(windowColors(outputs).stream().mapToInt(image -> image.format).toArray(),
+        return ChimeraRenderingPass.of(colors.stream().mapToInt(image -> image.format).toArray(),
                 pass.targets.hdrFramebuffer.getDepthAttachment().format, true);
     }
 
@@ -213,10 +214,7 @@ final class PackFamilyWindows {
         restorePackResourceWindow();
         // capture the atlas before the transaction; the resolver never reads slot state mid-draw
         DrawMaterialContext drawContext = DrawMaterialContext.captureLive();
-        // DepthLayers has translucent terrain draw its depth alone
-        GraphicsPipeline drawn = translucent ? ChimeraTerrainPipelines.getTerrainPipeline(renderType)
-                : terrain.pipeline();
-        pass.packGeometryBindings = pass.images.bindProgramImages(drawn,
+        pass.packGeometryBindings = pass.images.bindProgramImages(terrain.pipeline(),
                 pass.packPostTargets.worldImages(), pass.targets.hdrFramebuffer.getColorAttachment(),
                 drawContext);
         if (pass.packGeometryBindings.containsSlot(0)) {

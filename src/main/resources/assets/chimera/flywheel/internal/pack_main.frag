@@ -25,7 +25,9 @@ void clrwl_materialFragment() {
 }
 
 void clrwl_shaderLight() {
-    flw_shaderLight();
+    // pack_terrain_main.vert has lit a narrow face at its corners
+    if (_chimera_vertexLight.z < 0.0) flw_shaderLight();
+    else flw_fragColor.rgb *= _chimera_vertexLight.z;
     #ifdef _CHIMERA_OLD_LIGHTING
     // Minecraft shades the faces for such a pack, so a part's are shaded here
     flw_fragColor.rgb *= _chimera_diffuseFactor();
@@ -59,6 +61,7 @@ void clrwl_computeFragment(vec4 sampleColor, out vec4 fragColor, out vec2 fragLi
 
 void main() {
     _flw_unpackMaterialProperties(uint(_chimera_draw.x), flw_material);
+    flw_vertexLight = _chimera_vertexLight.xy;
     // the fog distance, spherical or cylindrical as the fog's shape is
     vec3 offset = flw_vertexPos.xyz - flw_cameraPos;
     flw_distance = flw_fogShape == 0 ? length(offset) : max(length(offset.xz), abs(offset.y));

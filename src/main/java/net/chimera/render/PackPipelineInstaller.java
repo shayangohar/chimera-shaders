@@ -91,9 +91,7 @@ final class PackPipelineInstaller {
             installProgram(program, programPlan, fixedVertex);
         }
         lendColorwheelLanes(pipelines.laneVariants);
-        LaneVariants seeThrough = pipelines.laneVariants.getOrDefault(
-                ChimeraEntityBridge.Family.COLORWHEEL_TRANSLUCENT,
-                pipelines.laneVariants.get(ChimeraEntityBridge.Family.WATER));
+        LaneVariants seeThrough = pipelines.laneVariants.get(ChimeraEntityBridge.Family.COLORWHEEL_TRANSLUCENT);
         if (seeThrough != null) {
             LOGGER.debug("[chimera] pack see-through instances: {} order", seeThrough.layers() ? "depth" : "listed");
         }
@@ -197,7 +195,8 @@ final class PackPipelineInstaller {
     private void installColorwheel(String name, PackProgramPlan programPlan) {
         ColorwheelProgram program = ColorwheelProgram.forName(name);
         PackAdvancedResourcePlan advanced = advancedResources();
-        boolean layers = !program.shadow() && PackPipelines.takesDepthLayers(programPlan);
+        boolean layers = !program.shadow() && plan.instancesInDepthOrder()
+                && PackPipelines.takesDepthLayers(programPlan);
         pipelines.laneVariants.put(ChimeraEntityBridge.Family.of(program), attachedVariants(name, layers, variant ->
                 program.shadow() ? PackPipelines.compileShadowVariant(programPlan, variant, advanced, storage)
                         : PackPipelines.compileTerrainVariant(programPlan, variant, advanced, storage)));
@@ -604,7 +603,7 @@ final class PackPipelineInstaller {
     private void putTerrainVariants(ChimeraEntityBridge.Family lane, String name, PackProgramPlan programPlan) {
         if (programPlan.convertedVertex() == null) return;
         PackAdvancedResourcePlan advanced = advancedResources();
-        pipelines.laneVariants.put(lane, attachedVariants(name, PackPipelines.takesDepthLayers(programPlan),
+        pipelines.laneVariants.put(lane, attachedVariants(name, false,
                 variant -> PackPipelines.compileTerrainVariant(programPlan, variant, advanced, storage)));
     }
 

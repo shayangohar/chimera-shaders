@@ -3,7 +3,6 @@
 package net.chimera.shaderpack;
 
 import net.chimera.render.shader.ChimeraTerrainPipelines;
-import net.chimera.render.shader.MrtPipelineContext;
 import net.chimera.render.vertex.SeparateAoColor;
 import org.joml.Matrix4f;
 import org.joml.Vector4f;
@@ -19,7 +18,6 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.regex.Pattern;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -343,21 +341,13 @@ final class TerrainInputsTest {
                             .requiresDynamicAttachments() == custom,
                     "entity route disagrees with geometry plan " + targets);
             PackBlendPlan blends = new PackBlendPlan(null, Map.of(1, PackBlendPlan.Mode.OFF), List.of());
-            MrtPipelineContext.begin(route.outputFormatsArray(), 8,
-                    blends.attachments(route.targetSlots()));
-            try {
-                for (int location = 0; location < count; location++) {
-                    int target = targets.charAt(location) - '0';
-                    assertEquals(target, route.targetForOutput(location), "logical output mapping");
-                    assertEquals(Map.of(0, 97, 1, 9, 4, 76).get(target),
-                            MrtPipelineContext.colorFormats()[location],
-                            "native format mapping");
-                    assertTrue(Objects.equals(target == 1 ? PackBlendPlan.Mode.OFF : null,
-                            MrtPipelineContext.attachmentBlends()[location]),
-                            "logical blend mapping");
-                }
-            } finally {
-                MrtPipelineContext.end();
+            for (int location = 0; location < count; location++) {
+                int target = targets.charAt(location) - '0';
+                assertEquals(target, route.targetForOutput(location), "logical output mapping");
+                assertEquals(Map.of(0, 97, 1, 9, 4, 76).get(target), route.outputFormatsArray()[location],
+                        "native format mapping");
+                assertEquals(target == 1 ? PackBlendPlan.Mode.OFF : null,
+                        blends.attachments(route.targetSlots())[location], "logical blend mapping");
             }
         }
     }

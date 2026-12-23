@@ -104,6 +104,40 @@ final class MeshPoolTest {
         assertEquals(MeshPool.VERTEX_BYTES, MeshPool.FORMAT.getVertexSize());
     }
 
+    /** Light smoothed at the corners misses what falls between them on a wider face. */
+    @Test
+    void aFaceNoWiderThanABlockIsMarkedForCornerLight() {
+        assertTrue(narrow(1, 1, true));
+        assertTrue(narrow(0.25F, 1.0005F, true), "a model's rounding");
+        assertFalse(narrow(1, 1.5F, true));
+        assertFalse(narrow(3, 0.1F, true));
+        assertFalse(narrow(1, 1, false), "corners that make no quad");
+    }
+
+    private boolean narrow(float width, float height, boolean quads) {
+        long from = MemoryUtil.nmemCalloc(4, MeshPool.FLYWHEEL_BYTES);
+        long to = MemoryUtil.nmemCalloc(4, MeshPool.VERTEX_BYTES);
+        try {
+            var view = new FullVertexView();
+            view.ptr(from);
+            view.vertexCount(4);
+            for (int i = 0; i < 4; i++) {
+                view.x(i, 100 + (i == 1 || i == 2 ? width : 0));
+                view.y(i, i > 1 ? height : 0);
+            }
+            pool.widen(view, to, quads);
+            int marked = 0;
+            for (int i = 0; i < 4; i++) {
+                marked += MemoryUtil.memGetByte(to + (long) i * MeshPool.VERTEX_BYTES + MeshPool.NARROW_OFFSET);
+            }
+            assertTrue(marked == 0 || marked == 4 * 127, "every corner alike");
+            return marked > 0;
+        } finally {
+            MemoryUtil.nmemFree(from);
+            MemoryUtil.nmemFree(to);
+        }
+    }
+
     @Test
     void aTriangleStoredAsAQuadCountsItsRepeatedCornerOnce() {
         // Create's water wheel is an OBJ of triangles; NeoForge repeats each one's last corner

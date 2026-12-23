@@ -82,7 +82,7 @@ final class FlywheelDrawTest {
     private static final int BROKEN = 0x305070;
     private static final int CRACKED = 0x705030;
     private static final ResourceLocation BREAKING_TEXTURE = ResourceLocation.parse("test:breaking");
-    /** A program's descriptors in the order of their bindings; the last is the breaking overlay's texture. */
+    /** A program's descriptors in the order of their bindings; a layer's take all of its images. */
     private static final int[] DESCRIPTORS = {VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,
             VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
             VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
@@ -100,6 +100,18 @@ final class FlywheelDrawTest {
             .vector("color", FloatRepr.NORMALIZED_UNSIGNED_BYTE, 4).vector("light", IntegerRepr.SHORT, 2)
             .vector("overlay", IntegerRepr.SHORT, 2).build();
     private static final PlacedType TYPE = new PlacedType();
+    /** A light shader half a texel on, to the middle of the lightmap's texel for a whole light level. */
+    private static final String LOOKUP = """
+            void flw_shaderLight() {
+                FlwLightAo light;
+                if (flw_light(flw_vertexPos.xyz, flw_vertexNormal, light)) {
+                    flw_fragLight = light.light + 0.5 / 16.0;
+                    flw_fragColor.rgb *= light.ao;
+                } else {
+                    flw_fragColor.rgb = vec3(0.0);
+                }
+            }
+            """;
 
     /** An instance with a pose, a colour, a light and an overlay coordinate, as Flywheel's own have. */
     private static final class Placed implements Instance {
@@ -301,18 +313,8 @@ final class FlywheelDrawTest {
                 .put("flywheel:cutout/one_tenth.glsl",
                         "bool flw_discardPredicate(vec4 color) { return color.a < 0.1; }\n")
                 .put("flywheel:light/smooth_when_embedded.glsl", "void flw_shaderLight() {}\n")
-                // half a texel on, to the middle of the lightmap's texel for a whole light level
-                .put("test:light/lookup.glsl", """
-                        void flw_shaderLight() {
-                            FlwLightAo light;
-                            if (flw_light(flw_vertexPos.xyz, flw_vertexNormal, light)) {
-                                flw_fragLight = light.light + 0.5 / 16.0;
-                                flw_fragColor.rgb *= light.ao;
-                            } else {
-                                flw_fragColor.rgb = vec3(0.0);
-                            }
-                        }
-                        """);
+                .put("flywheel:light/smooth.glsl", LOOKUP)
+                .put("test:light/lookup.glsl", LOOKUP);
         private final ShaderAssembly assembly = new ShaderAssembly(new ShaderSources(files));
         final Fixtures.Ids ids = new Fixtures.Ids();
         final Instancers instancers = new Instancers(ids, () -> ids.entities);
@@ -323,8 +325,6 @@ final class FlywheelDrawTest {
         boolean separateAo;
         /** The pack's stages are a Colorwheel program's, with Flywheel's fragment shaders in front of its own. */
         boolean colorwheel;
-        /** The water's program discards every pixel of it, though its depth covers them. */
-        boolean waterDiscards;
         /** The pack sets oldLighting, so a Colorwheel program's faces are shaded. */
         boolean oldLighting;
         final Embeddings embeddings = new Embeddings(instancers);
@@ -504,11 +504,12 @@ final class FlywheelDrawTest {
             pipeline.descriptors.writeBuffer(Binding.LIGHT_SECTIONS.ordinal(), slot.lightData.buffer);
         }
 
-        /** @param bounds the nearer layer, the world and the water's surface, as DepthLayers binds them */
+        /** @param bounds as DepthLayers.into takes them */
         private GpuDraw.Pipeline layerPipeline(DrawCall call, GpuDraw.Layer... bounds) {
             var stages = assembly.packLayer(call.program(), packVertex, 0);
             target.depthTest(VK_COMPARE_OP_LESS_OR_EQUAL, false);
-            GpuDraw.Pipeline pipeline = compiled(call.program(), stages.vertex(), stages.fragment(), false, 10);
+            GpuDraw.Pipeline pipeline = compiled(call.program(), stages.vertex(), stages.fragment(), false,
+                    DESCRIPTORS.length);
             writeBuffers(pipeline);
             pipeline.descriptors.writeImage(Binding.DIFFUSE_TEXTURE.ordinal(),
                     textures.get(call.material().texture()), VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
@@ -536,32 +537,21 @@ final class FlywheelDrawTest {
             }
         }
 
+        /** Draws opaque parts as listed, then see-through ones in {@code count} layers, as DepthLayers does. */
         void renderLayers(int count) {
-            renderLayers(count, null);
-        }
-
-        /**
-         * Draws opaque parts as listed, then see-through ones in {@code count} layers, as DepthLayers does: what lies
-         * behind the parts of {@code water} before those, and the rest after.
-         */
-        void renderLayers(int count, Material water) {
             List<InstancedDraw> draws = prepare(1);
             slot.sync(block, instancers, embeddings, light, 0, draw -> false);
             meshes.sync(instancers.meshes);
             List<DrawCall> opaque = new ArrayList<>();
-            List<DrawCall> surface = new ArrayList<>();
             List<DrawCall> glass = new ArrayList<>();
             for (int i = 0; i < draws.size(); i++) {
                 DrawCall call = DrawCall.of(i, draws.get(i));
-                (call.material() == water ? surface : call.material().transparency() == Transparency.OPAQUE ? opaque
-                        : glass).add(call);
+                (call.material().transparency() == Transparency.OPAQUE ? opaque : glass).add(call);
             }
             GpuDraw.Layer world = target.layer();
-            GpuDraw.Layer waterDepth = target.layer();
             List<GpuDraw.Layer> layers = new ArrayList<>();
             for (int i = 0; i < count; i++) layers.add(target.layer());
             List<GpuDraw.Pipeline> drawn = opaque.stream().map(this::pipeline).toList();
-            List<GpuDraw.Pipeline> waterDrawn = surface.stream().map(this::pipeline).toList();
             target.depthTest(VK_COMPARE_OP_EQUAL, true);
             List<GpuDraw.Pipeline> glassAtDepth = glass.stream().map(this::pipeline).toList();
             depth = host(SIZE * SIZE * 4L, VK_BUFFER_USAGE_TRANSFER_DST_BIT);
@@ -570,14 +560,15 @@ final class FlywheelDrawTest {
                 target.begin(stack, command, 0, 0, 0, 1);
                 target.end(command);
                 drawInto(stack, command, world, true, opaque, drawn);
-                if (water != null) {
-                    drawInto(stack, command, waterDepth, true, surface, depths(surface));
-                    drawLayers(stack, command, layers, waterDepth, world, null, glass, glassAtDepth);
-                    if (!waterDiscards) drawInto(stack, command, world, false, surface, waterDrawn);
+                for (int i = 0; i < count; i++) {
+                    GpuDraw.Layer nearer = i == 0 ? null : layers.get(i - 1);
+                    drawInto(stack, command, layers.get(i), true, glass,
+                            depths(glass, nearer, world, i == count - 1 ? layers.get(0) : null));
                 }
-                drawLayers(stack, command, layers, null, world, water == null ? null : waterDepth, glass,
-                        glassAtDepth);
-                drawInto(stack, command, world, false, glass, depths(glass));
+                for (int i = count - 1; i >= 0; i--) {
+                    drawInto(stack, command, layers.get(i), false, glass, glassAtDepth);
+                }
+                drawInto(stack, command, world, false, glass, depths(glass, null, null, layers.get(0)));
                 vkCmdCopyImageToBuffer(command, target.colour.image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
                         pixels.buffer, target.colour.region(stack));
                 world.depth.transition(stack, command, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
@@ -591,18 +582,6 @@ final class FlywheelDrawTest {
 
         private List<GpuDraw.Pipeline> depths(List<DrawCall> calls, GpuDraw.Layer... bounds) {
             return calls.stream().map(call -> layerPipeline(call, bounds)).toList();
-        }
-
-        private void drawLayers(MemoryStack stack, VkCommandBuffer command, List<GpuDraw.Layer> layers,
-                                GpuDraw.Layer nearest, GpuDraw.Layer world, GpuDraw.Layer surface,
-                                List<DrawCall> calls, List<GpuDraw.Pipeline> atDepth) {
-            for (int i = 0; i < layers.size(); i++) {
-                drawInto(stack, command, layers.get(i), true, calls,
-                        depths(calls, i == 0 ? nearest : layers.get(i - 1), world, surface));
-            }
-            for (int i = layers.size() - 1; i >= 0; i--) {
-                drawInto(stack, command, layers.get(i), false, calls, atDepth);
-            }
         }
 
         private void drawInto(MemoryStack stack, VkCommandBuffer command, GpuDraw.Layer layer, boolean clear,
@@ -1057,6 +1036,33 @@ final class FlywheelDrawTest {
         }
     }
 
+    /** Flywheel's own light shader runs at a narrow face's corners, and at each pixel of a wider one. */
+    @Test
+    void aNarrowFaceIsLitAtItsCorners() {
+        HeadlessVulkan.assumeEnabled();
+        try (Scene scene = new Scene()) {
+            scene.terrain = true;
+            scene.colorwheel = true;
+            scene.packVertex = InstancedTerrainStageTest.texCoordVertex();
+            scene.packFragment = colorwheelFragment("    colour = vec4(light, ao, 1.0);\n");
+            scene.light.request(new LongOpenHashSet(new long[] {SectionPos.asLong(0, 0, 0),
+                    SectionPos.asLong(-1, 0, 0)}));
+            scene.light.prepare((x, y, z) -> x == -5 && y == 5 && z == 1 ? LightSections.SOLID
+                    : x >= 0 ? 12 | 3 << 4 : 2 | 9 << 4);
+            Material smooth = plain().ambientOcclusion(true)
+                    .light(new SimpleLightShader(ResourceLocation.parse("flywheel:light/smooth.glsl"))).build();
+            scene.place(quad(1), smooth, null).at(0.5F, 2, 1, WHITE);
+            scene.place(quad(2), smooth, null).at(0.5F, 4, 1, WHITE);
+            scene.place(quad(2), smooth, null).at(-6, 4, 1, WHITE);
+            scene.render();
+            // block light rises from 7 at x 0 to 12 at x 1 and stays there; sky light falls from 6 to 3
+            assertColour(0xC049FF, scene.colourAt(1.1F, 2.5F), "between the corners' 9.5 and 12");
+            assertColour(0xCF40FF, scene.colourAt(1.1F, 4.5F), "this pixel's own");
+            assertColour(0x309FD2, scene.colourAt(-4.5F, 4.9F), "the solid block above darkens the edge below it");
+            assertColour(0x309FD8, scene.colourAt(-5.1F, 4.9F), "and the corner of the block beside");
+        }
+    }
+
     @Test
     void aColorwheelProgramRunsTheMaterialsCutoutAndOverlay() {
         HeadlessVulkan.assumeEnabled();
@@ -1117,27 +1123,22 @@ final class FlywheelDrawTest {
 
     /** Also when the pack's program works the position out through a varying. */
     @Test
-    void theWaterLaneDrawsPartsAtTheirLayersDepth() {
+    void partsDrawAtTheirLayersDepth() {
         HeadlessVulkan.assumeEnabled();
         String plain = InstancedTerrainStageTest.texCoordVertex();
         String varying = plain.replace("layout(location = 0) out vec2 uv;",
                 "layout(location = 0) out vec2 uv;\nlayout(location = 1) out vec3 world;")
                 .replace("flw_viewProjection * chimeraVertexValue()", "flw_viewProjection * vec4(world - 1000.7, 1.0)")
                 .replace("uv = chimera", "world = chimeraVertexValue().xyz + 1000.7;\n    uv = chimera");
-        for (String vertex : List.of(plain, varying)) theWaterLaneDrawsPartsAtTheirLayersDepth(vertex);
+        for (String vertex : List.of(plain, varying)) partsDrawAtTheirLayersDepth(vertex);
     }
 
-    private static void theWaterLaneDrawsPartsAtTheirLayersDepth(String vertex) {
+    private static void partsDrawAtTheirLayersDepth(String vertex) {
         try (Scene scene = new Scene()) {
             scene.terrain = true;
+            scene.colorwheel = true;
             scene.packVertex = vertex;
-            scene.packFragment = """
-                    #version 460
-                    layout(location = 0) out vec4 colour;
-                    void main() {
-                        colour = vec4(0.0, 0.0, 1.0, 0.5);
-                    }
-                    """;
+            scene.packFragment = colorwheelFragment("    colour = vec4(0.0, 0.0, 1.0, 0.5);\n");
             Material glass = plain().transparency(Transparency.ORDER_INDEPENDENT).build();
             for (int i = 0; i < 3; i++) glass(scene, glass, -7 + i * 0.37F, 1.3F + i * 0.71F, WHITE);
             scene.renderLayers(4);
@@ -1160,34 +1161,25 @@ final class FlywheelDrawTest {
         }
     }
 
-    /** Glass under a water surface shows through it, and glass above it over it, whichever side one looks from. */
+    /** A window is clear between its frames, where a pack may still draw what it reflects. */
     @Test
-    void whatLiesBehindWaterDrawsBeforeIt() {
+    void aClearPixelDrawsWhatThePackAddsToIt() {
         HeadlessVulkan.assumeEnabled();
-        for (boolean discards : new boolean[] {false, true}) whatLiesBehindWaterDrawsBeforeIt(discards);
-    }
-
-    private static void whatLiesBehindWaterDrawsBeforeIt(boolean discards) {
         try (Scene scene = new Scene()) {
-            scene.waterDiscards = discards;
             scene.terrain = true;
             scene.colorwheel = true;
             scene.packVertex = InstancedTerrainStageTest.texCoordVertex();
-            scene.packFragment = colorwheelFragment("    colour = albedo;\n");
+            scene.packFragment = colorwheelFragment("    colour = vec4(albedo.rgb, 0.5);\n");
             Material glass = plain().transparency(Transparency.ORDER_INDEPENDENT).build();
-            Material water = plain().transparency(Transparency.TRANSLUCENT).build();
+            Material window = plain().texture(HALF_TEXTURE).transparency(Transparency.ORDER_INDEPENDENT).build();
             scene.place(quad(16), plain().build(), null).at(-8, 2, -6, WHITE);
-            glass(scene, glass, -7, 3, GREEN);
-            glass(scene, glass, -7, -3, RED);
-            glass(scene, glass, 3, -3, RED);
-            glass(scene, water, -7, 0, BLUE);
-            scene.renderLayers(4, water);
-            // white, then red, the water's blue and green over it, each half
-            assertColour(discards ? 0x7FBF3F : 0x3F9F5F, scene.colourAt(-5, 2.5F),
-                    "one behind the water and one in front, each once");
-            assertColour(0xFF7F7F, scene.colourAt(5, 2.5F), "no water in front of it");
-            assertEquals(0.35F, scene.depthAt(-5, 2.5F), 1e-5F);
-            assertEquals(0.65F, scene.depthAt(5, 2.5F), 1e-5F);
+            glass(scene, glass, 0, -2, BLUE);
+            for (int z = 0; z < 3; z++) scene.place(quad(8), window, null).at(-4, 2, z, RED);
+            scene.renderLayers(3);
+            // white, then blue and two of the three reds; the last layer is the blue's, not a third clear pixel's
+            assertColour(0xDF1F3F, scene.colourAt(2, 2.5F), "clear");
+            assertEquals(0.6F, scene.depthAt(2, 2.5F), 1e-5F, "the depth is what shows by itself");
+            assertEquals(0.4F, scene.depthAt(-2, 2.5F), 1e-5F, "the window's own where it is not clear");
         }
     }
 

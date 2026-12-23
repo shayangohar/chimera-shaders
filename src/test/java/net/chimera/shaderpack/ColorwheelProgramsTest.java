@@ -115,6 +115,19 @@ final class ColorwheelProgramsTest {
         assertNull(PackProbe.analyze(root).plan().program("clrwl_gbuffers"));
     }
 
+    @Test
+    void seeThroughPartsBlendInDepthOrderWhereThePackAsks() {
+        assertFalse(ColorwheelProperties.empty().depthOrder());
+        assertTrue(properties(Map.of("oit", "True")).depthOrder());
+        assertFalse(properties(Map.of("oit", "false")).depthOrder());
+        assertTrue(properties(Map.of("oit.gbuffers", "true", "oit.shadow", "false")).depthOrder());
+        assertFalse(properties(Map.of("oit", "true", "oit.gbuffers", "false")).depthOrder(), "its own key wins");
+    }
+
+    private static ColorwheelProperties properties(Map<String, String> values) {
+        return new ColorwheelProperties(values, List.of());
+    }
+
     /** Preprocessed like shaders.properties; only the blend keys apply, by program and colortex or shadowcolor. */
     @Test
     void colorwheelPropertiesSetBlendingAlone(@TempDir Path shaders) throws IOException {
@@ -133,8 +146,7 @@ final class ColorwheelProgramsTest {
         assertEquals("false", properties.values().get("shadow.enabled"));
         assertFalse(ColorwheelProperties.read(shaders, Map.of()).values().containsKey("shadow.enabled"));
         assertEquals(List.of("BLEND_DIRECTIVE_MALFORMED:blend.clrwl_unknown",
-                "COLORWHEEL_SETTING_NOT_APPLIED:shadow.enabled"), properties.deviations(),
-                "parts blend in depth order without the pack's oit settings");
+                "COLORWHEEL_SETTING_NOT_APPLIED:shadow.enabled"), properties.deviations(), "oit is applied");
         PackBlendPlan gbuffers = properties.blend("clrwl_gbuffers");
         assertNull(gbuffers.program());
         assertEquals(Map.of(2, PackBlendPlan.Mode.OFF), gbuffers.buffers());

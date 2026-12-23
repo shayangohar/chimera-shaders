@@ -154,7 +154,7 @@ final class PackFamilyWindows {
         return colors;
     }
 
-    /** The render pass VulkanMod sees while the window for {@code outputs} is open; null when it cannot open. */
+    /** The render pass of the window for {@code outputs}; null when it cannot open. */
     ChimeraRenderingPass renderPass(GeometryOutputPlan outputs) {
         if (!targetsReady()) return null;
         // the world's GL row order

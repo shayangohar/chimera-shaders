@@ -57,15 +57,14 @@ public final class LaneVariants {
         return layers;
     }
 
-    /** Has the program around {@code variant} compile, unless it was asked for before. */
+    /** Has the program around {@code variant} compile, once. */
     public void start(Object key, VertexVariant variant) {
         made.computeIfAbsent(key, unused -> compilation(variant));
     }
 
     /**
-     * What {@code make} made of the program built around {@code variant}, or null while a worker compiles it, which
-     * this waits for only as {@link LoadWait} allows. A failure is thrown once known and on every later call, so a
-     * program that does not build is not compiled again each frame.
+     * What {@code make} made of the program built around {@code variant}, or null while a worker still compiles it
+     * after the wait {@link LoadWait} allows. A program that does not build is not tried again: every call throws.
      */
     @SuppressWarnings("unchecked")
     public <T> T get(Object key, VertexVariant variant, Function<RoutedPipeline, T> make) {

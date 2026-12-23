@@ -403,7 +403,7 @@ public final class ChimeraMainPass implements MainPass {
                 ? outputs : null;
     }
 
-    /** The render pass {@code lane}'s draws bind: its window's, or the open pass without one; null when none opens. */
+    /** The render pass {@code lane}'s draws bind; null when its window cannot open. */
     public RenderPass laneRenderPass(ChimeraEntityBridge.Family lane) {
         GeometryOutputPlan outputs = laneWindowOutputs(lane);
         return outputs == null ? Renderer.getInstance().getBoundRenderPass() : windows.renderPass(outputs);

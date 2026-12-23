@@ -20,10 +20,9 @@ import java.util.EnumSet;
 import java.util.List;
 
 /**
- * Creates pipeline variants on workers. VulkanMod creates a variant inside the first draw with its state, and in a
- * large pack each stalls that frame for about half a second. The variants of draws a level can meet at any moment,
- * such as its first name tag, are made before it meets them; a draw that can be left out waits for its own
- * ({@link #ready}).
+ * Creates pipeline variants on workers. VulkanMod creates one inside the first draw with its state, which in a large
+ * pack stalls that frame for about half a second. Those a level can meet at any moment, such as for its first name
+ * tag, are made early; a draw that can be left out waits for its own ({@link #ready}).
  */
 public final class ExpectedDraws {
     private record Variant(GraphicsPipeline pipeline, PipelineState state) {
@@ -58,7 +57,7 @@ public final class ExpectedDraws {
             this.label = label;
         }
 
-        /** The open window, or null outside them all. */
+        /** Null outside them all. */
         static Window open() {
             if (ChimeraEntityBridge.isShadowCasterPass()) return SHADOW;
             if (!ChimeraEntityBridge.routesWorldBuffers()) return null;
@@ -130,7 +129,7 @@ public final class ExpectedDraws {
      */
     public static boolean ready(GraphicsPipeline pipeline) {
         RenderPass bound = Renderer.getInstance().getBoundRenderPass();
-        // the draw creates a variant for VulkanMod's own passes, which can be destroyed while a worker reads them
+        // the draw creates a variant for VulkanMod's own passes, as request does not
         if (!(bound instanceof ChimeraRenderingPass)) return true;
         Variant variant = new Variant(pipeline, PipelineState.getCurrentPipelineState(bound));
         return variant.exists() || AWAITED.ready(variant);
@@ -151,7 +150,7 @@ public final class ExpectedDraws {
         }
     }
 
-    /** Ends the workers, which must come before a pipeline they may be reading is destroyed. */
+    /** Must come before a pipeline the workers may be reading is destroyed. */
     public static void stop() {
         AWAITED.stop(Variant::keep);
         EARLY.stop(Variant::keep);

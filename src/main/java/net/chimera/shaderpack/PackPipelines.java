@@ -844,10 +844,7 @@ public final class PackPipelines {
         return buildTerrainLikePlan(plan, fixedVertexSource, materialPlan, advancedResources, storageOwner);
     }
 
-    /**
-     * Whether a terrain or water program can draw see-through parts a depth layer at a time (DepthLayers): it draws
-     * at the depth its vertex stage gives, and that stage has room for Flywheel's varyings.
-     */
+    /** Whether a terrain or water program can draw see-through parts a depth layer at a time (DepthLayers). */
     public static boolean takesDepthLayers(PackProgramPlan plan) {
         return plan.convertedVertex() != null && plan.betweenStages().present().isEmpty()
                 && !writesDepth(plan.convertedFragment())

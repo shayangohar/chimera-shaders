@@ -43,10 +43,7 @@ import static org.lwjgl.vulkan.VK10.VK_NULL_HANDLE;
  */
 @Mixin(value = GraphicsPipeline.class, remap = false)
 public abstract class GraphicsPipelineMrtMixin {
-    /**
-     * Hands over a variant ExpectedDraws created early, else creates it. The pipeline-creation contract is scoped, so
-     * a creation that throws cannot leave it for later variants.
-     */
+    /** Hands over a variant ExpectedDraws created early, else creates it. */
     @WrapMethod(method = "createGraphicsPipeline")
     private long chimera$variant(PipelineState state, Operation<Long> original) {
         GraphicsPipeline pipeline = (GraphicsPipeline) (Object) this;

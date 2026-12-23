@@ -19,7 +19,7 @@ public final class InstancedPasses {
             return new Casters(pack.entities(), pack.blockEntities());
         }
 
-        /** These, the pack's own, unless the player's {@code choice} is another. */
+        /** These, unless the player's {@code choice} is another. */
         public Casters under(CreateShadows choice) {
             return switch (choice) {
                 case PACK -> this;

@@ -281,10 +281,7 @@ final class PackLanes {
         return shadow && seeThrough(material) ? cutout : Math.max(cutout, 0.1F);
     }
 
-    /**
-     * For Flywheel's own cutouts; a tenth for any other. A mod's own predicate runs only in a Colorwheel lane: in the
-     * others the fragment stage is the pack's alone.
-     */
+    /** For Flywheel's own cutouts; a tenth for a mod's, whose predicate runs only in a Colorwheel lane. */
     private static float cutoutReference(CutoutShader cutout) {
         if (cutout == CutoutShaders.OFF) return 0;
         if (cutout == CutoutShaders.EPSILON) return 0.01F;

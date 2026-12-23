@@ -504,11 +504,7 @@ final class FlywheelDrawTest {
             pipeline.descriptors.writeBuffer(Binding.LIGHT_SECTIONS.ordinal(), slot.lightData.buffer);
         }
 
-        /**
-         * The pipeline for a part's depth.
-         *
-         * @param bounds the nearer layer, the world and the water's surface, as DepthLayers binds them; null for none
-         */
+        /** @param bounds the nearer layer, the world and the water's surface, as DepthLayers binds them */
         private GpuDraw.Pipeline layerPipeline(DrawCall call, GpuDraw.Layer... bounds) {
             var stages = assembly.packLayer(call.program(), packVertex, 0);
             target.depthTest(VK_COMPARE_OP_LESS_OR_EQUAL, false);
@@ -1119,10 +1115,7 @@ final class FlywheelDrawTest {
         }
     }
 
-    /**
-     * A pack's water program places parts as the build for their depth does, though it is assembled another way: also
-     * when it works the position out through a varying.
-     */
+    /** Also when the pack's program works the position out through a varying. */
     @Test
     void theWaterLaneDrawsPartsAtTheirLayersDepth() {
         HeadlessVulkan.assumeEnabled();

@@ -172,9 +172,8 @@ public final class HostPipelineLayout {
     }
 
     /**
-     * Uniform blocks and storage buffers in binding order: the host sends a dynamic offset for each in the order
-     * listed, and Vulkan reads them by binding. It sizes a descriptor set by its count, so bindings must run from 0
-     * without a gap.
+     * Uniform blocks and storage buffers in binding order: the host sends their dynamic offsets as listed, and Vulkan
+     * reads them by binding. It sizes a descriptor set by its count, so bindings must run from 0 without a gap.
      */
     public static List<UBO> uniformBuffers(PackDescriptorLayout layout, UniformSource uniforms) {
         requireDenseBindings(layout);

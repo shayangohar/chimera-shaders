@@ -124,9 +124,8 @@ final class ShaderAssembly {
     }
 
     /**
-     * A Colorwheel program's stages made to draw instances. The vertex stage is {@link #packTerrainVertex}'s, passing
-     * Flywheel's values on. The material's fragment, light and cutout shaders go in front of the fragment stage, so a
-     * part lights and discards per pixel. {@code oldLighting} is Colorwheel's CLRWL_OLD_LIGHTING.
+     * A Colorwheel program's stages made to draw instances, with the material's fragment, light and cutout shaders run
+     * per pixel. {@code oldLighting} is Colorwheel's CLRWL_OLD_LIGHTING.
      *
      * @throws IllegalStateException    when the vertex stage is not a converted terrain stage, or a shader file is
      *                                  missing
@@ -141,9 +140,9 @@ final class ShaderAssembly {
     }
 
     /**
-     * The stages that draw a part's depth alone, one layer at a time (DepthLayers): the vertex stage places it as
-     * {@link #packColorwheel}'s does, and the fragment stage is Chimera's own around the material's shaders. The pack's
-     * varyings stay, though nothing reads them: one a position is worked out through rounds it otherwise.
+     * The stages that draw a part's depth alone, one layer at a time (DepthLayers), where {@link #packColorwheel}'s
+     * place it. The pack's varyings stay, though nothing reads them: a position worked out through one rounds
+     * otherwise without it.
      *
      * @throws IllegalStateException    when the vertex stage is not a converted terrain stage, or a shader file is
      *                                  missing

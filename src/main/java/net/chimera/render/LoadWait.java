@@ -37,14 +37,14 @@ public final class LoadWait {
         this.on = on;
     }
 
-    /** Opens a load: a pack's, with none of its parts' programs built, or a world's. */
+    /** Opens the load of a pack or a world. */
     void begin() {
         open = true;
         timed = false;
         waited = 0;
     }
 
-    /** Follows a frame of the level at {@code now}, parts or not; {@code loadingScreen} while one covers it. */
+    /** Follows a frame of the level at {@code now}; {@code loadingScreen} while one covers it. */
     public void frame(boolean loadingScreen, long now) {
         if (loadingScreen && !loading) begin();
         loading = loadingScreen;
@@ -65,7 +65,6 @@ public final class LoadWait {
         return open && waited < LIMIT_NANOS && on.getAsBoolean() ? LIMIT_NANOS - waited : 0;
     }
 
-    /** Takes {@code nanos} a draw has waited off what is left. */
     public void spent(long nanos) {
         waited += nanos;
         closes += nanos;

@@ -35,7 +35,7 @@ final class DepthLayerProgramsTest {
         assertFalse(PackPipelines.takesDepthLayers(water(root, 1, "", true)));
     }
 
-    /** Its varyings stay in the build for depth, as a position worked out through one rounds otherwise without it. */
+    /** The build for depth keeps the pack's. */
     @Test
     void oneWithNoVaryingsToSpareCannot(@TempDir Path root) throws IOException {
         assertFalse(PackPipelines.takesDepthLayers(water(root, 26, "", false)));

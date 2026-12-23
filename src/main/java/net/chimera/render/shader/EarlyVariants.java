@@ -16,10 +16,7 @@ import java.util.concurrent.FutureTask;
 import java.util.function.Consumer;
 import java.util.function.ToLongFunction;
 
-/**
- * Pipeline variants created on worker threads before a draw needs them. Only the creation itself runs there; every
- * method is the render thread's.
- */
+/** Pipeline variants created on workers before a draw needs them. Every method is the render thread's. */
 final class EarlyVariants<K> {
     /** Two halve the wait for a large pack and leave the game's own threads room. */
     private static final int WORKERS = 2;
@@ -37,7 +34,6 @@ final class EarlyVariants<K> {
         return requested.size();
     }
 
-    /** Queues {@code key}'s variant, once. */
     void request(K key) {
         if (requested.containsKey(key)) return;
         FutureTask<Long> creation = new FutureTask<>(() -> create.applyAsLong(key));
@@ -53,8 +49,8 @@ final class EarlyVariants<K> {
     }
 
     /**
-     * Hands over {@code key}'s variant, creating it here if no worker has begun and waiting if one has. Null when it
-     * was never requested or failed, which leaves the creation and its error to the caller.
+     * Hands over {@code key}'s variant, creating it here if no worker has begun. Null when it was never requested or
+     * failed, which leaves the creation and its error to the caller.
      */
     Long take(K key) {
         FutureTask<Long> creation = requested.remove(key);

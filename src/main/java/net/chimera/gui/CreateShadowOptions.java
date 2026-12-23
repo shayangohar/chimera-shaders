@@ -61,7 +61,7 @@ final class CreateShadowOptions {
         return distance;
     }
 
-    /** Whether {@code choice} lets no part cast, which leaves the distance nothing to do. */
+    /** Whether {@code choice} lets no part cast. */
     static boolean noneCast(CreateShadows choice, PackCreateShadows pack) {
         return choice == CreateShadows.OFF || pack != null && !pack.casters().under(choice).any();
     }

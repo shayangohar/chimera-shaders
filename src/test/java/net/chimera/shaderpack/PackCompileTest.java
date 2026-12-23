@@ -67,8 +67,8 @@ final class PackCompileTest {
             "geometry", Shaderc.shaderc_glsl_geometry_shader);
 
     /**
-     * Compile failures a pack's own source causes, which Iris would hit too: by pack and program, the name the error
-     * reports. The gate skips each and fails once it no longer fails.
+     * Compile failures Iris would hit too, by pack and program: the name the error reports. The gate fails once one
+     * compiles.
      */
     private static final Map<String, String> PACK_DEFECTS = Map.of(
             // it defines TRANSLUCENT, which leaves out the include that defines the function

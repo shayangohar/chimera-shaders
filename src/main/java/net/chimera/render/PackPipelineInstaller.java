@@ -91,6 +91,12 @@ final class PackPipelineInstaller {
             installProgram(program, programPlan, fixedVertex);
         }
         lendColorwheelLanes(pipelines.laneVariants);
+        LaneVariants seeThrough = pipelines.laneVariants.getOrDefault(
+                ChimeraEntityBridge.Family.COLORWHEEL_TRANSLUCENT,
+                pipelines.laneVariants.get(ChimeraEntityBridge.Family.WATER));
+        if (seeThrough != null) {
+            LOGGER.debug("[chimera] pack see-through instances: {} order", seeThrough.layers() ? "depth" : "listed");
+        }
     }
 
     /** Why a planned program may not install this session, or null when it may. */

@@ -117,13 +117,15 @@ final class ShipBuilds {
         }
     }
 
-    /** Runs {@code task} as a builder thread would, a block that cannot be meshed included. */
+    /** Runs {@code task} as a builder thread would, down to dropping a section some block's model fails in. */
     private void buildHere(BuildTask task) {
         if (own == null) own = new BuilderResources();
         task.markStarted();
         try {
             task.runTask(own);
-        } catch (RuntimeException failure) {
+        } catch (VirtualMachineError failure) {
+            throw failure;
+        } catch (Throwable failure) {
             own.clear();
             Ships.LOGGER.debug("[chimera] ships: a section did not build", failure);
             task.recoverFromFailure();

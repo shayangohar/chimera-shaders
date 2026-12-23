@@ -39,13 +39,13 @@ public final class Ships {
     static final ShipBuilds BUILDS = new ShipBuilds();
     /** Every ship Chimera holds meshes for. */
     static final Set<ShipRenderData> LIVE = new LinkedHashSet<>();
-    /** How many frames the meshes get before Chimera takes over with what there is. */
-    private static final int PATIENCE = 600;
-    private static ShipDrawer drawer;
+    /** How long the meshes get before Chimera takes over with what there is. */
+    private static final long PATIENCE_NANOS = 10_000_000_000L;
+    private static final ShipDrawer DRAWER = new ShipDrawer();
     private static ShipDispatcher dispatcher;
     /** The meshes being made while Sable still draws; null when none are. */
     private static Map<ClientSubLevel, ShipRenderData> prepared;
-    private static long preparedIn;
+    private static long preparedSince;
     /** The pack's programs, all it has for ships or none. */
     private static final Map<ShipLane, ShipProgram> PROGRAMS = new EnumMap<>(ShipLane.class);
     /** The pack's programs that failed, not to be tried again. */
@@ -58,8 +58,7 @@ public final class Ships {
 
     /** Once, when Sable is installed. */
     public static void register() {
-        drawer = new ShipDrawer();
-        ShipPasses.set(drawer);
+        ShipPasses.set(DRAWER);
     }
 
     /** Chimera's dispatcher while it draws the ships, else null for Sable's. */
@@ -77,7 +76,9 @@ public final class Ships {
 
     /** Null when the pack has none for {@code lane}, or not yet. */
     static ShipProgram program(ShipLane lane) {
-        return PROGRAMS.get(lane);
+        ChimeraMainPass pass = ChimeraRenderer.getMainPass();
+        // a pack change after the frame began has destroyed the last pack's
+        return pass != null && pass.shipVariants(ShipLane.TERRAIN) == current ? PROGRAMS.get(lane) : null;
     }
 
     /** What {@code ship} was given while Sable still drew it, or null. */
@@ -120,6 +121,8 @@ public final class Ships {
         frame++;
         ClientLevel level = Minecraft.getInstance().level;
         if (level == null) return;
+        // the last ship may have been a large one
+        if (LIVE.isEmpty()) BUILDS.reset(LIVE);
         BUILDS.beginFrame();
         try {
             boolean ready = programs();
@@ -128,7 +131,7 @@ public final class Ships {
                 dropPrepared();
             }
             BUILDS.upload(false);
-            if (ready && !drawing() && drawer.pipelinesReady()) prepare(level);
+            if (ready && !drawing() && DRAWER.pipelinesReady()) prepare(level);
         } catch (RuntimeException | LinkageError failure) {
             fail(failure);
         }
@@ -157,7 +160,7 @@ public final class Ships {
     private static void prepare(ClientLevel level) {
         if (prepared == null) {
             prepared = new HashMap<>();
-            preparedIn = frame;
+            preparedSince = System.nanoTime();
         }
         boolean settled = true;
         for (ClientSubLevel ship : in(level)) {
@@ -166,7 +169,7 @@ public final class Ships {
             settled &= data.settled();
         }
         if (failed == current) return;
-        if (settled || frame - preparedIn > PATIENCE) handOver(level, new ShipDispatcher());
+        if (settled || System.nanoTime() - preparedSince > PATIENCE_NANOS) handOver(level, new ShipDispatcher());
     }
 
     /** Gives the ships to {@code next}, or back to Sable when null. */
@@ -215,6 +218,7 @@ public final class Ships {
 
     /** VulkanMod has dropped every mesh, as when the terrain vertex changes. */
     public static void reset() {
+        DRAWER.forget();
         BUILDS.reset(LIVE);
     }
 

@@ -73,31 +73,40 @@ final class ShipDrawer implements ShipPasses.Drawer {
         ShipProgram program = Ships.program(lane);
         ChimeraMainPass pass = ChimeraRenderer.getMainPass();
         if (program == null || pass == null) return;
+        try {
+            if (!due(lane, new Vector3d(cameraX, cameraY, cameraZ))) return;
+            if (lane == ShipLane.WATER && !pass.translucentInputsReady(program.pipeline())) return;
+            GpuTimer.push("ships", layer.name());
+            try {
+                GeometryOutputPlan outputs = program.built().requiresDynamicAttachments()
+                        ? program.built().outputPlan() : null;
+                pass.drawInFamilyWindow(() -> pass.prepareProgramImages(program.pipeline()), outputs, () -> {
+                    pass.rebindMainTarget();
+                    record(layer, lane, type, program, view, projection);
+                });
+                if (!shadow) pass.markWorldDrawn();
+            } finally {
+                GpuTimer.pop("ships", layer.name());
+            }
+        } catch (RuntimeException | LinkageError failure) {
+            Ships.fail(failure);
+        }
+    }
+
+    /** Whether there are ships to draw, or, while Sable draws them, a pipeline to ask the driver for. */
+    private boolean due(ShipLane lane, Vector3dc camera) {
         if (madeFor != Ships.program(ShipLane.TERRAIN)) {
             madeFor = Ships.program(ShipLane.TERRAIN);
             made.clear();
         }
-        if (Ships.drawing()) {
-            layOut(new Vector3d(cameraX, cameraY, cameraZ));
-            if (drawn.isEmpty()) return;
-        } else if (made.contains(lane)) {
-            return;
-        }
-        if (lane == ShipLane.WATER && !pass.translucentInputsReady(program.pipeline())) return;
-        GpuTimer.push("ships", layer.name());
-        try {
-            GeometryOutputPlan outputs = program.built().requiresDynamicAttachments()
-                    ? program.built().outputPlan() : null;
-            pass.drawInFamilyWindow(() -> pass.prepareProgramImages(program.pipeline()), outputs, () -> {
-                pass.rebindMainTarget();
-                record(layer, lane, type, program, view, projection);
-            });
-            if (!shadow) pass.markWorldDrawn();
-        } catch (RuntimeException | LinkageError failure) {
-            Ships.fail(failure);
-        } finally {
-            GpuTimer.pop("ships", layer.name());
-        }
+        if (!Ships.drawing()) return !made.contains(lane);
+        layOut(camera);
+        return !drawn.isEmpty();
+    }
+
+    /** Lets go of the sections drawn last, which hold their level. */
+    void forget() {
+        drawn.clear();
     }
 
     /** Lists this frame's sections and writes their records, once a frame. */

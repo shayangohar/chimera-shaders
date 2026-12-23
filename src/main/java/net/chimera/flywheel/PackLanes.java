@@ -10,7 +10,10 @@ import dev.engine_room.flywheel.api.material.Transparency;
 import dev.engine_room.flywheel.api.material.WriteMask;
 import dev.engine_room.flywheel.lib.material.CutoutShaders;
 import java.util.ArrayList;
+import java.util.Collection;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import net.chimera.render.ChimeraMainPass;
@@ -37,8 +40,12 @@ final class PackLanes {
         /** Has the draw's pipeline created on a worker, if it has none. */
         void expect(DrawCall call, PackProgram program, boolean atDepth);
 
-        /** @param atDepth whether to draw only where the depth is already the draw's (DepthLayers) */
-        void record(DrawCall call, PackProgram program, boolean atDepth);
+        /**
+         * False, drawing nothing, while its pipeline is still being created.
+         *
+         * @param atDepth whether to draw only where the depth is already the draw's (DepthLayers)
+         */
+        boolean record(DrawCall call, PackProgram program, boolean atDepth);
     }
 
     /** A draw and its program on a lane, with the one for its depth alone when it draws in depth order. */
@@ -182,23 +189,26 @@ final class PackLanes {
             Runnable depths = () -> record(lane, layered, Chosen::depth, recorder, false);
             pass.prepareProgramImages(layered.get(0).depth().built().pipeline());
             placed.accept(() -> layers.find(depths));
-            boolean drawn = inWindow(pass, layered, () -> placed.accept(() ->
-                    layers.draw(() -> record(lane, layered, Chosen::program, recorder, true))));
+            Set<Chosen> drawn = new LinkedHashSet<>();
+            inWindow(pass, layered, () -> placed.accept(() ->
+                    layers.draw(() -> drawn.addAll(record(lane, layered, Chosen::program, recorder, true)))));
             // translucent terrain's own depth will cover what is behind it
-            if (drawn && !layers.behind()) placed.accept(() -> layers.settle(depths));
+            if (!drawn.isEmpty() && !layers.behind()) {
+                placed.accept(() -> layers.settle(() -> record(lane, drawn, Chosen::depth, recorder, false)));
+            }
         }
         if (view != null && !layers.behind()) pass.markWorldDrawn();
     }
 
     /**
-     * Runs {@code body} in the pack's window for the lane. False, drawing none of it, when the frame's targets are
-     * not ready, as the lane's own batches draw none then.
+     * Runs {@code body} in the pack's window for the lane, or not at all when the frame's targets are not ready, as
+     * the lane's own batches draw none then.
      */
-    private static boolean inWindow(ChimeraMainPass pass, List<Chosen> draws, Runnable body) {
+    private static void inWindow(ChimeraMainPass pass, List<Chosen> draws, Runnable body) {
         // the lane's builds are one program, so they read the same images and write the same outputs
         PackPipelines.RoutedPipeline built = draws.get(0).program().built();
         GeometryOutputPlan outputs = built.outputPlan();
-        return pass.drawInFamilyWindow(() -> pass.prepareProgramImages(built.pipeline()),
+        pass.drawInFamilyWindow(() -> pass.prepareProgramImages(built.pipeline()),
                 outputs != null && outputs.requiresDynamicAttachments() ? outputs : null, body);
     }
 
@@ -231,12 +241,14 @@ final class PackLanes {
         }
     }
 
-    private static void record(Family lane, List<Chosen> draws, Function<Chosen, PackProgram> programs,
-                               Recorder recorder, boolean atDepth) {
+    /** @return those that drew */
+    private static List<Chosen> record(Family lane, Collection<Chosen> draws, Function<Chosen, PackProgram> programs,
+                                       Recorder recorder, boolean atDepth) {
         if (LoadWait.GAME.left() > 0) {
             // all first, so they are created side by side while the draws wait
             draws.forEach(draw -> recorder.expect(draw.call(), programs.apply(draw), atDepth));
         }
+        List<Chosen> drawn = new ArrayList<>();
         for (Chosen draw : draws) {
             PackProgram program = programs.apply(draw);
             // the pack's uniforms for this draw are those of the lane's own models
@@ -245,11 +257,12 @@ final class PackLanes {
                 throw new IllegalStateException("the pack's " + lane + " lane is not drawing");
             }
             try {
-                recorder.record(draw.call(), program, atDepth);
+                if (recorder.record(draw.call(), program, atDepth)) drawn.add(draw);
             } finally {
                 ChimeraEntityBridge.endDraw();
             }
         }
+        return drawn;
     }
 
     /**

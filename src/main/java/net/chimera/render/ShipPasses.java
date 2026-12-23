@@ -23,11 +23,6 @@ public final class ShipPasses {
         ShipPasses.drawer = drawer;
     }
 
-    /** Whether ships can be drawn at all, so that packs build programs for them. */
-    static boolean wanted() {
-        return drawer != null;
-    }
-
     /** Right after the world's own blocks of {@code layer}, in the main view. */
     public static void draw(TerrainRenderType layer, RenderType type, double cameraX, double cameraY, double cameraZ,
                             Matrix4f view, Matrix4f projection) {

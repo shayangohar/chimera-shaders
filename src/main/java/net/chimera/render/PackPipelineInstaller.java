@@ -9,6 +9,7 @@ import net.chimera.render.shader.ChimeraShaderLoader;
 import net.chimera.render.shader.ChimeraTerrainPipelines;
 import net.chimera.render.shader.HostLayoutLane;
 import net.chimera.render.vertex.ChimeraVertexFormats;
+import net.chimera.sable.SableMod;
 import net.chimera.shaderpack.ColorwheelProgram;
 import net.chimera.shaderpack.ConformanceReport;
 import net.chimera.shaderpack.FamilyAdapterPlan;
@@ -608,7 +609,8 @@ final class PackPipelineInstaller {
         LaneVariants.Compiler compiler =
                 variant -> PackPipelines.compileTerrainVariant(programPlan, variant, advanced, storage);
         pipelines.laneVariants.put(lane, attachedVariants(name, false, compiler));
-        if (!ShipPasses.wanted()) return;
+        // the game's first pack loads before any mod is constructed, and so before ShipPasses has its drawer
+        if (!SableMod.supported()) return;
         // apart from the lane, whose builds go when Flywheel's shaders change
         LaneVariants ships = attachedVariants(name, false, compiler, NO_WAIT);
         if (lane == ChimeraEntityBridge.Family.WATER) pipelines.shipWater = ships;

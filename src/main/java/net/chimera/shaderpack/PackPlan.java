@@ -53,6 +53,11 @@ public record PackPlan(
                 ? PackAdvancedResourcePlan.empty() : advancedResources;
     }
 
+    /** Whether the pack asks for Flywheel's see-through parts in depth order. */
+    public boolean instancesInDepthOrder() {
+        return settings.colorwheel().depthOrder();
+    }
+
     public PackProgramPlan program(String name) {
         for (PackProgramPlan program : programs) {
             if (program.name().equals(name)) {

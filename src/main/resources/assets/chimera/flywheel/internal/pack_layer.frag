@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LGPL-3.0-only
 // The depth of one layer of see-through parts (DepthLayers): what lies past the nearer layer and no farther than the
-// world or translucent terrain's surface, where the material's own shaders keep the pixel. A pack can draw reflections
-// on a clear pixel, such as a window's, so those count too, but only nearer than a bound of their own.
+// world, where the material's own shaders keep the pixel. A pack can draw reflections on a clear pixel, such as a
+// window's, so those count too, but only nearer than a bound of their own.
 
 #include "chimera:internal/light.glsl"
 
@@ -22,7 +22,7 @@ void main() {
     flw_materialFragment();
     float depth = gl_FragCoord.z;
     if (depth <= _chimera_bound(_chimera_nearer, -1.0) + _CHIMERA_LAYER_STEP
-            || depth > _chimera_bound(_chimera_world, 1.0) || depth > _chimera_bound(_chimera_surface, 1.0)
+            || depth > _chimera_bound(_chimera_world, 1.0)
             || flw_fragColor.a <= 0.0 && depth + _CHIMERA_LAYER_STEP >= _chimera_bound(_chimera_clear, 2.0)) {
         discard;
     }

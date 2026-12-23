@@ -36,12 +36,6 @@ public final class InstancedPasses {
 
     /** Draws what the opaque passes left for later. */
     public interface Drawer {
-        /** Whether some see-through part draws in depth order, and so may lie behind translucent terrain. */
-        boolean layers();
-
-        /** Before translucent terrain, what {@link net.chimera.render.DepthLayers#behindSurface} asks for. */
-        void drawBehindSurface();
-
         /** After translucent terrain. */
         void drawTranslucent();
 
@@ -105,14 +99,6 @@ public final class InstancedPasses {
     /** Forgets {@code gone} if it is the one set. */
     public static void clear(Drawer gone) {
         if (drawer == gone) drawer = null;
-    }
-
-    public static boolean layers() {
-        return drawer != null && drawer.layers();
-    }
-
-    public static void drawBehindSurface() {
-        if (drawer != null) drawer.drawBehindSurface();
     }
 
     public static void drawTranslucent() {

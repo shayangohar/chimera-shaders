@@ -57,14 +57,13 @@ final class PackLanesTest {
     /** The rest keep the order they are listed in, as Flywheel's own translucent parts do. */
     @Test
     void orderIndependentPartsOfTheLevelBlendInDepthOrder() {
-        assertTrue(PackLanes.layered(Family.WATER, GLASS));
         assertTrue(PackLanes.layered(Family.COLORWHEEL_TRANSLUCENT, GLASS));
-        assertFalse(PackLanes.layered(Family.BLOCK, GLASS), "its program places parts another way");
+        assertFalse(PackLanes.layered(Family.WATER, GLASS), "only a pack with Colorwheel programs asks for it");
         assertFalse(PackLanes.layered(Family.COLORWHEEL_SHADOW_TRANSLUCENT, GLASS), "the shadow map keeps the nearest");
-        assertFalse(PackLanes.layered(Family.WATER, SOLID));
-        assertFalse(PackLanes.layered(Family.WATER,
+        assertFalse(PackLanes.layered(Family.COLORWHEEL_TRANSLUCENT, SOLID));
+        assertFalse(PackLanes.layered(Family.COLORWHEEL_TRANSLUCENT,
                 SimpleMaterial.builderOf(GLASS).transparency(Transparency.TRANSLUCENT).build()));
-        assertFalse(PackLanes.layered(Family.WATER,
+        assertFalse(PackLanes.layered(Family.COLORWHEEL_TRANSLUCENT,
                 SimpleMaterial.builderOf(GLASS).writeMask(WriteMask.COLOR).build()), "it leaves the depth alone");
     }
 

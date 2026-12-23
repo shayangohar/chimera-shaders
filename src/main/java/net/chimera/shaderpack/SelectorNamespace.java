@@ -43,8 +43,8 @@ public final class SelectorNamespace {
     public static final int CENTER_DEPTH_SLOT = DH_DEPTH1_SLOT + 1;
     /** The depths a layer of see-through parts lies between (DepthLayers). */
     public static final List<Integer> LAYER_BOUND_SLOTS = List.of(CENTER_DEPTH_SLOT + 1, CENTER_DEPTH_SLOT + 2,
-            CENTER_DEPTH_SLOT + 3, CENTER_DEPTH_SLOT + 4);
-    public static final int LAST_RESERVED = CENTER_DEPTH_SLOT + 4;
+            CENTER_DEPTH_SLOT + 3);
+    public static final int LAST_RESERVED = CENTER_DEPTH_SLOT + 3;
     public static final int EXTENDED_CAPACITY = LAST_RESERVED - FIRST_EXTENDED + 1;
     /**
      * Slots pack-owned sampled resources may take, in assignment order. Slots 8 to 11 also carry colortex4..7,

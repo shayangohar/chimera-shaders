@@ -2,17 +2,10 @@
 
 package net.chimera.render;
 
-import com.mojang.blaze3d.vertex.VertexFormat;
-import net.chimera.render.shader.ChimeraEntityBridge;
-import net.chimera.render.shader.ChimeraTerrainPipelines;
 import net.chimera.render.shader.PackGeometryContext;
-import net.chimera.shaderpack.ObjectMotionOutput;
-import net.chimera.shaderpack.PackDescriptorLayout;
-import net.chimera.shaderpack.PackPipelines;
 import net.chimera.shaderpack.SelectorNamespace;
 import net.vulkanmod.vulkan.Renderer;
 import net.vulkanmod.vulkan.framebuffer.MainDepthSnapshot;
-import net.vulkanmod.vulkan.shader.GraphicsPipeline;
 import net.vulkanmod.vulkan.texture.VTextureSelector;
 import net.vulkanmod.vulkan.texture.VulkanImage;
 import org.lwjgl.system.MemoryStack;
@@ -26,107 +19,28 @@ import static org.lwjgl.vulkan.VK10.VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
  * Draws see-through parts in exact depth order. {@link #find} takes the depths of the nearest {@link #COUNT} at each
  * pixel, one image a layer, each past the one before. {@link #draw} then draws the parts once a layer, from the
  * farthest to the nearest, where their depth equals it, so they blend in order whatever order they are listed in.
- * What lies behind translucent terrain draws before it ({@link #behindSurface}) and the rest after, so parts show
- * through a water surface from either side.
  */
 public final class DepthLayers {
     /** A part behind this many others at a pixel is not drawn there. The last layer skips clear pixels. */
     static final int COUNT = 4;
 
     private final ChimeraMainPass pass;
-    /** The layers, nearest first, then translucent terrain's surface. */
+    /** The layers, nearest first. */
     private final List<VulkanImage> images = new ArrayList<>();
-    /** Whether the parts behind the surface draw apart from the rest this frame. */
-    private boolean split;
-    private boolean behind;
 
     DepthLayers(ChimeraMainPass pass) {
         this.pass = pass;
-    }
-
-    /** Whether only what lies behind translucent terrain draws now. */
-    public boolean behind() {
-        return behind;
-    }
-
-    /**
-     * Runs {@code parts} for what lies behind the translucent terrain that {@code terrain} is about to draw, once
-     * its depth is known: not while its program for that compiles, or where the pack has none. Called each frame
-     * there are parts to draw, {@code visible} when there is such terrain in view.
-     */
-    public void behindSurface(boolean visible, Runnable terrain, Runnable parts) {
-        split = false;
-        GraphicsPipeline depth = visible ? surfaceProgram() : null;
-        if (depth == null) return;
-        fit();
-        pass.prepareProgramImages(depth);
-        ChimeraTerrainPipelines.drawTranslucentWith(depth);
-        try {
-            window(() -> {
-                into(surface(), true);
-                terrain.run();
-            });
-        } finally {
-            ChimeraTerrainPipelines.drawTranslucentWith(null);
-            pass.windows.restorePackResourceWindow();
-        }
-        split = true;
-        behind = true;
-        try {
-            parts.run();
-        } finally {
-            behind = false;
-        }
-    }
-
-    private GraphicsPipeline surfaceProgram() {
-        LaneVariants water = pass.laneVariants(ChimeraEntityBridge.Family.WATER);
-        if (water == null || !water.layers()) return null;
-        SurfaceDepth variant = new SurfaceDepth(ChimeraTerrainPipelines.getTerrainVertexFormat());
-        try {
-            return water.get(variant, variant, PackPipelines.RoutedPipeline::pipeline);
-        } catch (RuntimeException unbuilt) {
-            // LaneVariants logged why
-            return null;
-        }
-    }
-
-    /** Translucent terrain's own program, drawing its depth alone. */
-    private record SurfaceDepth(VertexFormat format) implements PackPipelines.VertexVariant {
-        @Override
-        public ObjectMotionOutput.Stages stages(String boundVertex, String boundFragment, int firstBinding) {
-            return new ObjectMotionOutput.Stages(boundVertex, "#version 460\nvoid main() {}\n");
-        }
-
-        @Override
-        public PackDescriptorLayout descriptors(PackDescriptorLayout program, int firstBinding) {
-            return program;
-        }
-
-        @Override
-        public boolean depthOnly() {
-            return true;
-        }
-
-        @Override
-        public String toString() {
-            return "the depth of translucent terrain";
-        }
     }
 
     /** {@code depths} draws the parts' depth alone, where it lies within the bounds bound here. */
     public void find(Runnable depths) {
         fit();
         window(() -> {
-            VulkanImage nearer = behind ? surface() : null;
-            for (int index = 0; index < COUNT; index++) {
-                VulkanImage layer = images.get(index);
-                // the terrain's own program may discard what its depth covers, so what has drawn is left out here
-                into(layer, true, nearer, world(), split && !behind ? surface() : null,
+            for (int layer = 0; layer < COUNT; layer++) {
+                into(images.get(layer), true, layer == 0 ? null : images.get(layer - 1), world(),
                         // no clear pixel lies nearer than the first layer, so a window frame behind many panes shows
-                        index == COUNT - 1 ? images.get(0) : null);
+                        layer == COUNT - 1 ? images.get(0) : null);
                 depths.run();
-                nearer = layer;
             }
         });
     }
@@ -149,17 +63,13 @@ public final class DepthLayers {
     /** Has the world's depth show the nearest parts, as when each wrote its own, but not where they are clear. */
     public void settle(Runnable depths) {
         window(() -> {
-            into(world(), false, null, null, null, images.get(0));
+            into(world(), false, null, null, images.get(0));
             depths.run();
         });
     }
 
     private VulkanImage world() {
         return pass.targets.hdrFramebuffer.getDepthAttachment();
-    }
-
-    private VulkanImage surface() {
-        return images.get(COUNT);
     }
 
     /** Runs {@code body} in a window on the world's colour alone. */
@@ -178,8 +88,8 @@ public final class DepthLayers {
     /**
      * Has what follows draw against {@code depth}.
      *
-     * @param bounds what pack_layer.frag keeps depths within: the nearer layer, the world, the surface, and the depth
-     *               clear pixels stay in front of; null or left out for none
+     * @param bounds what pack_layer.frag keeps depths within: the nearer layer, the world, and the depth clear pixels
+     *               stay in front of; null or left out for none
      */
     private void into(VulkanImage depth, boolean clear, VulkanImage... bounds) {
         Renderer.getInstance().endRenderPass();
@@ -209,7 +119,7 @@ public final class DepthLayers {
             return;
         }
         cleanUp();
-        for (int index = 0; index <= COUNT; index++) {
+        for (int layer = 0; layer < COUNT; layer++) {
             images.add(VulkanImage.createDepthImage(world.format, world.width, world.height,
                     MainDepthSnapshot.depthAttachmentUsage(), false, true));
         }

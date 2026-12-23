@@ -52,7 +52,7 @@ public final class LaneVariants {
         this.load = load;
     }
 
-    /** Whether the program can draw a depth layer at a time (DepthLayers). */
+    /** Whether the program draws see-through parts a depth layer at a time (DepthLayers). */
     public boolean layers() {
         return layers;
     }

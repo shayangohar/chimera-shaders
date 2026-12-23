@@ -139,14 +139,12 @@ final class PackLanes {
         return program == null || layered && depth == null ? null : new Chosen(call, program, depth);
     }
 
-    /** Whether a draw on {@code lane} blends in depth order, if its program can ({@link LaneVariants#layers}). */
+    /**
+     * Whether a draw on {@code lane} blends in depth order, if the pack asks for that ({@link LaneVariants#layers}):
+     * its material leaves the order to the backend.
+     */
     static boolean layered(Family lane, Material material) {
-        return (lane == Family.WATER || lane == Family.COLORWHEEL_TRANSLUCENT) && layered(material);
-    }
-
-    /** Whether a material leaves the order its parts blend in to the backend. */
-    static boolean layered(Material material) {
-        return material.transparency() == Transparency.ORDER_INDEPENDENT
+        return lane == Family.COLORWHEEL_TRANSLUCENT && material.transparency() == Transparency.ORDER_INDEPENDENT
                 && material.depthTest() == DepthTest.LEQUAL && material.writeMask() == WriteMask.COLOR_DEPTH;
     }
 
@@ -181,7 +179,7 @@ final class PackLanes {
         List<Chosen> layered = draws.stream().filter(draw -> draw.depth() != null).toList();
         Consumer<Runnable> placed = body -> placed(pass, lane, view, frame, begin, body, end);
         // what has an order of its own comes first, as Flywheel draws it before order-independent parts
-        if (!listed.isEmpty() && !layers.behind()) {
+        if (!listed.isEmpty()) {
             inWindow(pass, listed, () -> placed.accept(() ->
                     record(lane, listed, Chosen::program, recorder, false)));
         }
@@ -192,12 +190,11 @@ final class PackLanes {
             Set<Chosen> drawn = new LinkedHashSet<>();
             inWindow(pass, layered, () -> placed.accept(() ->
                     layers.draw(() -> drawn.addAll(record(lane, layered, Chosen::program, recorder, true)))));
-            // translucent terrain's own depth will cover what is behind it
-            if (!drawn.isEmpty() && !layers.behind()) {
+            if (!drawn.isEmpty()) {
                 placed.accept(() -> layers.settle(() -> record(lane, drawn, Chosen::depth, recorder, false)));
             }
         }
-        if (view != null && !layers.behind()) pass.markWorldDrawn();
+        if (view != null) pass.markWorldDrawn();
     }
 
     /**

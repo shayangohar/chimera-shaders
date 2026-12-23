@@ -83,7 +83,7 @@ public final class LaneVariants {
         FutureTask<Supplier<? extends RoutedPipeline>> compiling = new FutureTask<>(() -> {
             long start = System.nanoTime();
             Supplier<? extends RoutedPipeline> compiled = compiler.compile(variant);
-            LOGGER.debug("[chimera] flywheel: compiled {} in {} ms", variant,
+            LOGGER.debug("[chimera] compiled {} in {} ms", variant,
                     (System.nanoTime() - start) / 1_000_000);
             return compiled;
         });

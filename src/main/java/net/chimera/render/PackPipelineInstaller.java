@@ -40,6 +40,8 @@ import java.util.function.Supplier;
 
 /** Builds one pack session's pipelines into the pass's pipeline set, recording each outcome in the report. */
 final class PackPipelineInstaller {
+    /** For ships, which Sable draws until their programs are built. */
+    private static final LoadWait NO_WAIT = new LoadWait(() -> false);
     private static final Logger LOGGER = LoggerFactory.getLogger("chimera");
     /** Under {@code -Dchimera.traceTransitions}, also logs each installed program's converted source. */
     private static final boolean TRACE_TRANSITIONS = ChimeraRenderer.debugFlag("chimera.traceTransitions");
@@ -603,11 +605,22 @@ final class PackPipelineInstaller {
     private void putTerrainVariants(ChimeraEntityBridge.Family lane, String name, PackProgramPlan programPlan) {
         if (programPlan.convertedVertex() == null) return;
         PackAdvancedResourcePlan advanced = advancedResources();
-        pipelines.laneVariants.put(lane, attachedVariants(name, false,
-                variant -> PackPipelines.compileTerrainVariant(programPlan, variant, advanced, storage)));
+        LaneVariants.Compiler compiler =
+                variant -> PackPipelines.compileTerrainVariant(programPlan, variant, advanced, storage);
+        pipelines.laneVariants.put(lane, attachedVariants(name, false, compiler));
+        if (!ShipPasses.wanted()) return;
+        // apart from the lane, whose builds go when Flywheel's shaders change
+        LaneVariants ships = attachedVariants(name, false, compiler, NO_WAIT);
+        if (lane == ChimeraEntityBridge.Family.WATER) pipelines.shipWater = ships;
+        else pipelines.shipTerrain = ships;
     }
 
     private LaneVariants attachedVariants(String name, boolean layers, LaneVariants.Compiler compiler) {
+        return attachedVariants(name, layers, compiler, LoadWait.GAME);
+    }
+
+    private LaneVariants attachedVariants(String name, boolean layers, LaneVariants.Compiler compiler,
+                                          LoadWait wait) {
         return new LaneVariants(variant -> {
             Supplier<? extends PackPipelines.RoutedPipeline> compiled = compiler.compile(variant);
             return () -> {
@@ -623,7 +636,7 @@ final class PackPipelineInstaller {
                 }
                 return built;
             };
-        }, layers, LoadWait.GAME);
+        }, layers, wait);
     }
 
     /**

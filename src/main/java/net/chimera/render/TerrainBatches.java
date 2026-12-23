@@ -21,16 +21,37 @@ public final class TerrainBatches {
     public interface Parameters extends TerrainFaces.Upload {
         void chimera$setFaceEnds(int[] ends);
         void chimera$draw(TerrainBatches batch, int mask);
+
+        /** Every face, with {@code instance} as the draw's first instance. */
+        void chimera$drawAs(TerrainBatches batch, int instance);
     }
 
     private static final int STRIDE = 5 * Integer.BYTES;
-    // seven groups make at most four runs; a full area would overflow LWJGL's default stack
-    private static final int AREA_BYTES = 512 * 4 * STRIDE;
+    /** What a section's seven groups make at most. */
+    private static final int RUNS = 4;
+    // a full area would overflow LWJGL's default stack
+    private static final int AREA_BYTES = 512 * RUNS * STRIDE;
     private static final TerrainBatches BATCH = new TerrainBatches(BufferUtils.createByteBuffer(AREA_BYTES));
     private final ByteBuffer commands;
 
     TerrainBatches(ByteBuffer commands) {
         this.commands = commands;
+    }
+
+    /** Batches that take {@code sections} sections at once. */
+    public static TerrainBatches ofSections(int sections) {
+        return new TerrainBatches(BufferUtils.createByteBuffer(sections * RUNS * STRIDE));
+    }
+
+    /** Whether another section might not fit. */
+    public boolean full() {
+        return commands.remaining() < RUNS * STRIDE;
+    }
+
+    /** Draws what was gathered, through {@code indirect} unless null, and starts over. */
+    public void submit(IndirectBuffer indirect) {
+        submit(commands, indirect);
+        commands.clear();
     }
 
     private static boolean cullFaces(TerrainRenderType type) {

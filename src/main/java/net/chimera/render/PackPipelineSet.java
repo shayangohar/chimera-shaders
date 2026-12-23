@@ -89,6 +89,9 @@ final class PackPipelineSet {
     /** The block-entity lanes' programs as other vertex stages draw them. */
     final EnumMap<ChimeraEntityBridge.Family, LaneVariants> laneVariants =
             new EnumMap<>(ChimeraEntityBridge.Family.class);
+    /** The terrain and water programs as Sable's ships draw them; null without Sable, or when the pack has none. */
+    LaneVariants shipTerrain;
+    LaneVariants shipWater;
     /** Programs of the installed host-layout lanes, such as weather, lines, glint and lightning. */
     final EnumMap<ChimeraEntityBridge.Family, PackPipelines.PackParticle> hostLayout =
             new EnumMap<>(ChimeraEntityBridge.Family.class);
@@ -109,6 +112,9 @@ final class PackPipelineSet {
         waterRoute = null;
         laneVariants.values().forEach(LaneVariants::cleanUp);
         laneVariants.clear();
+        Stream.of(shipTerrain, shipWater).filter(Objects::nonNull).forEach(LaneVariants::cleanUp);
+        shipTerrain = null;
+        shipWater = null;
         Stream.of(shadowEntities, shadowMovingBlock, shadowBlock, entity, translucentEntity, spiderEyes, block,
                         blockTranslucent, movingBlock, damagedBlock, translucentEntityText, blockTranslucentText)
                 .filter(Objects::nonNull).forEach(value -> value.pipeline().cleanUp());

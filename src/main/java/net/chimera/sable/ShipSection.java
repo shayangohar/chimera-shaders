@@ -2,7 +2,10 @@
 
 package net.chimera.sable;
 
+import java.util.Collection;
+import java.util.List;
 import java.util.function.Supplier;
+import net.minecraft.world.level.block.entity.BlockEntity;
 import net.vulkanmod.render.chunk.RenderSection;
 import net.vulkanmod.render.chunk.build.task.BuildTask;
 import net.vulkanmod.render.chunk.build.task.CompiledSection;
@@ -29,6 +32,7 @@ final class ShipSection extends RenderSection {
     private volatile long sorting;
     /** Where the camera was for the last order asked for; null when none was. */
     private Vector3dc sortedFrom;
+    private List<BlockEntity> offScreen = List.of();
 
     ShipSection(Supplier<Vector3dc> camera, int x, int y, int z) {
         super(-1, x, y, z);
@@ -45,6 +49,18 @@ final class ShipSection extends RenderSection {
     /** From the camera to the section's middle, squared. */
     double distance() {
         return camera.get().distanceSquared(xOffset + 8.0, yOffset + 8.0, zOffset + 8.0);
+    }
+
+    /** Its block entities that render off-screen, such as beacons and winches with their ropes. */
+    List<BlockEntity> offScreenBlockEntities() {
+        return offScreen;
+    }
+
+    /** Keeps the section's own list too, as the level's says nothing of ships. */
+    @Override
+    public void updateGlobalBlockEntities(Collection<BlockEntity> blockEntities) {
+        super.updateGlobalBlockEntities(blockEntities);
+        offScreen = List.copyOf(blockEntities);
     }
 
     /** What orders its see-through faces anew, or null while the order still looks right from the camera. */

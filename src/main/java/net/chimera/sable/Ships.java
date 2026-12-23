@@ -59,7 +59,7 @@ public final class Ships {
 
     /** Once, when Sable is installed. */
     public static void register() {
-        ShipPasses.set(DRAWER);
+        ShipPasses.set(DRAWER, new ShipBlockEntities());
     }
 
     /** Chimera's dispatcher while it draws the ships, else null for Sable's. */

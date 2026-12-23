@@ -2,23 +2,16 @@
 
 package net.chimera.sable;
 
-import com.mojang.blaze3d.vertex.PoseStack;
-import dev.ryanhcode.sable.mixinterface.BlockEntityRenderDispatcherExtension;
 import dev.ryanhcode.sable.sublevel.ClientSubLevel;
 import dev.ryanhcode.sable.sublevel.render.SubLevelRenderData;
 import dev.ryanhcode.sable.sublevel.render.dispatcher.SubLevelRenderDispatcher;
 import foundry.veil.api.client.render.CullFrustum;
-import java.util.List;
 import java.util.function.Consumer;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.RenderType;
 import net.minecraft.client.renderer.ShaderInstance;
 import net.minecraft.server.packs.resources.ResourceManager;
-import net.minecraft.world.level.block.entity.BlockEntity;
-import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix4f;
-import org.joml.Vector3dc;
-import org.joml.Vector3f;
 
 /**
  * Sable's view of Chimera's ship renderer. Chimera draws ships' blocks with the world's terrain ({@link ShipDrawer}),
@@ -64,34 +57,7 @@ final class ShipDispatcher implements SubLevelRenderDispatcher {
     @Override
     public void renderBlockEntities(Iterable<ClientSubLevel> ships, BlockEntityRenderer renderer, double cameraX,
                                     double cameraY, double cameraZ, float partialTick) {
-        var positions = (BlockEntityRenderDispatcherExtension) renderer.getBlockEntityRenderDispatcher();
-        try {
-            for (ClientSubLevel ship : ships) {
-                if (ship.getRenderData() instanceof ShipRenderData data) {
-                    renderBlockEntities(data, renderer, positions, cameraX, cameraY, cameraZ, partialTick);
-                }
-            }
-        } finally {
-            positions.sable$setCameraPosition(null);
-        }
-    }
-
-    private static void renderBlockEntities(ShipRenderData data, BlockEntityRenderer renderer,
-                                            BlockEntityRenderDispatcherExtension positions, double cameraX,
-                                            double cameraY, double cameraZ, float partialTick) {
-        Matrix4f placed = data.getTransformation(cameraX, cameraY, cameraZ);
-        Vector3dc pivot = data.getSubLevel().renderPose().rotationPoint();
-        Vector3f camera = placed.invert(new Matrix4f()).transformPosition(new Vector3f());
-        // the distance a block entity is drawn from is measured where the ship's blocks are stored
-        positions.sable$setCameraPosition(new Vec3(camera.x + pivot.x(), camera.y + pivot.y(), camera.z + pivot.z()));
-        PoseStack poses = new PoseStack();
-        poses.mulPose(placed);
-        for (ShipSection section : data.sections()) {
-            List<BlockEntity> found = section.getCompiledSection().getBlockEntities();
-            if (!found.isEmpty()) {
-                renderer.renderBlockEntities(found, poses, partialTick, pivot.x(), pivot.y(), pivot.z());
-            }
-        }
+        ShipBlockEntities.draw(ships, renderer, cameraX, cameraY, cameraZ, partialTick);
     }
 
     @Override

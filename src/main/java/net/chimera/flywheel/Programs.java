@@ -9,7 +9,6 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -147,7 +146,7 @@ final class Programs {
 
     /** The instanced stage's buffer descriptors in {@code pipeline}, the highest bindings of its buffers. */
     static List<UBO> buffers(GraphicsPipeline pipeline) {
-        List<UBO> all = pipeline.getBuffers().stream().sorted(Comparator.comparingInt(UBO::getBinding)).toList();
+        List<UBO> all = pipeline.getBuffers();
         return all.subList(all.size() - BUFFERS, all.size());
     }
 

@@ -10,8 +10,8 @@ import org.joml.Matrix4f;
 public final class ShipPasses {
     /** Draws the ships' blocks of one layer, in windows of its own. */
     public interface Drawer {
-        void draw(TerrainRenderType layer, RenderType type, double cameraX, double cameraY, double cameraZ,
-                  Matrix4f view, Matrix4f projection);
+        void draw(TerrainRenderType layer, boolean shadow, RenderType type, double cameraX, double cameraY,
+                  double cameraZ, Matrix4f view, Matrix4f projection);
     }
 
     private static Drawer drawer;
@@ -23,9 +23,9 @@ public final class ShipPasses {
         ShipPasses.drawer = drawer;
     }
 
-    /** Right after the world's own blocks of {@code layer}, in the main view. */
-    public static void draw(TerrainRenderType layer, RenderType type, double cameraX, double cameraY, double cameraZ,
-                            Matrix4f view, Matrix4f projection) {
-        if (drawer != null) drawer.draw(layer, type, cameraX, cameraY, cameraZ, view, projection);
+    /** Right after the world's own blocks of {@code layer}, in the shadow pass or the view. */
+    public static void draw(TerrainRenderType layer, boolean shadow, RenderType type, double cameraX, double cameraY,
+                            double cameraZ, Matrix4f view, Matrix4f projection) {
+        if (drawer != null) drawer.draw(layer, shadow, type, cameraX, cameraY, cameraZ, view, projection);
     }
 }

@@ -54,6 +54,8 @@ final class PackCompileTest {
             "gbuffers_damagedblock", "shadow_block", "shadow_entities");
     /** The programs it draws block geometry with. */
     private static final Set<String> INSTANCED_TERRAIN_LANES = Set.of("gbuffers_terrain", "gbuffers_water", "shadow");
+    private static final Set<String> SHIP_PROGRAMS =
+            Set.of("gbuffers_terrain", "gbuffers_water", "shadow", "shadow_cutout", "shadow_water");
 
     /** The programs it draws see-through parts with, a depth layer at a time. */
     private static final Set<String> SEE_THROUGH_LANES = Set.of("clrwl_gbuffers", "clrwl_gbuffers_translucent");
@@ -339,7 +341,7 @@ final class PackCompileTest {
             if (INSTANCED_TERRAIN_LANES.contains(name) && vertex != null) {
                 ok &= compileInstanced(program, stage, vertexOnly(InstancedStages::aroundTerrain));
             }
-            if (INSTANCED_TERRAIN_LANES.contains(name) && vertex != null) ok &= compileOnShips(program, stage);
+            if (SHIP_PROGRAMS.contains(name) && vertex != null) ok &= compileOnShips(program, stage);
             if (SEE_THROUGH_LANES.contains(name) && PackPipelines.takesDepthLayers(program)) {
                 ok &= compileInstanced(program, stage, (bound, fragment, firstBinding) ->
                         InstancedStages.layersOf(bound, firstBinding));

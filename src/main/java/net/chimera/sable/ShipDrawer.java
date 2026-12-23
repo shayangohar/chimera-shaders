@@ -11,6 +11,7 @@ import net.chimera.render.ChimeraMainPass;
 import net.chimera.render.ChimeraRenderer;
 import net.chimera.render.GpuTimer;
 import net.chimera.render.GrownBuffer;
+import net.chimera.render.ShipLane;
 import net.chimera.render.ShipPasses;
 import net.chimera.render.TerrainBatches;
 import net.chimera.render.TerrainLayers;
@@ -40,9 +41,9 @@ import org.lwjgl.vulkan.VK10;
 import org.lwjgl.vulkan.VkCommandBuffer;
 
 /**
- * Draws ships' sections with the pack's terrain and water programs, each layer right after the world's and in a window
- * of its own: a ship program may write attachments the world's does not. Each drawn section has a record with its
- * transform, picked by the draw's first instance.
+ * Draws ships' sections with the pack's terrain, water and shadow programs, each layer right after the world's. In the
+ * view each has a window of its own, as a ship program may write attachments the world's does not. Each drawn section
+ * has a record with its transform, picked by the draw's first instance.
  */
 final class ShipDrawer implements ShipPasses.Drawer {
     /** One buffer a frame slot, as the renderer records frames ahead of the GPU. */
@@ -52,45 +53,46 @@ final class ShipDrawer implements ShipPasses.Drawer {
     /** The sections drawn this frame in the order of their records, nearest first. */
     private final List<ShipSection> drawn = new ArrayList<>();
     private long laidOutIn = -1;
-    /** The layers whose pipeline the driver has made for {@link #madeFor}. */
-    private final EnumSet<TerrainRenderType> made = EnumSet.noneOf(TerrainRenderType.class);
+    /** The lanes whose pipeline the driver has made for {@link #madeFor}. */
+    private final EnumSet<ShipLane> made = EnumSet.noneOf(ShipLane.class);
     private ShipProgram madeFor;
+    /** The last frame that asked for a pipeline the driver was still making. */
+    private long waitedIn = -1;
 
-    /** Whether every layer can draw without waiting for the driver. */
+    /** Whether the last frame could have drawn every lane it asked for without waiting for the driver. */
     boolean pipelinesReady() {
-        if (madeFor != Ships.program(false)) return false;
-        for (TerrainRenderType layer : List.of(TerrainLayers.OPAQUE, TerrainRenderType.TRANSLUCENT)) {
-            if (!made.contains(layer)) return false;
-        }
-        return true;
+        // a frame may have no shadow pass, so only the view's lanes have to have been asked for
+        return madeFor == Ships.program(ShipLane.TERRAIN) && waitedIn != Ships.frame() - 1
+                && made.contains(ShipLane.TERRAIN) && made.contains(ShipLane.WATER);
     }
 
     @Override
-    public void draw(TerrainRenderType layer, RenderType type, double cameraX, double cameraY, double cameraZ,
-                     Matrix4f view, Matrix4f projection) {
-        ShipProgram program = Ships.program(layer == TerrainRenderType.TRANSLUCENT);
+    public void draw(TerrainRenderType layer, boolean shadow, RenderType type, double cameraX, double cameraY,
+                     double cameraZ, Matrix4f view, Matrix4f projection) {
+        ShipLane lane = ShipLane.of(layer, shadow);
+        ShipProgram program = Ships.program(lane);
         ChimeraMainPass pass = ChimeraRenderer.getMainPass();
         if (program == null || pass == null) return;
-        if (madeFor != Ships.program(false)) {
-            madeFor = Ships.program(false);
+        if (madeFor != Ships.program(ShipLane.TERRAIN)) {
+            madeFor = Ships.program(ShipLane.TERRAIN);
             made.clear();
         }
         if (Ships.drawing()) {
             layOut(new Vector3d(cameraX, cameraY, cameraZ));
             if (drawn.isEmpty()) return;
-        } else if (made.contains(layer)) {
+        } else if (made.contains(lane)) {
             return;
         }
-        if (layer == TerrainRenderType.TRANSLUCENT && !pass.translucentInputsReady(program.pipeline())) return;
+        if (lane == ShipLane.WATER && !pass.translucentInputsReady(program.pipeline())) return;
         GpuTimer.push("ships", layer.name());
         try {
             GeometryOutputPlan outputs = program.built().requiresDynamicAttachments()
                     ? program.built().outputPlan() : null;
             pass.drawInFamilyWindow(() -> pass.prepareProgramImages(program.pipeline()), outputs, () -> {
                 pass.rebindMainTarget();
-                record(layer, type, program, view, projection);
+                record(layer, lane, type, program, view, projection);
             });
-            pass.markWorldDrawn();
+            if (!shadow) pass.markWorldDrawn();
         } catch (RuntimeException | LinkageError failure) {
             Ships.fail(failure);
         } finally {
@@ -133,12 +135,14 @@ final class ShipDrawer implements ShipPasses.Drawer {
         Ships.BUILDS.sort(drawn);
     }
 
-    private void record(TerrainRenderType layer, RenderType type, ShipProgram program, Matrix4f view,
+    private void record(TerrainRenderType layer, ShipLane lane, RenderType type, ShipProgram program, Matrix4f view,
                         Matrix4f projection) {
         GraphicsPipeline pipeline = program.pipeline();
         Renderer renderer = Renderer.getInstance();
         TerrainRenderState.prepareWorldTerrainState();
         type.setupRenderState();
+        // the shadow pass blends no layer, unless the pack's program says so
+        if (lane == ShipLane.SHADOW || lane == ShipLane.SHADOW_WATER) VRenderSystem.disableBlend();
         VRenderSystem.applyMVP(view, projection);
         VRenderSystem.setPrimitiveTopologyGL(GL11.GL_TRIANGLES);
         boolean open = ChimeraEntityBridge.beginDraw(layer == TerrainRenderType.TRANSLUCENT ? Family.WATER
@@ -149,7 +153,8 @@ final class ShipDrawer implements ShipPasses.Drawer {
             for (int unit : new int[] {0, 2}) VTextureSelector.bindTexture(unit, shaderTexture(unit));
             if (!Ships.drawing()) {
                 // Sable still draws, so the driver can take its time
-                if (ExpectedDraws.ready(pipeline)) made.add(layer);
+                if (ExpectedDraws.ready(pipeline)) made.add(lane);
+                else waitedIn = Ships.frame();
                 return;
             }
             AreaBuffer vertices = Ships.BUILDS.pool().getDrawBuffers().getAreaBuffer(layer);

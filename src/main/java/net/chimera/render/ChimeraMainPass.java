@@ -421,9 +421,10 @@ public final class ChimeraMainPass implements MainPass {
         return pipelines.laneVariants.get(lane);
     }
 
-    /** The terrain program, or the water one, as Sable's ships draw it; null when the pack or Sable has none. */
-    public LaneVariants shipVariants(boolean seeThrough) {
-        return seeThrough ? pipelines.shipWater : pipelines.shipTerrain;
+    /** The program Sable's ships draw {@code lane} with; null when the pack or Sable has none. */
+    public LaneVariants shipVariants(ShipLane lane) {
+        // without the pack's own shadow map the pass draws the host's
+        return lane.shadow() && !shadowPass.usePackShadowRuntime() ? null : pipelines.ships.get(lane);
     }
 
     /** Whether {@code lane} can draw this frame: Colorwheel's translucent one waits for its inputs, as water does. */

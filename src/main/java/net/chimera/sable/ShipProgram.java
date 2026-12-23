@@ -18,7 +18,7 @@ import net.vulkanmod.vulkan.shader.GraphicsPipeline;
 import net.vulkanmod.vulkan.shader.descriptor.UBO;
 
 /**
- * A pack's terrain or water program built to draw ships.
+ * A pack's terrain, water or shadow program built to draw ships.
  *
  * @param sections the descriptor of the drawn sections' records
  */

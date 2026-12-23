@@ -264,16 +264,19 @@ final class PackPipelineInstaller {
             shadow.pipeline().cleanUp();
             return;
         }
+        PackAdvancedResourcePlan advanced = advancedResources();
+        LaneVariants.Compiler compiler =
+                variant -> PackPipelines.compileShadowVariant(programPlan, variant, advanced, storage);
         if (name.equals("shadow_water")) {
             pipelines.shadowWaterPipeline = shadow.pipeline();
         } else if (name.equals("shadow_cutout")) {
             pipelines.shadowCutoutPipeline = shadow.pipeline();
         } else {
             pipelines.shadowPipeline = shadow.pipeline();
-            PackAdvancedResourcePlan advanced = advancedResources();
-            pipelines.laneVariants.put(ChimeraEntityBridge.Family.SHADOW_TERRAIN, attachedVariants(name, false,
-                    variant -> PackPipelines.compileShadowVariant(programPlan, variant, advanced, storage)));
+            pipelines.laneVariants.put(ChimeraEntityBridge.Family.SHADOW_TERRAIN,
+                    attachedVariants(name, false, compiler));
         }
+        if (SableMod.supported()) pipelines.putShipShadow(name, attachedVariants(name, false, compiler, NO_WAIT));
         if (report != null) {
             report.markRuntime(name,
                     ConformanceReport.RuntimeDisposition.INSTALLED, null);
@@ -612,9 +615,8 @@ final class PackPipelineInstaller {
         // the game's first pack loads before any mod is constructed, and so before ShipPasses has its drawer
         if (!SableMod.supported()) return;
         // apart from the lane, whose builds go when Flywheel's shaders change
-        LaneVariants ships = attachedVariants(name, false, compiler, NO_WAIT);
-        if (lane == ChimeraEntityBridge.Family.WATER) pipelines.shipWater = ships;
-        else pipelines.shipTerrain = ships;
+        pipelines.ships.put(lane == ChimeraEntityBridge.Family.WATER ? ShipLane.WATER : ShipLane.TERRAIN,
+                attachedVariants(name, false, compiler, NO_WAIT));
     }
 
     private LaneVariants attachedVariants(String name, boolean layers, LaneVariants.Compiler compiler) {

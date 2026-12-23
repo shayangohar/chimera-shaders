@@ -7,6 +7,7 @@ import dev.ryanhcode.sable.api.sublevel.SubLevelContainer;
 import dev.ryanhcode.sable.sublevel.ClientSubLevel;
 import dev.ryanhcode.sable.sublevel.render.dispatcher.SubLevelRenderDispatcher;
 import java.util.ArrayList;
+import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -15,6 +16,7 @@ import java.util.Set;
 import net.chimera.render.ChimeraMainPass;
 import net.chimera.render.ChimeraRenderer;
 import net.chimera.render.LaneVariants;
+import net.chimera.render.ShipLane;
 import net.chimera.render.ShipPasses;
 import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
@@ -44,8 +46,8 @@ public final class Ships {
     /** The meshes being made while Sable still draws; null when none are. */
     private static Map<ClientSubLevel, ShipRenderData> prepared;
     private static long preparedIn;
-    private static ShipProgram terrain;
-    private static ShipProgram water;
+    /** The pack's programs, all it has for ships or none. */
+    private static final Map<ShipLane, ShipProgram> PROGRAMS = new EnumMap<>(ShipLane.class);
     /** The pack's programs that failed, not to be tried again. */
     private static LaneVariants failed;
     private static LaneVariants current;
@@ -73,8 +75,9 @@ public final class Ships {
         return frame;
     }
 
-    static ShipProgram program(boolean seeThrough) {
-        return seeThrough ? water : terrain;
+    /** Null when the pack has none for {@code lane}, or not yet. */
+    static ShipProgram program(ShipLane lane) {
+        return PROGRAMS.get(lane);
     }
 
     /** What {@code ship} was given while Sable still drew it, or null. */
@@ -133,18 +136,21 @@ public final class Ships {
 
     /** Whether the pack's ship programs are built; asks for them when they are not. */
     private static boolean programs() {
+        PROGRAMS.clear();
         ChimeraMainPass pass = ChimeraRenderer.packProjectionActive() ? ChimeraRenderer.getMainPass() : null;
-        LaneVariants opaque = pass == null ? null : pass.shipVariants(false);
-        LaneVariants seeThrough = pass == null ? null : pass.shipVariants(true);
-        current = opaque;
-        if (opaque == null || seeThrough == null || opaque == failed) {
-            terrain = null;
-            water = null;
-            return false;
+        current = pass == null ? null : pass.shipVariants(ShipLane.TERRAIN);
+        if (current == null || current == failed || pass.shipVariants(ShipLane.WATER) == null) return false;
+        boolean built = true;
+        for (ShipLane lane : ShipLane.values()) {
+            LaneVariants variants = pass.shipVariants(lane);
+            // the pack draws no shadows
+            if (variants == null) continue;
+            ShipProgram program = ShipProgram.get(variants);
+            if (program == null) built = false;
+            else PROGRAMS.put(lane, program);
         }
-        terrain = ShipProgram.get(opaque);
-        water = ShipProgram.get(seeThrough);
-        return terrain != null && water != null;
+        if (!built) PROGRAMS.clear();
+        return built;
     }
 
     /** Has the ships in the level meshed while Sable draws them, then takes over. */
@@ -203,8 +209,7 @@ public final class Ships {
     static void fail(Throwable failure) {
         if (failed != null && failed == current) return;
         failed = current;
-        terrain = null;
-        water = null;
+        PROGRAMS.clear();
         LOGGER.error("[chimera] ships: drawing them under the pack failed, so Sable draws them", failure);
     }
 

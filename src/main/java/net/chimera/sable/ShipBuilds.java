@@ -2,6 +2,7 @@
 
 package net.chimera.sable;
 
+import java.util.List;
 import java.util.Map;
 import java.util.Queue;
 import java.util.Set;
@@ -17,6 +18,7 @@ import net.vulkanmod.render.chunk.build.task.BuildTask;
 import net.vulkanmod.render.chunk.build.task.ChunkTask;
 import net.vulkanmod.render.chunk.build.task.CompileResult;
 import net.vulkanmod.render.chunk.build.task.CompiledSection;
+import net.vulkanmod.render.chunk.build.task.SortTransparencyTask;
 import net.vulkanmod.render.chunk.build.thread.BuilderResources;
 import net.vulkanmod.render.vertex.TerrainRenderType;
 import org.joml.Vector3dc;
@@ -34,6 +36,8 @@ final class ShipBuilds {
     private static final long READ_NANOS = 2_000_000;
     /** What a frame may spend building the meshes of new ships itself, so that they show at once. */
     private static final long FIRST_NANOS = 8_000_000;
+    /** How many sections a frame may have sorted, as VulkanMod's own terrain. */
+    private static final int SORTS = 15;
     private final Queue<CompileResult> finished = new ConcurrentLinkedQueue<>();
     private ChunkArea pool;
     /** For builds on the render thread. */
@@ -99,6 +103,20 @@ final class ShipBuilds {
         }
     }
 
+    /** Has the see-through faces of the nearest of {@code sections}, nearest first, ordered for the camera. */
+    void sort(List<ShipSection> sections) {
+        int sorted = 0;
+        for (ShipSection section : sections) {
+            SortTransparencyTask task = section.sort();
+            if (task == null) continue;
+            if (!WorldRenderer.getInstance().getTaskDispatcher().schedule(task)) {
+                section.unsorted();
+                return;
+            }
+            if (++sorted == SORTS) return;
+        }
+    }
+
     /** Runs {@code task} as a builder thread would, a block that cannot be meshed included. */
     private void buildHere(BuildTask task) {
         if (own == null) own = new BuilderResources();
@@ -136,6 +154,12 @@ final class ShipBuilds {
         try {
             if (!result.matchesCurrentSection()) return;
             DrawBuffers buffers = pool().getDrawBuffers();
+            if (!result.fullUpdate) {
+                UploadBuffer order = result.renderedLayers.remove(TerrainRenderType.TRANSLUCENT);
+                buffers.commitPartialUpdate(section,
+                        buffers.stageUpload(section, order, TerrainRenderType.TRANSLUCENT, false));
+                return;
+            }
             for (TerrainRenderType type : TerrainRenderType.VALUES) {
                 UploadBuffer mesh = result.renderedLayers.remove(type);
                 if (mesh != null) result.stagedLayers.put(type, buffers.stageUpload(section, mesh, type, true));

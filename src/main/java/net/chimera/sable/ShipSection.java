@@ -5,6 +5,8 @@ package net.chimera.sable;
 import net.vulkanmod.render.chunk.ChunkArea;
 import net.vulkanmod.render.chunk.RenderSection;
 import net.vulkanmod.render.chunk.build.task.BuildTask;
+import net.vulkanmod.render.chunk.build.task.CompiledSection;
+import net.vulkanmod.render.chunk.build.task.SortTransparencyTask;
 import org.joml.Vector3dc;
 import org.joml.Vector3f;
 import org.joml.Vector3fc;
@@ -23,6 +25,10 @@ final class ShipSection extends RenderSection {
     private volatile int failures;
     /** The camera from the section's origin, in the ship's space; builders read it. */
     private volatile Vector3fc camera = new Vector3f();
+    /** Changes when an order is asked for, as {@link #revision} does for a build. */
+    private volatile long sorting;
+    /** Where the camera was for the last order asked for; null when none was. */
+    private Vector3fc sortedFrom;
 
     ShipSection(int x, int y, int z, ChunkArea area) {
         super(-1, x, y, z);
@@ -44,6 +50,21 @@ final class ShipSection extends RenderSection {
         return camera.distanceSquared(8, 8, 8);
     }
 
+    /** What orders its see-through faces anew, or null while the order still looks right from the camera. */
+    SortTransparencyTask sort() {
+        CompiledSection compiled = getCompiledSection();
+        if (dirty || building != null || !compiled.hasTransparencyState()) return null;
+        // an order goes wrong with the angle, so more slowly from far away
+        if (sortedFrom != null && camera.distanceSquared(sortedFrom) < Math.max(1, distance() / 64)) return null;
+        sortedFrom = camera;
+        return new SortTransparencyTask(this, compiled.getTransparencyState(), revision, ++sorting);
+    }
+
+    /** The order asked for was refused. */
+    void unsorted() {
+        sortedFrom = null;
+    }
+
     /** Whether it needs a build and none is under way. */
     boolean due() {
         return dirty && building == null;
@@ -56,6 +77,8 @@ final class ShipSection extends RenderSection {
     /** Opens a build and returns its revision. */
     long begin() {
         dirty = false;
+        // a build orders them too
+        sortedFrom = camera;
         return ++revision;
     }
 
@@ -103,6 +126,6 @@ final class ShipSection extends RenderSection {
 
     @Override
     public long getTransparencyRevision() {
-        return revision;
+        return sorting;
     }
 }

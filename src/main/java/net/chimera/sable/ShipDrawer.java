@@ -130,6 +130,7 @@ final class ShipDrawer implements ShipPasses.Drawer {
         buffer.wrote(0, (long) drawn.size() * ShipTerrainStage.RECORD_BYTES);
         buffer.upload(uploads);
         uploads.submit();
+        Ships.BUILDS.sort(drawn);
     }
 
     private void record(TerrainRenderType layer, RenderType type, ShipProgram program, Matrix4f view,

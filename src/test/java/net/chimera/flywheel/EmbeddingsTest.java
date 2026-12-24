@@ -75,7 +75,7 @@ final class EmbeddingsTest {
     }
 
     private static void assertAt(float x, float y, float z, Vector3f actual) {
-        assertEquals(0, new Vector3f(x, y, z).distance(actual), 1e-4F, actual.toString());
+        assertEquals(0, new Vector3f(x, y, z).distance(actual), 1e-3F, actual.toString());
     }
 
     @Test

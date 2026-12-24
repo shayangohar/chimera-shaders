@@ -17,6 +17,9 @@ final class Embeddings {
     /** _ChimeraEmbedding: a mat4 pose, a mat3 normal matrix and three rows of the light's in vec4s, and two values. */
     static final int MATRIX_BYTES = (16 + 12 + 12 + 4) * Float.BYTES;
 
+    /** In blocks: more than a position loses on its way to the level's space and back, and too little to see. */
+    private static final float LIGHT_BIAS = 1e-4F;
+
     final Instancers instancers;
     private final List<Embedding> live = new ArrayList<>();
     private final IntArrayList freed = new IntArrayList();
@@ -70,6 +73,11 @@ final class Embeddings {
         }
     }
 
+    /** Every embedding goes: Flywheel is about to make its visuals again, and Sable drops its ships' unsaid. */
+    synchronized void clear() {
+        live.forEach(Embedding::delete);
+    }
+
     private void grow(int needed) {
         int room = Math.max(needed, Math.max(32, capacity * 2));
         matrices = MemoryUtil.nmemReallocChecked(matrices, (long) room * MATRIX_BYTES);
@@ -91,8 +99,12 @@ final class Embeddings {
 
     /** Writes the transform from the level's space to {@code light}'s, once {@link #pose} is composed. */
     private void putLight(long at, Embedding.Light light, LightSections sections) {
-        if (light == null) toLight.identity();
-        else light.space().mul(pose.invert(toLight), toLight);
+        if (light == null) {
+            toLight.identity();
+        } else {
+            // a corner on the ship's grid must not fall into the block before it
+            light.space().mul(pose.invert(toLight), toLight).translateLocal(LIGHT_BIAS, LIGHT_BIAS, LIGHT_BIAS);
+        }
         for (int row = 0; row < 3; row++) {
             for (int column = 0; column < 4; column++) {
                 MemoryUtil.memPutFloat(at + (row * 4 + column) * Float.BYTES, toLight.get(column, row));

@@ -97,7 +97,7 @@ final class InstanceCullingTest {
                 VK_QUEUE_COMPUTE_BIT);
              GpuCompute cull = new GpuCompute(gpu, code, storage(6, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER));
              HostBuffer instances = buffer(gpu, (listStart + 4L * PER_INSTANCER) * 4);
-             HostBuffer embeddings = buffer(gpu, 112);
+             HostBuffer embeddings = buffer(gpu, 2 * Embeddings.MATRIX_BYTES);
              HostBuffer jobs = buffer(gpu, 6 * 8);
              HostBuffer instancers = buffer(gpu, 2 * 32);
              HostBuffer counts = buffer(gpu, 4 * 4);
@@ -107,12 +107,13 @@ final class InstanceCullingTest {
             for (int index = 0; index < scene.poses().length; index++) {
                 scene.poses()[index].get(index * words * 4 + pose, instances.mapped);
             }
-            scene.embedding().get(0, embeddings.mapped);
+            // in the second slot, as the first is never handed out
+            scene.embedding().get(Embeddings.MATRIX_BYTES, embeddings.mapped);
             for (int instancer = 0; instancer < 2; instancer++) {
                 int at = instancer * 32;
                 SPHERE.get(at, instancers.mapped);
                 instancers.mapped.putInt(at + 16, instancer * PER_INSTANCER * words)
-                        .putInt(at + 20, PER_INSTANCER).putInt(at + 24, instancer)
+                        .putInt(at + 20, PER_INSTANCER).putInt(at + 24, instancer * 2)
                         .putInt(at + 28, listStart + instancer * 2 * PER_INSTANCER);
                 for (int group = 0; group < 3; group++) {
                     jobs.mapped.putInt((instancer * 3 + group) * 8, instancer)

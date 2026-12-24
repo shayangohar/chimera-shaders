@@ -142,6 +142,7 @@ final class FlywheelEngine implements Engine {
         }
         renderOrigin = BlockPos.containing(camera);
         instancers.clear();
+        embeddings.clear();
         return true;
     }
 

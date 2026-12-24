@@ -131,6 +131,18 @@ final class FlywheelDrawTest {
             }
             """;
 
+    /** One block's light, as Sable's replacement for Flywheel's flat light shader asks for it. */
+    private static final String SHIP_FETCH = """
+            void flw_shaderLight() {
+                #ifdef FLW_EMBEDDED
+                vec2 light;
+                ivec3 origin = flw_vertexLightingSceneId != 0 ? ivec3(0) : flw_renderOrigin;
+                ivec3 block = ivec3(floor(flw_vertexLightingPos.xyz)) + origin;
+                if (flw_lightFetch(flw_vertexLightingSceneId, block, light)) flw_fragLight = light + 0.5 / 16.0;
+                #endif
+            }
+            """;
+
     /** An instance with a pose, a colour, a light and an overlay coordinate, as Flywheel's own have. */
     private static final class Placed implements Instance {
         private final InstanceHandle handle;
@@ -333,7 +345,8 @@ final class FlywheelDrawTest {
                 .put("flywheel:light/smooth_when_embedded.glsl", "void flw_shaderLight() {}\n")
                 .put("flywheel:light/smooth.glsl", LOOKUP)
                 .put("test:light/lookup.glsl", LOOKUP)
-                .put("test:light/ship.glsl", SHIP_LOOKUP);
+                .put("test:light/ship.glsl", SHIP_LOOKUP)
+                .put("test:light/fetch.glsl", SHIP_FETCH);
         private final ShaderAssembly assembly = new ShaderAssembly(new ShaderSources(files));
         final Fixtures.Ids ids = new Fixtures.Ids();
         final Instancers instancers = new Instancers(ids, () -> ids.entities);
@@ -1062,13 +1075,16 @@ final class FlywheelDrawTest {
     @Test
     void aTurnedShipsPartIsLitByTheShipsOwnBlocks() {
         HeadlessVulkan.assumeEnabled();
+        // 12 by blocks, and a third of the sky's 3
         for (String shader : List.of("ship", "lookup")) {
-            turnedShip(shader, false);
-            turnedShip(shader, true);
+            turnedShip(shader, false, 0xC010FF);
+            turnedShip(shader, true, 0xCF20FF);
         }
+        // the block the face is in, not the one past it
+        turnedShip("fetch", false, 0x2030FF);
     }
 
-    private static void turnedShip(String shader, boolean colorwheel) {
+    private static void turnedShip(String shader, boolean colorwheel, int expected) {
         int plot = 1_280_000;
         try (Scene scene = new Scene()) {
             if (colorwheel) {
@@ -1077,7 +1093,9 @@ final class FlywheelDrawTest {
                 scene.packVertex = InstancedTerrainStageTest.texCoordVertex();
                 scene.packFragment = colorwheelFragment("    colour = vec4(light, ao, 1.0);\n");
             }
-            scene.light.request(new LongOpenHashSet(new long[] {SectionPos.asLong(-1, 0, 0),
+            // where the face is, the level has light of its own
+            scene.block.setInts(FlwUniform.RENDER_ORIGIN, 32, 16, 48, 0);
+            scene.light.request(new LongOpenHashSet(new long[] {SectionPos.asLong(1, 1, 3),
                     SectionPos.asLong(plot, 4, plot)}));
             scene.light.prepare(Fixtures.withShip((x, y, z) -> x < plot ? 6 | 6 << 4
                     : x - plot * 16 >= 5 ? 12 | 3 << 4 : 2 | 9 << 4, 1, plot));
@@ -1089,8 +1107,7 @@ final class FlywheelDrawTest {
                     .light(new SimpleLightShader(ResourceLocation.parse("test:light/" + shader + ".glsl"))).build();
             scene.place(quad(2), looked, ship).at(4.999F, 2, 5, WHITE).pose.rotateY((float) Math.PI / 2);
             scene.render();
-            // 12 by blocks, and a third of the sky's 3
-            assertColour(colorwheel ? 0xCF20FF : 0xC010FF, scene.colourAt(-4F, 2.5F), shader);
+            assertColour(expected, scene.colourAt(-4F, 2.5F), shader);
         }
     }
 

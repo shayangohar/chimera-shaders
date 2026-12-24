@@ -11,6 +11,7 @@ import it.unimi.dsi.fastutil.longs.Long2IntMap;
 import it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import it.unimi.dsi.fastutil.longs.LongSet;
+import java.util.Arrays;
 import java.util.SortedMap;
 import java.util.TreeMap;
 import net.minecraft.core.BlockPos;
@@ -99,7 +100,7 @@ final class LightSections {
         LongSet wanted = requested;
         if (wanted == null && updated.isEmpty()) return;
         requested = null;
-        boolean moved = wanted != null && dropAllBut(wanted);
+        if (wanted != null) dropAllBut(wanted);
         LongSet stale = new LongOpenHashSet();
         if (wanted != null) {
             for (long section : wanted) {
@@ -114,27 +115,25 @@ final class LightSections {
             }
         }
         updated.clear();
-        for (long section : stale) moved |= collect(source, section);
-        if (moved) table = flatten(source);
-        if (moved || !stale.isEmpty()) version++;
+        for (long section : stale) collect(source, section);
+        // whenever asked, as a ship may come back with another number and the same sections
+        int[] laidOut = wanted == null ? table : flatten(source);
+        if (!stale.isEmpty() || !Arrays.equals(laidOut, table)) version++;
+        table = laidOut;
     }
 
-    /** True when a section lost its place. */
-    private boolean dropAllBut(LongSet wanted) {
-        int before = places.size();
+    private void dropAllBut(LongSet wanted) {
         places.long2IntEntrySet().removeIf(entry -> {
             if (wanted.contains(entry.getLongKey())) return false;
             freed.add(entry.getIntValue());
             return true;
         });
-        return places.size() != before;
     }
 
-    /** Reads {@code section} afresh; true when it had no place before. */
-    private boolean collect(Source source, long section) {
+    /** Reads {@code section} afresh, giving it a place when it has none. */
+    private void collect(Source source, long section) {
         int place = places.get(section);
-        boolean placed = place < 0;
-        if (placed) {
+        if (place < 0) {
             place = freed.isEmpty() ? used++ : freed.popInt();
             places.put(section, place);
             grow();
@@ -156,7 +155,6 @@ final class LightSections {
             }
             MemoryUtil.memPutByte(at + SOLID_BYTES + index, (byte) read);
         }
-        return placed;
     }
 
     private void grow() {

@@ -107,6 +107,22 @@ final class LightSectionsTest {
     }
 
     @Test
+    void aShipNumberedAnewIsFoundUnderItsNewNumber() {
+        int plot = 1_280_000;
+        LongSet wanted = sections(SectionPos.asLong(plot, 4, plot));
+        light.request(wanted);
+        light.prepare(Fixtures.withShip(level, 2, plot));
+        light.request(wanted);
+        light.prepare(Fixtures.withShip(level, 1, plot));
+        assertTrue(place(light.start(1), 0, 4, 0) >= 0);
+        assertEquals(-1, place(light.start(2), 0, 4, 0));
+        long before = light.version();
+        light.request(wanted);
+        light.prepare(Fixtures.withShip(level, 1, plot));
+        assertEquals(before, light.version(), "nothing to copy to the GPU again");
+    }
+
+    @Test
     void aShipAloneLeavesTheLevelsTableEmpty() {
         int plot = 1_280_000;
         light.request(sections(SectionPos.asLong(plot, 4, plot)));

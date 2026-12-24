@@ -53,7 +53,8 @@ public final class DroppedItemVisual extends GameEntityVisual<ItemEntity> {
         ItemStack now = entity.getItem();
         // Sable turns what stands on a ship with it
         if (now == refused || carried()) return false;
-        if (now != stack) {
+        // picking up a part of the stack shrinks it in place
+        if (now != stack || amount(now.getCount()) != copies.length) {
             ItemModels.Shape shape = ItemModels.of(now, ItemDisplayContext.GROUND, level, entity.getId());
             if (shape == null) {
                 refused = now;
@@ -110,7 +111,7 @@ public final class DroppedItemVisual extends GameEntityVisual<ItemEntity> {
     public void beginFrame(DynamicVisual.Context context) {
         super.beginFrame(context);
         double distance = entity.distanceToSqr(context.camera().getPosition());
-        boolean cast = shown() && distance < SHADOW_DISTANCE * SHADOW_DISTANCE && !packCasts();
+        boolean cast = claimed() && distance < SHADOW_DISTANCE * SHADOW_DISTANCE && !packCasts();
         shadow.radius(cast ? SHADOW_RADIUS : 0)
                 .strength((float) (1 - distance / (SHADOW_DISTANCE * SHADOW_DISTANCE)) * SHADOW_STRENGTH)
                 .beginFrame(context);

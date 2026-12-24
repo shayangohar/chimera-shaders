@@ -17,6 +17,8 @@ import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.client.resources.model.ModelResourceLocation;
 import net.minecraft.core.Direction;
 import net.minecraft.core.component.DataComponents;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.decoration.ItemFrame;
@@ -25,7 +27,7 @@ import net.minecraft.world.item.ItemStack;
 import net.neoforged.neoforge.client.model.data.ModelData;
 import org.joml.Matrix4f;
 
-/** An item frame and its item. The game draws one that holds a map, or an item {@link ItemModels} has no shape for. */
+/** An item frame and its item. The game draws one with a mod's item, or one {@link ItemModels} has no shape for. */
 public final class ItemFrameVisual extends GameEntityVisual<ItemFrame> {
     private static final GameModelMaterial MATERIAL =
             new GameModelMaterial(SimpleMaterial.builder().mipmap(false), Program.ENTITY, null);
@@ -68,7 +70,7 @@ public final class ItemFrameVisual extends GameEntityVisual<ItemFrame> {
         ItemStack now = entity.getItem();
         if (now == refused) return false;
         if (now != stack) {
-            ItemModels.Shape shape = now.isEmpty() ? null
+            ItemModels.Shape shape = now.isEmpty() || !vanilla(now) ? null
                     : ItemModels.of(now, ItemDisplayContext.FIXED, level, entity.getId());
             if (shape == null && !now.isEmpty()) {
                 refused = now;
@@ -92,6 +94,12 @@ public final class ItemFrameVisual extends GameEntityVisual<ItemFrame> {
         frame.setVisible(!look.invisible && shown());
         moved();
         return true;
+    }
+
+    /** Mods draw some of their own items in the frame themselves, a printed page say, by RenderItemInFrameEvent. */
+    private static boolean vanilla(ItemStack stack) {
+        return BuiltInRegistries.ITEM.getKey(stack.getItem()).getNamespace()
+                .equals(ResourceLocation.DEFAULT_NAMESPACE);
     }
 
     @Override

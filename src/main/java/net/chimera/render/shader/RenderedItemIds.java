@@ -2,6 +2,8 @@
 
 package net.chimera.render.shader;
 
+import it.unimi.dsi.fastutil.objects.Reference2IntMap;
+import it.unimi.dsi.fastutil.objects.Reference2IntOpenHashMap;
 import net.chimera.shaderpack.PackItemIdResolver;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.world.item.BlockItem;
@@ -18,12 +20,15 @@ public final class RenderedItemIds {
     static final int BLOCK_ITEM_ENTITY_ID = 1;
 
     private static PackItemIdResolver items = PackItemIdResolver.empty();
+    /** The item.properties ids found so far. */
+    private static final Reference2IntMap<Item> FOUND = new Reference2IntOpenHashMap<>();
     private static int current;
 
     private RenderedItemIds() {}
 
     public static void install(PackItemIdResolver next) {
         items = next == null ? PackItemIdResolver.empty() : next;
+        FOUND.clear();
         current = 0;
     }
 
@@ -37,7 +42,10 @@ public final class RenderedItemIds {
             int id = ChimeraTerrainPipelines.blockStateId(((BlockItem) item).getBlock().defaultBlockState());
             return id == -1 ? 0 : id;
         }
-        return items.renderedItemId(BuiltInRegistries.ITEM.getKey(item).toString());
+        if (!FOUND.containsKey(item)) {
+            FOUND.put(item, items.renderedItemId(BuiltInRegistries.ITEM.getKey(item).toString()));
+        }
+        return FOUND.getInt(item);
     }
 
     /** The blockEntityId while {@code item} draws, {@code otherwise} for any but a block item. */

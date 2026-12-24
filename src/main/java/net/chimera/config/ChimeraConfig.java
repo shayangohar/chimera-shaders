@@ -341,7 +341,7 @@ public final class ChimeraConfig {
         save();
     }
 
-    /** Whether chests and others of the game's block entities draw as instances while instancing is on. */
+    /** Whether chests, item frames and others of the game's own draw as instances while instancing is on. */
     public boolean flywheelBlockEntities() {
         return flywheelBlockEntities;
     }

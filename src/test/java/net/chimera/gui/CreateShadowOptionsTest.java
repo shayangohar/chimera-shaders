@@ -26,7 +26,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 /** Create's shadow options do what they say, and their tooltips say who decides. */
 final class CreateShadowOptionsTest {
     /** Complementary's defaults, whose map reaches 192 blocks. */
-    private static final PackCreateShadows PACK = new PackCreateShadows(new Casters(true, false, false), 24, 192);
+    private static final PackCreateShadows PACK = pack(true, false, 24, 192);
 
     private static final Component NO_SHADOWS = Component.translatable("options.chimera.createShadows.noShadows");
 
@@ -34,29 +34,36 @@ final class CreateShadowOptionsTest {
 
     CreateShadowOptionsTest() throws IOException {}
 
+    private static PackCreateShadows pack(boolean entities, boolean blockEntities, int distance, int reach) {
+        return new PackCreateShadows(new Casters(entities, blockEntities, false, false), distance, reach);
+    }
+
     @Test
     void theChoiceReplacesThePacksOwnSettings() {
         Casters none = Casters.of(directives(false, false));
         Casters contraptions = Casters.of(directives(true, false));
-        assertEquals(new Casters(true, false, false), contraptions.under(CreateShadows.PACK));
+        assertEquals(contraptions, contraptions.under(CreateShadows.PACK));
         assertFalse(none.under(CreateShadows.PACK).any());
-        assertFalse(contraptions.under(CreateShadows.OFF).any());
-        assertEquals(new Casters(true, false, false), none.under(CreateShadows.CONTRAPTIONS));
-        assertEquals(new Casters(true, true, false), none.under(CreateShadows.ALL));
+        assertFalse(contraptions.under(CreateShadows.OFF).entities());
+        assertEquals(new Casters(true, false, false, false), none.under(CreateShadows.CONTRAPTIONS));
+        assertEquals(new Casters(true, true, false, false), none.under(CreateShadows.ALL));
     }
 
     @Test
-    void theChoiceForCreateLeavesTheGamesBlockEntitiesToThePack() {
+    void theChoiceForCreateLeavesTheGamesOwnToThePack() {
         Casters all = Casters.of(directives(true, true));
-        assertEquals(new Casters(false, false, true), all.under(CreateShadows.OFF));
-        assertTrue(all.under(CreateShadows.CONTRAPTIONS).gameModels());
-        assertFalse(Casters.of(directives(true, false)).under(CreateShadows.ALL).gameModels());
+        assertEquals(new Casters(false, false, true, true), all.under(CreateShadows.OFF));
+        assertEquals(new Casters(true, false, true, true), all.under(CreateShadows.CONTRAPTIONS));
+        assertEquals(new Casters(true, true, true, false),
+                Casters.of(directives(true, false)).under(CreateShadows.ALL));
+        assertEquals(new Casters(true, true, false, true),
+                Casters.of(directives(false, true)).under(CreateShadows.ALL));
     }
 
     /** Solas and Miniature cast no entity or block entity by default. */
     @Test
     void theDistanceNeedsSomethingThatCasts() {
-        PackCreateShadows none = new PackCreateShadows(new Casters(false, false, false), 10, 192);
+        PackCreateShadows none = pack(false, false, 10, 192);
         assertTrue(CreateShadowOptions.noneCast(CreateShadows.PACK, none));
         assertFalse(CreateShadowOptions.noneCast(CreateShadows.ALL, none));
         assertFalse(CreateShadowOptions.noneCast(CreateShadows.PACK, PACK));
@@ -69,11 +76,11 @@ final class CreateShadowOptionsTest {
     void theShadowsTooltipSaysWhoDecides() {
         assertEquals("Following the pack: only contraptions cast shadows.", shadows(CreateShadows.PACK, PACK));
         assertEquals("Following the pack: all parts cast shadows.",
-                shadows(CreateShadows.PACK, new PackCreateShadows(new Casters(true, true, false), 24, 192)));
+                shadows(CreateShadows.PACK, pack(true, true, 24, 192)));
         assertEquals("Following the pack: all parts but contraptions cast shadows.",
-                shadows(CreateShadows.PACK, new PackCreateShadows(new Casters(false, true, false), 24, 192)));
+                shadows(CreateShadows.PACK, pack(false, true, 24, 192)));
         assertEquals("Following the pack: no parts cast shadows.",
-                shadows(CreateShadows.PACK, new PackCreateShadows(new Casters(false, false, false), 24, 192)));
+                shadows(CreateShadows.PACK, pack(false, false, 24, 192)));
         assertEquals("Overriding the pack: no parts cast shadows.", shadows(CreateShadows.OFF, PACK));
         assertEquals("Overriding the pack: only contraptions cast shadows.",
                 shadows(CreateShadows.CONTRAPTIONS, PACK));
@@ -96,11 +103,11 @@ final class CreateShadowOptionsTest {
     @Test
     void theSliderEndsWhereThePacksShadowsDo() {
         assertEquals(192, CreateShadowOptions.most(PACK));
-        PackCreateShadows uneven = new PackCreateShadows(new Casters(true, true, false), 105, 105);
+        PackCreateShadows uneven = pack(true, true, 105, 105);
         assertEquals(112, CreateShadowOptions.most(uneven), "the step that covers it");
         assertEquals("105 blocks", text(CreateShadowOptions.distanceText(112, uneven)));
         assertEquals("Overriding the pack: up to 105 blocks, where its shadows end.", distance(112, uneven));
-        assertEquals(512, CreateShadowOptions.most(new PackCreateShadows(new Casters(true, true, false), 128, 1024)));
+        assertEquals(512, CreateShadowOptions.most(pack(true, true, 128, 1024)));
         assertEquals(512, CreateShadowOptions.most(null), "no pack to end it");
     }
 

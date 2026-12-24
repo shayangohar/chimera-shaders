@@ -127,7 +127,7 @@ final class ModelRecorder implements VertexConsumer {
                             float blue, float alpha, int[] lights, int overlay, boolean quadColour) {
         int[] corners = quad.getVertices();
         Vec3i face = quad.getDirection().getNormal();
-        Vector3f normal = pose.normal().transform(new Vector3f(face.getX(), face.getY(), face.getZ()));
+        Vector3f normal = pose.transformNormal(face.getX(), face.getY(), face.getZ(), new Vector3f());
         Vector3f at = new Vector3f();
         for (int i = 0; i < corners.length / QUAD_INTS; i++) {
             int from = i * QUAD_INTS;

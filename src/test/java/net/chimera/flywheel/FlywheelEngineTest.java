@@ -42,7 +42,8 @@ import org.lwjgl.system.MemoryUtil;
 
 /** The engine hands each frame's draws to its drawer and steps aside when a draw fails. */
 final class FlywheelEngineTest {
-    private static final InstancedPasses.Casters CONTRAPTIONS = new InstancedPasses.Casters(true, false, false);
+    private static final InstancedPasses.Casters CONTRAPTIONS =
+            new InstancedPasses.Casters(true, false, false, false);
 
     private final List<FlywheelEngine.Frame> drawn = new ArrayList<>();
     private final List<FlywheelEngine.Frame> uploads = new ArrayList<>();
@@ -136,7 +137,7 @@ final class FlywheelEngineTest {
     void skippedCastersLeavePreparationToTheLevelAndNeverReplayAnOldDispatch() {
         View view = new View();
         InstancedPasses.offerShadowDraw(() -> engine.render(view));
-        InstancedPasses.drawShadowCasters(new InstancedPasses.Casters(false, false, false));
+        InstancedPasses.drawShadowCasters(new InstancedPasses.Casters(false, false, false, false));
         InstancedPasses.drawShadowCasters(CONTRAPTIONS);
         assertTrue(uploads.isEmpty());
         engine.render(view);

@@ -10,36 +10,38 @@ import net.chimera.shaderpack.ShadowCasterDirectives;
 /** A pack can ask for the level's instances before Flywheel's opaque draw, then draw the see-through parts later. */
 public final class InstancedPasses {
     /**
-     * Which instances cast: contraptions and packages as entities, Create's other parts as block entities.
-     *
-     * @param gameModels the game's own block entities, whose shadows the player's choice for Create leaves alone
+     * Which instances cast: contraptions and packages as entities, Create's other parts as block entities, and the
+     * game's own of both, whose shadows the player's choice for Create leaves alone.
      */
-    public record Casters(boolean entities, boolean blockEntities, boolean gameModels) {
+    public record Casters(boolean entities, boolean blockEntities, boolean gameEntities, boolean gameBlockEntities) {
         /**
          * What {@code pack} says of ordinary entities and block entities. Its shadowLightBlockEntities alone casts
          * none: an instance does not say whether its block gives light.
          */
         public static Casters of(ShadowCasterDirectives pack) {
-            return new Casters(pack.entities(), pack.blockEntities(), pack.blockEntities());
+            return new Casters(pack.entities(), pack.blockEntities(), pack.entities(), pack.blockEntities());
         }
 
         /** These, unless the player's {@code choice} is another. */
         public Casters under(CreateShadows choice) {
             return switch (choice) {
                 case PACK -> this;
-                case OFF -> new Casters(false, false, gameModels);
-                case CONTRAPTIONS -> new Casters(true, false, gameModels);
-                case ALL -> new Casters(true, true, gameModels);
+                case OFF -> new Casters(false, false, gameEntities, gameBlockEntities);
+                case CONTRAPTIONS -> new Casters(true, false, gameEntities, gameBlockEntities);
+                case ALL -> new Casters(true, true, gameEntities, gameBlockEntities);
             };
         }
 
         public boolean any() {
-            return entities || blockEntities || gameModels;
+            return entities || blockEntities || gameEntities || gameBlockEntities;
         }
     }
 
     /** Draws what the opaque passes left for later. */
     public interface Drawer {
+        /** After the deferred passes, what separateEntityDraws holds back for them. */
+        void drawHeld();
+
         /** After translucent terrain. */
         void drawTranslucent();
 
@@ -103,6 +105,10 @@ public final class InstancedPasses {
     /** Forgets {@code gone} if it is the one set. */
     public static void clear(Drawer gone) {
         if (drawer == gone) drawer = null;
+    }
+
+    public static void drawHeld() {
+        if (drawer != null) drawer.drawHeld();
     }
 
     public static void drawTranslucent() {

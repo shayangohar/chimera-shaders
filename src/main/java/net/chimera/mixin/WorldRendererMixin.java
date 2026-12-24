@@ -57,6 +57,7 @@ public abstract class WorldRendererMixin {
                 // the deferred passes, then the entity batches separateEntityDraws held back for them
                 pass.captureOpaqueDepthBeforeTranslucent();
                 FamilyBufferSource.endHeldLevelBatches(pass);
+                if (!ChimeraRenderer.shadowPassActive()) InstancedPasses.drawHeld();
             }
             GpuTimer.push("terrain", type.name());
             try {

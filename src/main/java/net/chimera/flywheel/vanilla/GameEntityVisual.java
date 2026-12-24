@@ -12,11 +12,12 @@ import dev.engine_room.flywheel.lib.instance.TransformedInstance;
 import dev.engine_room.flywheel.lib.visual.AbstractVisual;
 import dev.engine_room.flywheel.lib.visual.SimpleDynamicVisual;
 import dev.engine_room.flywheel.lib.visual.SimpleTickableVisual;
+import java.util.EnumSet;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import net.chimera.flywheel.vanilla.GameModelMaterial.Program;
 import net.chimera.sable.SableMod;
 import net.chimera.sable.ShipPlace;
-import net.chimera.sable.ShipSky;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.LightTexture;
 import net.minecraft.client.renderer.entity.EntityRenderDispatcher;
@@ -31,7 +32,8 @@ import org.joml.Vector3d;
 
 /**
  * An entity whose instances stand in for the game's renderer while it has nothing they lack: it does not glow, burn
- * or show a name, and {@link #update} finds a model for all of it. The game draws it the rest of the time.
+ * or show a name, and {@link #update} finds a model for all of it. The game draws it the rest of the time, and until
+ * the instances' programs do ({@link DrawnPrograms}).
  */
 abstract class GameEntityVisual<T extends Entity> extends AbstractVisual
         implements EntityVisual<T>, SimpleTickableVisual, SimpleDynamicVisual {
@@ -40,14 +42,14 @@ abstract class GameEntityVisual<T extends Entity> extends AbstractVisual
     private static final Set<Entity> CLAIMED = ConcurrentHashMap.newKeySet();
     protected final T entity;
     private final Matrix4f place = new Matrix4f();
+    /** Those its instances have drawn with. */
+    private final Set<Program> programs = EnumSet.noneOf(Program.class);
     /** Whether {@link #update} found instances for all of the entity. */
     private boolean complete;
     private boolean claimed;
     private boolean shown;
-    /** Whether the instances no longer stand where the entity does. */
+    /** Whether the instances need placing again, as they do once more after the entity stops. */
     private boolean moved;
-    /** Whether the entity was moving when last placed, so that it is placed once more where it stops. */
-    private boolean moving;
 
     GameEntityVisual(VisualizationContext context, T entity, float partialTick) {
         super(context, entity.level(), partialTick);
@@ -80,8 +82,8 @@ abstract class GameEntityVisual<T extends Entity> extends AbstractVisual
         show(false);
         complete = update();
         if (!complete || !plain()) return;
-        claim();
         appear(partialTick);
+        claim(DrawnPrograms.include(programs));
     }
 
     protected final void moved() {
@@ -92,15 +94,21 @@ abstract class GameEntityVisual<T extends Entity> extends AbstractVisual
         return shown;
     }
 
+    protected final boolean claimed() {
+        return claimed;
+    }
+
     protected final TransformedInstance instance(Model model) {
+        for (Model.ConfiguredMesh mesh : model.meshes()) {
+            if (mesh.material() instanceof GameModelMaterial game) programs.add(game.program());
+        }
         return instancerProvider().instancer(InstanceTypes.TRANSFORMED, model).createInstance();
     }
 
     /** The light the game draws the entity in at {@code pos}. */
     protected final int lightAt(BlockPos pos) {
-        int light = LightTexture.pack(level.getBrightness(LightLayer.BLOCK, pos),
+        return LightTexture.pack(level.getBrightness(LightLayer.BLOCK, pos),
                 level.getBrightness(LightLayer.SKY, pos));
-        return SHIPS ? ShipSky.reaching(pos, light) : light;
     }
 
     /** Whether the entity stands on a moving ship. */
@@ -118,13 +126,12 @@ abstract class GameEntityVisual<T extends Entity> extends AbstractVisual
         boolean kept = SHIPS && ShipPlace.keeps(entity);
         boolean wanted = complete && plain() && (kept || inRange(context.camera().getPosition()));
         if (wanted) {
-            if (!claimed) claim();
             if (!shown) appear(context.partialTick());
-            else if (moved || moving || kept || moves()) place(context.partialTick());
+            else if (moved || kept || moves()) place(context.partialTick());
+            claim(DrawnPrograms.include(programs));
         } else if (claimed) {
             // the game may have passed over the entity already this frame, so the instances stay for one more
-            claimed = false;
-            CLAIMED.remove(entity);
+            claim(false);
         } else if (shown) {
             shown = false;
             show(false);
@@ -141,9 +148,11 @@ abstract class GameEntityVisual<T extends Entity> extends AbstractVisual
         return false;
     }
 
-    private void claim() {
-        claimed = true;
-        CLAIMED.add(entity);
+    private void claim(boolean wanted) {
+        if (wanted == claimed) return;
+        claimed = wanted;
+        if (wanted) CLAIMED.add(entity);
+        else CLAIMED.remove(entity);
     }
 
     private void appear(float partialTick) {
@@ -153,8 +162,7 @@ abstract class GameEntityVisual<T extends Entity> extends AbstractVisual
     }
 
     private void place(float partialTick) {
-        moved = false;
-        moving = moves();
+        moved = moves();
         Vector3d at = new Vector3d(Mth.lerp(partialTick, entity.xOld, entity.getX()),
                 Mth.lerp(partialTick, entity.yOld, entity.getY()), Mth.lerp(partialTick, entity.zOld, entity.getZ()));
         Vec3i origin = renderOrigin();

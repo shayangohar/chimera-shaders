@@ -3,6 +3,7 @@
 package net.chimera.render;
 
 import net.chimera.config.ChimeraConfig;
+import net.chimera.config.CreateShadows;
 import net.chimera.flywheel.FlywheelMod;
 import net.chimera.render.shader.ChimeraTerrainPipelines;
 import net.chimera.render.shader.InstancedPasses;
@@ -381,7 +382,8 @@ final class PackShadowPass {
         }
         ShadowCasterDirectives directives = pass.packPlan.shadowCasters();
         InstancedPasses.Casters instances =
-                InstancedPasses.Casters.of(directives).under(ChimeraConfig.get().createShadows());
+                InstancedPasses.Casters.of(directives).under(FlywheelMod.drawsCreate()
+                        ? ChimeraConfig.get().createShadows() : CreateShadows.PACK);
         if (!directives.anyEntities() && !directives.anyBlockEntities() && !instances.any()) return;
         try {
             pass.prepareProgramImages(pass.pipelines.shadowEntities.pipeline());

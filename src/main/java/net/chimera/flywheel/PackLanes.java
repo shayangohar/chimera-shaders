@@ -16,6 +16,7 @@ import java.util.List;
 import java.util.Set;
 import java.util.function.Consumer;
 import java.util.function.Function;
+import net.chimera.flywheel.vanilla.DrawnPrograms;
 import net.chimera.flywheel.vanilla.GameModelMaterial;
 import net.chimera.render.ChimeraMainPass;
 import net.chimera.render.ChimeraRenderer;
@@ -84,6 +85,7 @@ final class PackLanes {
                 try {
                     Chosen chosen = choose(variants, lane, call);
                     if (chosen != null) drawn.add(chosen);
+                    else DrawnPrograms.note(call.material(), false);
                 } catch (RuntimeException failure) {
                     failed = failure;
                     rest.add(call);

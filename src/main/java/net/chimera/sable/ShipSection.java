@@ -5,11 +5,13 @@ package net.chimera.sable;
 import java.util.Collection;
 import java.util.List;
 import java.util.function.Supplier;
+import net.chimera.render.vertex.TerrainFaces;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.vulkanmod.render.chunk.RenderSection;
 import net.vulkanmod.render.chunk.build.task.BuildTask;
 import net.vulkanmod.render.chunk.build.task.CompiledSection;
 import net.vulkanmod.render.chunk.build.task.SortTransparencyTask;
+import org.joml.Matrix4fc;
 import org.joml.Vector3dc;
 import org.joml.Vector3f;
 import org.joml.Vector3fc;
@@ -44,6 +46,18 @@ final class ShipSection extends RenderSection {
         Vector3dc here = camera.get();
         return new Vector3f((float) (here.x() - xOffset), (float) (here.y() - yOffset),
                 (float) (here.z() - zOffset));
+    }
+
+    /** Whether {@code volume} sees it, its ship standing at {@code placed} around {@code pivot}. */
+    boolean seen(ShipCulling.Volume volume, Matrix4fc placed, Vector3dc pivot) {
+        return ShipCulling.sees(volume, placed, (float) (xOffset - pivot.x()), (float) (yOffset - pivot.y()),
+                (float) (zOffset - pivot.z()));
+    }
+
+    /** The groups of its faces that may be turned to the camera (TerrainFaces). */
+    int facesInView() {
+        Vector3fc here = camera();
+        return TerrainFaces.mask((int) Math.floor(here.x()), (int) Math.floor(here.y()), (int) Math.floor(here.z()));
     }
 
     /** From the camera to the section's middle, squared. */

@@ -13,8 +13,9 @@ import org.joml.Vector3dc;
 public final class ShipPasses {
     /** Draws the ships' blocks of one layer, in windows of its own. */
     public interface Drawer {
-        void draw(TerrainRenderType layer, boolean shadow, RenderType type, double cameraX, double cameraY,
-                  double cameraZ, Matrix4f view, Matrix4f projection);
+        /** @param culling what the shadow pass sees; null in the view */
+        void draw(TerrainRenderType layer, ShadowCullingFrustum culling, RenderType type, double cameraX,
+                  double cameraY, double cameraZ, Matrix4f view, Matrix4f projection);
     }
 
     /** Draws a block entity with {@code poses} at {@code origin}, in the coordinates its level keeps it at. */
@@ -46,7 +47,9 @@ public final class ShipPasses {
     /** Right after the world's own blocks of {@code layer}, in the shadow pass or the view. */
     public static void draw(TerrainRenderType layer, boolean shadow, RenderType type, double cameraX, double cameraY,
                             double cameraZ, Matrix4f view, Matrix4f projection) {
-        if (drawer != null) drawer.draw(layer, shadow, type, cameraX, cameraY, cameraZ, view, projection);
+        if (drawer == null) return;
+        drawer.draw(layer, shadow ? ShadowSectionQueue.culling() : null, type, cameraX, cameraY, cameraZ, view,
+                projection);
     }
 
     static void castBlockEntities(ShadowCullingFrustum culling, double cameraX, double cameraY, double cameraZ,

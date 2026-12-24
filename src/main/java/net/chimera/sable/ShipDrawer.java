@@ -4,6 +4,7 @@ package net.chimera.sable;
 
 import com.mojang.blaze3d.systems.RenderSystem;
 import java.util.ArrayList;
+import java.util.BitSet;
 import java.util.Comparator;
 import java.util.EnumSet;
 import java.util.List;
@@ -12,6 +13,7 @@ import net.chimera.render.ChimeraRenderer;
 import net.chimera.render.ChimeraTextures;
 import net.chimera.render.GpuTimer;
 import net.chimera.render.GrownBuffer;
+import net.chimera.render.ShadowCullingFrustum;
 import net.chimera.render.ShipLane;
 import net.chimera.render.ShipPasses;
 import net.chimera.render.TerrainBatches;
@@ -48,16 +50,24 @@ final class ShipDrawer implements ShipPasses.Drawer {
     private final List<GrownBuffer> records = new ArrayList<>();
     private final Uploads uploads = new Uploads();
     private final TerrainBatches batch = TerrainBatches.ofSections(512);
-    /** The sections drawn this frame in the order of their records, nearest first. */
+    /** This frame's sections in the order of their records, nearest first. */
     private final List<ShipSection> drawn = new ArrayList<>();
-    /** The layers any of them has something of. */
-    private final EnumSet<TerrainRenderType> layers = EnumSet.noneOf(TerrainRenderType.class);
+    /** The ships they belong to. */
+    private final List<Aboard> ships = new ArrayList<>();
     private long laidOutIn = -1;
+    /** The records of the sections the current pass sees; the shadow pass comes before the view. */
+    private final BitSet seen = new BitSet();
+    private long seenIn = -1;
+    private boolean seenInShadow;
     /** The lanes whose pipeline the driver has made for {@link #madeFor}. */
     private final EnumSet<ShipLane> made = EnumSet.noneOf(ShipLane.class);
     private ShipProgram madeFor;
     /** The last frame that asked for a pipeline the driver was still making. */
     private long waitedIn = -1;
+
+    /** A ship's part of the records, {@code first} to before {@code end}. */
+    private record Aboard(ShipRenderData ship, int first, int end) {
+    }
 
     /** Whether the last frame could have drawn every lane it asked for without waiting for the driver. */
     boolean pipelinesReady() {
@@ -67,14 +77,15 @@ final class ShipDrawer implements ShipPasses.Drawer {
     }
 
     @Override
-    public void draw(TerrainRenderType layer, boolean shadow, RenderType type, double cameraX, double cameraY,
-                     double cameraZ, Matrix4f view, Matrix4f projection) {
+    public void draw(TerrainRenderType layer, ShadowCullingFrustum culling, RenderType type, double cameraX,
+                     double cameraY, double cameraZ, Matrix4f view, Matrix4f projection) {
+        boolean shadow = culling != null;
         ShipLane lane = ShipLane.of(layer, shadow);
         ShipProgram program = Ships.program(lane);
         ChimeraMainPass pass = ChimeraRenderer.getMainPass();
         if (program == null || pass == null) return;
         try {
-            if (!due(layer, lane, new Vector3d(cameraX, cameraY, cameraZ))) return;
+            if (!due(layer, lane, culling, new Vector3d(cameraX, cameraY, cameraZ))) return;
             if (lane == ShipLane.WATER && !pass.translucentInputsReady(program.pipeline())) return;
             GpuTimer.push("ships", layer.name());
             try {
@@ -94,21 +105,45 @@ final class ShipDrawer implements ShipPasses.Drawer {
         }
     }
 
-    /** Whether there are ships to draw, or, while Sable draws them, a pipeline to ask the driver for. */
-    private boolean due(TerrainRenderType layer, ShipLane lane, Vector3dc camera) {
+    /** Whether there is something in sight to draw, or, while Sable draws, a pipeline to ask the driver for. */
+    private boolean due(TerrainRenderType layer, ShipLane lane, ShadowCullingFrustum culling, Vector3dc camera) {
         if (madeFor != Ships.program(ShipLane.TERRAIN)) {
             madeFor = Ships.program(ShipLane.TERRAIN);
             made.clear();
         }
         if (!Ships.drawing()) return !made.contains(lane);
         layOut(camera);
-        return layers.contains(layer);
+        look(culling, camera);
+        for (int record = seen.nextSetBit(0); record >= 0; record = seen.nextSetBit(record + 1)) {
+            if (!parameters(drawn.get(record), layer).chimera$empty()) return true;
+        }
+        return false;
+    }
+
+    /** Finds which sections the pass sees, once for all its layers; {@code culling} is null in the view. */
+    private void look(ShadowCullingFrustum culling, Vector3dc camera) {
+        boolean shadow = culling != null;
+        if (seenIn == Ships.frame() && seenInShadow == shadow) return;
+        seenIn = Ships.frame();
+        seenInShadow = shadow;
+        seen.clear();
+        ShipCulling.Volume volume = shadow ? culling::visible
+                : ShipCulling.view(camera.x(), camera.y(), camera.z());
+        for (Aboard aboard : ships) {
+            Matrix4f placed = aboard.ship.getTransformation(camera.x(), camera.y(), camera.z());
+            Vector3dc pivot = aboard.ship.getSubLevel().renderPose().rotationPoint();
+            for (int record = aboard.first; record < aboard.end; record++) {
+                if (drawn.get(record).seen(volume, placed, pivot)) seen.set(record);
+            }
+        }
     }
 
     /** Lets go of the sections drawn last, which hold their level. */
     void forget() {
         drawn.clear();
-        layers.clear();
+        ships.clear();
+        seen.clear();
+        seenIn = -1;
     }
 
     /** Lists this frame's sections and writes their records, once a frame. */
@@ -116,32 +151,31 @@ final class ShipDrawer implements ShipPasses.Drawer {
         if (laidOutIn == Ships.frame()) return;
         laidOutIn = Ships.frame();
         forget();
-        List<ShipRenderData> ships = new ArrayList<>(Ships.LIVE);
-        ships.sort(Comparator.comparingDouble(ship ->
+        List<ShipRenderData> live = new ArrayList<>(Ships.LIVE);
+        live.sort(Comparator.comparingDouble(ship ->
                 ship.getSubLevel().renderPose().position().distanceSquared(camera)));
         int count = 0;
-        for (ShipRenderData ship : ships) count += ship.sections().size();
+        for (ShipRenderData ship : live) count += ship.sections().size();
         if (count == 0) return;
         int slot = Renderer.getCurrentFrame();
         while (records.size() <= slot) records.add(new GrownBuffer());
         GrownBuffer buffer = records.get(slot);
         buffer.ensure((long) count * ShipTerrainStage.RECORD_BYTES);
-        for (ShipRenderData ship : ships) {
+        for (ShipRenderData ship : live) {
             ship.place(Ships.frame());
             ship.aim(camera);
-            List<ShipSection> visible = new ArrayList<>();
+            List<ShipSection> built = new ArrayList<>();
             for (ShipSection section : ship.sections()) {
-                if (section.isCompiled() && !section.isCompletelyEmpty()) visible.add(section);
+                if (section.isCompiled() && !section.isCompletelyEmpty()) built.add(section);
             }
-            visible.sort(Comparator.comparingDouble(ShipSection::distance));
-            for (ShipSection section : visible) {
+            built.sort(Comparator.comparingDouble(ShipSection::distance));
+            int first = drawn.size();
+            for (ShipSection section : built) {
                 ship.write(section, camera, buffer.address()
                         + (long) drawn.size() * ShipTerrainStage.RECORD_BYTES);
                 drawn.add(section);
-                for (TerrainRenderType layer : TerrainRenderType.VALUES) {
-                    if (!parameters(section, layer).chimera$empty()) layers.add(layer);
-                }
             }
+            ships.add(new Aboard(ship, first, drawn.size()));
         }
         buffer.wrote(0, (long) drawn.size() * ShipTerrainStage.RECORD_BYTES);
         buffer.upload(uploads);
@@ -156,7 +190,8 @@ final class ShipDrawer implements ShipPasses.Drawer {
         TerrainRenderState.prepareWorldTerrainState();
         type.setupRenderState();
         // the shadow pass blends no layer, unless the pack's program says so
-        if (lane == ShipLane.SHADOW || lane == ShipLane.SHADOW_WATER) VRenderSystem.disableBlend();
+        boolean shadow = lane == ShipLane.SHADOW || lane == ShipLane.SHADOW_WATER;
+        if (shadow) VRenderSystem.disableBlend();
         VRenderSystem.applyMVP(view, projection);
         VRenderSystem.setPrimitiveTopologyGL(GL11.GL_TRIANGLES);
         boolean open = ChimeraEntityBridge.beginDraw(layer == TerrainRenderType.TRANSLUCENT ? Family.WATER
@@ -179,7 +214,8 @@ final class ShipDrawer implements ShipPasses.Drawer {
             program.sections().setUniformBuffer(records.get(Renderer.getCurrentFrame()).buffer());
             renderer.uploadAndBindUBOs(pipeline);
             bind(vertices, layer);
-            draw(layer);
+            // the light sees other sides of a ship than the camera, so its pass keeps every face
+            draw(layer, !shadow && TerrainBatches.cullsFaces(layer));
         } finally {
             if (open) ChimeraEntityBridge.endDraw();
             type.clearRenderState();
@@ -202,12 +238,14 @@ final class ShipDrawer implements ShipPasses.Drawer {
     }
 
     /** See-through sections go farthest first, the rest nearest first. */
-    private void draw(TerrainRenderType layer) {
+    private void draw(TerrainRenderType layer, boolean cullFaces) {
         boolean farthestFirst = layer == TerrainRenderType.TRANSLUCENT;
         for (int i = 0; i < drawn.size(); i++) {
             int record = farthestFirst ? drawn.size() - 1 - i : i;
+            if (!seen.get(record)) continue;
             if (batch.full()) batch.submit();
-            parameters(drawn.get(record), layer).chimera$drawAs(batch, record);
+            ShipSection section = drawn.get(record);
+            parameters(section, layer).chimera$drawAs(batch, cullFaces ? section.facesInView() : -1, record);
         }
         batch.submit();
     }

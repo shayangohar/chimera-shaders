@@ -22,8 +22,8 @@ public final class TerrainBatches {
         void chimera$setFaceEnds(int[] ends);
         void chimera$draw(TerrainBatches batch, int mask);
 
-        /** Every face, with {@code instance} as the draw's first instance. */
-        void chimera$drawAs(TerrainBatches batch, int instance);
+        /** The {@code mask}ed faces, with {@code instance} as the draw's first instance. */
+        void chimera$drawAs(TerrainBatches batch, int mask, int instance);
 
         /** Whether the section has nothing of the layer. */
         boolean chimera$empty();
@@ -57,7 +57,8 @@ public final class TerrainBatches {
         commands.clear();
     }
 
-    private static boolean cullFaces(TerrainRenderType type) {
+    /** Whether a draw of {@code type}, its state set up, may leave out faces turned away. */
+    public static boolean cullsFaces(TerrainRenderType type) {
         return type != TerrainRenderType.TRANSLUCENT && type != TerrainRenderType.TRIPWIRE
                 && TerrainFaces.enabled() && VRenderSystem.cull
                 && VRenderSystem.cullFace == VK10.VK_CULL_MODE_BACK_BIT;
@@ -74,7 +75,7 @@ public final class TerrainBatches {
     public static boolean tryDraw(StaticQueue<RenderSection> queue, TerrainRenderType type, IndirectBuffer indirect,
                                   double x, double y, double z) {
         if (ChimeraRenderer.shadowPassActive() || ShadowSectionQueue.active()) return false;
-        boolean faces = cullFaces(type);
+        boolean faces = cullsFaces(type);
         int radius = ChimeraRenderer.packDisablesFrustumCulling() ? 0
                 : WorldRenderer.getInstance().getRenderDistance() * 16;
         if (!faces && radius <= 0) return false;

@@ -52,6 +52,15 @@ final class ShipSectionTest {
         assertEquals(next, section.getBuildRevision());
     }
 
+    /** The groups are Sodium's, from the lowest bit: +x, +y, +z, -x, -y, -z and the rest. */
+    @Test
+    void onlyFacesTowardTheCameraAreDrawn() {
+        camera = new Vector3d(20_480_024.0, 72.0, 20_480_040.0);
+        assertEquals(0b1111111, section.facesInView(), "from inside");
+        camera = new Vector3d(20_480_066.0, 72.0, 20_480_002.0);
+        assertEquals(0b1110011, section.facesInView(), "from its +x and -z sides");
+    }
+
     @Test
     void theCameraIsExactThatFarOut() {
         camera = new Vector3d(20_480_016.3, 65.7, 20_480_030.1);

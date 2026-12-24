@@ -72,6 +72,7 @@ public final class FamilyVertexWriter {
     private final int polygonSize;
     /** Quads of a layout with material inputs. */
     private final boolean materialQuads;
+    private final boolean entityQuads;
     private final ObjectMotionHistory history;
 
     private final long[] corners = new long[4];
@@ -105,6 +106,8 @@ public final class FamilyVertexWriter {
         };
         this.history = history;
         this.materialQuads = polygonSize == 4 && midTexCoord >= 0;
+        this.entityQuads = polygonSize == 4
+                && ChimeraVertexFormats.withoutMotion(layout.format) == ChimeraVertexFormats.EXTENDED_ENTITY;
     }
 
     /** Null unless {@code format} is a family format (by identity). */
@@ -148,6 +151,16 @@ public final class FamilyVertexWriter {
             ordinals[cornerCount] = track == null ? -1 : track.nextOrdinal();
         }
         corners[cornerCount++] = vertex - base;
+    }
+
+    /** Whether a {@link ModelBox} may come next: in the widened entity layout, with no quad begun. */
+    public boolean takesBoxes() {
+        return entityQuads && cornerCount == 0;
+    }
+
+    /** Where vertices take their moves from, or null in a layout without them. */
+    public ObjectMotionHistory moves() {
+        return motionDelta >= 0 ? history : null;
     }
 
     /** Whether {@link #fillCompletePolygon} has a polygon to fill, so a caller can skip sampling its arguments. */

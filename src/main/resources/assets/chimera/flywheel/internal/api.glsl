@@ -32,6 +32,7 @@ layout(std140, binding = _CHIMERA_DRAW) uniform _ChimeraDraw {
     uvec2 _chimera_history;
     #endif
     layout(offset = 32) uint _chimera_listed;
+    uint _chimera_itemId;
     // entityId and blockEntityId of a Colorwheel program (ColorwheelStages)
     layout(offset = 40) ivec2 chimeraVisualIds;
 };

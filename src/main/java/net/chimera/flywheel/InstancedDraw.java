@@ -5,6 +5,9 @@ package net.chimera.flywheel;
 
 import dev.engine_room.flywheel.api.material.Material;
 import java.util.Comparator;
+import net.chimera.flywheel.vanilla.GameModelMaterial;
+import net.chimera.render.shader.RenderedItemIds;
+import net.minecraft.world.item.Item;
 import org.lwjgl.system.MemoryUtil;
 
 /** One mesh of an instancer's model: a single draw call covers all the instances. */
@@ -53,8 +56,8 @@ final class InstancedDraw {
 
     /**
      * Writes the draw values, EntityIds.xy, where last frame's poses start and how many there are, whether the
-     * instances come through the cull list, and the ids a Colorwheel program reads, with the overlay's material when
-     * the block is breaking.
+     * instances come through the cull list, EntityIds.z, and the ids a Colorwheel program reads, with the overlay's
+     * material when the block is breaking.
      */
     void writeUniform(long address, Material as, boolean listed) {
         Embedding embedding = instancer.key.embedding();
@@ -63,11 +66,13 @@ final class InstancedDraw {
         MemoryUtil.memPutInt(address + 8, instancer.base);
         MemoryUtil.memPutInt(address + 12, embedding == null ? 0 : embedding.matrixIndex);
         VisualOwner visual = instancer.key.visual();
+        Item item = material instanceof GameModelMaterial game ? game.item() : null;
         MemoryUtil.memPutInt(address + 16, visual.entity() ? visual.id() : 0);
-        MemoryUtil.memPutInt(address + 20, visual.entity() ? 0 : visual.id());
+        MemoryUtil.memPutInt(address + 20, RenderedItemIds.blockEntityId(item, visual.entity() ? 0 : visual.id()));
         MemoryUtil.memPutInt(address + 24, instancer.previousBase);
         MemoryUtil.memPutInt(address + 28, instancer.previousCount);
         MemoryUtil.memPutInt(address + 32, listed ? 1 : 0);
+        MemoryUtil.memPutInt(address + 36, RenderedItemIds.idOf(item) & 0xFFFF);
         MemoryUtil.memPutInt(address + 40, visual.entityId());
         MemoryUtil.memPutInt(address + 44, visual.blockEntityId());
     }

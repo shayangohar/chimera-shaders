@@ -271,15 +271,23 @@ final class PackLanes {
         return material.texture().equals(InventoryMenu.BLOCK_ATLAS) && !gameModel(material);
     }
 
-    /** A model of the game's own, which Iris draws with the block-entity program and Colorwheel never sees. */
+    /** A model of the game's own, which Iris draws with its owner's program and Colorwheel never sees. */
     static boolean gameModel(Material material) {
         return material instanceof GameModelMaterial;
     }
 
-    /** Translucent blending, which draws after translucent terrain and casts after the pre-translucent copy. */
+    /** The program for what is not block geometry: the block-entity one for all but some of the game's own models. */
+    static GameModelMaterial.Program program(Material material) {
+        return material instanceof GameModelMaterial game ? game.program() : GameModelMaterial.Program.BLOCK_ENTITY;
+    }
+
+    /**
+     * Translucent blending, which draws after translucent terrain and casts after the pre-translucent copy. A game
+     * model blends only as its renderer does, with no pixel to see through ({@link GameModelMaterial.Program}).
+     */
     static boolean seeThrough(Material material) {
-        return material.transparency() == Transparency.TRANSLUCENT
-                || material.transparency() == Transparency.ORDER_INDEPENDENT;
+        return !gameModel(material) && (material.transparency() == Transparency.TRANSLUCENT
+                || material.transparency() == Transparency.ORDER_INDEPENDENT);
     }
 
     /**

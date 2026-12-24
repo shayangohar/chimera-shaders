@@ -514,6 +514,8 @@ final class PackPipelineInstaller {
                 PackPipelines.drawnFormat(ChimeraVertexFormats.EXTENDED_ENTITY,
                         UniformRegistry.Stage.ENTITY, FamilyAdapterPlan.Family.ENTITY).getVertexSize(),
                 Arrays.toString(entity.samplerSlots()));
+        pipelines.laneVariants.put(ChimeraEntityBridge.Family.ENTITY,
+                laneVariants(name, programPlan, UniformRegistry.Stage.ENTITY));
         if (TRACE_TRANSITIONS) {
             LOGGER.info("[chimera] pack gbuffers_entities converted vertex:\n{}",
                     entity.convertedVertex());
@@ -549,6 +551,8 @@ final class PackPipelineInstaller {
         if (name.equals("gbuffers_entities_translucent")) {
             pipelines.translucentEntityText = buildLayoutVariant(name, programPlan,
                     DefaultVertexFormat.POSITION_COLOR_TEX_LIGHTMAP, "text");
+            pipelines.laneVariants.put(ChimeraEntityBridge.Family.ENTITY_TRANSLUCENT,
+                    laneVariants(name, programPlan, programPlan.familyAdapter().stage()));
         }
     }
 

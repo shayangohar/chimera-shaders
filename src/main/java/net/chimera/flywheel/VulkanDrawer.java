@@ -15,6 +15,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.function.Predicate;
 import java.util.stream.Collectors;
+import net.chimera.flywheel.vanilla.GameModelMaterial.Program;
 import net.chimera.render.ChimeraTextures;
 import net.chimera.render.GpuTimer;
 import net.chimera.render.GrownBuffer;
@@ -46,9 +47,10 @@ import org.lwjgl.vulkan.VK10;
 
 /**
  * Draws an engine's instances into VulkanMod's passes, with Flywheel's own material shaders or, while a pack renders
- * the level, the pack's programs ({@link PackLanes}): the terrain, water and shadow ones for block geometry and the
- * block-entity ones for the rest, as Colorwheel does without programs of its own. Pipelines and their state are
- * VulkanMod's; mesh binds and instanced draws are recorded raw, since its helpers draw one instance.
+ * the level, the pack's programs ({@link PackLanes}): the terrain, water and shadow ones for block geometry, the
+ * entity ones for the game's own entities and the block-entity ones for the rest, as Colorwheel does without
+ * programs of its own. Pipelines and their state are VulkanMod's; mesh binds and instanced draws are recorded raw,
+ * since its helpers draw one instance.
  */
 final class VulkanDrawer implements FlywheelEngine.Drawer, InstancedPasses.Drawer {
     /** What Flywheel and Colorwheel draw with the solids: all but the blending that waits for translucency. */
@@ -59,9 +61,16 @@ final class VulkanDrawer implements FlywheelEngine.Drawer, InstancedPasses.Drawe
     /** The opaque pass's draws; gbuffers_block stands in for a terrain program that does not build. */
     private static final List<Group> SOLIDS = List.of(
             new Group(SOLID.and(BLOCK_GEOMETRY), List.of(Family.TERRAIN, Family.BLOCK)),
-            new Group(SOLID.and(BLOCK_GEOMETRY.negate()), List.of(Family.BLOCK)));
+            new Group(SOLID.and(drawnBy(Program.BLOCK_ENTITY)), List.of(Family.BLOCK)),
+            new Group(SOLID.and(drawnBy(Program.ENTITY)), List.of(Family.ENTITY, Family.BLOCK)),
+            new Group(SOLID.and(drawnBy(Program.ENTITY_TRANSLUCENT)),
+                    List.of(Family.ENTITY_TRANSLUCENT, Family.ENTITY, Family.BLOCK)));
 
     private record Group(Predicate<InstancedDraw> draws, List<Family> lanes) {
+    }
+
+    private static Predicate<InstancedDraw> drawnBy(Program program) {
+        return draw -> !PackLanes.blockGeometry(draw.material) && PackLanes.program(draw.material) == program;
     }
 
     private final UniformBlock block = new UniformBlock();

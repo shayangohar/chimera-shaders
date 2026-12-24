@@ -31,8 +31,7 @@ public final class RenderedItemIds {
      * As Iris: a block item other than a solid bucket takes its default state's block.properties id, 0 when
      * unmapped; any other item its item.properties id.
      */
-    public static int idOf(ItemStack stack) {
-        Item item = stack == null ? null : stack.getItem();
+    public static int idOf(Item item) {
         if (item == null) return 0;
         if (isBlockItem(item)) {
             int id = ChimeraTerrainPipelines.blockStateId(((BlockItem) item).getBlock().defaultBlockState());
@@ -41,13 +40,18 @@ public final class RenderedItemIds {
         return items.renderedItemId(BuiltInRegistries.ITEM.getKey(item).toString());
     }
 
+    /** The blockEntityId while {@code item} draws, {@code otherwise} for any but a block item. */
+    public static int blockEntityId(Item item, int otherwise) {
+        return isBlockItem(item) ? BLOCK_ITEM_ENTITY_ID : otherwise;
+    }
+
     private static boolean isBlockItem(Item item) {
         return item instanceof BlockItem && !(item instanceof SolidBucketItem);
     }
 
     public static void withItem(ItemStack stack, Runnable draw) {
-        withIds(idOf(stack), stack != null && isBlockItem(stack.getItem())
-                ? BLOCK_ITEM_ENTITY_ID : ChimeraEntityBridge.currentBlockEntityId(), draw);
+        Item item = stack == null ? null : stack.getItem();
+        withIds(idOf(item), blockEntityId(item, ChimeraEntityBridge.currentBlockEntityId()), draw);
     }
 
     /** Draws something worn under its item.properties name; Iris names armour trims and capes too. */

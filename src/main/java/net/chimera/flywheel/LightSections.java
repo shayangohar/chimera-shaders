@@ -4,6 +4,8 @@
 
 package net.chimera.flywheel;
 
+import it.unimi.dsi.fastutil.ints.Int2IntMap;
+import it.unimi.dsi.fastutil.ints.Int2IntOpenHashMap;
 import it.unimi.dsi.fastutil.ints.IntArrayList;
 import it.unimi.dsi.fastutil.longs.Long2IntMap;
 import it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap;
@@ -20,7 +22,8 @@ import org.lwjgl.system.MemoryUtil;
 
 /**
  * The level's light where visuals asked for it, laid out for the shaders' lookup: each section as the 18 blocks
- * cubed that take in its neighbours' edges, and a table from a section's position to its place.
+ * cubed that take in its neighbours' edges, and a table from a section's position to its place. A ship's sections
+ * have a table of their own after the level's, since they lie a million sections out.
  */
 final class LightSections {
     /** A level's light and the blocks that stop it. */
@@ -28,6 +31,20 @@ final class LightSections {
     interface Source {
         /** Block light in the low four bits, sky light in the next four, and {@link #SOLID} where light stops. */
         int at(int x, int y, int z);
+
+        /** The scene that sections at x, z belong to; null for the level itself. */
+        default Scene scene(int x, int z) {
+            return null;
+        }
+    }
+
+    /**
+     * A ship's part of the light.
+     *
+     * @param id above 0, and the ship's alone
+     * @param x  the section its lookups count from, as is {@code z}
+     */
+    record Scene(int id, int x, int z) {
     }
 
     static final int SOLID = 1 << 8;
@@ -37,7 +54,7 @@ final class LightSections {
     static final int SOLID_BYTES = (BLOCKS + Integer.SIZE - 1) / Integer.SIZE * Integer.BYTES;
     /** The solid bits, then a byte a block: block light in the low half and sky light in the high. */
     static final int SECTION_BYTES = SOLID_BYTES + BLOCKS;
-    /** The table of no sections: its first layer starts at 0 and holds nothing. */
+    /** A layer that starts at 0 and holds nothing; alone, the table of no sections. */
     private static final int[] EMPTY = {0, 0};
 
     private final Long2IntOpenHashMap places = new Long2IntOpenHashMap();
@@ -49,6 +66,8 @@ final class LightSections {
     private int capacity;
     private int used;
     private int[] table = EMPTY;
+    /** Where each scene's table starts. */
+    private final Int2IntMap scenes = new Int2IntOpenHashMap();
     private long version;
 
     LightSections() {
@@ -96,7 +115,7 @@ final class LightSections {
         }
         updated.clear();
         for (long section : stale) moved |= collect(source, section);
-        if (moved) table = flatten();
+        if (moved) table = flatten(source);
         if (moved || !stale.isEmpty()) version++;
     }
 
@@ -149,19 +168,33 @@ final class LightSections {
     /**
      * The table as the shaders walk it, by y, then x, then z. A layer is its first coordinate, its length, and
      * for each coordinate where the next layer starts, or in the last layer the section's place plus one; zero
-     * is nothing there.
+     * is nothing there. The level's comes first, each scene's after it, and an empty one last.
      */
-    private int[] flatten() {
+    private int[] flatten(Source source) {
+        scenes.clear();
+        scenes.defaultReturnValue(0);
         if (places.isEmpty()) return EMPTY;
-        SortedMap<Integer, SortedMap<Integer, SortedMap<Integer, Integer>>> byY = new TreeMap<>();
+        SortedMap<Integer, SortedMap<Integer, SortedMap<Integer, SortedMap<Integer, Integer>>>> byScene =
+                new TreeMap<>();
+        // the level's is where the shaders start, with or without sections of its own
+        byScene.put(0, new TreeMap<>());
         for (Long2IntMap.Entry entry : places.long2IntEntrySet()) {
-            long section = entry.getLongKey();
-            byY.computeIfAbsent(SectionPos.y(section), y -> new TreeMap<>())
-                    .computeIfAbsent(SectionPos.x(section), x -> new TreeMap<>())
-                    .put(SectionPos.z(section), entry.getIntValue() + 1);
+            int x = SectionPos.x(entry.getLongKey());
+            int z = SectionPos.z(entry.getLongKey());
+            Scene scene = source.scene(x, z);
+            byScene.computeIfAbsent(scene == null ? 0 : scene.id, id -> new TreeMap<>())
+                    .computeIfAbsent(SectionPos.y(entry.getLongKey()), y -> new TreeMap<>())
+                    .computeIfAbsent(scene == null ? x : x - scene.x, column -> new TreeMap<>())
+                    .put(scene == null ? z : z - scene.z, entry.getIntValue() + 1);
         }
         IntArrayList out = new IntArrayList();
-        layer(out, byY);
+        byScene.forEach((id, byY) -> {
+            scenes.put(id.intValue(), out.size());
+            if (byY.isEmpty()) out.addElements(out.size(), EMPTY);
+            else layer(out, byY);
+        });
+        scenes.defaultReturnValue(out.size());
+        out.addElements(out.size(), EMPTY);
         return out.toIntArray();
     }
 
@@ -185,6 +218,11 @@ final class LightSections {
 
     int[] table() {
         return table;
+    }
+
+    /** Where in the table the shaders start for {@code scene}; an empty layer when it has no sections. */
+    int start(int scene) {
+        return scenes.get(scene);
     }
 
     /** The sections' data, {@link #SECTION_BYTES} each, in the order of their places. */

@@ -59,9 +59,9 @@ bool _flw_nextLut(uint base, int coord, out uint next) {
     return false;
 }
 
-bool _flw_chunkCoordToSectionIndex(ivec3 sectionPos, out uint index) {
+bool _flw_chunkCoordToSectionIndex(uint scene, ivec3 sectionPos, out uint index) {
     uint first;
-    if (_flw_nextLut(0u, sectionPos.y, first) || first == 0u) {
+    if (_flw_nextLut(scene, sectionPos.y, first) || first == 0u) {
         return true;
     }
 
@@ -94,9 +94,17 @@ uvec2 _flw_lightAt(uint sectionOffset, uvec3 blockInSectionPos) {
     return uvec2(block, sky);
 }
 
-bool flw_lightFetch(ivec3 blockPos, out vec2 lightCoord) {
+// a ship's blocks are stored under open sky, so its light says nothing of what is over the ship
+vec2 _chimera_underSky(uint scene, vec2 light) {
+    #ifdef FLW_EMBEDDED
+    if (scene != 0u) light.y *= _chimera_embedding.skyLight;
+    #endif
+    return light;
+}
+
+bool flw_lightFetch(uint scene, ivec3 blockPos, out vec2 lightCoord) {
     uint lightSectionIndex;
-    if (_flw_chunkCoordToSectionIndex(blockPos >> 4, lightSectionIndex)) {
+    if (_flw_chunkCoordToSectionIndex(scene, blockPos >> 4, lightSectionIndex)) {
         return false;
     }
     // The offset of the section in the light buffer.
@@ -104,8 +112,12 @@ bool flw_lightFetch(ivec3 blockPos, out vec2 lightCoord) {
 
     uvec3 blockInSectionPos = uvec3((blockPos & 0xF) + 1);
 
-    lightCoord = vec2(_flw_lightAt(sectionOffset, blockInSectionPos)) * _FLW_LIGHT_NORMALIZER;
+    lightCoord = _chimera_underSky(scene, vec2(_flw_lightAt(sectionOffset, blockInSectionPos)) * _FLW_LIGHT_NORMALIZER);
     return true;
+}
+
+bool flw_lightFetch(ivec3 blockPos, out vec2 lightCoord) {
+    return flw_lightFetch(0u, blockPos, lightCoord);
 }
 
 
@@ -256,14 +268,14 @@ float _chimera_lightAo(float ao) {
     #endif
 }
 
-bool _chimera_light(vec3 worldPos, vec3 normal, ivec3 origin, out FlwLightAo light) {
+bool _chimera_light(uint scene, vec3 worldPos, vec3 normal, ivec3 origin, out FlwLightAo light) {
     // Always use the section of the block we are contained in to ensure accuracy.
     // We don't want to interpolate between sections, but also we might not be able
     // to rely on the existence neighboring sections, so don't do any extra rounding here.
     ivec3 blockPos = ivec3(floor(worldPos)) + origin;
 
     uint lightSectionIndex;
-    if (_flw_chunkCoordToSectionIndex(blockPos >> 4, lightSectionIndex)) {
+    if (_flw_chunkCoordToSectionIndex(scene, blockPos >> 4, lightSectionIndex)) {
         return false;
     }
     // The offset of the section in the light buffer.
@@ -369,18 +381,26 @@ bool _chimera_light(vec3 worldPos, vec3 normal, ivec3 origin, out FlwLightAo lig
     return true;
 }
 
-bool flw_light(vec3 worldPos, vec3 normal, out FlwLightAo light) {
-    return _chimera_light(worldPos, normal, flw_renderOrigin, light);
-}
-
 bool flw_light(uint scene, vec3 worldPos, vec3 normal, ivec3 renderOrigin, out FlwLightAo light) {
-    return _chimera_light(worldPos, normal, renderOrigin, light);
+    #ifdef FLW_EMBEDDED
+    // the blocks around are picked along the ship's axes; the normal is in the level's
+    if (scene != 0u) normal = normalize(normal * mat3(_chimera_embedding.light));
+    #endif
+    if (!_chimera_light(scene, worldPos, normal, renderOrigin, light)) return false;
+    light.light = _chimera_underSky(scene, light.light);
+    return true;
 }
 
 bool flw_light(vec3 worldPos, vec3 normal, ivec3 renderOrigin, out FlwLightAo light) {
-    return _chimera_light(worldPos, normal, renderOrigin, light);
+    return flw_light(0u, worldPos, normal, renderOrigin, light);
 }
 
-bool flw_lightFetch(uint scene, ivec3 blockPos, out vec2 light) {
-    return flw_lightFetch(blockPos, light);
+bool flw_light(vec3 worldPos, vec3 normal, out FlwLightAo light) {
+    #ifdef FLW_EMBEDDED
+    uint scene = _chimera_embedding.scene;
+    if (scene != 0u) {
+        return flw_light(scene, vec4(worldPos, 1.0) * _chimera_embedding.light, normal, ivec3(0), light);
+    }
+    #endif
+    return flw_light(0u, worldPos, normal, flw_renderOrigin, light);
 }

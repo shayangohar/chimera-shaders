@@ -89,7 +89,7 @@ final class SlotDataTest {
     }
 
     private void frame(SlotData<Memory> slot) {
-        embeddings.flush(false);
+        embeddings.flush(false, light);
         instancers.prepare(false);
         slot.sync(block, instancers, embeddings, light);
     }
@@ -112,7 +112,7 @@ final class SlotDataTest {
         SlotData<Memory> odd = slot(0);
         Embedding train = embeddings.create(Vec3i.ZERO, null, VisualOwner.NONE);
         train.transforms(new Matrix4f().translation(5, 0, 0), new Matrix3f());
-        embeddings.flush(true);
+        embeddings.flush(true, light);
         instancers.prepare(true);
         even.sync(block, instancers, embeddings, light);
         assertEquals(0, dots.previousCount);
@@ -122,7 +122,7 @@ final class SlotDataTest {
         dot(dots, 30);
         dots.compact();
         train.transforms(new Matrix4f().translation(7, 0, 0), new Matrix3f());
-        embeddings.flush(true);
+        embeddings.flush(true, light);
         instancers.prepare(true);
         odd.sync(block, instancers, embeddings, light);
         assertEquals(21, odd.instances.word(dots.base));
@@ -131,7 +131,7 @@ final class SlotDataTest {
         assertEquals(20, odd.instances.word(odd.draws.word(6)));
         int previous = embeddings.previousOffset() + train.matrixIndex;
         assertEquals(5F, Float.intBitsToFloat(odd.embeddings.word(previous * Embeddings.MATRIX_BYTES / 4 + 12)));
-        embeddings.flush(true);
+        embeddings.flush(true, light);
         instancers.prepare(true);
         even.sync(block, instancers, embeddings, light);
         assertEquals(2, even.draws.word(7));
@@ -165,11 +165,11 @@ final class SlotDataTest {
         PackedInstancer<Dot> dots = instancer(0);
         dot(dots, 10);
         SlotData<Memory> slot = slot();
-        embeddings.flush(true);
+        embeddings.flush(true, light);
         instancers.prepare(true);
         slot.sync(block, instancers, embeddings, light);
         dot(dots, 20);
-        embeddings.flush(true);
+        embeddings.flush(true, light);
         instancers.prepare(true);
         slot.sync(block, instancers, embeddings, light);
         assertEquals(1, slot.draws.word(7));
@@ -243,7 +243,7 @@ final class SlotDataTest {
         dot(dots, 1);
         SlotData<Memory> slot = slot();
         Memory copied = slot.instances;
-        embeddings.flush(false);
+        embeddings.flush(false, light);
         instancers.prepare(false);
         dot(dots, 2);
         copied.spoil(1);

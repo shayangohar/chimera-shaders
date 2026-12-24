@@ -16,7 +16,7 @@ import org.joml.Matrix4f;
 import org.joml.Matrix4fc;
 
 /** A structure that moves as one, such as a contraption: its instances share a transform set each frame. */
-final class Embedding implements VisualEmbedding {
+class Embedding implements VisualEmbedding {
     /** The slot of the composed transform in the engine's matrix block; never 0, which means no embedding. */
     final int matrixIndex;
     private final Embeddings owner;
@@ -25,7 +25,18 @@ final class Embedding implements VisualEmbedding {
     private final Provider provider;
     private final Matrix4f pose = new Matrix4f();
     private final Matrix3f normal = new Matrix3f();
+    private Light light;
     private volatile boolean deleted;
+
+    /**
+     * Where a structure on a ship has its light looked up.
+     *
+     * @param scene the ship's {@link LightSections.Scene}
+     * @param space from the structure's space to the one the scene counts blocks in
+     * @param sky   how much of the sky reaches the ship, 1 for all of it
+     */
+    record Light(int scene, Matrix4fc space, float sky) {
+    }
 
     Embedding(Embeddings owner, Vec3i renderOrigin, Embedding parent, int matrixIndex, VisualOwner visual) {
         this.owner = owner;
@@ -75,6 +86,19 @@ final class Embedding implements VisualEmbedding {
             pose.mul(this.pose);
             normal.mul(this.normal);
         }
+    }
+
+    /** Null for the level's light. */
+    final void light(Light light) {
+        this.light = light;
+    }
+
+    /** This embedding's light, or its nearest parent's that has one, seen from this embedding; null for the level's. */
+    final Light light() {
+        if (light != null || parent == null) return light;
+        Light around = parent.light();
+        return around == null ? null
+                : new Light(around.scene, new Matrix4f(around.space).mul(pose), around.sky);
     }
 
     /** Hands out a visual's instancers in an embedding or in the level (null). */

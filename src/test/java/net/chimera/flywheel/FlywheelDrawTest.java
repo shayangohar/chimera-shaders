@@ -114,6 +114,23 @@ final class FlywheelDrawTest {
             }
             """;
 
+    /** The same, asked the way Sable's replacements for Flywheel's light shaders ask. */
+    private static final String SHIP_LOOKUP = """
+            void flw_shaderLight() {
+                #ifdef FLW_EMBEDDED
+                FlwLightAo light;
+                ivec3 origin = flw_vertexLightingSceneId != 0 ? ivec3(0) : flw_renderOrigin;
+                if (flw_light(flw_vertexLightingSceneId, flw_vertexLightingPos.xyz, flw_vertexNormal, origin, light)) {
+                    flw_fragLight = light.light + 0.5 / 16.0;
+                    flw_fragColor.rgb *= light.ao;
+                } else {
+                    flw_fragColor.rgb = vec3(0.0);
+                }
+                flw_fragLight.y *= flw_skyLightScale;
+                #endif
+            }
+            """;
+
     /** An instance with a pose, a colour, a light and an overlay coordinate, as Flywheel's own have. */
     private static final class Placed implements Instance {
         private final InstanceHandle handle;
@@ -315,7 +332,8 @@ final class FlywheelDrawTest {
                         "bool flw_discardPredicate(vec4 color) { return color.a < 0.1; }\n")
                 .put("flywheel:light/smooth_when_embedded.glsl", "void flw_shaderLight() {}\n")
                 .put("flywheel:light/smooth.glsl", LOOKUP)
-                .put("test:light/lookup.glsl", LOOKUP);
+                .put("test:light/lookup.glsl", LOOKUP)
+                .put("test:light/ship.glsl", SHIP_LOOKUP);
         private final ShaderAssembly assembly = new ShaderAssembly(new ShaderSources(files));
         final Fixtures.Ids ids = new Fixtures.Ids();
         final Instancers instancers = new Instancers(ids, () -> ids.entities);
@@ -619,7 +637,7 @@ final class FlywheelDrawTest {
 
         private List<InstancedDraw> prepare(float seconds) {
             boolean motion = motionView != null;
-            embeddings.flush(motion);
+            embeddings.flush(motion, light);
             if (motion) {
                 block.keepLastClocks(embeddings.previousOffset());
                 block.set(FlwUniform.RENDER_SECONDS, seconds);
@@ -1034,6 +1052,45 @@ final class FlywheelDrawTest {
             assertColour(0x309FFF, scene.colourAt(-1.5F, 2.5F), "the western section's light at this pixel");
             assertColour(0xCF40FF, scene.colourAt(1.5F, 2.5F), "the eastern section's, on the same quad");
             assertColour(0x080800, scene.colourAt(4.5F, -5.5F), "no section: the light shader blacks it out");
+        }
+    }
+
+    /**
+     * A face toward the ship's +x, which the ship's turn points at the camera. It is lit by the blocks past it along
+     * the ship's x, where the light rises; the level's own light around it is something else.
+     */
+    @Test
+    void aTurnedShipsPartIsLitByTheShipsOwnBlocks() {
+        HeadlessVulkan.assumeEnabled();
+        for (String shader : List.of("ship", "lookup")) {
+            turnedShip(shader, false);
+            turnedShip(shader, true);
+        }
+    }
+
+    private static void turnedShip(String shader, boolean colorwheel) {
+        int plot = 1_280_000;
+        try (Scene scene = new Scene()) {
+            if (colorwheel) {
+                scene.terrain = true;
+                scene.colorwheel = true;
+                scene.packVertex = InstancedTerrainStageTest.texCoordVertex();
+                scene.packFragment = colorwheelFragment("    colour = vec4(light, ao, 1.0);\n");
+            }
+            scene.light.request(new LongOpenHashSet(new long[] {SectionPos.asLong(-1, 0, 0),
+                    SectionPos.asLong(plot, 4, plot)}));
+            scene.light.prepare(Fixtures.withShip((x, y, z) -> x < plot ? 6 | 6 << 4
+                    : x - plot * 16 >= 5 ? 12 | 3 << 4 : 2 | 9 << 4, 1, plot));
+            Embedding ship = scene.embeddings.create(Vec3i.ZERO, null, VisualOwner.NONE);
+            Matrix4f turn = new Matrix4f().rotateY((float) -Math.PI / 2);
+            ship.transforms(turn, turn.normal(new Matrix3f()));
+            ship.light(new Embedding.Light(1, new Matrix4f().translation(0, 64, 8), 1 / 3F));
+            Material looked = plain().useLight(true).ambientOcclusion(true)
+                    .light(new SimpleLightShader(ResourceLocation.parse("test:light/" + shader + ".glsl"))).build();
+            scene.place(quad(2), looked, ship).at(4.999F, 2, 5, WHITE).pose.rotateY((float) Math.PI / 2);
+            scene.render();
+            // 12 by blocks, and a third of the sky's 3
+            assertColour(colorwheel ? 0xCF20FF : 0xC010FF, scene.colourAt(-4F, 2.5F), shader);
         }
     }
 

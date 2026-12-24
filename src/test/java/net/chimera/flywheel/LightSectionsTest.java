@@ -33,8 +33,12 @@ final class LightSectionsTest {
 
     /** A section's place as the shaders find it, by y, x, then z; -1 where the table has none. */
     private int place(int x, int y, int z) {
+        return place(0, x, y, z);
+    }
+
+    /** As the place above, in the scene whose table starts at {@code at}. */
+    private int place(int at, int x, int y, int z) {
         int[] table = light.table();
-        int at = 0;
         for (int coordinate : new int[] {y, x, z}) {
             int index = coordinate - table[at];
             if (index < 0 || index >= table[at + 1]) return -1;
@@ -82,6 +86,34 @@ final class LightSectionsTest {
         assertEquals(-1, place(2, -1, 8), "past the end of a row");
         assertEquals(-1, place(2, -2, 5), "below the lowest layer");
         assertEquals(-1, place(-3, -1, 5), "another layer's column");
+    }
+
+    @Test
+    void aShipsSectionsAreFoundInATableOfTheirOwn() {
+        int plot = 1_280_000;
+        LongSet wanted = sections(SectionPos.asLong(0, 4, 0), SectionPos.asLong(plot - 1, 4, plot + 2));
+        light.request(wanted);
+        light.prepare(Fixtures.withShip(level, 3, plot));
+        int ship = light.start(3);
+        assertTrue(place(0, 4, 0) >= 0);
+        assertTrue(place(ship, -1, 4, 2) >= 0);
+        assertNotEquals(place(0, 4, 0), place(ship, -1, 4, 2));
+        assertEquals(level.at((plot - 1 << 4) + 2, 66, (plot + 2 << 4) + 2) & 0xFF,
+                lightAt(place(ship, -1, 4, 2), 3, 3, 3), "read where the ship's blocks are stored");
+        assertEquals(-1, place(plot - 1, 4, plot + 2), "not among the level's");
+        assertEquals(-1, place(ship, 0, 4, 0), "nor the level's among the ship's");
+        assertEquals(-1, place(light.start(4), 0, 4, 0), "another ship has none");
+        assertTrue(light.table().length < 64, "the table does not span the distance: " + light.table().length);
+    }
+
+    @Test
+    void aShipAloneLeavesTheLevelsTableEmpty() {
+        int plot = 1_280_000;
+        light.request(sections(SectionPos.asLong(plot, 4, plot)));
+        light.prepare(Fixtures.withShip(level, 1, plot));
+        assertEquals(-1, place(0, 4, 0));
+        assertTrue(light.start(1) > 0, "0 is the level's");
+        assertTrue(place(light.start(1), 0, 4, 0) >= 0);
     }
 
     @Test

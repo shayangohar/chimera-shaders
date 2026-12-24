@@ -11,11 +11,6 @@ layout(location = 4) in vec2 flw_vertexLight;
 layout(location = 5) in vec3 flw_vertexNormal;
 layout(location = 6) in float flw_distance;
 
-// Sable's replacement light shaders read these three; without its scene data an embedding is lit by the level
-const uint flw_vertexLightingSceneId = 0u;
-const float flw_skyLightScale = 1.0;
-#define flw_vertexLightingPos flw_vertexPos
-
 vec4 flw_sampleColor;
 
 bool flw_fragDiffuse;

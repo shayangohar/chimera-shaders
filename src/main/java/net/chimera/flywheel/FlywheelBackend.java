@@ -15,7 +15,9 @@ import net.chimera.render.ChimeraMainPass;
 import net.chimera.render.ChimeraRenderer;
 import net.chimera.render.shader.ChimeraEntityBridge;
 import net.chimera.render.shader.InstancedPasses;
+import net.chimera.sable.SableMod;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.packs.resources.ResourceManagerReloadListener;
@@ -39,7 +41,9 @@ public final class FlywheelBackend {
         backend = SimpleBackend.builder()
                 .engineFactory(level -> {
                     EntityVisualizers.wrapAll();
-                    return new FlywheelEngine(new VulkanDrawer(), new Instancers(), LightSections.of(level),
+                    LightSections.Source light = level instanceof ClientLevel client && SableMod.supported()
+                            ? ShipLight.of(client) : LightSections.of(level);
+                    return new FlywheelEngine(new VulkanDrawer(), new Instancers(), light,
                             FlywheelBackend::idsChanged, FlywheelBackend::demote);
                 })
                 .priority(PRIORITY)

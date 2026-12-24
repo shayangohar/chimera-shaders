@@ -1,15 +1,12 @@
 // SPDX-License-Identifier: LGPL-3.0-only
 
+#include "chimera:internal/embedding.glsl"
+
 // what the instance culling pass reads and writes; the instance type's struct and reader follow
 layout(local_size_x = 64) in;
 
 layout(std430, binding = 0) readonly buffer _ChimeraInstances {
     uint _chimera_instances[];
-};
-
-struct _ChimeraEmbedding {
-    mat4 pose;
-    mat3 normal;
 };
 
 layout(std430, binding = 1) readonly buffer _ChimeraEmbeddings {

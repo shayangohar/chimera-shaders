@@ -14,6 +14,7 @@ import dev.engine_room.flywheel.api.instance.Instancer;
 import dev.engine_room.flywheel.api.visual.EntityVisual;
 import dev.engine_room.flywheel.api.visualization.EntityVisualizer;
 import dev.engine_room.flywheel.api.visualization.VisualizationContext;
+import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import java.util.ArrayList;
 import java.util.List;
 import net.chimera.flywheel.Fixtures.Dot;
@@ -24,6 +25,7 @@ import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.renderer.LevelRenderer;
 import net.minecraft.client.renderer.RenderBuffers;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.SectionPos;
 import net.minecraft.core.Vec3i;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.phys.Vec3;
@@ -46,7 +48,7 @@ final class FlywheelEngineTest {
     private boolean deleted;
     private int rebuilds;
     private final Fixtures.Ids ids = new Fixtures.Ids();
-    private final FlywheelEngine engine = new FlywheelEngine(new FlywheelEngine.Drawer() {
+    private final FlywheelEngine.Drawer drawer = new FlywheelEngine.Drawer() {
         @Override
         public void prepare(FlywheelEngine.Frame frame) {
             uploads.add(frame);
@@ -75,7 +77,13 @@ final class FlywheelEngineTest {
         public void delete() {
             deleted = true;
         }
-    }, new Instancers(ids, () -> ids.entities), Fixtures.DARK, () -> rebuilds++, failures::add);
+    };
+    private final FlywheelEngine engine = engine(Fixtures.DARK);
+
+    private FlywheelEngine engine(LightSections.Source light) {
+        return new FlywheelEngine(drawer, new Instancers(ids, () -> ids.entities), light, () -> rebuilds++,
+                failures::add);
+    }
 
     private record View(LevelRenderer renderer, ClientLevel level, RenderBuffers buffers, Matrix4fc modelView,
                         Matrix4fc projection, Matrix4fc viewProjection, Camera camera, float partialTick)
@@ -188,6 +196,32 @@ final class FlywheelEngineTest {
         assertEquals(new BlockPos(300, 64, -21), context.renderOrigin());
         assertFalse(dot.handle().isVisible(), "instances placed against the old origin are dropped");
         engine.delete();
+    }
+
+    /** Sable forgets its ships' embeddings when Flywheel makes the visuals again. */
+    @Test
+    void anotherOriginFreesEveryEmbedding() {
+        for (int i = 1; i < 4; i++) {
+            Embedding ship = engine.embeddings.create(Vec3i.ZERO, null, VisualOwner.NONE);
+            assertEquals(1, ship.matrixIndex, "round " + i);
+            assertTrue(engine.moveOrigin(new Vec3(i * 300, 0, 0)));
+            engine.render(new View());
+        }
+        engine.delete();
+    }
+
+    @Test
+    void aShipsLightIsLaidOutBeforeItsStructuresAreWritten() {
+        int plot = 1_280_000;
+        FlywheelEngine ships = engine(Fixtures.withShip(Fixtures.DARK, 2, plot));
+        Embedding ship = ships.embeddings.create(Vec3i.ZERO, null, VisualOwner.NONE);
+        ship.light(new Embedding.Light(2, new Matrix4f(), 1));
+        ships.lightSections(new LongOpenHashSet(new long[] {SectionPos.asLong(plot, 4, plot)}));
+        ships.render(new View());
+        long written = ships.embeddings.matrices() + (long) ship.matrixIndex * Embeddings.MATRIX_BYTES;
+        assertTrue(ships.light.start(2) > 0);
+        assertEquals(ships.light.start(2), MemoryUtil.memGetInt(written + 40 * Float.BYTES));
+        ships.delete();
     }
 
     @Test

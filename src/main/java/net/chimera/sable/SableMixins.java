@@ -29,7 +29,8 @@ public final class SableMixins implements IMixinConfigPlugin {
 
     @Override
     public boolean shouldApplyMixin(String targetClassName, String mixinClassName) {
-        return SableMod.supported();
+        return SableMod.supported()
+                && (!mixinClassName.endsWith(".PartLightMixin") || LoadedMods.version("flywheel") != null);
     }
 
     @Override

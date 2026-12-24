@@ -18,17 +18,6 @@ layout(location = 5) in vec4 _flw_aNormal;
 layout(location = 10) in int _chimera_aSeparateAo;
 #endif
 
-#ifdef FLW_EMBEDDED
-struct _ChimeraEmbedding {
-    mat4 pose;
-    mat3 normal;
-};
-
-layout(std430, binding = _CHIMERA_EMBEDDINGS) readonly buffer _ChimeraEmbeddings {
-    _ChimeraEmbedding _chimera_embeddings[];
-};
-#endif
-
 void _chimera_applyInstance(FlwInstance instance, vec3 position) {
     _flw_unpackMaterialProperties(uint(_chimera_draw.x), flw_material);
     flw_vertexId = uint(gl_VertexIndex - _chimera_draw.y);
@@ -84,10 +73,10 @@ void _chimera_instancedVertex() {
     flw_materialVertex();
 
     #ifdef FLW_EMBEDDED
-    flw_vertexPos = _chimera_embeddings[_chimera_draw.w].pose * flw_vertexPos;
-    flw_vertexNormal = _chimera_embeddings[_chimera_draw.w].normal * flw_vertexNormal;
+    flw_vertexPos = _chimera_embedding.pose * flw_vertexPos;
+    flw_vertexNormal = _chimera_embedding.normal * flw_vertexNormal;
     #ifdef _CHIMERA_PACK
-    _chimera_tangent.xyz = mat3(_chimera_embeddings[_chimera_draw.w].pose) * _chimera_tangent.xyz;
+    _chimera_tangent.xyz = mat3(_chimera_embedding.pose) * _chimera_tangent.xyz;
     #endif
     #endif
 

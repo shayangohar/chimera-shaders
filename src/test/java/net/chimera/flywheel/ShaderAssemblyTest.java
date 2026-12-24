@@ -196,6 +196,7 @@ final class ShaderAssemblyTest {
                 // what Sable's replacement light shaders ask of the internals
                 .put("test:light/scene.glsl", """
                         void flw_shaderLight() {
+                            #ifdef FLW_EMBEDDED
                             ivec3 origin = flw_renderOrigin;
                             if (flw_vertexLightingSceneId != 0) origin = ivec3(0);
                             FlwLightAo light;
@@ -204,6 +205,7 @@ final class ShaderAssemblyTest {
                             vec2 fetched;
                             if (flw_lightFetch(flw_vertexLightingSceneId, ivec3(0), fetched)) flw_fragLight = fetched;
                             flw_fragLight.y *= flw_skyLightScale;
+                            #endif
                         }
                         """);
     }

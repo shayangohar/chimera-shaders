@@ -142,6 +142,7 @@ final class FlywheelEngine implements Engine {
         }
         renderOrigin = BlockPos.containing(camera);
         instancers.clear();
+        embeddings.clear();
         return true;
     }
 
@@ -164,8 +165,8 @@ final class FlywheelEngine implements Engine {
             if (frame == null || frame.context() != context) {
                 if (instancers.owners.changed()) idsChanged.run();
                 boolean motion = drawer.motion();
-                embeddings.flush(motion);
                 light.prepare(lightSource);
+                embeddings.flush(motion, light);
                 frame = frame(context, instancers.prepare(motion));
                 drawer.prepare(frame);
             }

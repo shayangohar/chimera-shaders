@@ -178,6 +178,21 @@ final class Fixtures {
     /** A level with no light and no blocks. */
     static final LightSections.Source DARK = (x, y, z) -> 0;
 
+    /** {@code level} with a ship as {@code scene}, its light counted from section {@code plot} on x and z. */
+    static LightSections.Source withShip(LightSections.Source level, int scene, int plot) {
+        return new LightSections.Source() {
+            @Override
+            public int at(int x, int y, int z) {
+                return level.at(x, y, z);
+            }
+
+            @Override
+            public LightSections.Scene scene(int x, int z) {
+                return x > plot / 2 ? new LightSections.Scene(scene, plot, plot) : null;
+            }
+        };
+    }
+
     static Mesh mesh(int tag, int vertices) {
         return mesh(tag, vertices, vertices, COUNTING);
     }

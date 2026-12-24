@@ -19,6 +19,7 @@
     "GameRendererDepthMixin",
     "ChimeraGameRendererHandAccess",
     "ChimeraLevelRendererMixin",
+    "ChimeraBlockEntityRenderersAccessor",
     "ChimeraLevelRendererAccessor",
     "ChimeraBlockEntityOrderMixin",
     "ChimeraLocalPlayerAccessor",

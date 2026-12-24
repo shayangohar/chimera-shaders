@@ -16,6 +16,7 @@ import java.util.List;
 import java.util.Set;
 import java.util.function.Consumer;
 import java.util.function.Function;
+import net.chimera.flywheel.vanilla.GameModelMaterial;
 import net.chimera.render.ChimeraMainPass;
 import net.chimera.render.ChimeraRenderer;
 import net.chimera.render.DepthLayers;
@@ -267,7 +268,12 @@ final class PackLanes {
      * chunks, draws as moving blocks.
      */
     static boolean blockGeometry(Material material) {
-        return material.texture().equals(InventoryMenu.BLOCK_ATLAS);
+        return material.texture().equals(InventoryMenu.BLOCK_ATLAS) && !gameModel(material);
+    }
+
+    /** A model of the game's own, which Iris draws with the block-entity program and Colorwheel never sees. */
+    static boolean gameModel(Material material) {
+        return material instanceof GameModelMaterial;
     }
 
     /** Translucent blending, which draws after translucent terrain and casts after the pre-translucent copy. */

@@ -212,8 +212,8 @@ final class VulkanDrawer implements FlywheelEngine.Drawer, InstancedPasses.Drawe
         // inside the shadow pass nothing can be culled any more
         if (cullDue) unlist(frame);
         // an entity's instances cast as entities do, contraptions and packages among them; the rest as block entities
-        Predicate<InstancedDraw> cast = draw -> draw.instancer.key.entity()
-                ? casters.entities() : casters.blockEntities();
+        Predicate<InstancedDraw> cast = draw -> draw.entity() ? casters.entities()
+                : draw.gameModel() ? casters.gameModels() : casters.blockEntities();
         timed("instance casters", () -> drawCasters(frame, cast.and(SOLID)));
         seeThrough = new SeeThrough(frame, cast.and(SOLID.negate()));
     }
@@ -235,7 +235,7 @@ final class VulkanDrawer implements FlywheelEngine.Drawer, InstancedPasses.Drawe
         drawPack(List.of(Family.SHADOW_TERRAIN, Family.SHADOW_ENTITIES, Family.SHADOW_BLOCK),
                 calls(frame, wanted.and(BLOCK_GEOMETRY)), frame, null, true);
         Predicate<InstancedDraw> rest = wanted.and(BLOCK_GEOMETRY.negate());
-        Predicate<InstancedDraw> entity = draw -> draw.instancer.key.entity();
+        Predicate<InstancedDraw> entity = InstancedDraw::entity;
         drawPack(List.of(Family.SHADOW_ENTITIES, Family.SHADOW_BLOCK), calls(frame, rest.and(entity)), frame, null,
                 true);
         drawPack(List.of(Family.SHADOW_BLOCK, Family.SHADOW_ENTITIES), calls(frame, rest.and(entity.negate())), frame,
@@ -304,19 +304,20 @@ final class VulkanDrawer implements FlywheelEngine.Drawer, InstancedPasses.Drawe
         return drawn;
     }
 
-    /** {@code calls} by the lanes they try in turn: the material's Colorwheel one, then {@code lanes}. */
+    /** {@code calls} by the lanes they try in turn: the material's Colorwheel one, if any, then {@code lanes}. */
     private static Map<List<Family>, List<DrawCall>> byLanes(List<Family> lanes, List<DrawCall> calls,
                                                              boolean shadow) {
         if (calls.isEmpty() || !PackLanes.colorwheel()) return Map.of(lanes, calls);
         Map<Family, List<DrawCall>> byLane = new LinkedHashMap<>();
         for (DrawCall call : calls) {
-            byLane.computeIfAbsent(PackLanes.colorwheelLane(call.material(), shadow), lane -> new ArrayList<>())
-                    .add(call);
+            Family own = PackLanes.gameModel(call.material()) ? null
+                    : PackLanes.colorwheelLane(call.material(), shadow);
+            byLane.computeIfAbsent(own, lane -> new ArrayList<>()).add(call);
         }
         Map<List<Family>, List<DrawCall>> byLanes = new LinkedHashMap<>();
         byLane.forEach((lane, some) -> {
-            List<Family> tried = new ArrayList<>(List.of(lane));
-            tried.addAll(lanes);
+            List<Family> tried = new ArrayList<>(lanes);
+            if (lane != null) tried.add(0, lane);
             byLanes.put(tried, some);
         });
         return byLanes;

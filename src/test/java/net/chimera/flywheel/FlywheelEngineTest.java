@@ -11,14 +11,19 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import dev.engine_room.flywheel.api.backend.Engine;
 import dev.engine_room.flywheel.api.backend.RenderContext;
 import dev.engine_room.flywheel.api.instance.Instancer;
+import dev.engine_room.flywheel.api.material.Material;
+import dev.engine_room.flywheel.api.model.Mesh;
+import dev.engine_room.flywheel.api.model.Model;
 import dev.engine_room.flywheel.api.visual.EntityVisual;
 import dev.engine_room.flywheel.api.visualization.EntityVisualizer;
 import dev.engine_room.flywheel.api.visualization.VisualizationContext;
+import dev.engine_room.flywheel.lib.material.SimpleMaterial;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import java.util.ArrayList;
 import java.util.List;
 import net.chimera.flywheel.Fixtures.Dot;
 import net.chimera.flywheel.Fixtures.DotType;
+import net.chimera.flywheel.vanilla.GameModelMaterial;
 import net.chimera.render.shader.InstancedPasses;
 import net.minecraft.client.Camera;
 import net.minecraft.client.multiplayer.ClientLevel;
@@ -37,7 +42,7 @@ import org.lwjgl.system.MemoryUtil;
 
 /** The engine hands each frame's draws to its drawer and steps aside when a draw fails. */
 final class FlywheelEngineTest {
-    private static final InstancedPasses.Casters CONTRAPTIONS = new InstancedPasses.Casters(true, false);
+    private static final InstancedPasses.Casters CONTRAPTIONS = new InstancedPasses.Casters(true, false, false);
 
     private final List<FlywheelEngine.Frame> drawn = new ArrayList<>();
     private final List<FlywheelEngine.Frame> uploads = new ArrayList<>();
@@ -131,7 +136,7 @@ final class FlywheelEngineTest {
     void skippedCastersLeavePreparationToTheLevelAndNeverReplayAnOldDispatch() {
         View view = new View();
         InstancedPasses.offerShadowDraw(() -> engine.render(view));
-        InstancedPasses.drawShadowCasters(new InstancedPasses.Casters(false, false));
+        InstancedPasses.drawShadowCasters(new InstancedPasses.Casters(false, false, false));
         InstancedPasses.drawShadowCasters(CONTRAPTIONS);
         assertTrue(uploads.isEmpty());
         engine.render(view);
@@ -299,6 +304,27 @@ final class FlywheelEngineTest {
         Embedding train = (Embedding) level.forEntity("create:contraption").createEmbedding(Vec3i.ZERO);
         assertSame(train, train.forBlockEntity(7));
         engine.delete();
+    }
+
+    /** A structure's own parts cast as entities. */
+    @Test
+    void aChestOnAShipCastsAsABlockEntityAndOneOnAContraptionAsAnEntity() {
+        var level = engine.createVisualizationContext();
+        Material chest = new GameModelMaterial(SimpleMaterial.builder());
+        assertFalse(draw(((Embedding) level.createEmbedding(Vec3i.ZERO)).forBlockEntity(7), chest).entity());
+        VisualizationContext train = level.forEntity("create:contraption").createEmbedding(Vec3i.ZERO);
+        assertTrue(draw(train, chest).entity());
+        assertTrue(draw(level.createEmbedding(Vec3i.ZERO), SimpleMaterial.builder().build()).entity());
+        engine.delete();
+    }
+
+    private InstancedDraw draw(VisualizationContext context, Material material) {
+        Mesh mesh = Fixtures.mesh(0, 4);
+        Instancer<Dot> dots = context.instancerProvider().instancer(new DotType(4),
+                Fixtures.model(new Model.ConfiguredMesh(material, mesh)), 0);
+        dots.createInstance();
+        return engine.instancers.prepare(false).stream()
+                .filter(draw -> draw.instancer == dots).findFirst().orElseThrow();
     }
 
     @Test

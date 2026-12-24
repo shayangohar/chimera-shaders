@@ -4,8 +4,7 @@ package net.chimera.sable.mixin;
 
 import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
 import dev.engine_room.flywheel.lib.visual.AbstractBlockEntityVisual;
-import dev.ryanhcode.sable.Sable;
-import dev.ryanhcode.sable.sublevel.ClientSubLevel;
+import net.chimera.sable.ShipSky;
 import net.minecraft.core.BlockPos;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
@@ -30,7 +29,6 @@ public abstract class PartLightMixin {
             target = "Lnet/minecraft/client/renderer/LevelRenderer;getLightColor("
                     + "Lnet/minecraft/world/level/BlockAndTintGetter;Lnet/minecraft/core/BlockPos;)I"))
     private int chimera$underSky(int light) {
-        ClientSubLevel ship = Sable.HELPER.getContainingClient(pos);
-        return ship == null ? light : ship.scaleLightColor(light);
+        return ShipSky.reaching(pos, light);
     }
 }

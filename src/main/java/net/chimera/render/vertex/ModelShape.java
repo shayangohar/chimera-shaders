@@ -7,20 +7,22 @@ import com.mojang.blaze3d.vertex.VertexConsumer;
 import java.util.Arrays;
 import java.util.List;
 import net.minecraft.client.model.geom.ModelPart;
+import net.minecraft.client.renderer.block.model.BakedQuad;
 import net.minecraft.client.renderer.texture.TextureAtlasSprite;
+import net.minecraft.core.Vec3i;
 import org.joml.Matrix3f;
 import org.joml.Matrix4f;
 import org.joml.Vector3f;
 import org.lwjgl.system.MemoryUtil;
 
 /**
- * A box of a mob's or another model's part, with what is the same in every frame worked out once: its corners, and
- * each face's texture, texture centre, normal and tangent. A posed box is then written whole in the widened entity
+ * A cube of a model's part or a face of an item, with what is the same in every frame worked out once: its corners,
+ * and each face's texture, texture centre, normal and tangent. Posed, it is then written whole in the widened entity
  * layout, as FamilyVertexWriter fills in vertices written one at a time.
  */
-public final class ModelBox {
-    /** Off with -Dchimera.wholeBoxes=false, to compare with a vertex at a time. */
-    public static final boolean ON = !"false".equals(System.getProperty("chimera.wholeBoxes"));
+public final class ModelShape {
+    /** Off with -Dchimera.wholeShapes=false, to compare with a vertex at a time. */
+    public static final boolean ON = !"false".equals(System.getProperty("chimera.wholeShapes"));
     /** Where the widened entity layout holds each input. */
     private static final int COLOUR = 12;
     private static final int UV = 16;
@@ -31,6 +33,8 @@ public final class ModelBox {
     private static final int TANGENT = 52;
     private static final int MOVE = 56;
     private static final int FACE = 4;
+    /** A baked quad's ints a vertex. */
+    private static final int QUAD_INTS = 8;
     private static final float UNIT = 1e-3F;
 
     private final int vertices;
@@ -46,32 +50,60 @@ public final class ModelBox {
     /** Each face's: x, y, z and the handedness. */
     private final float[] tangent;
 
-    /** A cube that keeps its {@link ModelBox}. */
+    /** A cube or face that keeps its shape. */
     public interface Holder {
-        ModelBox chimera$box();
+        /** Null for one whose corners have colours of their own. */
+        ModelShape chimera$shape();
     }
 
-    /** A vertex builder that may take posed boxes whole. */
+    /** A vertex builder that may take posed shapes whole. */
     public interface Sink {
         /**
-         * Takes {@code cubes}, or returns false having written nothing.
+         * Takes {@code shapes}, or returns false having written nothing.
          *
-         * @param sprite where the cubes' texture lies on its atlas, or null for one with a file of its own
+         * @param shapes  each a {@link Holder}
+         * @param colours ARGB, one a shape or one for all
+         * @param sprite  where the shapes' texture lies on its atlas, or null for texture coordinates used as they are
          */
-        boolean chimera$boxes(List<ModelPart.Cube> cubes, PoseStack.Pose pose, TextureAtlasSprite sprite, int light,
-                              int overlay, int colour);
+        boolean chimera$shapes(List<?> shapes, int[] colours, PoseStack.Pose pose, TextureAtlasSprite sprite,
+                               int light, int overlay);
     }
 
-    /**
-     * What every vertex of one draw shares, and where its moves come from.
-     *
-     * @param moves null for a layout without them
-     */
-    public record Shared(TextureAtlasSprite sprite, int colour, int overlay, int light, long ids, boolean tangents,
-                         ObjectMotionHistory moves, Object owner) {
+    /** What the shapes of one draw share: their pose, their inputs, and where their moves come from. */
+    public static final class Draw {
+        private final Matrix4f pose;
+        private final Matrix3f turn;
+        /** -1 where the pose is mirrored, which turns a face's winding, and so its normal, the other way. */
+        private final float side;
+        private final TextureAtlasSprite sprite;
+        private final long overlayAndLight;
+        private final long ids;
+        private final boolean tangents;
+        private final ObjectMotionHistory moves;
+        private final ObjectMotionHistory.Track track;
+        private final float[] moved = new float[3];
+        private final Vector3f point = new Vector3f();
+        private float[] posed = new float[24];
+
+        /**
+         * @param ids   EntityIds, as FamilyVertexWriter writes them
+         * @param moves null for a layout without them
+         */
+        public Draw(PoseStack.Pose pose, TextureAtlasSprite sprite, int overlay, int light, long ids,
+                    boolean tangents, ObjectMotionHistory moves, Object owner) {
+            this.pose = pose.pose();
+            this.turn = pose.normal();
+            this.side = this.pose.determinant3x3() < 0 ? -1 : 1;
+            this.sprite = sprite;
+            this.overlayAndLight = overlay & 0xFFFFFFFFL | (long) light << 32;
+            this.ids = ids;
+            this.tangents = tangents;
+            this.moves = moves;
+            this.track = moves == null ? null : moves.track(owner);
+        }
     }
 
-    private ModelBox(Recorder recorded) {
+    private ModelShape(Recorder recorded) {
         vertices = recorded.count;
         corner = new byte[vertices];
         uv = new long[vertices];
@@ -93,11 +125,27 @@ public final class ModelBox {
         for (int face = 0; face < faces; face++) recorded.face(face, this);
     }
 
-    /** The boxes the game's own code draws for {@code cube}, unposed. */
-    public static ModelBox of(ModelPart.Cube cube) {
+    /** What the game's own code draws for {@code cube}, unposed. */
+    public static ModelShape of(ModelPart.Cube cube) {
         Recorder recorder = new Recorder();
         cube.compile(new PoseStack().last(), recorder, 0, 0, -1);
-        return new ModelBox(recorder);
+        return new ModelShape(recorder);
+    }
+
+    /** Null when the quad's corners are not all white. */
+    public static ModelShape of(BakedQuad quad) {
+        int[] corners = quad.getVertices();
+        if (corners.length != FACE * QUAD_INTS) return null;
+        Recorder recorder = new Recorder();
+        Vec3i facing = quad.getDirection().getNormal();
+        for (int at = 0; at < corners.length; at += QUAD_INTS) {
+            if (corners[at + 3] != -1) return null;
+            recorder.addVertex(Float.intBitsToFloat(corners[at]), Float.intBitsToFloat(corners[at + 1]),
+                            Float.intBitsToFloat(corners[at + 2]))
+                    .setUv(Float.intBitsToFloat(corners[at + 4]), Float.intBitsToFloat(corners[at + 5]))
+                    .setNormal(facing.getX(), facing.getY(), facing.getZ());
+        }
+        return new ModelShape(recorder);
     }
 
     public int vertices() {
@@ -109,41 +157,41 @@ public final class ModelBox {
         return corners.length;
     }
 
-    /** Writes the box, posed, from {@code to}, {@code stride} bytes a vertex. */
-    public void write(long to, int stride, Matrix4f pose, Matrix3f turn, Shared shared) {
-        float[] posed = new float[corners.length];
-        Vector3f point = new Vector3f();
+    /**
+     * Writes the shape, posed, from {@code to}, {@code stride} bytes a vertex.
+     *
+     * @param colour as the layout stores it
+     */
+    public void write(long to, int stride, Draw draw, int colour) {
+        if (draw.posed.length < corners.length) draw.posed = new float[corners.length];
+        float[] posed = draw.posed;
+        Vector3f point = draw.point;
         for (int i = 0; i < corners.length; i += 3) {
             // VulkanMod's own call, to the bit: a glint drawn over the model tests for its exact depth
-            point.set(corners[i], corners[i + 1], corners[i + 2]).mulPosition(pose);
+            point.set(corners[i], corners[i + 1], corners[i + 2]).mulPosition(draw.pose);
             posed[i] = point.x;
             posed[i + 1] = point.y;
             posed[i + 2] = point.z;
         }
-        // a mirrored pose turns a face's winding, and so its normal, the other way
-        float side = pose.determinant3x3() < 0 ? -1 : 1;
-        long overlayAndLight = shared.overlay & 0xFFFFFFFFL | (long) shared.light << 32;
-        ObjectMotionHistory.Track track = shared.moves == null ? null : shared.moves.track(shared.owner);
-        float[] moved = shared.moves == null ? null : new float[3];
         int vertex = 0;
         for (int face = 0; face < centre.length; face++) {
-            int normalWord = normal(face, turn, side);
-            int tangentWord = shared.tangents ? tangent(face, pose) : ChimeraEntityVertexData.FLAT_TANGENT;
-            long centreWord = on(shared.sprite, centre[face]);
+            int normalWord = normal(face, draw.turn, draw.side);
+            int tangentWord = draw.tangents ? tangent(face, draw.pose) : ChimeraEntityVertexData.FLAT_TANGENT;
+            long centreWord = on(draw.sprite, centre[face]);
             for (int end = vertex + FACE; vertex < end; vertex++, to += stride) {
                 int at = corner[vertex] * 3;
+                long uvWord = on(draw.sprite, uv[vertex]);
                 MemoryUtil.memPutFloat(to, posed[at]);
                 MemoryUtil.memPutFloat(to + 4, posed[at + 1]);
                 MemoryUtil.memPutFloat(to + 8, posed[at + 2]);
-                MemoryUtil.memPutInt(to + COLOUR, shared.colour);
-                long uvWord = on(shared.sprite, uv[vertex]);
+                MemoryUtil.memPutInt(to + COLOUR, colour);
                 MemoryUtil.memPutLong(to + UV, uvWord);
-                MemoryUtil.memPutLong(to + OVERLAY, overlayAndLight);
+                MemoryUtil.memPutLong(to + OVERLAY, draw.overlayAndLight);
                 MemoryUtil.memPutInt(to + NORMAL, normalWord);
-                MemoryUtil.memPutLong(to + IDS, shared.ids);
+                MemoryUtil.memPutLong(to + IDS, draw.ids);
                 MemoryUtil.memPutLong(to + CENTRE, centreWord);
                 MemoryUtil.memPutInt(to + TANGENT, tangentWord);
-                if (moved != null) move(to, shared.moves, track, uvWord, posed, at, moved);
+                if (draw.moves != null) move(to, draw, uvWord, at);
             }
         }
     }
@@ -153,10 +201,10 @@ public final class ModelBox {
         return sprite == null ? uv : pair(sprite.getU(first(uv)), sprite.getV(second(uv)));
     }
 
-    private static void move(long to, ObjectMotionHistory moves, ObjectMotionHistory.Track track, long uv,
-                             float[] posed, int at, float[] moved) {
-        moves.move(track, track == null ? -1 : track.nextOrdinal(), posed[at], posed[at + 1], posed[at + 2],
-                first(uv), second(uv), moved);
+    private static void move(long to, Draw draw, long uv, int at) {
+        float[] moved = draw.moved;
+        draw.moves.move(draw.track, draw.track == null ? -1 : draw.track.nextOrdinal(), draw.posed[at],
+                draw.posed[at + 1], draw.posed[at + 2], first(uv), second(uv), moved);
         MemoryUtil.memPutLong(to + MOVE, Float.floatToFloat16(moved[0]) & 0xFFFFL
                 | (Float.floatToFloat16(moved[1]) & 0xFFFFL) << 16 | (Float.floatToFloat16(moved[2]) & 0xFFFFL) << 32);
     }
@@ -198,11 +246,11 @@ public final class ModelBox {
         return Float.intBitsToFloat((int) (pair >>> 32));
     }
 
-    /** Takes down a cube's vertices as the game draws them. */
+    /** Takes down a shape's vertices as the game draws them. */
     private static final class Recorder implements VertexConsumer {
         /** Position, texture and normal. */
         static final int FLOATS = 8;
-        /** A box of six faces. */
+        /** A cube's six faces. */
         private float[] values = new float[24 * FLOATS];
         private int count;
 
@@ -212,24 +260,24 @@ public final class ModelBox {
                     && values[at + 2] == found[same * 3 + 2];
         }
 
-        /** Works out a face of {@code box}, with the functions its vertices are filled in with one at a time. */
-        void face(int face, ModelBox box) {
+        /** Works out a face of {@code shape}, with the functions its vertices are filled in with one at a time. */
+        void face(int face, ModelShape shape) {
             int a = face * FACE * FLOATS;
             int b = a + FLOATS;
             int c = b + FLOATS;
             int d = c + FLOATS;
-            box.centre[face] = pair((values[a + 3] + values[b + 3] + values[c + 3] + values[d + 3]) / FACE,
+            shape.centre[face] = pair((values[a + 3] + values[b + 3] + values[c + 3] + values[d + 3]) / FACE,
                     (values[a + 4] + values[b + 4] + values[c + 4] + values[d + 4]) / FACE);
             float[] normal = {values[a + 5], values[a + 6], values[a + 7]};
             ChimeraEntityVertexData.faceNormal(normal, values[a], values[a + 1], values[a + 2],
                     values[b], values[b + 1], values[b + 2], values[c], values[c + 1], values[c + 2],
                     values[d], values[d + 1], values[d + 2]);
-            System.arraycopy(normal, 0, box.normal, face * 3, 3);
+            System.arraycopy(normal, 0, shape.normal, face * 3, 3);
             int tangent = ChimeraEntityVertexData.tangent(normal[0], normal[1], normal[2], false,
                     values[a], values[a + 1], values[a + 2], values[a + 3], values[a + 4],
                     values[b], values[b + 1], values[b + 2], values[b + 3], values[b + 4],
                     values[c], values[c + 1], values[c + 2], values[c + 3], values[c + 4]);
-            for (int i = 0; i < 4; i++) box.tangent[face * 4 + i] = ChimeraEntityVertexData.unpack(tangent, i);
+            for (int i = 0; i < 4; i++) shape.tangent[face * 4 + i] = ChimeraEntityVertexData.unpack(tangent, i);
         }
 
         @Override

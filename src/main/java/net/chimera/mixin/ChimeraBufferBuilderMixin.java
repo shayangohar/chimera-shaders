@@ -12,8 +12,7 @@ import net.chimera.render.shader.ChimeraEntityBridge;
 import net.chimera.render.shader.RenderedItemIds;
 import net.chimera.render.vertex.BulkQuadColor;
 import net.chimera.render.vertex.FamilyVertexWriter;
-import net.chimera.render.vertex.ModelBox;
-import net.minecraft.client.model.geom.ModelPart;
+import net.chimera.render.vertex.ModelShape;
 import net.minecraft.client.renderer.texture.TextureAtlasSprite;
 import net.vulkanmod.vulkan.util.ColorUtil;
 import org.spongepowered.asm.mixin.Final;
@@ -31,7 +30,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
  * builder stops waiting for them.
  */
 @Mixin(BufferBuilder.class)
-public abstract class ChimeraBufferBuilderMixin implements ModelBox.Sink {
+public abstract class ChimeraBufferBuilderMixin implements ModelShape.Sink {
     @Shadow @Final private ByteBufferBuilder buffer;
     @Shadow @Final private int vertexSize;
     @Shadow private int elementsToFill;
@@ -80,26 +79,29 @@ public abstract class ChimeraBufferBuilderMixin implements ModelBox.Sink {
 
     /** In the level only: elsewhere the vertices keep the normals they are written with. */
     @Override
-    public boolean chimera$boxes(List<ModelPart.Cube> cubes, PoseStack.Pose pose, TextureAtlasSprite sprite,
-                                 int light, int overlay, int colour) {
+    public boolean chimera$shapes(List<?> shapes, int[] colours, PoseStack.Pose pose, TextureAtlasSprite sprite,
+                                  int light, int overlay) {
         FamilyVertexWriter family = chimera$family;
         if (family == null || !ChimeraEntityBridge.renderingLevel()) return false;
+        int count = 0;
+        for (Object holder : shapes) {
+            ModelShape shape = ((ModelShape.Holder) holder).chimera$shape();
+            if (shape == null) return false;
+            count += shape.vertices();
+        }
         ensureBuilding();
         endLastVertex();
-        if (!family.takesBoxes()) return false;
-        int count = 0;
-        for (ModelPart.Cube cube : cubes) count += ((ModelBox.Holder) cube).chimera$box().vertices();
+        if (!family.takesShapes()) return false;
         if (count == 0) return true;
-        ModelBox.Shared shared = new ModelBox.Shared(sprite, ColorUtil.RGBA.fromArgb32(colour), overlay, light,
-                ChimeraEntityBridge.currentEntityId() & 0xFFFFL
-                        | (ChimeraEntityBridge.currentBlockEntityId() & 0xFFFFL) << 16
-                        | (RenderedItemIds.current() & 0xFFFFL) << 32,
+        ModelShape.Draw draw = new ModelShape.Draw(pose, sprite, overlay, light,
+                FamilyVertexWriter.ids(ChimeraEntityBridge.currentEntityId(),
+                        ChimeraEntityBridge.currentBlockEntityId(), RenderedItemIds.current()),
                 ChimeraEntityBridge.tangentsRead(), family.moves(), ChimeraEntityBridge.currentOwner());
         long to = buffer.reserve(count * vertexSize);
-        for (ModelPart.Cube cube : cubes) {
-            ModelBox box = ((ModelBox.Holder) cube).chimera$box();
-            box.write(to, vertexSize, pose.pose(), pose.normal(), shared);
-            to += (long) box.vertices() * vertexSize;
+        for (int i = 0; i < shapes.size(); i++) {
+            ModelShape shape = ((ModelShape.Holder) shapes.get(i)).chimera$shape();
+            shape.write(to, vertexSize, draw, ColorUtil.RGBA.fromArgb32(colours[Math.min(i, colours.length - 1)]));
+            to += (long) shape.vertices() * vertexSize;
         }
         vertices += count;
         vertexPointer = to - vertexSize;

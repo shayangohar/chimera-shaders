@@ -4,6 +4,7 @@ package net.chimera.render.vertex;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.mojang.blaze3d.vertex.PoseStack;
@@ -12,6 +13,7 @@ import com.mojang.blaze3d.vertex.VertexFormat;
 import java.util.EnumSet;
 import java.util.List;
 import net.minecraft.client.model.geom.ModelPart;
+import net.minecraft.client.renderer.block.model.BakedQuad;
 import net.minecraft.core.Direction;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Quaternionf;
@@ -19,8 +21,8 @@ import org.joml.Vector3f;
 import org.junit.jupiter.api.Test;
 import org.lwjgl.system.MemoryUtil;
 
-/** A box written whole is the box written a vertex at a time, but for the last bit of a packed direction. */
-final class ModelBoxTest {
+/** A shape written whole is the shape written a vertex at a time, but for the last bit of a packed direction. */
+final class ModelShapeTest {
     private static final int OVERLAY = 10 << 16;
     private static final int LIGHT = 0x00F000A0;
     private static final EnumSet<Direction> ALL = EnumSet.allOf(Direction.class);
@@ -58,7 +60,7 @@ final class ModelBoxTest {
     }
 
     @Test
-    void aWholeBoxMatchesItsVertices() {
+    void aWholeCubeMatchesItsVertices() {
         for (boolean tangents : new boolean[] {true, false}) {
             for (ModelPart.Cube cube : CUBES) {
                 for (PoseStack pose : poses()) compare(cube, pose.last(), tangents, null, new Object());
@@ -67,7 +69,7 @@ final class ModelBoxTest {
     }
 
     @Test
-    void aWholeBoxMovesAsItsVerticesDo() {
+    void aWholeCubeMovesAsItsVerticesDo() {
         ObjectMotionHistory slow = new ObjectMotionHistory();
         ObjectMotionHistory whole = new ObjectMotionHistory();
         Object mob = new Object();
@@ -87,8 +89,8 @@ final class ModelBoxTest {
                                 ObjectMotionHistory[] moves, Object owner) {
         VertexFormat format = ChimeraVertexFormats.family(ChimeraVertexFormats.EXTENDED_ENTITY, moves != null);
         int stride = format.getVertexSize();
-        ModelBox box = ModelBox.of(cube);
-        long whole = MemoryUtil.nmemCalloc(box.vertices(), stride);
+        ModelShape shape = ModelShape.of(cube);
+        long whole = MemoryUtil.nmemCalloc(shape.vertices(), stride);
         try (FamilyBuilderHarness slow = moves == null
                 ? new FamilyBuilderHarness(format, VertexFormat.Mode.QUADS, 4096, true)
                 : new FamilyBuilderHarness(format, VertexFormat.Mode.QUADS, moves[0])) {
@@ -98,10 +100,10 @@ final class ModelBoxTest {
             slow.tangents = tangents;
             int written = write(cube, pose, slow);
             slow.build();
-            box.write(whole, stride, pose.pose(), pose.normal(), new ModelBox.Shared(null, 0xFF332211, OVERLAY, LIGHT,
-                    17 | 3L << 16 | 9L << 32, tangents, moves == null ? null : moves[1], owner));
+            shape.write(whole, stride, new ModelShape.Draw(pose, null, OVERLAY, LIGHT,
+                    FamilyVertexWriter.ids(17, 3, 9), tangents, moves == null ? null : moves[1], owner), 0xFF332211);
 
-            assertEquals(written, box.vertices());
+            assertEquals(written, shape.vertices());
             for (int vertex = 0; vertex < written; vertex++) {
                 long at = whole + (long) vertex * stride;
                 boolean flat = flat(slow, vertex);
@@ -186,10 +188,38 @@ final class ModelBoxTest {
     }
 
     @Test
+    void anItemsFaceIsAShapeUnlessItsCornersAreColoured() {
+        int[] corners = new int[4 * 8];
+        for (int i = 0; i < 4; i++) {
+            corners[i * 8] = Float.floatToRawIntBits(i == 1 || i == 2 ? 1 : 0);
+            corners[i * 8 + 1] = Float.floatToRawIntBits(i > 1 ? 1 : 0);
+            corners[i * 8 + 3] = -1;
+            corners[i * 8 + 4] = Float.floatToRawIntBits(i / 8F);
+        }
+        ModelShape face = ModelShape.of(new BakedQuad(corners, -1, Direction.SOUTH, null, true));
+        assertEquals(4, face.vertices());
+        long at = MemoryUtil.nmemCalloc(4, 56);
+        try {
+            face.write(at, 56, new ModelShape.Draw(new PoseStack().last(), null, OVERLAY, LIGHT, 0, true, null, null),
+                    0xFF332211);
+            for (int i = 0; i < 4; i++) {
+                assertEquals(i == 1 || i == 2 ? 1 : 0, MemoryUtil.memGetFloat(at + i * 56L));
+                assertEquals(i / 8F, MemoryUtil.memGetFloat(at + i * 56L + 16));
+                assertEquals(0xFF332211, MemoryUtil.memGetInt(at + i * 56L + 12));
+                assertEquals(ChimeraEntityVertexData.pack(0, 0, 1, 0), MemoryUtil.memGetInt(at + i * 56L + 32));
+            }
+        } finally {
+            MemoryUtil.nmemFree(at);
+        }
+        corners[3] = 0xFF00FF00;
+        assertNull(ModelShape.of(new BakedQuad(corners, -1, Direction.SOUTH, null, true)));
+    }
+
+    @Test
     void anEqualCornerIsPosedOnce() {
-        ModelBox chain = ModelBox.of(CUBES.get(3));
+        ModelShape chain = ModelShape.of(CUBES.get(3));
         assertEquals(24, chain.vertices());
-        assertArrayEquals(new int[] {24, 12, 12}, new int[] {ModelBox.of(CUBES.get(0)).corners(), chain.corners(),
-                ModelBox.of(CUBES.get(4)).corners()}, "eight corners, and four of a flat box");
+        assertArrayEquals(new int[] {24, 12, 12}, new int[] {ModelShape.of(CUBES.get(0)).corners(), chain.corners(),
+                ModelShape.of(CUBES.get(4)).corners()}, "eight corners, and four of a flat box");
     }
 }

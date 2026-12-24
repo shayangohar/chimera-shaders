@@ -130,15 +130,18 @@ public final class FamilyVertexWriter {
         return ownElements;
     }
 
+    /** EntityIds: three shorts and a zero one, low address first. */
+    public static long ids(int entityId, int blockEntityId, int itemId) {
+        return entityId & 0xFFFFL | (blockEntityId & 0xFFFFL) << 16 | (itemId & 0xFFFFL) << 32;
+    }
+
     /**
      * The reserved bytes are stale, so this writes defaults. Call {@link #fillCompletePolygon} first, so a vertex
      * never joins a complete polygon. {@code owner} is the entity, block entity or particle drawing, or null.
      */
     public void startVertex(long base, long vertex, int entityId, int blockEntityId, int itemId, Object owner) {
         if (entityIds >= 0) {
-            // three shorts and a zero one, low address first
-            MemoryUtil.memPutLong(vertex + entityIds,
-                    entityId & 0xFFFFL | (blockEntityId & 0xFFFFL) << 16 | (itemId & 0xFFFFL) << 32);
+            MemoryUtil.memPutLong(vertex + entityIds, ids(entityId, blockEntityId, itemId));
             MemoryUtil.memPutLong(vertex + midTexCoord, 0L);
             MemoryUtil.memPutInt(vertex + tangent, ChimeraEntityVertexData.FLAT_TANGENT);
         }
@@ -153,8 +156,8 @@ public final class FamilyVertexWriter {
         corners[cornerCount++] = vertex - base;
     }
 
-    /** Whether a {@link ModelBox} may come next: in the widened entity layout, with no quad begun. */
-    public boolean takesBoxes() {
+    /** Whether a {@link ModelShape} may come next: in the widened entity layout, with no quad begun. */
+    public boolean takesShapes() {
         return entityQuads && cornerCount == 0;
     }
 

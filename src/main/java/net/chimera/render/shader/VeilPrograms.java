@@ -19,8 +19,10 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.util.HashSet;
+import java.util.List;
 import java.util.Set;
 import java.util.function.Function;
+import java.util.function.IntPredicate;
 import java.util.function.UnaryOperator;
 
 /**
@@ -36,7 +38,7 @@ public final class VeilPrograms {
 
     /** What {@code converter} makes of {@code program}, rewritten where it would refuse it or write bad GLSL. */
     public static Result convert(LinkedProgram program, Function<LinkedProgram, Result> converter) {
-        LinkedProgram ready = withVertex(withoutUnreadOutputs(program),
+        LinkedProgram ready = withVertex(withoutUnreadOutputs(VeilCamera.withoutBlock(program)),
                 source -> source.replaceAll("\\bgl_VertexID\\b", "gl_VertexIndex"));
         Result result = converter.apply(ready);
         // without a uniform it writes a block with no members
@@ -64,14 +66,19 @@ public final class VeilPrograms {
         }
     }
 
-    /** {@code program} with its vertex stage edited; the same one when that changes nothing. */
     private static LinkedProgram withVertex(LinkedProgram program, UnaryOperator<String> edit) {
-        ShaderSource vertex = stage(program, GL20.GL_VERTEX_SHADER);
-        String source = vertex == null ? null : edit.apply(vertex.source());
-        if (vertex == null || source.equals(vertex.source())) return program;
-        ShaderSource edited = new ShaderSource(vertex.shaderId(), vertex.type(), source, vertex.compiled());
-        return new LinkedProgram(program.generation(), program.shaders().stream()
-                .map(shader -> shader == vertex ? edited : shader).toList(), program.attributeBindings());
+        return edited(program, stage -> stage == GL20.GL_VERTEX_SHADER, edit);
+    }
+
+    /** {@code program} with the {@code stages} it has edited; the same one when that changes nothing. */
+    static LinkedProgram edited(LinkedProgram program, IntPredicate stages, UnaryOperator<String> edit) {
+        if (program == null) return null;
+        List<ShaderSource> shaders = program.shaders().stream()
+                .map(shader -> shader.source() == null || !stages.test(shader.type()) ? shader
+                        : new ShaderSource(shader.shaderId(), shader.type(), edit.apply(shader.source()),
+                                shader.compiled())).toList();
+        return shaders.equals(program.shaders()) ? program
+                : new LinkedProgram(program.generation(), shaders, program.attributeBindings());
     }
 
     private static ShaderSource stage(LinkedProgram program, int type) {

@@ -89,6 +89,37 @@ final class VeilProgramsTest {
         compiles(converted.sources().get(Stage.FRAGMENT), Shaderc.shaderc_glsl_fragment_shader);
     }
 
+    /** As Veil writes it for Simulated's End sea. */
+    @Test
+    void whatAProgramReadsOfVeilsCameraBecomesUniforms() {
+        String block = """
+                layout(shared) uniform VeilBuffer12 {
+                    mat4 ProjMat;
+                    mat3 IViewRotMat;
+                    vec3 CameraPosition;
+                    float NearPlane;
+                }%s;
+                """;
+        String vertex = VERTEX.replace("uniform mat4 ProjMat;", "uniform mat4 ProjMat;\n" + block.formatted(" Camera"))
+                .replace("uv = UV + spare;", "uv = UV + Camera.CameraPosition.xy * Camera . NearPlane;");
+        // VulkanMod refuses it as it is
+        assertThrows(IllegalArgumentException.class, () -> LevititeShaderConverter.convert(
+                VeilPrograms.withoutUnreadOutputs(program(vertex, FRAGMENT))));
+        var converted = VeilPrograms.convert(program(VeilCamera.withoutBlock(vertex, "VeilBuffer12"), FRAGMENT),
+                LevititeShaderConverter::convert);
+        assertEquals(List.of("mat4 ModelViewMat", "mat4 ProjMat", "vec3 ChimeraCamera_CameraPosition",
+                "float ChimeraCamera_NearPlane"), converted.uniforms().stream()
+                .map(uniform -> uniform.type() + " " + uniform.name()).toList());
+        compiles(converted.sources().get(Stage.VERTEX), Shaderc.shaderc_glsl_vertex_shader);
+        // without an instance name its members are read by their own
+        String bare = VeilCamera.withoutBlock(FRAGMENT.replace("in vec2 uv;", "in vec2 uv;\n" + block.formatted(""))
+                .replace("0.0, 1.0", "NearPlane, 1.0"), "VeilBuffer12");
+        assertTrue(bare.contains("uniform float ChimeraCamera_NearPlane;"), bare);
+        assertTrue(bare.contains("vec4(uv, ChimeraCamera_NearPlane, 1.0)"), bare);
+        // another block is not the camera's
+        assertEquals(vertex, VeilCamera.withoutBlock(vertex, "VeilBuffer1"));
+    }
+
     private static void compiles(String glsl, int stage) {
         MemoryUtil.memFree(GlslCompiler.compile("full-screen", glsl, stage, GlslCompiler.Settings.OPTIMIZED));
     }

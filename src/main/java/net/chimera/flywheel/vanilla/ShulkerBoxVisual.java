@@ -27,7 +27,7 @@ public final class ShulkerBoxVisual extends RestingVisual<ShulkerBoxBlockEntity>
     static final Set<String> PARTS = Set.of("base", "lid");
 
     public ShulkerBoxVisual(VisualizationContext context, ShulkerBoxBlockEntity box, float partialTick) {
-        super(context, box, partialTick, RestingModel.of(ModelLayers.SHULKER, Set.of("/head"), texture(box), MATERIAL),
+        super(context, box, partialTick, RestingModel.of(ModelLayers.SHULKER, Set.of("head"), texture(box), MATERIAL),
                 pose(box.getBlockState()));
     }
 

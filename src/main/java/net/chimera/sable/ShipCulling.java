@@ -16,6 +16,8 @@ final class ShipCulling {
         boolean visible(float minX, float minY, float minZ, float maxX, float maxY, float maxZ);
     }
 
+    static final Volume EVERYTHING = (minX, minY, minZ, maxX, maxY, maxZ) -> true;
+
     private ShipCulling() {
     }
 

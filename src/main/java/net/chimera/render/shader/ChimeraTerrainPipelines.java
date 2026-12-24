@@ -315,14 +315,22 @@ public final class ChimeraTerrainPipelines {
         return source.substring(0, lineEnd + 1) + "#define CHIMERA_SEPARATE_AO\n" + source.substring(lineEnd + 1);
     }
 
-    /** Built on first use. */
     private static GraphicsPipeline fixedPipeline() {
+        return fixedPipeline("chimera_terrain");
+    }
+
+    /** Draws a ship's terrain mesh outside the level, by Minecraft's light alone. */
+    public static GraphicsPipeline shipPipeline() {
+        return fixedPipeline("chimera_ship");
+    }
+
+    /** Built on first use. */
+    private static GraphicsPipeline fixedPipeline(String config) {
         boolean separateAo = shading.separateAo();
-        String name = "chimera_terrain_" + layoutName(materialPlan) + (separateAo ? "_separate_ao" : "");
+        String name = config + "_" + layoutName(materialPlan) + (separateAo ? "_separate_ao" : "");
         GraphicsPipeline pipeline = fixedPipelines.get(name);
         if (pipeline == null) {
-            pipeline = buildPipeline(name, ChimeraVertexFormats.terrainFormat(materialPlan), "chimera_terrain",
-                    separateAo);
+            pipeline = buildPipeline(name, ChimeraVertexFormats.terrainFormat(materialPlan), config, separateAo);
             fixedPipelines.put(name, pipeline);
         }
         return pipeline;

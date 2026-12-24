@@ -30,7 +30,8 @@ final class ShipBlockEntities implements ShipPasses.BlockEntities {
     /** The view's, for Sable, which draws those that render off-screen itself. */
     static void draw(Iterable<ClientSubLevel> ships, BlockEntityRenderer renderer, double cameraX, double cameraY,
                      double cameraZ, float partialTick) {
-        ShipCulling.Volume view = ShipCulling.view(cameraX, cameraY, cameraZ);
+        ShipCulling.Volume view = PlainShips.outsideLevel() ? ShipCulling.EVERYTHING
+                : ShipCulling.view(cameraX, cameraY, cameraZ);
         for (ClientSubLevel ship : ships) {
             if (!(ship.getRenderData() instanceof ShipRenderData data)) continue;
             aboard(data, renderer.getBlockEntityRenderDispatcher(), cameraX, cameraY, cameraZ,

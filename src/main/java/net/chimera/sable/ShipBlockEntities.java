@@ -30,12 +30,13 @@ final class ShipBlockEntities implements ShipPasses.BlockEntities {
     /** The view's, for Sable, which draws those that render off-screen itself. */
     static void draw(Iterable<ClientSubLevel> ships, BlockEntityRenderer renderer, double cameraX, double cameraY,
                      double cameraZ, float partialTick) {
+        ShipCulling.Volume view = ShipCulling.view(cameraX, cameraY, cameraZ);
         for (ClientSubLevel ship : ships) {
             if (!(ship.getRenderData() instanceof ShipRenderData data)) continue;
             aboard(data, renderer.getBlockEntityRenderDispatcher(), cameraX, cameraY, cameraZ,
                     (poses, placed, pivot) -> {
                         for (ShipSection section : data.sections()) {
-                            List<BlockEntity> found = section.getCompiledSection().getBlockEntities();
+                            List<BlockEntity> found = seen(section, view, placed, pivot);
                             if (!found.isEmpty()) {
                                 renderer.renderBlockEntities(found, poses, partialTick, pivot.x(), pivot.y(),
                                         pivot.z());
@@ -43,6 +44,13 @@ final class ShipBlockEntities implements ShipPasses.BlockEntities {
                         }
                     });
         }
+    }
+
+    /** Those of {@code section}, or none when {@code volume} does not see it. */
+    private static List<BlockEntity> seen(ShipSection section, ShipCulling.Volume volume, Matrix4fc placed,
+                                          Vector3dc pivot) {
+        List<BlockEntity> found = section.getCompiledSection().getBlockEntities();
+        return found.isEmpty() || section.seen(volume, placed, pivot) ? found : List.of();
     }
 
     /** As the world's cast: those of the sections the shadow pass keeps, and every one that renders off-screen. */
@@ -54,10 +62,8 @@ final class ShipBlockEntities implements ShipPasses.BlockEntities {
             aboard(data, Minecraft.getInstance().getBlockEntityRenderDispatcher(), cameraX, cameraY, cameraZ,
                     (poses, placed, pivot) -> {
                         for (ShipSection section : data.sections()) {
-                            List<BlockEntity> found = section.getCompiledSection().getBlockEntities();
-                            if (!found.isEmpty() && kept(culling, placed, (float) (section.xOffset - pivot.x()),
-                                    (float) (section.yOffset - pivot.y()), (float) (section.zOffset - pivot.z()))) {
-                                for (BlockEntity blockEntity : found) caster.draw(blockEntity, poses, pivot);
+                            for (BlockEntity blockEntity : seen(section, culling::visible, placed, pivot)) {
+                                caster.draw(blockEntity, poses, pivot);
                             }
                             for (BlockEntity blockEntity : section.offScreenBlockEntities()) {
                                 if (!blockEntity.isRemoved()) caster.draw(blockEntity, poses, pivot);
@@ -87,15 +93,5 @@ final class ShipBlockEntities implements ShipPasses.BlockEntities {
         } finally {
             positions.sable$setCameraPosition(null);
         }
-    }
-
-    /** Whether the shadow pass keeps the section at x, y, z from the pivot, as ShadowSectionQueue does the world's. */
-    static boolean kept(ShadowCullingFrustum culling, Matrix4fc placed, float x, float y, float z) {
-        float margin = ShadowCullingFrustum.SECTION_MARGIN;
-        Vector3f min = new Vector3f();
-        Vector3f max = new Vector3f();
-        placed.transformAab(x - margin, y - margin, z - margin, x + 16.0F + margin, y + 16.0F + margin,
-                z + 16.0F + margin, min, max);
-        return culling.visible(min.x, min.y, min.z, max.x, max.y, max.z);
     }
 }

@@ -12,14 +12,16 @@ import net.vulkanmod.gl.GlProgram;
 import net.vulkanmod.gl.GlProgram.LinkedProgram;
 import net.vulkanmod.gl.GlProgram.ShaderSource;
 import net.vulkanmod.vulkan.shader.parser.LevititeShaderConverter;
+import net.vulkanmod.vulkan.shader.parser.LevititeShaderConverter.Result;
 import org.joml.Matrix4f;
 import org.lwjgl.opengl.GL20;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.util.HashSet;
-import java.util.List;
 import java.util.Set;
+import java.util.function.Function;
+import java.util.function.UnaryOperator;
 
 /**
  * The shader programs other mods bring through Veil, which VulkanMod converts for Vulkan. It refuses some that OpenGL
@@ -32,32 +34,48 @@ public final class VeilPrograms {
 
     private VeilPrograms() {}
 
+    /** What {@code converter} makes of {@code program}, rewritten where it would refuse it or write bad GLSL. */
+    public static Result convert(LinkedProgram program, Function<LinkedProgram, Result> converter) {
+        LinkedProgram ready = withVertex(withoutUnreadOutputs(program),
+                source -> source.replaceAll("\\bgl_VertexID\\b", "gl_VertexIndex"));
+        Result result = converter.apply(ready);
+        // without a uniform it writes a block with no members
+        return result.uniforms().isEmpty()
+                ? converter.apply(withVertex(ready, source -> source + "\nuniform float ChimeraUnused;\n")) : result;
+    }
+
     /**
      * {@code program} without the vertex outputs its fragment stage does not declare: OpenGL ignores them, but the
      * converter refuses the program. One Chimera cannot read, or with more stages, comes back as it is.
      */
-    public static LinkedProgram withoutUnreadOutputs(LinkedProgram program) {
-        if (program == null || program.shaders().size() != 2) return program;
-        ShaderSource vertex = stage(program, GL20.GL_VERTEX_SHADER);
+    static LinkedProgram withoutUnreadOutputs(LinkedProgram program) {
         ShaderSource fragment = stage(program, GL20.GL_FRAGMENT_SHADER);
-        if (vertex == null || fragment == null) return program;
+        if (fragment == null || program.shaders().size() != 2) return program;
         var read = GlslInterfaceScanner.scan(fragment.source(), GlslInterfaceScanner.Stage.FRAGMENT);
         if (!read.deviations().isEmpty()) return program;
-        String source;
         try {
             // the stage may still write one, so it stays as a plain variable
-            source = GlslInterfaceScanner.rewrite(vertex.source(), GlslInterfaceScanner.Stage.VERTEX, declared ->
-                    declared.output() && read.input(declared.name()) == null
-                            ? declared.type() + " " + declared.declarator() + ";" : null);
+            return withVertex(program, source -> GlslInterfaceScanner.rewrite(source,
+                    GlslInterfaceScanner.Stage.VERTEX, declared ->
+                            declared.output() && read.input(declared.name()) == null
+                                    ? declared.type() + " " + declared.declarator() + ";" : null));
         } catch (IllegalArgumentException unreadable) {
             return program;
         }
-        if (source.equals(vertex.source())) return program;
-        ShaderSource kept = new ShaderSource(vertex.shaderId(), vertex.type(), source, vertex.compiled());
-        return new LinkedProgram(program.generation(), List.of(kept, fragment), program.attributeBindings());
+    }
+
+    /** {@code program} with its vertex stage edited; the same one when that changes nothing. */
+    private static LinkedProgram withVertex(LinkedProgram program, UnaryOperator<String> edit) {
+        ShaderSource vertex = stage(program, GL20.GL_VERTEX_SHADER);
+        String source = vertex == null ? null : edit.apply(vertex.source());
+        if (vertex == null || source.equals(vertex.source())) return program;
+        ShaderSource edited = new ShaderSource(vertex.shaderId(), vertex.type(), source, vertex.compiled());
+        return new LinkedProgram(program.generation(), program.shaders().stream()
+                .map(shader -> shader == vertex ? edited : shader).toList(), program.attributeBindings());
     }
 
     private static ShaderSource stage(LinkedProgram program, int type) {
+        if (program == null) return null;
         for (ShaderSource shader : program.shaders()) {
             if (shader.type() == type && shader.source() != null) return shader;
         }

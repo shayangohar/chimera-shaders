@@ -11,10 +11,13 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/** Skips the underwater overlay while a pack renders without {@code underwaterOverlay=true}, as in Iris. */
+/**
+ * Skips the underwater overlay while a pack renders without {@code underwaterOverlay=true}, as in Iris. Asked before
+ * Veil, which draws the overlay itself and returns.
+ */
 @Mixin(ScreenEffectRenderer.class)
 public abstract class ChimeraScreenEffectWaterMixin {
-    @Inject(method = "renderWater", at = @At("HEAD"), cancellable = true)
+    @Inject(method = "renderWater", at = @At("HEAD"), cancellable = true, order = 500)
     private static void chimera$packUnderwaterOverlay(Minecraft minecraft, PoseStack pose, CallbackInfo callback) {
         var overlays = ChimeraRenderer.packScreenOverlays();
         if (overlays != null && !overlays.underwaterOverlay()) {

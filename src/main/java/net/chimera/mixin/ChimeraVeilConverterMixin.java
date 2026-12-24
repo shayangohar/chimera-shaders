@@ -2,18 +2,19 @@
 
 package net.chimera.mixin;
 
+import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import net.chimera.render.shader.VeilPrograms;
 import net.vulkanmod.gl.GlProgram;
 import net.vulkanmod.vulkan.shader.parser.LevititeShaderConverter;
 import org.spongepowered.asm.mixin.Mixin;
-import org.spongepowered.asm.mixin.injection.At;
-import org.spongepowered.asm.mixin.injection.ModifyVariable;
 
-/** Lets a Veil program convert whose vertex stage writes more than its fragment stage reads, as OpenGL does. */
+/** Converts Veil programs that OpenGL takes and VulkanMod's converter refuses or gets wrong. */
 @Mixin(value = LevititeShaderConverter.class, remap = false)
 public abstract class ChimeraVeilConverterMixin {
-    @ModifyVariable(method = "convert", at = @At("HEAD"), argsOnly = true)
-    private static GlProgram.LinkedProgram chimera$dropUnreadOutputs(GlProgram.LinkedProgram program) {
-        return VeilPrograms.withoutUnreadOutputs(program);
+    @WrapMethod(method = "convert")
+    private static LevititeShaderConverter.Result chimera$convert(GlProgram.LinkedProgram program,
+            Operation<LevititeShaderConverter.Result> original) {
+        return VeilPrograms.convert(program, ready -> original.call(ready));
     }
 }

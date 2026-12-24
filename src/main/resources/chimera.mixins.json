@@ -98,6 +98,8 @@
     "ChimeraVeilAttributesMixin",
     "ChimeraVeilConverterMixin",
     "ChimeraVeilDrawMixin",
+    "ChimeraVeilOwnerMixin",
+    "ChimeraBareDrawMixin",
     "ChimeraEntityCullingMixin",
     "ChimeraLightningBoltMixin",
     "ChimeraIntensityTextureMixin",

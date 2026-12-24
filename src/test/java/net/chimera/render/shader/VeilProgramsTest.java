@@ -10,6 +10,8 @@ import net.vulkanmod.vulkan.shader.parser.LevititeShaderConverter.Stage;
 import org.junit.jupiter.api.Test;
 import org.lwjgl.opengl.GL20;
 import org.lwjgl.opengl.GL40;
+import org.lwjgl.system.MemoryUtil;
+import org.lwjgl.util.shaderc.Shaderc;
 import org.objectweb.asm.tree.MethodInsnNode;
 
 import java.io.IOException;
@@ -67,6 +69,35 @@ final class VeilProgramsTest {
         LinkedProgram program = program(VERTEX, FRAGMENT.replace("in vec2 uv;", "in vec2 uv;\nin vec2 lost;"));
         assertThrows(IllegalArgumentException.class,
                 () -> LevititeShaderConverter.convert(VeilPrograms.withoutUnreadOutputs(program)));
+    }
+
+    /** Veil's own full-screen vertex stage works its corners out from the vertex's number. */
+    @Test
+    void aFullScreenProgramConvertsToGlslThatCompiles() {
+        LinkedProgram program = program("""
+                #version 410 core
+                out vec2 uv;
+                void main() {
+                    vec2 corner = vec2(gl_VertexID & 1, gl_VertexID & 2);
+                    gl_Position = vec4(corner * vec2(3.0) - vec2(1.0), 0.0, 1.0);
+                    uv = corner * vec2(1.5);
+                }
+                """, FRAGMENT);
+        var converted = VeilPrograms.convert(program, LevititeShaderConverter::convert);
+        assertTrue(converted.attributes().isEmpty(), "BareDraws draws it");
+        compiles(converted.sources().get(Stage.VERTEX), Shaderc.shaderc_glsl_vertex_shader);
+        compiles(converted.sources().get(Stage.FRAGMENT), Shaderc.shaderc_glsl_fragment_shader);
+    }
+
+    private static void compiles(String glsl, int stage) {
+        MemoryUtil.memFree(GlslCompiler.compile("full-screen", glsl, stage, GlslCompiler.Settings.OPTIMIZED));
+    }
+
+    @Test
+    void aProgramWithUniformsGetsNoOther() {
+        var converted = VeilPrograms.convert(program(VERTEX, FRAGMENT), LevititeShaderConverter::convert);
+        assertEquals(List.of("ModelViewMat", "ProjMat"), converted.uniforms().stream()
+                .map(LevititeShaderConverter.UniformField::name).toList());
     }
 
     @Test

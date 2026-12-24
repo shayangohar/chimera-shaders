@@ -11,9 +11,8 @@ import org.spongepowered.asm.mixin.Pseudo;
 import org.spongepowered.asm.mixin.injection.At;
 
 /**
- * Answers Simulated and Aeronautics for Iris when they ask whether a shader pack is in use: for where the physics
- * staff's beam and the plunger's rope leave the hand, how the staff glows, and whether hot air shows, which it does not
- * under a pack. Left alone when a release asks another way.
+ * Answers for Iris when Simulated and Aeronautics ask whether a shader pack is in use: for where the physics staff's
+ * beam and the plunger's rope leave the hand, how the staff glows, and whether hot air shows.
  */
 @Pseudo
 @Mixin(targets = {"dev.simulated_team.simulated.content.physics_staff.PhysicsStaffItemRenderer",

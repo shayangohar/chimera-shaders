@@ -60,8 +60,8 @@ final class ShipSection extends RenderSection {
         return TerrainFaces.mask((int) Math.floor(here.x()), (int) Math.floor(here.y()), (int) Math.floor(here.z()));
     }
 
-    /** From the camera to the section's middle, squared. */
-    double distance() {
+    /** From the camera to the section's middle. */
+    double distanceSquared() {
         return camera.get().distanceSquared(xOffset + 8.0, yOffset + 8.0, zOffset + 8.0);
     }
 
@@ -86,7 +86,7 @@ final class ShipSection extends RenderSection {
         if (dirty || building != null || !compiled.hasTransparencyState()) return null;
         Vector3dc here = camera.get();
         // an order goes wrong with the angle, so more slowly from far away
-        if (sortedFrom != null && here.distanceSquared(sortedFrom) < Math.max(1, distance() / 64)) return null;
+        if (sortedFrom != null && here.distanceSquared(sortedFrom) < Math.max(1, distanceSquared() / 64)) return null;
         sortedFrom = here;
         return new SortTransparencyTask(this, compiled.getTransparencyState(), revision, ++sorting);
     }
@@ -96,7 +96,6 @@ final class ShipSection extends RenderSection {
         sortedFrom = null;
     }
 
-    /** Whether it needs a build and none is under way. */
     boolean due() {
         return dirty && building == null;
     }

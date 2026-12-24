@@ -52,7 +52,6 @@ final class ShipDrawer implements ShipPasses.Drawer {
     private final TerrainBatches batch = TerrainBatches.ofSections(512);
     /** This frame's sections in the order of their records, nearest first. */
     private final List<ShipSection> drawn = new ArrayList<>();
-    /** The ships they belong to. */
     private final List<Aboard> ships = new ArrayList<>();
     private long laidOutIn = -1;
     /** The records of the sections the current pass sees; the shadow pass comes before the view. */
@@ -168,7 +167,7 @@ final class ShipDrawer implements ShipPasses.Drawer {
             for (ShipSection section : ship.sections()) {
                 if (section.isCompiled() && !section.isCompletelyEmpty()) built.add(section);
             }
-            built.sort(Comparator.comparingDouble(ShipSection::distance));
+            built.sort(Comparator.comparingDouble(ShipSection::distanceSquared));
             int first = drawn.size();
             for (ShipSection section : built) {
                 ship.write(section, camera, buffer.address()
@@ -241,7 +240,6 @@ final class ShipDrawer implements ShipPasses.Drawer {
         }
     }
 
-    /** See-through sections go farthest first, the rest nearest first. */
     private void draw(TerrainRenderType layer, boolean cullFaces) {
         boolean farthestFirst = layer == TerrainRenderType.TRANSLUCENT;
         for (int i = 0; i < drawn.size(); i++) {

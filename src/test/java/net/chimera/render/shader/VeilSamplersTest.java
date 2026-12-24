@@ -47,7 +47,7 @@ final class VeilSamplersTest {
             }
             """;
 
-    /** Simulated's End sea declares one, and drew nothing. */
+    /** As Simulated's End sea declares one. */
     @Test
     void aTextureNothingReadsIsLeftOut() {
         LinkedProgram plain = program(VERTEX.replace("gl_VertexID", "gl_VertexIndex"), FRAGMENT);

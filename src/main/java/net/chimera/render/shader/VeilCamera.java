@@ -67,7 +67,6 @@ public final class VeilCamera {
 
         private NoBlock() {}
 
-        /** {@code block}, or a stand-in when there is none. */
         public static ShaderBlock<?> instead(ShaderBlock<?> block) {
             return block == null ? INSTANCE : block;
         }

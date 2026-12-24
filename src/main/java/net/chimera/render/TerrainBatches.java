@@ -25,7 +25,6 @@ public final class TerrainBatches {
         /** The {@code mask}ed faces, with {@code instance} as the draw's first instance. */
         void chimera$drawAs(TerrainBatches batch, int mask, int instance);
 
-        /** Whether the section has nothing of the layer. */
         boolean chimera$empty();
     }
 
@@ -41,7 +40,6 @@ public final class TerrainBatches {
         this.commands = commands;
     }
 
-    /** Batches that take {@code sections} sections at once. */
     public static TerrainBatches ofSections(int sections) {
         return new TerrainBatches(BufferUtils.createByteBuffer(sections * RUNS * STRIDE));
     }
@@ -51,7 +49,6 @@ public final class TerrainBatches {
         return commands.remaining() < RUNS * STRIDE;
     }
 
-    /** Draws what was gathered and starts over. */
     public void submit() {
         submit(commands, null);
         commands.clear();

@@ -12,7 +12,6 @@ import org.joml.Matrix4f;
 import org.joml.Vector3f;
 import org.junit.jupiter.api.Test;
 
-/** Which of a ship's sections a pass sees. */
 final class ShipCullingTest {
     /** Keeps what comes within 64 blocks of the camera. */
     private static final ShadowCullingFrustum NEAR =

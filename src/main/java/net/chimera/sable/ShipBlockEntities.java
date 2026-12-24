@@ -21,7 +21,6 @@ import org.joml.Vector3f;
 
 /** Draws the block entities on ships from where each ship stands: in the view, and into the pack's shadow map. */
 final class ShipBlockEntities implements ShipPasses.BlockEntities {
-    /** Draws some of a ship's block entities. */
     private interface Aboard {
         /** @param pivot where {@code poses} stands, in the coordinates the ship's blocks are stored at */
         void draw(PoseStack poses, Matrix4fc placed, Vector3dc pivot);
@@ -47,7 +46,6 @@ final class ShipBlockEntities implements ShipPasses.BlockEntities {
         }
     }
 
-    /** Those of {@code section}, or none when {@code volume} does not see it. */
     private static List<BlockEntity> seen(ShipSection section, ShipCulling.Volume volume, Matrix4fc placed,
                                           Vector3dc pivot) {
         List<BlockEntity> found = section.getCompiledSection().getBlockEntities();

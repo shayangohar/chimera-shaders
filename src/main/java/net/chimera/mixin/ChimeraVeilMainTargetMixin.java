@@ -12,8 +12,8 @@ import org.spongepowered.asm.mixin.Pseudo;
 import org.spongepowered.asm.mixin.injection.At;
 
 /**
- * Veil binds Minecraft's main target by its framebuffer's number, but VulkanMod shows only framebuffer 0. What Veil's
- * post pipelines made for the screen, such as Aeronautics' hot air, went to one nobody sees.
+ * Veil binds Minecraft's main target by its framebuffer's number, but VulkanMod shows only framebuffer 0, so what its
+ * post pipelines draw for the screen would go unseen.
  */
 @Pseudo
 @Mixin(targets = {"foundry.veil.impl.client.render.framebuffer.DSAAdvancedFboImpl",

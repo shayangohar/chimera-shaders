@@ -324,7 +324,6 @@ public final class ChimeraTerrainPipelines {
         return fixedPipeline("chimera_ship");
     }
 
-    /** Built on first use. */
     private static GraphicsPipeline fixedPipeline(String config) {
         boolean separateAo = shading.separateAo();
         String name = config + "_" + layoutName(materialPlan) + (separateAo ? "_separate_ao" : "");

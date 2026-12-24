@@ -14,7 +14,6 @@ import org.junit.jupiter.api.Test;
 import org.lwjgl.system.MemoryUtil;
 import org.lwjgl.util.shaderc.Shaderc;
 
-/** The shader for ships outside the level. */
 final class PlainShipsTest {
     private static final String VERTEX = ChimeraShaderLoader.loadSource("chimera_ship/chimera_ship.vsh");
     private static final String FRAGMENT = ChimeraShaderLoader.loadSource("chimera_ship/chimera_ship.fsh");

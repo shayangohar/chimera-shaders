@@ -31,7 +31,6 @@ import java.util.function.UnaryOperator;
  */
 public final class VeilPrograms {
     private static final Logger LOGGER = LoggerFactory.getLogger("chimera");
-    /** Those already logged. Render thread only. */
     private static final Set<String> LEFT_OUT = new HashSet<>();
 
     private VeilPrograms() {}
@@ -106,7 +105,7 @@ public final class VeilPrograms {
 
     /**
      * Gives {@code shader} what Minecraft gives every draw: its colour, fog, light directions, textures and more.
-     * VulkanMod sets a Veil program's two matrices only, so the rest stayed at zero and it drew black.
+     * VulkanMod sets a Veil program's two matrices only.
      */
     public static void setDefaults(ShaderInstance shader, VertexFormat.Mode mode, Matrix4f modelView,
                                    Matrix4f projection) {

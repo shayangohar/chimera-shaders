@@ -56,11 +56,14 @@ final class ShipSection extends RenderSection {
         return offScreen;
     }
 
-    /** Keeps the section's own list too, as the level's says nothing of ships. */
+    /**
+     * Keeps the section's own list, and adds to the level's only once Chimera draws. Until then Sable's sections have
+     * the same ones there, and taking them out again would lose Sable's.
+     */
     @Override
     public void updateGlobalBlockEntities(Collection<BlockEntity> blockEntities) {
-        super.updateGlobalBlockEntities(blockEntities);
         offScreen = List.copyOf(blockEntities);
+        if (blockEntities.isEmpty() || Ships.drawing()) super.updateGlobalBlockEntities(blockEntities);
     }
 
     /** What orders its see-through faces anew, or null while the order still looks right from the camera. */

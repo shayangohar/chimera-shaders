@@ -4,6 +4,7 @@ package net.chimera.flywheel.vanilla;
 
 import dev.engine_room.flywheel.api.model.Model;
 import dev.engine_room.flywheel.api.visualization.VisualizationContext;
+import dev.engine_room.flywheel.api.visualization.VisualizationManager;
 import dev.engine_room.flywheel.lib.material.CutoutShaders;
 import dev.engine_room.flywheel.lib.material.SimpleMaterial;
 import dev.engine_room.flywheel.lib.util.RendererReloadCache;
@@ -85,7 +86,8 @@ public final class SignVisual extends WholeVisual<SignBlockEntity> {
 
     /** Whether the game's renderer is to leave out the board of {@code sign}. */
     public static boolean draws(SignBlockEntity sign) {
-        return DRAWN.contains(sign);
+        // Simulated's contraption diagram turns visuals off while the game's renderers draw it
+        return DRAWN.contains(sign) && VisualizationManager.supportsVisualization(sign.getLevel());
     }
 
     @Override

@@ -55,11 +55,11 @@ final class Crumbling {
         return calls;
     }
 
-    /** {@code base} as the overlay draws it: blended over what is there, a little in front, colour only. */
+    /** {@code base} as the overlay draws it: blended once over what is there, a little in front, colour only. */
     private static Material material(Material base) {
         return SimpleMaterial.builderOf(base).fog(FogShaders.NONE).cutout(CutoutShaders.ONE_TENTH)
-                .light(LightShaders.SMOOTH_WHEN_EMBEDDED).polygonOffset(true).transparency(Transparency.CRUMBLING)
-                .writeMask(WriteMask.COLOR).useOverlay(false).useLight(false).ambientOcclusion(false)
-                .cardinalLightingMode(CardinalLightingMode.OFF).build();
+                .light(LightShaders.SMOOTH_WHEN_EMBEDDED).backfaceCulling(true).polygonOffset(true)
+                .transparency(Transparency.CRUMBLING).writeMask(WriteMask.COLOR).useOverlay(false).useLight(false)
+                .ambientOcclusion(false).cardinalLightingMode(CardinalLightingMode.OFF).build();
     }
 }

@@ -45,10 +45,7 @@ public final class BedVisual extends WholeVisual<BedBlockEntity> {
 
     @Override
     protected int light() {
-        BlockState beside = level.getBlockState(otherPos);
-        return beside.is(blockState.getBlock()) && beside.getValue(BedBlock.PART) != blockState.getValue(BedBlock.PART)
-                && beside.getValue(BedBlock.FACING) == blockState.getValue(BedBlock.FACING)
-                ? lightWith(otherPos) : computePackedLight();
+        return lightWith(otherPos);
     }
 
     @Override

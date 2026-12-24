@@ -50,10 +50,11 @@ public final class VanillaVisuals {
             this(type, renderer, layers, parts, new SimpleBlockEntityVisualizer<>(visual, blockEntity -> true));
         }
 
-        /** Whether the game still draws these itself: a mod may have replaced the renderer, or reshaped its models. */
+        /** Whether the game still draws these itself: a mod may have changed the renderer, or reshaped its models. */
         boolean untouched(Map<BlockEntityType<?>, BlockEntityRenderer<?>> renderers) {
             BlockEntityRenderer<?> now = renderers.get(type);
-            return now != null && now.getClass() == renderer && layers.stream().allMatch(this::plain);
+            return now != null && now.getClass() == renderer && !OtherMixins.injectInto(renderer)
+                    && layers.stream().allMatch(this::plain);
         }
 
         private boolean plain(ModelLayerLocation layer) {

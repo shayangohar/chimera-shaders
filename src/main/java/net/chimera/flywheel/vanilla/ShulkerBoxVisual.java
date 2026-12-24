@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: LGPL-3.0-only AND MIT
 // Adapted from Vanillin's ShulkerBoxVisual, Copyright (c) 2021-2024 Jozufozu, MIT; see NOTICE.
 
 package net.chimera.flywheel.vanilla;

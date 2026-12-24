@@ -63,6 +63,7 @@ final class PackLanesTest {
         assertFalse(PackLanes.blockGeometry(bell));
         assertEquals(0.0F, PackLanes.alphaReference(Family.BLOCK, bell), "vanilla draws it solid");
         assertFalse(PackLanes.gameModel(CHEST));
+        assertFalse(bell.ambientOcclusion(), "blocks beside it do not darken vanilla's");
     }
 
     /** The rest keep the order they are listed in, as Flywheel's own translucent parts do. */

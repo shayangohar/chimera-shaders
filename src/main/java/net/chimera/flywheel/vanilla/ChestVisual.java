@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: LGPL-3.0-only AND MIT
 // Adapted from Vanillin's ChestVisual, Copyright (c) 2021-2024 Jozufozu, MIT; see NOTICE.
 
 package net.chimera.flywheel.vanilla;
@@ -77,8 +77,10 @@ public final class ChestVisual<T extends BlockEntity & LidBlockEntity> extends R
         if (otherPos == null || other != null && !other.isRemoved()) return other;
         BlockState beside = level.getBlockState(otherPos);
         other = beside.is(blockState.getBlock()) && type(beside) == type(blockState).getOpposite()
+                && beside.getValue(ChestBlock.FACING) == blockState.getValue(ChestBlock.FACING)
                 && level.getBlockEntity(otherPos) instanceof ChestBlockEntity half ? half : null;
-        if (other != null) updateLight(0);
+        // on a contraption, which sets no sections, Flywheel's shader lights it
+        if (other != null && lightSections != null) updateLight(0);
         return other;
     }
 

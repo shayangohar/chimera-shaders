@@ -14,6 +14,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Predicate;
+import java.util.stream.Collectors;
 import net.chimera.render.ChimeraTextures;
 import net.chimera.render.GpuTimer;
 import net.chimera.render.GrownBuffer;
@@ -425,8 +426,10 @@ final class VulkanDrawer implements FlywheelEngine.Drawer, InstancedPasses.Drawe
         upload(current);
         if (underPack()) {
             // a pack without a program for the overlay draws none over instances
-            drawPack(List.of(Family.COLORWHEEL_DAMAGED_BLOCK, Family.DAMAGED_BLOCK), calls, frame,
-                    frame.context().modelView());
+            calls.stream().collect(Collectors.groupingBy(call -> call.draw().gameModel())).forEach((game, some) ->
+                    drawPack(game ? List.of(Family.DAMAGED_BLOCK)
+                            : List.of(Family.COLORWHEEL_DAMAGED_BLOCK, Family.DAMAGED_BLOCK), some, frame,
+                            frame.context().modelView()));
         } else {
             drawPlain(calls);
         }

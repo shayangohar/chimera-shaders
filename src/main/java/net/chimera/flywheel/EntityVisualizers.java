@@ -33,7 +33,7 @@ final class EntityVisualizers {
                                                       boolean wanted) {
         BlockEntityVisualizer<?> now = VisualizerRegistry.getVisualizer(type);
         if (now instanceof OwnedBlock<?> owned) now = owned.inner();
-        if (now == null || now == visualizer) VisualizerRegistry.setVisualizer(type, wanted ? visualizer : null);
+        if (now == (wanted ? null : visualizer)) VisualizerRegistry.setVisualizer(type, wanted ? visualizer : null);
     }
 
     private static <T extends Entity> void wrap(EntityType<T> type) {

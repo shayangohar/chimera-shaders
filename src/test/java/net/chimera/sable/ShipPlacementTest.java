@@ -22,11 +22,12 @@ final class ShipPlacementTest {
     void aTurnedShipStandsToAHairsBreadth() {
         Vector3dc position = new Vector3d(100.125, 70.5, -30.0625);
         Quaterniond orientation = new Quaterniond().rotateXYZ(0.3, 1.1, -0.7);
+        Vector3dc scale = new Vector3d(0.5, 2.0, 1.25);
         ShipPlacement placement = new ShipPlacement();
-        placement.set(position, orientation, new Vector3d(1.0), PIVOT);
+        placement.set(position, orientation, scale, PIVOT);
         for (Vector3dc corner : new Vector3dc[] {new Vector3d(), new Vector3d(16.0), new Vector3d(3.5, 0.0625, 9.0)}) {
             Vector3d stored = new Vector3d(20_480_000.0, 96.0, 20_480_000.0).add(corner);
-            Vector3d expected = orientation.transform(stored.sub(PIVOT)).add(position).sub(CAMERA);
+            Vector3d expected = orientation.transform(stored.sub(PIVOT).mul(scale)).add(position).sub(CAMERA);
             assertClose(expected, seen(placement, corner));
         }
     }
@@ -34,12 +35,13 @@ final class ShipPlacementTest {
     @Test
     void aCopyKeepsWhereItStood() {
         ShipPlacement now = new ShipPlacement();
-        now.set(new Vector3d(1.0, 2.0, 3.0), new Quaterniond(), new Vector3d(1.0), PIVOT);
+        now.set(new Vector3d(1.0, 2.0, 3.0), new Quaterniond().rotateY(0.4), new Vector3d(1.5), PIVOT);
+        Vector3d corner = new Vector3d(9.0, 1.0, 4.0);
+        Vector3d stood = seen(now, corner);
         ShipPlacement before = new ShipPlacement();
         before.set(now);
         now.set(new Vector3d(1.0, 5.0, 3.0), new Quaterniond(), new Vector3d(1.0), PIVOT);
-        Vector3d moved = seen(now, new Vector3d()).sub(seen(before, new Vector3d()));
-        assertClose(new Vector3d(0.0, 3.0, 0.0), moved);
+        assertClose(stood, seen(before, corner));
     }
 
     /** Where the record puts a point of the section, as ShipTerrainStage reads it. */

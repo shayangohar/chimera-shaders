@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import net.vulkanmod.render.chunk.build.task.ChunkTask;
 import org.joml.Vector3d;
 import org.joml.Vector3dc;
 import org.junit.jupiter.api.Test;
@@ -19,9 +20,10 @@ final class ShipSectionTest {
     @Test
     void aChangeDuringABuildAsksForAnother() {
         assertTrue(section.due(), "a new section");
-        section.begin();
+        section.building(ChunkTask.createBuildTask(section, null, true, section.begin()));
         assertFalse(section.due(), "its build is under way");
         section.setDirty(false);
+        assertFalse(section.due(), "one build at a time");
         section.ended(false);
         assertTrue(section.due());
     }

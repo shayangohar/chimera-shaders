@@ -91,9 +91,8 @@ final class ShipRenderData implements SubLevelRenderData {
         camera = ship.renderPose().transformPositionInverse(new Vector3d(world));
     }
 
-    /** Takes up where the ship stands in {@code frame}, keeping the frame before. */
+    /** Takes up where the ship stands in {@code frame}, keeping the frame before; once a frame. */
     void place(long frame) {
-        if (placedIn == frame) return;
         Pose3dc pose = ship.renderPose();
         placedLast.set(placed);
         placed.set(pose.position(), pose.orientation(), pose.scale(), pose.rotationPoint());

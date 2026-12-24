@@ -2,14 +2,17 @@
 
 package net.chimera.render.shader;
 
+import com.mojang.blaze3d.vertex.VertexFormat;
 import foundry.veil.api.client.render.VeilRenderBridge;
 import net.chimera.shaderpack.GlslInterfaceScanner;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.ShaderInstance;
 import net.vulkanmod.compat.sable.veil.VeilShaderProgramAccess;
 import net.vulkanmod.gl.GlProgram;
 import net.vulkanmod.gl.GlProgram.LinkedProgram;
 import net.vulkanmod.gl.GlProgram.ShaderSource;
 import net.vulkanmod.vulkan.shader.parser.LevititeShaderConverter;
+import org.joml.Matrix4f;
 import org.lwjgl.opengl.GL20;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -20,7 +23,7 @@ import java.util.Set;
 
 /**
  * The shader programs other mods bring through Veil, which VulkanMod converts for Vulkan. It refuses some that OpenGL
- * takes, and throws when a vertex buffer is drawn with one it refused.
+ * takes, throws when a vertex buffer is drawn with one it refused, and leaves most values of the others unset.
  */
 public final class VeilPrograms {
     private static final Logger LOGGER = LoggerFactory.getLogger("chimera");
@@ -73,6 +76,17 @@ public final class VeilPrograms {
             LOGGER.warn("[chimera] leaving out draws with {}: {}", name, refusal(GlProgram.linkedProgram(program)));
         }
         return false;
+    }
+
+    /**
+     * Gives {@code shader} what Minecraft gives every draw: its colour, fog, light directions, textures and more.
+     * VulkanMod sets a Veil program's two matrices only, so the rest stayed at zero and it drew black.
+     */
+    public static void setDefaults(ShaderInstance shader, VertexFormat.Mode mode, Matrix4f modelView,
+                                   Matrix4f projection) {
+        // the values go to the program in use
+        GlProgram.useProgram(VeilShaderProgramAccess.programId(shader));
+        shader.setDefaultUniforms(mode, modelView, projection, Minecraft.getInstance().getWindow());
     }
 
     private static String refusal(LinkedProgram program) {

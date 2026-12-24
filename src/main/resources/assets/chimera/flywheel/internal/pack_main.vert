@@ -33,7 +33,7 @@ void main() {
     Color = flw_vertexColor;
     #ifdef _FLW_CRUMBLING
     // the pack's stage samples the breaking texture where the material's would be
-    UV0 = _flw_crumblingCoord();
+    UV0 = _chimera_crumblingCoord;
     MidTexCoord = UV0;
     #else
     UV0 = flw_vertexTexCoord;

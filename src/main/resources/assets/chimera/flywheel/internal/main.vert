@@ -18,7 +18,7 @@ void main() {
     _chimera_instancedVertex();
 
     #ifdef _FLW_CRUMBLING
-    _flw_crumblingTexCoord = _flw_crumblingCoord();
+    _flw_crumblingTexCoord = _chimera_crumblingCoord;
     #endif
 
     #ifdef _CHIMERA_DEBUG_MODE

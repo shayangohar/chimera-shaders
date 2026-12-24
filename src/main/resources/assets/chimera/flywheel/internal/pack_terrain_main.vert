@@ -34,7 +34,7 @@ void main() {
     _chimera_instancedVertex();
     #ifdef _FLW_CRUMBLING
     // the breaking overlay's texture, laid by the nearest face as the game's decal is
-    flw_vertexTexCoord = _flw_crumblingCoord();
+    flw_vertexTexCoord = _chimera_crumblingCoord;
     #endif
 
     #ifdef _CHIMERA_COLORWHEEL

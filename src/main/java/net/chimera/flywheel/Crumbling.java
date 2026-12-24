@@ -45,8 +45,9 @@ final class Crumbling {
                     int at = frame.draws().size() + calls.size();
                     slot.writeDraw(at, draw, material, false);
                     calls.add(new DrawCall(at, draw,
-                            ProgramKey.of(instancer.key.type(), material, ProgramKey.Context.CRUMBLING), material,
-                            handle.index, 1, block.progress()));
+                            ProgramKey.of(instancer.key.type(), material,
+                                    ProgramKey.Context.of(instancer.key.embedding() != null, true)),
+                            material, handle.index, 1, block.progress()));
                 }
             }
         }
@@ -58,7 +59,7 @@ final class Crumbling {
     private static Material material(Material base) {
         return SimpleMaterial.builderOf(base).fog(FogShaders.NONE).cutout(CutoutShaders.ONE_TENTH)
                 .light(LightShaders.SMOOTH_WHEN_EMBEDDED).polygonOffset(true).transparency(Transparency.CRUMBLING)
-                .writeMask(WriteMask.COLOR).useOverlay(false).useLight(false)
+                .writeMask(WriteMask.COLOR).useOverlay(false).useLight(false).ambientOcclusion(false)
                 .cardinalLightingMode(CardinalLightingMode.OFF).build();
     }
 }

@@ -1334,28 +1334,47 @@ final class FlywheelDrawTest {
                 each.overlayU = 3;
                 each.overlayV = 5;
             }
-            scene.breaking = List.of(new Engine.CrumblingBlock() {
-                @Override
-                public BlockPos pos() {
-                    return BlockPos.ZERO;
-                }
-
-                @Override
-                public int progress() {
-                    return 7;
-                }
-
-                @Override
-                public List<Instance> instances() {
-                    return List.of(broken);
-                }
-            });
+            scene.breaking = breaking(broken);
             scene.render();
             assertColour(BROKEN, scene.colourAt(0.25F, 2.5F), "the overlay over the instance being broken");
             assertColour(CRACKED, scene.colourAt(0.75F, 2.5F), "laid across it by where each vertex stands");
             assertColour(OVERLAID, scene.colourAt(-3.5F, 2.5F), "the instance before it is left as it was");
             assertColour(OVERLAID, scene.colourAt(0.5F, -3.5F), "and the one after it");
         }
+    }
+
+    @Test
+    void theBreakingOverlayTurnsWithItsShip() {
+        HeadlessVulkan.assumeEnabled();
+        try (Scene scene = new Scene()) {
+            Embedding ship = scene.embeddings.create(Vec3i.ZERO, null, VisualOwner.NONE);
+            // the block at (0..1, 0..1) lands at (-1..0, 4..5), its left side down
+            ship.transforms(new Matrix4f().translation(0, 4, 0).rotateZ((float) Math.PI / 2),
+                    new Matrix3f().rotateZ((float) Math.PI / 2));
+            scene.breaking = breaking(scene.place(quad(1), plain().build(), ship).at(0, 0, 0, RED));
+            scene.render();
+            assertColour(BROKEN, scene.colourAt(-0.5F, 4.25F), "the left half of the cracks");
+            assertColour(CRACKED, scene.colourAt(-0.5F, 4.75F), "the right half");
+        }
+    }
+
+    private static List<Engine.CrumblingBlock> breaking(Instance broken) {
+        return List.of(new Engine.CrumblingBlock() {
+            @Override
+            public BlockPos pos() {
+                return BlockPos.ZERO;
+            }
+
+            @Override
+            public int progress() {
+                return 7;
+            }
+
+            @Override
+            public List<Instance> instances() {
+                return List.of(broken);
+            }
+        });
     }
 
     @Test

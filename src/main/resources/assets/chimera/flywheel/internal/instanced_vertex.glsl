@@ -72,6 +72,10 @@ void _chimera_instancedVertex() {
     #endif
     flw_materialVertex();
 
+    #ifdef _FLW_CRUMBLING
+    // before the embedding moves the vertex, so that the cracks turn with it
+    _chimera_crumblingCoord = _flw_crumblingCoord();
+    #endif
     #ifdef FLW_EMBEDDED
     flw_vertexPos = _chimera_embedding.pose * flw_vertexPos;
     flw_vertexNormal = _chimera_embedding.normal * flw_vertexNormal;

@@ -74,8 +74,8 @@ final class ShaderAssemblyTest {
         for (Context context : Context.values()) {
             ProgramKey key = standIn(context);
             String vertex = vertex(assembly, key);
-            assertEquals(context == Context.EMBEDDED, vertex.contains("#define FLW_EMBEDDED\n"));
-            assertEquals(context == Context.CRUMBLING, vertex.contains("#define _FLW_CRUMBLING\n"));
+            assertEquals(context.embedded(), vertex.contains("#define FLW_EMBEDDED\n"));
+            assertEquals(context.crumbling(), vertex.contains("#define _FLW_CRUMBLING\n"));
             assertTrue(vertex.indexOf("struct FlwInstance") < vertex.indexOf("// test:instance/dot.vert"));
             assertTrue(vertex.indexOf("// test:util/shift.glsl") < vertex.indexOf("// test:instance/dot.vert"));
             assertTrue(fragment(assembly, key).contains("#define _FLW_USE_DISCARD\n"));
@@ -284,7 +284,8 @@ final class ShaderAssemblyTest {
 
     @Test
     void aPacksVertexStageDrawsInstances() {
-        for (String label : List.of("stand-in", "stand-in on a structure", "stand-in being broken")) {
+        for (String label : List.of("stand-in", "stand-in on a structure", "stand-in being broken",
+                "stand-in being broken on a structure")) {
             String glsl = InstancedStages.around(PACK_STAGE, 2).get(label);
             compiles(label, glsl);
             assertTrue(glsl.startsWith("#version 460\n"), "the pack's version line stays first");
@@ -300,7 +301,7 @@ final class ShaderAssemblyTest {
             assertTrue(glsl.contains("#define _CHIMERA_UNIFORMS 2\n") && glsl.contains("#define _CHIMERA_DRAW 3\n")
                     && glsl.contains("#define _CHIMERA_LIGHT_SECTIONS 7\n"), "buffers follow the pack's bindings");
             assertEquals(label.endsWith("structure"), glsl.contains("#define FLW_EMBEDDED\n"));
-            assertEquals(label.endsWith("broken"), glsl.contains("#define _FLW_CRUMBLING\n"));
+            assertEquals(label.contains("broken"), glsl.contains("#define _FLW_CRUMBLING\n"));
         }
     }
 
@@ -336,7 +337,7 @@ final class ShaderAssemblyTest {
         cullEvery(files, types);
         Map<String, String> stages = InstancedStages.around(PACK_STAGE, 2);
         stages.forEach(ShaderAssemblyTest::compiles);
-        assertEquals(types.size() + 3, stages.size(), "every shipped kind");
+        assertEquals(types.size() + Context.values().length, stages.size(), "every shipped kind");
 
         String sable = System.getProperty("chimera.sable.jar", "");
         if (sable.isBlank()) return;

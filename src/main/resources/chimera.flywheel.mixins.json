@@ -10,6 +10,7 @@
     "ChainConveyorVisualMixin",
     "MeshEmitterMixin",
     "NeoforgeMeshEmitterMixin",
+    "SignRendererMixin",
     "VisualizationManagerMixin"
   ],
   "injectors": {

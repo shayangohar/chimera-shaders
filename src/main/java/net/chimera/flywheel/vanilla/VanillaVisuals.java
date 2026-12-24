@@ -7,19 +7,28 @@ import dev.engine_room.flywheel.lib.visualization.SimpleBlockEntityVisualizer;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 import net.chimera.config.ChimeraConfig;
 import net.chimera.mixin.ChimeraBlockEntityRenderersAccessor;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.model.geom.ModelLayerLocation;
 import net.minecraft.client.model.geom.ModelLayers;
 import net.minecraft.client.model.geom.ModelPart;
+import net.minecraft.client.renderer.blockentity.BedRenderer;
 import net.minecraft.client.renderer.blockentity.BellRenderer;
 import net.minecraft.client.renderer.blockentity.BlockEntityRenderer;
 import net.minecraft.client.renderer.blockentity.ChestRenderer;
+import net.minecraft.client.renderer.blockentity.DecoratedPotRenderer;
+import net.minecraft.client.renderer.blockentity.HangingSignRenderer;
+import net.minecraft.client.renderer.blockentity.LecternRenderer;
 import net.minecraft.client.renderer.blockentity.ShulkerBoxRenderer;
+import net.minecraft.client.renderer.blockentity.SignRenderer;
+import net.minecraft.client.renderer.blockentity.SkullBlockRenderer;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.entity.BlockEntityType;
 import net.minecraft.world.level.block.state.properties.ChestType;
+import net.minecraft.world.level.block.state.properties.WoodType;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -31,7 +40,7 @@ public final class VanillaVisuals {
 
     /**
      * @param renderer the game's own, which the visual stands in for
-     * @param layers   the models it draws, each with {@code parts}
+     * @param layers   the models it draws, each with {@code parts}, those the visual moves
      */
     private record Kind<T extends BlockEntity>(BlockEntityType<T> type, Class<?> renderer,
                                                Set<ModelLayerLocation> layers, Set<String> parts,
@@ -63,7 +72,21 @@ public final class VanillaVisuals {
             new Kind<>(BlockEntityType.SHULKER_BOX, ShulkerBoxRenderer.class, Set.of(ModelLayers.SHULKER),
                     ShulkerBoxVisual.PARTS, ShulkerBoxVisual::new),
             new Kind<>(BlockEntityType.BELL, BellRenderer.class, Set.of(ModelLayers.BELL), BellVisual.PARTS,
-                    BellVisual::new));
+                    BellVisual::new),
+            new Kind<>(BlockEntityType.BED, BedRenderer.class, Set.of(ModelLayers.BED_HEAD, ModelLayers.BED_FOOT),
+                    Set.of(), BedVisual::new),
+            // the game's renderer still runs for the text
+            new Kind<>(BlockEntityType.SIGN, SignRenderer.class, woods(ModelLayers::createSignModelName), Set.of(),
+                    new SimpleBlockEntityVisualizer<>(SignVisual::sign, sign -> false)),
+            new Kind<>(BlockEntityType.HANGING_SIGN, HangingSignRenderer.class,
+                    woods(ModelLayers::createHangingSignModelName), Set.of(),
+                    new SimpleBlockEntityVisualizer<>(SignVisual::hanging, sign -> false)),
+            new Kind<>(BlockEntityType.LECTERN, LecternRenderer.class, Set.of(ModelLayers.BOOK), Set.of(),
+                    LecternVisual::new),
+            new Kind<>(BlockEntityType.DECORATED_POT, DecoratedPotRenderer.class,
+                    Set.of(ModelLayers.DECORATED_POT_BASE, ModelLayers.DECORATED_POT_SIDES), Set.of(), PotVisual::new),
+            new Kind<>(BlockEntityType.SKULL, SkullBlockRenderer.class, Set.copyOf(SkullVisual.LAYERS.values()),
+                    Set.of(), new SimpleBlockEntityVisualizer<>(SkullVisual::new, SkullVisual::draws)));
 
     /** Takes a visualizer into Flywheel's registry, or out of it when it is not {@code wanted}. */
     public interface Registry {
@@ -72,6 +95,10 @@ public final class VanillaVisuals {
     }
 
     private VanillaVisuals() {
+    }
+
+    private static Set<ModelLayerLocation> woods(Function<WoodType, ModelLayerLocation> layer) {
+        return WoodType.values().map(layer).collect(Collectors.toSet());
     }
 
     /** Asked as each engine is made, since a resource reload can change what draws a block entity. */

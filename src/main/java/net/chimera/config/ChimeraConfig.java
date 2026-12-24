@@ -48,6 +48,7 @@ public final class ChimeraConfig {
     private static final String SHADER_CACHE_MEGABYTES = "shaderCacheMegabytes";
     private static final String FLYWHEEL_INSTANCING = "flywheelInstancing";
     private static final String FLYWHEEL_CHAINS = "flywheelChains";
+    private static final String FLYWHEEL_BLOCK_ENTITIES = "flywheelBlockEntities";
     private static final String FLYWHEEL_CULLING = "flywheelCulling";
     private static final String FLYWHEEL_PRELOAD = "flywheelPreload";
     private static final String CREATE_SHADOWS = "createShadows";
@@ -77,6 +78,7 @@ public final class ChimeraConfig {
     private volatile int shaderCacheMegabytes = 256;
     private volatile boolean flywheelInstancing = true;
     private volatile boolean flywheelChains = true;
+    private volatile boolean flywheelBlockEntities = true;
     private volatile boolean flywheelCulling = true;
     private volatile boolean flywheelPreload = true;
     private volatile CreateShadows createShadows = CreateShadows.PACK;
@@ -130,6 +132,8 @@ public final class ChimeraConfig {
                     config.shaderCacheMegabytes, file);
             config.flywheelInstancing = flag(properties, FLYWHEEL_INSTANCING, config.flywheelInstancing, file);
             config.flywheelChains = flag(properties, FLYWHEEL_CHAINS, config.flywheelChains, file);
+            config.flywheelBlockEntities = flag(properties, FLYWHEEL_BLOCK_ENTITIES, config.flywheelBlockEntities,
+                    file);
             config.flywheelCulling = flag(properties, FLYWHEEL_CULLING, config.flywheelCulling, file);
             config.flywheelPreload = flag(properties, FLYWHEEL_PRELOAD, config.flywheelPreload, file);
             config.createShadows = named(properties, CREATE_SHADOWS, config.createShadows, file);
@@ -337,6 +341,16 @@ public final class ChimeraConfig {
         save();
     }
 
+    /** Whether chests and others of the game's block entities draw as instances while instancing is on. */
+    public boolean flywheelBlockEntities() {
+        return flywheelBlockEntities;
+    }
+
+    public synchronized void setFlywheelBlockEntities(boolean on) {
+        this.flywheelBlockEntities = on;
+        save();
+    }
+
     /** Whether instances outside the view, and casters outside the shadow's reach, are culled on the GPU. */
     public boolean flywheelCulling() {
         return flywheelCulling;
@@ -420,6 +434,7 @@ public final class ChimeraConfig {
         properties.setProperty(SHADER_CACHE_MEGABYTES, Integer.toString(shaderCacheMegabytes));
         properties.setProperty(FLYWHEEL_INSTANCING, Boolean.toString(flywheelInstancing));
         properties.setProperty(FLYWHEEL_CHAINS, Boolean.toString(flywheelChains));
+        properties.setProperty(FLYWHEEL_BLOCK_ENTITIES, Boolean.toString(flywheelBlockEntities));
         properties.setProperty(FLYWHEEL_CULLING, Boolean.toString(flywheelCulling));
         properties.setProperty(FLYWHEEL_PRELOAD, Boolean.toString(flywheelPreload));
         properties.setProperty(CREATE_SHADOWS, createShadows.name());

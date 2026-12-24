@@ -186,6 +186,15 @@ final class PerformancePage {
         chains.setTooltip(Component.translatable("options.chimera.flywheel.chains.tooltip"));
         chains.setImpact(PerformanceImpact.MEDIUM);
         chains.setActivationFn(instancing::getNewValue);
+        SwitchOption blockEntities = new SwitchOption(
+                Component.translatable("options.chimera.flywheel.blockEntities"), on -> {
+            if (on == config.flywheelBlockEntities()) return;
+            config.setFlywheelBlockEntities(on);
+            FlywheelBackend.visualsSwitched();
+        }, config::flywheelBlockEntities);
+        blockEntities.setTooltip(Component.translatable("options.chimera.flywheel.blockEntities.tooltip"));
+        blockEntities.setImpact(PerformanceImpact.MEDIUM);
+        blockEntities.setActivationFn(instancing::getNewValue);
         // takes effect on the next frame
         SwitchOption culling = new SwitchOption(Component.translatable("options.chimera.flywheel.culling"),
                 config::setFlywheelCulling, config::flywheelCulling);
@@ -204,7 +213,8 @@ final class PerformancePage {
         instancing.setOnChange(() -> chains.setNewValue(instancing.getNewValue()
                 && (!instancing.getAppliedValue() || chains.getAppliedValue())));
         String title = Component.translatable("options.chimera.flywheel.block").getString();
-        return new OptionBlock(title, new Option<?>[]{instancing, chains, culling, shadows, distance, preload});
+        return new OptionBlock(title, new Option<?>[]{instancing, chains, blockEntities, culling, shadows, distance,
+                preload});
     }
 
     /** The multiplier goes as far as the GPU has said it generates, which it says once Frame Generation has run. */

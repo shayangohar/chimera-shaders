@@ -11,6 +11,7 @@ import dev.engine_room.flywheel.api.material.Transparency;
 import dev.engine_room.flywheel.api.material.WriteMask;
 import dev.engine_room.flywheel.lib.material.CutoutShaders;
 import dev.engine_room.flywheel.lib.material.SimpleMaterial;
+import net.chimera.flywheel.vanilla.GameModelMaterial;
 import net.chimera.render.shader.ChimeraEntityBridge.Family;
 import net.minecraft.resources.ResourceLocation;
 import org.junit.jupiter.api.Test;
@@ -52,6 +53,17 @@ final class PackLanesTest {
     void anEntityModelKeepsItsOwnCutout() {
         assertFalse(PackLanes.blockGeometry(CHEST));
         assertEquals(0.0F, PackLanes.alphaReference(Family.BLOCK, CHEST));
+    }
+
+    /** Create's parts on that atlas are block geometry. */
+    @Test
+    void aGameModelOnTheBlockAtlasIsNoBlockGeometry() {
+        Material bell = new GameModelMaterial(SimpleMaterial.builder());
+        assertTrue(PackLanes.gameModel(bell));
+        assertFalse(PackLanes.blockGeometry(bell));
+        assertEquals(0.0F, PackLanes.alphaReference(Family.BLOCK, bell), "vanilla draws it solid");
+        assertFalse(PackLanes.gameModel(CHEST));
+        assertFalse(bell.ambientOcclusion(), "blocks beside it do not darken vanilla's");
     }
 
     /** The rest keep the order they are listed in, as Flywheel's own translucent parts do. */

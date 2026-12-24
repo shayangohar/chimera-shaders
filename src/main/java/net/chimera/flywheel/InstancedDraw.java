@@ -31,6 +31,15 @@ final class InstancedDraw {
                 ? ProgramKey.Context.LEVEL : ProgramKey.Context.EMBEDDED);
     }
 
+    /** Whether it casts as an entity. A structure's parts do; a game model does when an entity owns it. */
+    boolean entity() {
+        return gameModel() ? instancer.key.visual().entity() : instancer.key.entity();
+    }
+
+    boolean gameModel() {
+        return PackLanes.gameModel(material);
+    }
+
     boolean deleted() {
         return deleted;
     }

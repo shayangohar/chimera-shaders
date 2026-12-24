@@ -9,28 +9,32 @@ import net.chimera.shaderpack.ShadowCasterDirectives;
 
 /** A pack can ask for the level's instances before Flywheel's opaque draw, then draw the see-through parts later. */
 public final class InstancedPasses {
-    /** Which instances cast: contraptions and packages as entities, every other part as block entities. */
-    public record Casters(boolean entities, boolean blockEntities) {
+    /**
+     * Which instances cast: contraptions and packages as entities, Create's other parts as block entities.
+     *
+     * @param gameModels the game's own block entities, whose shadows the player's choice for Create leaves alone
+     */
+    public record Casters(boolean entities, boolean blockEntities, boolean gameModels) {
         /**
          * What {@code pack} says of ordinary entities and block entities. Its shadowLightBlockEntities alone casts
          * none: an instance does not say whether its block gives light.
          */
         public static Casters of(ShadowCasterDirectives pack) {
-            return new Casters(pack.entities(), pack.blockEntities());
+            return new Casters(pack.entities(), pack.blockEntities(), pack.blockEntities());
         }
 
         /** These, unless the player's {@code choice} is another. */
         public Casters under(CreateShadows choice) {
             return switch (choice) {
                 case PACK -> this;
-                case OFF -> new Casters(false, false);
-                case CONTRAPTIONS -> new Casters(true, false);
-                case ALL -> new Casters(true, true);
+                case OFF -> new Casters(false, false, gameModels);
+                case CONTRAPTIONS -> new Casters(true, false, gameModels);
+                case ALL -> new Casters(true, true, gameModels);
             };
         }
 
         public boolean any() {
-            return entities || blockEntities;
+            return entities || blockEntities || gameModels;
         }
     }
 

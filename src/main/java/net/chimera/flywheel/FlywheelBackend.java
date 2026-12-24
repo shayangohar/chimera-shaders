@@ -103,6 +103,11 @@ public final class FlywheelBackend {
         reloadLevel(false);
     }
 
+    /** The settings switch for the game's own block entities changed. */
+    public static void visualsSwitched() {
+        reloadLevel(false);
+    }
+
     /** Reloads the level renderer before the next frame, which makes Flywheel choose its backend again. */
     static void reloadLevel(boolean tell) {
         Minecraft minecraft = Minecraft.getInstance();

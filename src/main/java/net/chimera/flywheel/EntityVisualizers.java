@@ -8,6 +8,7 @@ import dev.engine_room.flywheel.api.visualization.BlockEntityVisualizer;
 import dev.engine_room.flywheel.api.visualization.EntityVisualizer;
 import dev.engine_room.flywheel.api.visualization.VisualizationContext;
 import dev.engine_room.flywheel.api.visualization.VisualizerRegistry;
+import net.chimera.flywheel.vanilla.VanillaVisuals;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
@@ -22,8 +23,17 @@ final class EntityVisualizers {
 
     /** Wraps each visualizer once as an engine is made, after mods have set theirs. */
     static void wrapAll() {
+        VanillaVisuals.offer(EntityVisualizers::place);
         for (EntityType<?> type : BuiltInRegistries.ENTITY_TYPE) wrap(type);
         for (BlockEntityType<?> type : BuiltInRegistries.BLOCK_ENTITY_TYPE) wrap(type);
+    }
+
+    /** Leaves alone a type another mod has a visualizer for. */
+    private static <T extends BlockEntity> void place(BlockEntityType<T> type, BlockEntityVisualizer<T> visualizer,
+                                                      boolean wanted) {
+        BlockEntityVisualizer<?> now = VisualizerRegistry.getVisualizer(type);
+        if (now instanceof OwnedBlock<?> owned) now = owned.inner();
+        if (now == (wanted ? null : visualizer)) VisualizerRegistry.setVisualizer(type, wanted ? visualizer : null);
     }
 
     private static <T extends Entity> void wrap(EntityType<T> type) {
@@ -55,9 +65,9 @@ final class EntityVisualizers {
     record OwnedBlock<T extends BlockEntity>(BlockEntityVisualizer<T> inner) implements BlockEntityVisualizer<T> {
         @Override
         public BlockEntityVisual<? super T> createVisual(VisualizationContext context, T block, float partialTick) {
-            if (context instanceof FlywheelEngine.Context level) {
-                context = level.forBlockEntity(Block.getId(block.getBlockState()));
-            }
+            int state = Block.getId(block.getBlockState());
+            if (context instanceof FlywheelEngine.Context level) context = level.forBlockEntity(state);
+            else if (context instanceof Embedding structure) context = structure.forBlockEntity(state);
             return inner.createVisual(context, block, partialTick);
         }
 

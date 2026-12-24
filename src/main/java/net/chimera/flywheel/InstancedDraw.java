@@ -27,8 +27,8 @@ final class InstancedDraw {
         this.mesh = mesh;
         this.material = material;
         this.meshIndex = meshIndex;
-        this.program = ProgramKey.of(instancer.key.type(), material, instancer.key.embedding() == null
-                ? ProgramKey.Context.LEVEL : ProgramKey.Context.EMBEDDED);
+        this.program = ProgramKey.of(instancer.key.type(), material,
+                ProgramKey.Context.of(instancer.key.embedding() != null, false));
     }
 
     /** Whether it casts as an entity. A structure's parts do; a game model does when an entity owns it. */

@@ -8,19 +8,13 @@ import dev.engine_room.flywheel.api.visualization.VisualizationContext;
 import dev.engine_room.flywheel.lib.material.CutoutShaders;
 import dev.engine_room.flywheel.lib.material.SimpleMaterial;
 import dev.engine_room.flywheel.lib.model.part.InstanceTree;
-import it.unimi.dsi.fastutil.longs.LongSet;
 import java.time.LocalDate;
 import java.time.Month;
 import java.util.Set;
-import net.chimera.sable.SableMod;
-import net.chimera.sable.ShipSky;
 import net.minecraft.client.model.geom.ModelLayerLocation;
 import net.minecraft.client.model.geom.ModelLayers;
-import net.minecraft.client.renderer.LevelRenderer;
-import net.minecraft.client.renderer.LightTexture;
 import net.minecraft.client.renderer.Sheets;
 import net.minecraft.core.BlockPos;
-import net.minecraft.core.SectionPos;
 import net.minecraft.util.Mth;
 import net.minecraft.world.level.block.ChestBlock;
 import net.minecraft.world.level.block.entity.BlockEntity;
@@ -36,7 +30,6 @@ public final class ChestVisual<T extends BlockEntity & LidBlockEntity> extends R
             .cutout(CutoutShaders.ONE_TENTH).texture(Sheets.CHEST_SHEET).mipmap(false));
     /** The parts vanilla's renderer draws. */
     static final Set<String> PARTS = Set.of("bottom", "lid", "lock");
-    private static final boolean SHIPS = SableMod.supported();
     /** Where the other half of a double chest is; null for any other. */
     private final BlockPos otherPos;
     private ChestBlockEntity other;
@@ -101,19 +94,11 @@ public final class ChestVisual<T extends BlockEntity & LidBlockEntity> extends R
 
     @Override
     protected int light() {
-        int own = computePackedLight();
-        if (other == null) return own;
-        int others = LevelRenderer.getLightColor(level, otherPos);
-        if (SHIPS) others = ShipSky.reaching(otherPos, others);
-        return LightTexture.pack(Math.max(LightTexture.block(own), LightTexture.block(others)),
-                Math.max(LightTexture.sky(own), LightTexture.sky(others)));
+        return other == null ? computePackedLight() : lightWith(otherPos);
     }
 
     @Override
     public void setSectionCollector(SectionTrackedVisual.SectionCollector collector) {
-        lightSections = collector;
-        long own = SectionPos.asLong(pos);
-        long others = otherPos == null ? own : SectionPos.asLong(otherPos);
-        collector.sections(own == others ? LongSet.of(own) : LongSet.of(own, others));
+        trackWith(collector, otherPos == null ? pos : otherPos);
     }
 }

@@ -169,7 +169,8 @@ public final class InstancedStages {
     }
 
     private static final Map<Context, String> STAND_IN_LABELS = Map.of(Context.LEVEL, "stand-in",
-            Context.EMBEDDED, EMBEDDED, Context.CRUMBLING, "stand-in being broken");
+            Context.EMBEDDED, EMBEDDED, Context.CRUMBLING, "stand-in being broken",
+            Context.EMBEDDED_CRUMBLING, "stand-in being broken on a structure");
 
     @FunctionalInterface
     private interface Assembler {

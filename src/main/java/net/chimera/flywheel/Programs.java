@@ -102,7 +102,7 @@ final class Programs {
                 sampler(Binding.DIFFUSE_TEXTURE, "flw_diffuseTex", DIFFUSE_UNIT),
                 sampler(Binding.OVERLAY_TEXTURE, "flw_overlayTex", OVERLAY_UNIT),
                 sampler(Binding.LIGHT_TEXTURE, "flw_lightTex", LIGHT_UNIT)));
-        if (key.context() == ProgramKey.Context.CRUMBLING) {
+        if (key.context().crumbling()) {
             images.add(sampler(Binding.CRUMBLING_TEXTURE, "_flw_crumblingTex", CRUMBLING_UNIT));
         }
         PackDescriptorLayout layout = withInstanceBuffers(new PackDescriptorLayout(List.of(), images, null), 0,

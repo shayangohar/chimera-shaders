@@ -3,6 +3,8 @@
 
 // where the block-breaking overlay's texture lies on a vertex, as the game's decal lays it by the nearest face
 #ifdef _FLW_CRUMBLING
+vec2 _chimera_crumblingCoord;
+
 const int _FLW_FACE_DOWN = 0;
 const int _FLW_FACE_UP = 1;
 const int _FLW_FACE_NORTH = 2;

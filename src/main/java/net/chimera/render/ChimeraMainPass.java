@@ -423,6 +423,8 @@ public final class ChimeraMainPass implements MainPass {
 
     /** The program Sable's ships draw {@code lane} with; null when the pack or Sable has none. */
     public LaneVariants shipVariants(ShipLane lane) {
+        // a pack that failed draws nothing more until it loads again
+        if (this.session.packPostChainRejected) return null;
         // without the pack's own shadow map the pass draws the host's
         return lane.shadow() && !shadowPass.usePackShadowRuntime() ? null : pipelines.ships.get(lane);
     }

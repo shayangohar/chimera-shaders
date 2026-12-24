@@ -99,6 +99,7 @@
     "ChimeraVeilCameraMixin",
     "ChimeraVeilConverterMixin",
     "ChimeraVeilDrawMixin",
+    "ChimeraVeilMainTargetMixin",
     "ChimeraVeilOwnerMixin",
     "ChimeraBareDrawMixin",
     "ChimeraEntityCullingMixin",

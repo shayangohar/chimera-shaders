@@ -39,7 +39,7 @@ final class MixinTargetAuditTest {
     /** Flywheel's own config is left out: its targets are internals the tests have no classes of. */
     private static final List<String> CONFIGS = List.of("chimera.mixins.json", "chimera.sable.mixins.json");
     private static final List<String> OTHER_MODS = List.of("dev/ryanhcode/sable/", "dev/simulated_team/",
-            "dev/eriksonn/");
+            "dev/eriksonn/", "foundry/veil/");
     private static final Set<String> INJECTORS = Set.of(
             "Lorg/spongepowered/asm/mixin/injection/Inject;",
             "Lorg/spongepowered/asm/mixin/injection/Redirect;",

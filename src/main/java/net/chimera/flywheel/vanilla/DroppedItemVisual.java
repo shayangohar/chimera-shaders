@@ -75,6 +75,7 @@ public final class DroppedItemVisual extends GameEntityVisual<ItemEntity> {
     @SuppressWarnings("deprecation") // the renderer reads the scale there too
     private void lay(ItemModels.Shape shape) {
         for (TransformedInstance copy : copies) copy.delete();
+        drawsWith(shape.model());
         int count = amount(stack.getCount());
         copies = new TransformedInstance[count];
         for (int i = 0; i < count; i++) {

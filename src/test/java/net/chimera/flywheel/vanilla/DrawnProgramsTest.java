@@ -46,8 +46,10 @@ final class DrawnProgramsTest {
         frame(Program.ENTITY, true);
         frame(Program.ENTITY_TRANSLUCENT, true);
         assertTrue(DrawnPrograms.include(BOTH));
-        frame(Program.ENTITY, false);
-        assertFalse(DrawnPrograms.include(ENTITY), "another pack's program");
+        DrawnPrograms.note(new GameModelMaterial(SimpleMaterial.builder(), Program.ENTITY, null), false);
+        assertFalse(DrawnPrograms.include(ENTITY), "at once, as another pack's program compiles");
+        DrawnPrograms.settle();
+        assertFalse(DrawnPrograms.include(ENTITY));
         frame(Program.ENTITY, true);
         DrawnPrograms.reset();
         assertFalse(DrawnPrograms.include(ENTITY), "a new engine");

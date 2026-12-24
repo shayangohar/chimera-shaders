@@ -69,7 +69,9 @@ public final class PaintingVisual extends GameEntityVisual<Painting> {
         if (!now.equals(variant)) {
             variant = now;
             if (instance != null) instance.delete();
-            instance = instance(MODELS.get(new Shape(now, new WeakReference<>(entity))));
+            Model model = MODELS.get(new Shape(now, new WeakReference<>(entity)));
+            drawsWith(model);
+            instance = instance(model);
             instance.setVisible(shown());
             light = -1;
         }

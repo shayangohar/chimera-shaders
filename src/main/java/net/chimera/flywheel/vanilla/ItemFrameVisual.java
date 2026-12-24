@@ -41,6 +41,7 @@ public final class ItemFrameVisual extends GameEntityVisual<ItemFrame> {
     }
 
     private final boolean glows;
+    private final Model frameModel;
     private final TransformedInstance frame;
     private ItemStack stack = ItemStack.EMPTY;
     /** The stack last found to have no shape. */
@@ -52,7 +53,9 @@ public final class ItemFrameVisual extends GameEntityVisual<ItemFrame> {
     public ItemFrameVisual(VisualizationContext context, ItemFrame entity, float partialTick) {
         super(context, entity, partialTick);
         glows = entity.getType() == EntityType.GLOW_ITEM_FRAME;
-        frame = instance(FRAMES.get(glows ? GLOWING : PLAIN));
+        frameModel = FRAMES.get(glows ? GLOWING : PLAIN);
+        frame = instance(frameModel);
+        drawsWith(frameModel);
         start(partialTick);
     }
 
@@ -69,18 +72,9 @@ public final class ItemFrameVisual extends GameEntityVisual<ItemFrame> {
     protected boolean update() {
         ItemStack now = entity.getItem();
         if (now == refused) return false;
-        if (now != stack) {
-            ItemModels.Shape shape = now.isEmpty() || !vanilla(now) ? null
-                    : ItemModels.of(now, ItemDisplayContext.FIXED, level, entity.getId());
-            if (shape == null && !now.isEmpty()) {
-                refused = now;
-                return false;
-            }
-            stack = now;
-            if (item != null) item.delete();
-            item = shape == null ? null : instance(shape.model());
-            if (item != null) item.setVisible(shown());
-            look = null;
+        if (now != stack && !hold(now)) {
+            refused = now;
+            return false;
         }
         Look next = new Look(entity.getDirection(), entity.getXRot(), entity.getYRot(), entity.getRotation(),
                 entity.isInvisible(), lightAt(entity.getPos()));
@@ -93,6 +87,27 @@ public final class ItemFrameVisual extends GameEntityVisual<ItemFrame> {
         if (item != null) item.light(glows ? LightTexture.FULL_BRIGHT : look.light).setChanged();
         frame.setVisible(!look.invisible && shown());
         moved();
+        return true;
+    }
+
+    /** Puts {@code now} in the frame, or returns false when the game must draw it. */
+    private boolean hold(ItemStack now) {
+        ItemModels.Shape shape = null;
+        if (!now.isEmpty()) {
+            shape = vanilla(now) ? ItemModels.of(now, ItemDisplayContext.FIXED, level, entity.getId()) : null;
+            if (shape == null) return false;
+        }
+        stack = now;
+        look = null;
+        if (item != null) item.delete();
+        if (shape == null) {
+            item = null;
+            drawsWith(frameModel);
+        } else {
+            item = instance(shape.model());
+            item.setVisible(shown());
+            drawsWith(frameModel, shape.model());
+        }
         return true;
     }
 

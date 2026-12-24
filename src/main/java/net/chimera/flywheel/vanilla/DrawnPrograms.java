@@ -24,17 +24,24 @@ public final class DrawnPrograms {
         return drawn.containsAll(programs);
     }
 
-    /** Notes whether a draw in {@code material} went through or was left out. */
+    /** Notes whether a draw in {@code material} went through; one left out takes its program away at once. */
     public static void note(Material material, boolean drew) {
-        if (material instanceof GameModelMaterial game) (drew ? DREW : LEFT_OUT).add(game.program());
+        if (!(material instanceof GameModelMaterial game)) return;
+        (drew ? DREW : LEFT_OUT).add(game.program());
+        if (drew || !drawn.contains(game.program())) return;
+        Set<Program> next = EnumSet.copyOf(drawn);
+        next.remove(game.program());
+        drawn = next;
     }
 
-    /** Takes in what was noted since the last call; a program with no draws stays as it was. */
+    /** Adds the programs that left no draw out since the last call. */
     public static void settle() {
-        Set<Program> next = EnumSet.copyOf(drawn);
-        next.addAll(DREW);
-        next.removeAll(LEFT_OUT);
-        drawn = next;
+        DREW.removeAll(LEFT_OUT);
+        if (!drawn.containsAll(DREW)) {
+            Set<Program> next = EnumSet.copyOf(drawn);
+            next.addAll(DREW);
+            drawn = next;
+        }
         DREW.clear();
         LEFT_OUT.clear();
     }

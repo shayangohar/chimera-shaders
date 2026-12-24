@@ -42,7 +42,7 @@ abstract class GameEntityVisual<T extends Entity> extends AbstractVisual
     private static final Set<Entity> CLAIMED = ConcurrentHashMap.newKeySet();
     protected final T entity;
     private final Matrix4f place = new Matrix4f();
-    /** Those its instances have drawn with. */
+    /** Those its instances draw with. */
     private final Set<Program> programs = EnumSet.noneOf(Program.class);
     /** Whether {@link #update} found instances for all of the entity. */
     private boolean complete;
@@ -98,10 +98,17 @@ abstract class GameEntityVisual<T extends Entity> extends AbstractVisual
         return claimed;
     }
 
-    protected final TransformedInstance instance(Model model) {
-        for (Model.ConfiguredMesh mesh : model.meshes()) {
-            if (mesh.material() instanceof GameModelMaterial game) programs.add(game.program());
+    /** Tells what the instances are of, whenever that changes. */
+    protected final void drawsWith(Model... models) {
+        programs.clear();
+        for (Model model : models) {
+            for (Model.ConfiguredMesh mesh : model.meshes()) {
+                if (mesh.material() instanceof GameModelMaterial game) programs.add(game.program());
+            }
         }
+    }
+
+    protected final TransformedInstance instance(Model model) {
         return instancerProvider().instancer(InstanceTypes.TRANSFORMED, model).createInstance();
     }
 

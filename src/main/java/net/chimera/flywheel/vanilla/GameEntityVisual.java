@@ -170,8 +170,10 @@ abstract class GameEntityVisual<T extends Entity> extends AbstractVisual
 
     private void place(float partialTick) {
         moved = moves();
-        Vector3d at = new Vector3d(Mth.lerp(partialTick, entity.xOld, entity.getX()),
-                Mth.lerp(partialTick, entity.yOld, entity.getY()), Mth.lerp(partialTick, entity.zOld, entity.getZ()));
+        // as the game does: before its first tick a frame's old position is its block's corner
+        float passed = entity.tickCount == 0 ? 1 : partialTick;
+        Vector3d at = new Vector3d(Mth.lerp(passed, entity.xOld, entity.getX()),
+                Mth.lerp(passed, entity.yOld, entity.getY()), Mth.lerp(passed, entity.zOld, entity.getZ()));
         Vec3i origin = renderOrigin();
         place.translation((float) (at.x - origin.getX()), (float) (at.y - origin.getY()),
                 (float) (at.z - origin.getZ()));

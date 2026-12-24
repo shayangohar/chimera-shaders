@@ -1,0 +1,127 @@
+// SPDX-License-Identifier: LGPL-3.0-only
+
+package net.chimera.flywheel.vanilla;
+
+import com.mojang.blaze3d.vertex.PoseStack;
+import dev.engine_room.flywheel.api.model.Model;
+import dev.engine_room.flywheel.api.visualization.VisualizationContext;
+import dev.engine_room.flywheel.lib.instance.TransformedInstance;
+import dev.engine_room.flywheel.lib.material.SimpleMaterial;
+import dev.engine_room.flywheel.lib.util.RendererReloadCache;
+import net.chimera.flywheel.vanilla.GameModelMaterial.Program;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.renderer.LightTexture;
+import net.minecraft.client.renderer.block.BlockRenderDispatcher;
+import net.minecraft.client.renderer.entity.ItemFrameRenderer;
+import net.minecraft.client.renderer.texture.OverlayTexture;
+import net.minecraft.client.resources.model.ModelResourceLocation;
+import net.minecraft.core.Direction;
+import net.minecraft.core.component.DataComponents;
+import net.minecraft.util.Mth;
+import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.decoration.ItemFrame;
+import net.minecraft.world.item.ItemDisplayContext;
+import net.minecraft.world.item.ItemStack;
+import net.neoforged.neoforge.client.model.data.ModelData;
+import org.joml.Matrix4f;
+
+/** An item frame and its item. The game draws one that holds a map, or an item {@link ItemModels} has no shape for. */
+public final class ItemFrameVisual extends GameEntityVisual<ItemFrame> {
+    private static final GameModelMaterial MATERIAL =
+            new GameModelMaterial(SimpleMaterial.builder().mipmap(false), Program.ENTITY, null);
+    private static final RendererReloadCache<ModelResourceLocation, Model> FRAMES =
+            new RendererReloadCache<>(ItemFrameVisual::frame);
+    private static final ModelResourceLocation PLAIN = ModelResourceLocation.vanilla("item_frame", "map=false");
+    private static final ModelResourceLocation GLOWING = ModelResourceLocation.vanilla("glow_item_frame", "map=false");
+
+    /** What decides where the instances stand and how they are lit, besides the item. */
+    private record Look(Direction side, float pitch, float yaw, int turn, boolean invisible, int light) {
+    }
+
+    private final boolean glows;
+    private final TransformedInstance frame;
+    private ItemStack stack = ItemStack.EMPTY;
+    /** The stack last found to have no shape. */
+    private ItemStack refused;
+    /** Null while the frame is empty. */
+    private TransformedInstance item;
+    private Look look;
+
+    public ItemFrameVisual(VisualizationContext context, ItemFrame entity, float partialTick) {
+        super(context, entity, partialTick);
+        glows = entity.getType() == EntityType.GLOW_ITEM_FRAME;
+        frame = instance(FRAMES.get(glows ? GLOWING : PLAIN));
+        start(partialTick);
+    }
+
+    private static Model frame(ModelResourceLocation location) {
+        BlockRenderDispatcher blocks = Minecraft.getInstance().getBlockRenderer();
+        ModelRecorder recorder = new ModelRecorder();
+        blocks.getModelRenderer().renderModel(new PoseStack().last(), recorder, null,
+                blocks.getBlockModelShaper().getModelManager().getModel(location), 1, 1, 1, 0,
+                OverlayTexture.NO_OVERLAY, ModelData.EMPTY, null);
+        return recorder.model(MATERIAL);
+    }
+
+    @Override
+    protected boolean update() {
+        ItemStack now = entity.getItem();
+        if (now == refused) return false;
+        if (now != stack) {
+            ItemModels.Shape shape = now.isEmpty() ? null
+                    : ItemModels.of(now, ItemDisplayContext.FIXED, level, entity.getId());
+            if (shape == null && !now.isEmpty()) {
+                refused = now;
+                return false;
+            }
+            stack = now;
+            if (item != null) item.delete();
+            item = shape == null ? null : instance(shape.model());
+            if (item != null) item.setVisible(shown());
+            look = null;
+        }
+        Look next = new Look(entity.getDirection(), entity.getXRot(), entity.getYRot(), entity.getRotation(),
+                entity.isInvisible(), lightAt(entity.getPos()));
+        if (next.equals(look)) return true;
+        look = next;
+        int block = LightTexture.block(look.light);
+        int sky = LightTexture.sky(look.light);
+        frame.light(glows ? LightTexture.pack(Math.max(ItemFrameRenderer.GLOW_FRAME_BRIGHTNESS, block), sky)
+                : look.light).setChanged();
+        if (item != null) item.light(glows ? LightTexture.FULL_BRIGHT : look.light).setChanged();
+        frame.setVisible(!look.invisible && shown());
+        moved();
+        return true;
+    }
+
+    @Override
+    protected void show(boolean shown) {
+        frame.setVisible(shown && (look == null || !look.invisible));
+        if (item != null) item.setVisible(shown);
+    }
+
+    @Override
+    protected void place(Matrix4f place, float partialTick) {
+        place.translate(look.side.getStepX() * 0.46875F, look.side.getStepY() * 0.46875F,
+                        look.side.getStepZ() * 0.46875F)
+                .rotateX(look.pitch * Mth.DEG_TO_RAD).rotateY((180 - look.yaw) * Mth.DEG_TO_RAD);
+        if (item != null) {
+            item.setTransform(place).translate(0, 0, look.invisible ? 0.5F : 0.4375F)
+                    .rotateZDegrees(look.turn * 45).scale(0.5F).setChanged();
+        }
+        frame.setTransform(place).translate(-0.5F, -0.5F, -0.5F).setChanged();
+    }
+
+    /** The item's own name, when the crosshair is on the frame. */
+    @Override
+    protected boolean named(boolean aimedAt) {
+        return aimedAt && entity.getItem().has(DataComponents.CUSTOM_NAME);
+    }
+
+    @Override
+    protected void _delete() {
+        super._delete();
+        frame.delete();
+        if (item != null) item.delete();
+    }
+}

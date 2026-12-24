@@ -10,12 +10,12 @@ final class OtherMixins {
     }
 
     /**
-     * Whether a mixin that is not Chimera's injects into {@code type} or a class it extends. Mixin puts a $ in the
-     * name of each method it injects, and the game's own have none but in lambdas.
+     * Whether a mixin that is not Chimera's injects into {@code type} or a class it extends, up to {@code base}.
+     * Mixin puts a $ in the name of each method it injects, and the game's own have none but in lambdas.
      */
-    static boolean injectInto(Class<?> type) {
+    static boolean injectInto(Class<?> type, Class<?> base) {
         try {
-            for (Class<?> each = type; each != null && each != Object.class; each = each.getSuperclass()) {
+            for (Class<?> each = type; each != null && each != base; each = each.getSuperclass()) {
                 for (Method method : each.getDeclaredMethods()) {
                     String name = method.getName();
                     if (name.contains("$") && !name.contains("chimera$") && !name.startsWith("lambda$")) return true;

@@ -5,12 +5,13 @@ package net.chimera.flywheel.vanilla;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import com.mojang.blaze3d.vertex.PoseStack;
-import dev.engine_room.flywheel.lib.vertex.PosTexNormalVertexView;
+import dev.engine_room.flywheel.lib.vertex.FullVertexView;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Map;
 import net.minecraft.client.model.geom.ModelPart;
 import net.minecraft.client.model.geom.PartPose;
+import net.minecraft.client.renderer.block.model.BakedQuad;
 import net.minecraft.core.Direction;
 import org.joml.Vector3f;
 import org.junit.jupiter.api.Test;
@@ -28,7 +29,7 @@ final class ModelRecorderTest {
         ModelPart lid = part(2, LID, Map.of("lock", lock));
         ModelPart root = part(1, PartPose.ZERO, Map.of("lid", lid, "hidden", hidden));
 
-        PosTexNormalVertexView written = new ModelRecorder().draw(root).vertices();
+        FullVertexView written = new ModelRecorder().draw(root).vertices();
 
         assertEquals(12, written.vertexCount());
         PoseStack poses = new PoseStack();
@@ -37,6 +38,36 @@ final class ModelRecorderTest {
         assertFace(written, 4, 2, poses);
         lock.translateAndRotate(poses);
         assertFace(written, 8, 3, poses);
+    }
+
+    /** VulkanMod's own bulk path would hand the colour over with red and blue swapped. */
+    @Test
+    void aBakedQuadKeepsItsColourAndItsTint() {
+        int[] corners = new int[4 * 8];
+        for (int i = 0; i < 4; i++) {
+            corners[i * 8] = Float.floatToRawIntBits(i);
+            corners[i * 8 + 3] = 0xFF4080FF; // red 255, green 128, blue 64
+            corners[i * 8 + 4] = Float.floatToRawIntBits(i / 8F);
+        }
+        PoseStack poses = new PoseStack();
+        poses.translate(0, 5, 0);
+        ModelRecorder recorder = new ModelRecorder();
+        recorder.putBulkData(poses.last(), new BakedQuad(corners, 0, Direction.UP, null, true), 0.5F, 1, 1, 1, 0, 0,
+                true);
+
+        FullVertexView written = recorder.vertices();
+
+        assertEquals(4, written.vertexCount());
+        for (int i = 0; i < 4; i++) {
+            assertEquals(i, written.x(i));
+            assertEquals(5, written.y(i));
+            assertEquals(i / 8F, written.u(i));
+            assertEquals(1, written.normalY(i), 0.01F);
+            assertEquals(0.5F, written.r(i), 0.01F);
+            assertEquals(128 / 255F, written.g(i), 0.01F);
+            assertEquals(64 / 255F, written.b(i), 0.01F);
+            assertEquals(1, written.a(i));
+        }
     }
 
     /** {@code size} blocks wide from the part's corner, with only the face towards +z. */
@@ -48,7 +79,7 @@ final class ModelRecorderTest {
         return part;
     }
 
-    private static void assertFace(PosTexNormalVertexView written, int first, int size, PoseStack poses) {
+    private static void assertFace(FullVertexView written, int first, int size, PoseStack poses) {
         Vector3f centre = new Vector3f();
         float u = 0;
         for (int i = first; i < first + 4; i++) {

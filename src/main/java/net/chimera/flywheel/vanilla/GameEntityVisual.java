@@ -1,0 +1,182 @@
+// SPDX-License-Identifier: LGPL-3.0-only
+
+package net.chimera.flywheel.vanilla;
+
+import dev.engine_room.flywheel.api.model.Model;
+import dev.engine_room.flywheel.api.visual.DynamicVisual;
+import dev.engine_room.flywheel.api.visual.EntityVisual;
+import dev.engine_room.flywheel.api.visual.TickableVisual;
+import dev.engine_room.flywheel.api.visualization.VisualizationContext;
+import dev.engine_room.flywheel.lib.instance.InstanceTypes;
+import dev.engine_room.flywheel.lib.instance.TransformedInstance;
+import dev.engine_room.flywheel.lib.visual.AbstractVisual;
+import dev.engine_room.flywheel.lib.visual.SimpleDynamicVisual;
+import dev.engine_room.flywheel.lib.visual.SimpleTickableVisual;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import net.chimera.sable.SableMod;
+import net.chimera.sable.ShipPlace;
+import net.chimera.sable.ShipSky;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.renderer.LightTexture;
+import net.minecraft.client.renderer.entity.EntityRenderDispatcher;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Vec3i;
+import net.minecraft.util.Mth;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.level.LightLayer;
+import net.minecraft.world.phys.Vec3;
+import org.joml.Matrix4f;
+import org.joml.Vector3d;
+
+/**
+ * An entity whose instances stand in for the game's renderer while it has nothing they lack: it does not glow, burn
+ * or show a name, and {@link #update} finds a model for all of it. The game draws it the rest of the time.
+ */
+abstract class GameEntityVisual<T extends Entity> extends AbstractVisual
+        implements EntityVisual<T>, SimpleTickableVisual, SimpleDynamicVisual {
+    private static final boolean SHIPS = SableMod.supported();
+    /** The entities the game leaves out. */
+    private static final Set<Entity> CLAIMED = ConcurrentHashMap.newKeySet();
+    protected final T entity;
+    private final Matrix4f place = new Matrix4f();
+    /** Whether {@link #update} found instances for all of the entity. */
+    private boolean complete;
+    private boolean claimed;
+    private boolean shown;
+    /** Whether the instances no longer stand where the entity does. */
+    private boolean moved;
+    /** Whether the entity was moving when last placed, so that it is placed once more where it stops. */
+    private boolean moving;
+
+    GameEntityVisual(VisualizationContext context, T entity, float partialTick) {
+        super(context, entity.level(), partialTick);
+        this.entity = entity;
+    }
+
+    /** Whether the game's renderer is to leave {@code entity} to its instances. */
+    static boolean draws(Entity entity) {
+        return CLAIMED.contains(entity);
+    }
+
+    /**
+     * Brings the instances up to date, once a tick, calling {@link #moved} when they need placing again. False leaves
+     * the entity to the game, and the instances as they were.
+     */
+    protected abstract boolean update();
+
+    protected abstract void show(boolean shown);
+
+    /** Places the instances from {@code place}, the entity's own position, which they may change. */
+    protected abstract void place(Matrix4f place, float partialTick);
+
+    /** Whether the game shows a name over the entity, which the crosshair may be on. */
+    protected boolean named(boolean aimedAt) {
+        return entity.shouldShowName() || aimedAt && entity.hasCustomName();
+    }
+
+    /** Draws the entity from the frame it is made in; for the end of the constructor. */
+    protected final void start(float partialTick) {
+        show(false);
+        complete = update();
+        if (!complete || !plain()) return;
+        claim();
+        appear(partialTick);
+    }
+
+    protected final void moved() {
+        moved = true;
+    }
+
+    protected final boolean shown() {
+        return shown;
+    }
+
+    protected final TransformedInstance instance(Model model) {
+        return instancerProvider().instancer(InstanceTypes.TRANSFORMED, model).createInstance();
+    }
+
+    /** The light the game draws the entity in at {@code pos}. */
+    protected final int lightAt(BlockPos pos) {
+        int light = LightTexture.pack(level.getBrightness(LightLayer.BLOCK, pos),
+                level.getBrightness(LightLayer.SKY, pos));
+        return SHIPS ? ShipSky.reaching(pos, light) : light;
+    }
+
+    /** Whether the entity stands on a moving ship. */
+    protected final boolean carried() {
+        return SHIPS && ShipPlace.carries(entity);
+    }
+
+    @Override
+    public void tick(TickableVisual.Context context) {
+        complete = update();
+    }
+
+    @Override
+    public void beginFrame(DynamicVisual.Context context) {
+        boolean kept = SHIPS && ShipPlace.keeps(entity);
+        boolean wanted = complete && plain() && (kept || inRange(context.camera().getPosition()));
+        if (wanted) {
+            if (!claimed) claim();
+            if (!shown) appear(context.partialTick());
+            else if (moved || moving || kept || moves()) place(context.partialTick());
+        } else if (claimed) {
+            // the game may have passed over the entity already this frame, so the instances stay for one more
+            claimed = false;
+            CLAIMED.remove(entity);
+        } else if (shown) {
+            shown = false;
+            show(false);
+        }
+    }
+
+    private boolean moves() {
+        return entity.xOld != entity.getX() || entity.yOld != entity.getY() || entity.zOld != entity.getZ()
+                || animated();
+    }
+
+    /** Whether the instances move while the entity stands still. */
+    protected boolean animated() {
+        return false;
+    }
+
+    private void claim() {
+        claimed = true;
+        CLAIMED.add(entity);
+    }
+
+    private void appear(float partialTick) {
+        shown = true;
+        show(true);
+        place(partialTick);
+    }
+
+    private void place(float partialTick) {
+        moved = false;
+        moving = moves();
+        Vector3d at = new Vector3d(Mth.lerp(partialTick, entity.xOld, entity.getX()),
+                Mth.lerp(partialTick, entity.yOld, entity.getY()), Mth.lerp(partialTick, entity.zOld, entity.getZ()));
+        Vec3i origin = renderOrigin();
+        place.translation((float) (at.x - origin.getX()), (float) (at.y - origin.getY()),
+                (float) (at.z - origin.getZ()));
+        if (SHIPS) ShipPlace.of(entity, at, origin, partialTick, place);
+        place(place, partialTick);
+    }
+
+    private boolean plain() {
+        Minecraft game = Minecraft.getInstance();
+        EntityRenderDispatcher dispatcher = game.getEntityRenderDispatcher();
+        return !game.shouldEntityAppearGlowing(entity) && !entity.displayFireAnimation()
+                && !dispatcher.shouldRenderHitBoxes() && !named(dispatcher.crosshairPickEntity == entity);
+    }
+
+    private boolean inRange(Vec3 camera) {
+        return entity.shouldRender(camera.x, camera.y, camera.z);
+    }
+
+    @Override
+    protected void _delete() {
+        CLAIMED.remove(entity);
+    }
+}

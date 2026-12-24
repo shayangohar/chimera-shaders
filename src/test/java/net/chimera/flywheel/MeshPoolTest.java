@@ -55,19 +55,36 @@ final class MeshPoolTest {
         pool.flush();
         assertEquals(version, pool.version(), "one draw still holds it");
         assertEquals(4L * MeshPool.VERTEX_BYTES, pool.vertexBytes());
+    }
+
+    /** A chest's lid takes its own mesh each time it opens. */
+    @Test
+    void aReleasedMeshKeepsItsPlaceUntilTheNextRepack() {
+        Mesh lid = Fixtures.mesh(100, 4);
+        MeshPool.Entry entry = pool.acquire(lid);
+        pool.flush();
+        long version = pool.version();
         pool.release(entry);
         pool.flush();
-        assertEquals(0, pool.vertexBytes());
+        assertSame(entry, pool.acquire(lid));
+        pool.flush();
+        assertEquals(version, pool.version(), "taking it again packs nothing");
+        assertTrue(entry.drawable());
+        pool.release(entry);
+        pool.acquire(Fixtures.mesh(200, 3));
+        pool.flush();
+        assertEquals(3L * MeshPool.VERTEX_BYTES, pool.vertexBytes());
         assertFalse(entry.drawable());
     }
 
     @Test
-    void releasingAMeshMovesTheOnesAfterIt() {
+    void aRepackMovesTheMeshesAfterAReleasedOne() {
         MeshPool.Entry first = pool.acquire(Fixtures.mesh(100, 4));
         MeshPool.Entry second = pool.acquire(Fixtures.mesh(200, 3));
         pool.flush();
         long version = pool.version();
         pool.release(first);
+        pool.acquire(Fixtures.mesh(300, 4));
         pool.flush();
         assertEquals(0, second.baseVertex());
         assertEquals(200, x(0));

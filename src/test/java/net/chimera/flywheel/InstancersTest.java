@@ -79,7 +79,9 @@ final class InstancersTest {
         dot.delete();
         dots.compact();
         assertTrue(instancers.prepare(false).isEmpty());
-        assertEquals(0, instancers.meshes.vertexBytes());
+        instancers.instancer(Fixtures.key(type, Fixtures.model(Fixtures.mesh(0, 3)), 0)).createInstance();
+        assertEquals(1, instancers.prepare(false).size());
+        assertEquals(3L * MeshPool.VERTEX_BYTES, instancers.meshes.vertexBytes(), "the next mesh takes its place");
     }
 
     @Test

@@ -18,7 +18,7 @@ import net.chimera.render.vertex.ChimeraEntityVertexData;
 import net.chimera.render.vertex.ChimeraExtVertexBuilder;
 import org.lwjgl.system.MemoryUtil;
 
-/** Every mesh in use, packed into one block of vertices and one of indices. Render thread only. */
+/** Every mesh in use, and some no longer, packed into one block of vertices and one of indices. Render thread only. */
 final class MeshPool {
     /** Position, colour, texture, overlay, light and normal, as Flywheel's FullVertexView writes them. */
     static final int FLYWHEEL_BYTES = (int) FullVertexView.STRIDE;
@@ -100,14 +100,12 @@ final class MeshPool {
         return entry;
     }
 
+    /** A mesh nothing holds keeps its place until the next repack, as a chest's lid comes and goes. */
     void release(Entry entry) {
-        if (--entry.references > 0) return;
-        entries.remove(entry.mesh);
-        entry.baseVertex = -1;
-        verticesStale = true;
+        entry.references--;
     }
 
-    /** Repacks after meshes came or went, or a pack's block ids changed. */
+    /** Repacks after new meshes came, or a pack's block ids changed. */
     void flush() {
         Object current = ids.version();
         if (current != idsVersion) {
@@ -123,6 +121,11 @@ final class MeshPool {
     }
 
     private void packVertices() {
+        entries.values().removeIf(entry -> {
+            if (entry.references > 0) return false;
+            entry.baseVertex = -1;
+            return true;
+        });
         long bytes = 0;
         int largest = 0;
         for (Entry entry : entries.values()) {

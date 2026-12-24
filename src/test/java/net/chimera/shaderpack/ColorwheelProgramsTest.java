@@ -112,7 +112,9 @@ final class ColorwheelProgramsTest {
         assertTrue(plan.shouldAttempt("clrwl_gbuffers"));
         assertEquals(PackBlendPlan.Mode.OFF, plan.program("clrwl_gbuffers").blendPlan().program());
         PackEngineDefines.setColorwheel(false);
-        assertNull(PackProbe.analyze(root).plan().program("clrwl_gbuffers"));
+        PackProbe.Analysis without = PackProbe.analyze(root);
+        assertNull(without.plan().program("clrwl_gbuffers"));
+        assertTrue(SkippedPrograms.expected(without.report().program("clrwl_gbuffers")), "nothing to tell the player");
     }
 
     @Test

@@ -38,6 +38,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 final class MixinTargetAuditTest {
     /** Flywheel's own config is left out: its targets are internals the tests have no classes of. */
     private static final List<String> CONFIGS = List.of("chimera.mixins.json", "chimera.sable.mixins.json");
+    private static final List<String> OTHER_MODS = List.of("dev/ryanhcode/sable/", "dev/simulated_team/",
+            "dev/eriksonn/");
     private static final Set<String> INJECTORS = Set.of(
             "Lorg/spongepowered/asm/mixin/injection/Inject;",
             "Lorg/spongepowered/asm/mixin/injection/Redirect;",
@@ -80,8 +82,8 @@ final class MixinTargetAuditTest {
             List<String> targets = targetsOf(mixin);
             if (targets.isEmpty()) problems.add(mixinName + ": no target");
             for (String targetName : targets) {
-                // Sable is only compiled against
-                if (targetName.startsWith("dev/ryanhcode/sable/")) continue;
+                // these mods are not here to be read
+                if (OTHER_MODS.stream().anyMatch(targetName::startsWith)) continue;
                 ClassNode target;
                 try {
                     target = MixinBytecode.nativeClass(targetName);

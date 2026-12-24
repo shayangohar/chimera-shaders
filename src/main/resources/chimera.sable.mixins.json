@@ -5,6 +5,7 @@
   "plugin": "net.chimera.sable.SableMixins",
   "compatibilityLevel": "JAVA_21",
   "client": [
+    "PackQuestionMixin",
     "PartLightMixin",
     "ShipFramesMixin",
     "ShipRegionMixin",

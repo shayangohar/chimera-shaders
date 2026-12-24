@@ -19,9 +19,8 @@ import org.lwjgl.system.MemoryStack;
 import org.lwjgl.vulkan.VK10;
 
 /**
- * Raw OpenGL draws whose program works its vertices out by itself, as Veil draws anything full-screen. VulkanMod looks
- * for vertex attributes, finds none and drops the draw. Veil draws Minecraft's glowing outlines and the overlays of
- * water and of blocks around the camera this way too, so with Veil installed they were gone.
+ * Raw OpenGL draws whose program works its vertices out by itself, which VulkanMod drops for having no vertex
+ * attributes. Veil draws all that is full-screen this way, Minecraft's glowing outlines and water overlay among it.
  */
 public final class BareDraws {
     /** The program in use, for VulkanMod's lookups by Veil's shader object, of which a raw draw has none. */
@@ -31,7 +30,7 @@ public final class BareDraws {
     private BareDraws() {
     }
 
-    /** Whether it was such a draw, and so is done with. */
+    /** Whether it was such a draw; false leaves it to VulkanMod. */
     public static boolean draw(int mode, int first, int count) {
         int topology = switch (mode) {
             case GL11.GL_TRIANGLES -> VK10.VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
@@ -76,7 +75,7 @@ public final class BareDraws {
                 .map(sampler -> VeilSamplers.image(program, sampler.name())).distinct()
                 .filter(image -> image != null
                         && image.getCurrentLayout() != VK10.VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL
-                        // VulkanMod copies a depth that is being drawn to
+                        // VulkanMod copies the main depth while it is drawn to
                         && image != target).toList();
         if (drawn.isEmpty()) return;
         GlFramebuffer.BindingSnapshot bindings = GlFramebuffer.captureBindings();

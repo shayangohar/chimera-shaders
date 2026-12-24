@@ -15,7 +15,6 @@ public interface WrittenMemory {
     default void wrote(long offset, long bytes) {
     }
 
-    /** Copies {@code bytes} from {@code from} to {@code offset}. */
     default void put(long from, long offset, long bytes) {
         MemoryUtil.memCopy(from, address() + offset, bytes);
         wrote(offset, bytes);

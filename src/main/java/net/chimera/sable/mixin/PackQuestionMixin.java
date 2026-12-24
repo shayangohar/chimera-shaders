@@ -11,9 +11,8 @@ import org.spongepowered.asm.mixin.Pseudo;
 import org.spongepowered.asm.mixin.injection.At;
 
 /**
- * Answers Simulated and Aeronautics for Iris when they ask whether a shader pack is in use: for where the physics
- * staff's beam and the plunger's rope leave the hand, how the staff glows, and whether hot air shows, which it does not
- * under a pack. Left alone when a release asks another way.
+ * Answers for Iris when Simulated and Aeronautics ask whether a shader pack is in use: for where the physics staff's
+ * beam and the plunger's rope leave the hand, how the staff glows, and whether hot air shows.
  */
 @Pseudo
 @Mixin(targets = {"dev.simulated_team.simulated.content.physics_staff.PhysicsStaffItemRenderer",
@@ -24,19 +23,19 @@ public abstract class PackQuestionMixin {
     @ModifyExpressionValue(method = {"getFirstPersonFocusPos", "render", "onRenderLevelStage"}, at = @At(
             value = "FIELD", target = "Lfoundry/veil/Veil;IRIS:Z", ordinal = 0), require = 0)
     private static boolean chimera$ask(boolean iris) {
-        return iris || ChimeraRenderer.packProjectionActive();
+        return iris || ChimeraRenderer.packDraws();
     }
 
     @WrapOperation(method = {"render", "onRenderLevelStage"}, at = @At(value = "INVOKE",
             target = "Lnet/irisshaders/iris/Iris;isPackInUseQuick()Z"), require = 0)
     private static boolean chimera$answer(Operation<Boolean> original) {
-        return ChimeraRenderer.packProjectionActive();
+        return ChimeraRenderer.packDraws();
     }
 
     /** The point is taken back out of the hand's matrices, which are the pack's only when it draws the hand. */
     @WrapOperation(method = "getFirstPersonFocusPos", at = @At(value = "INVOKE",
             target = "Lnet/irisshaders/iris/Iris;isPackInUseQuick()Z"), require = 0)
     private static boolean chimera$answerForHand(Operation<Boolean> original) {
-        return ChimeraRenderer.packProjectionActive() && !ChimeraRenderer.packLacksHand();
+        return ChimeraRenderer.packDraws() && !ChimeraRenderer.packLacksHand();
     }
 }

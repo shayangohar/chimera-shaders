@@ -9,8 +9,8 @@ import org.spongepowered.asm.mixin.Pseudo;
 import org.spongepowered.asm.mixin.injection.At;
 
 /**
- * Tints the inside of Aeronautics' balloons once all blocks are drawn. It does so after the solid ones, but VulkanMod
- * draws the world's solid blocks along with the cutout ones, so they covered the tint.
+ * Tints the inside of Aeronautics' balloons after the cutout blocks instead of the solid ones: VulkanMod draws the
+ * world's solid blocks along with the cutout ones, over the tint.
  */
 @Pseudo
 @Mixin(targets = "dev.eriksonn.aeronautics.content.blocks.hot_air.balloon.effect.ClientBalloonEffectRenderer",
@@ -19,7 +19,7 @@ public abstract class HotAirMixin {
     @ModifyExpressionValue(method = "onRenderLevelStage", at = @At(value = "FIELD",
             target = "Lfoundry/veil/api/event/VeilRenderLevelStageEvent$Stage;AFTER_SOLID_BLOCKS:"
                     + "Lfoundry/veil/api/event/VeilRenderLevelStageEvent$Stage;"), require = 0)
-    private static Stage chimera$afterAllBlocks(Stage solid) {
+    private static Stage chimera$afterCutoutBlocks(Stage solid) {
         return Stage.AFTER_CUTOUT_BLOCKS;
     }
 }

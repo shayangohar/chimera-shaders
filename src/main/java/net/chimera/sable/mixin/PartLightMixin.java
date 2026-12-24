@@ -9,6 +9,7 @@ import dev.ryanhcode.sable.sublevel.ClientSubLevel;
 import net.minecraft.core.BlockPos;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Pseudo;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
 
@@ -16,6 +17,7 @@ import org.spongepowered.asm.mixin.injection.At;
  * Gives a part on a ship the sky light that reaches the ship. Sable does so in the fourth method that reads light, and
  * covers these, funnels and glass pipes among them, in a shader that Chimera's light does not go through.
  */
+@Pseudo
 @Mixin(value = AbstractBlockEntityVisual.class, remap = false)
 public abstract class PartLightMixin {
     @Shadow

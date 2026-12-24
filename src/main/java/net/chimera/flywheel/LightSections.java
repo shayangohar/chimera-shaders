@@ -67,8 +67,7 @@ final class LightSections {
     private int capacity;
     private int used;
     private int[] table = EMPTY;
-    /** Where each scene's table starts. */
-    private final Int2IntMap scenes = new Int2IntOpenHashMap();
+    private final Int2IntMap sceneStarts = new Int2IntOpenHashMap();
     private long version;
 
     LightSections() {
@@ -169,8 +168,8 @@ final class LightSections {
      * is nothing there. The level's comes first, each scene's after it, and an empty one last.
      */
     private int[] flatten(Source source) {
-        scenes.clear();
-        scenes.defaultReturnValue(0);
+        sceneStarts.clear();
+        sceneStarts.defaultReturnValue(0);
         if (places.isEmpty()) return EMPTY;
         SortedMap<Integer, SortedMap<Integer, SortedMap<Integer, SortedMap<Integer, Integer>>>> byScene =
                 new TreeMap<>();
@@ -187,11 +186,11 @@ final class LightSections {
         }
         IntArrayList out = new IntArrayList();
         byScene.forEach((id, byY) -> {
-            scenes.put(id.intValue(), out.size());
+            sceneStarts.put(id.intValue(), out.size());
             if (byY.isEmpty()) out.addElements(out.size(), EMPTY);
             else layer(out, byY);
         });
-        scenes.defaultReturnValue(out.size());
+        sceneStarts.defaultReturnValue(out.size());
         out.addElements(out.size(), EMPTY);
         return out.toIntArray();
     }
@@ -220,7 +219,7 @@ final class LightSections {
 
     /** Where in the table the shaders start for {@code scene}; an empty layer when it has no sections. */
     int start(int scene) {
-        return scenes.get(scene);
+        return sceneStarts.get(scene);
     }
 
     /** The sections' data, {@link #SECTION_BYTES} each, in the order of their places. */

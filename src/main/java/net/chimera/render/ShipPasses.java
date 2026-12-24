@@ -23,7 +23,6 @@ public final class ShipPasses {
         void draw(BlockEntity blockEntity, PoseStack poses, Vector3dc origin);
     }
 
-    /** The block entities ships carry. */
     public interface BlockEntities {
         /** Passes {@code caster} those {@code culling} keeps, each with its ship's poses. */
         void cast(ShadowCullingFrustum culling, double cameraX, double cameraY, double cameraZ,

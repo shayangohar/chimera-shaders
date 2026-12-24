@@ -46,7 +46,7 @@ final class ShipBuilds {
     private long readFor;
     private long builtFor;
 
-    /** The buffers every ship's meshes lie in, as VulkanMod's sections name theirs. */
+    /** The buffers every ship's meshes lie in. */
     ChunkArea pool() {
         if (pool == null) pool = new ChunkArea(-1, new Vector3i(), 0);
         return pool;
@@ -57,7 +57,6 @@ final class ShipBuilds {
         builtFor = 0;
     }
 
-    /** Takes a finished build from any thread. */
     void finished(CompileResult result) {
         finished.add(result);
     }
@@ -178,7 +177,6 @@ final class ShipBuilds {
         }
     }
 
-    /** Gives back what {@code section} holds, for good. */
     void release(ShipSection section) {
         section.restart();
         clear(section);

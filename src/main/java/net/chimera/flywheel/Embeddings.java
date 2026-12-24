@@ -17,7 +17,7 @@ final class Embeddings {
     /** _ChimeraEmbedding: a mat4 pose, a mat3 normal matrix and three rows of the light's in vec4s, and two values. */
     static final int MATRIX_BYTES = (16 + 12 + 12 + 4) * Float.BYTES;
 
-    /** In blocks: more than a position loses on its way to the level's space and back, and too little to see. */
+    /** In blocks: keeps a corner on the ship's grid out of the block before it once rounded. */
     private static final float LIGHT_BIAS = 1e-4F;
 
     final Instancers instancers;
@@ -73,7 +73,7 @@ final class Embeddings {
         }
     }
 
-    /** Every embedding goes: Flywheel is about to make its visuals again, and Sable drops its ships' unsaid. */
+    /** For when Flywheel makes its visuals again: Sable drops its ships' embeddings without deleting them. */
     synchronized void clear() {
         live.forEach(Embedding::delete);
     }
@@ -102,7 +102,6 @@ final class Embeddings {
         if (light == null) {
             toLight.identity();
         } else {
-            // a corner on the ship's grid must not fall into the block before it
             light.space().mul(pose.invert(toLight), toLight).translateLocal(LIGHT_BIAS, LIGHT_BIAS, LIGHT_BIAS);
         }
         for (int row = 0; row < 3; row++) {

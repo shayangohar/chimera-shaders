@@ -93,17 +93,15 @@ public final class Ships {
         return data;
     }
 
-    /** Whether {@code result} is a ship's, on any thread. */
     public static boolean holds(CompileResult result) {
         return result.renderSection instanceof ShipSection;
     }
 
-    /** Takes a ship's finished build, on any thread. */
     public static void finished(CompileResult result) {
         BUILDS.finished(result);
     }
 
-    /** The camera from {@code section}'s origin as its ship sees it, on any thread; null for one of the world's. */
+    /** The camera from {@code section}'s origin as its ship sees it; null for one of the world's. */
     public static Vector3fc camera(RenderSection section) {
         return section instanceof ShipSection ship ? ship.camera() : null;
     }

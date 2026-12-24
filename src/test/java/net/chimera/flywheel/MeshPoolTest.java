@@ -50,25 +50,22 @@ final class MeshPoolTest {
         MeshPool.Entry entry = pool.acquire(mesh);
         assertSame(entry, pool.acquire(mesh));
         pool.flush();
-        long version = pool.version();
         pool.release(entry);
         pool.flush();
-        assertEquals(version, pool.version(), "one draw still holds it");
         assertEquals(4L * MeshPool.VERTEX_BYTES, pool.vertexBytes());
     }
 
     /** A chest's lid takes its own mesh each time it opens. */
     @Test
-    void aReleasedMeshKeepsItsPlaceUntilTheNextRepack() {
+    void aReleasedMeshKeepsItsPlaceUntilARepack() {
         Mesh lid = Fixtures.mesh(100, 4);
         MeshPool.Entry entry = pool.acquire(lid);
         pool.flush();
-        long version = pool.version();
         pool.release(entry);
         pool.flush();
         assertSame(entry, pool.acquire(lid));
         pool.flush();
-        assertEquals(version, pool.version(), "taking it again packs nothing");
+        assertEquals(4L * MeshPool.VERTEX_BYTES, pool.vertexBytes(), "taking it again packs nothing");
         assertTrue(entry.drawable());
         pool.release(entry);
         pool.acquire(Fixtures.mesh(200, 3));
@@ -78,17 +75,27 @@ final class MeshPoolTest {
     }
 
     @Test
-    void aRepackMovesTheMeshesAfterAReleasedOne() {
-        MeshPool.Entry first = pool.acquire(Fixtures.mesh(100, 4));
+    void newMeshesLeaveTheOthersInPlaceUntilMostAreReleased() {
+        MeshPool.Entry first = pool.acquire(Fixtures.mesh(100, 8));
         MeshPool.Entry second = pool.acquire(Fixtures.mesh(200, 3));
         pool.flush();
-        long version = pool.version();
+        int layout = pool.vertexLayout();
         pool.release(first);
-        pool.acquire(Fixtures.mesh(300, 4));
+        MeshPool.Entry third = pool.acquire(Fixtures.mesh(300, 6));
         pool.flush();
+        assertEquals(layout, pool.vertexLayout());
+        assertEquals(8, second.baseVertex());
+        assertEquals(11, third.baseVertex());
+        assertEquals(300, x(11));
+
+        pool.release(third);
+        pool.acquire(Fixtures.mesh(400, 4));
+        pool.flush();
+        assertTrue(pool.vertexLayout() != layout, "14 released, 7 held");
         assertEquals(0, second.baseVertex());
         assertEquals(200, x(0));
-        assertTrue(pool.version() > version);
+        assertEquals(400, x(3));
+        assertFalse(third.drawable());
     }
 
     @Test
@@ -269,12 +276,12 @@ final class MeshPoolTest {
     void newBlockIdsRepackTheVertices() {
         pool.acquire(Fixtures.mesh(100, 4));
         pool.flush();
-        long version = pool.version();
+        int layout = pool.vertexLayout();
         pool.flush();
-        assertEquals(version, pool.version(), "nothing changed");
+        assertEquals(layout, pool.vertexLayout(), "nothing changed");
         ids.version = new Object();
         pool.flush();
-        assertTrue(pool.version() > version, "another pack's ids");
+        assertTrue(pool.vertexLayout() != layout, "another pack's ids");
     }
 
     @Test

@@ -286,6 +286,21 @@ final class FlywheelEngineTest {
         engine.delete();
     }
 
+    /** Sable makes a ship's space from the level's context, so the space itself has no owner. */
+    @Test
+    void aBlockEntityOnAShipHasItsOwnIdAndOneOnAContraptionTheContraptions() {
+        var level = engine.createVisualizationContext();
+        Embedding ship = (Embedding) level.createEmbedding(Vec3i.ZERO);
+        VisualizationContext chest = ship.forBlockEntity(7);
+        assertEquals(new VisualOwner(false, 42), key(chest).visual());
+        assertSame(ship, key(chest).embedding());
+        assertEquals(key(chest).visual(), key(chest.createEmbedding(Vec3i.ZERO)).visual());
+
+        Embedding train = (Embedding) level.forEntity("create:contraption").createEmbedding(Vec3i.ZERO);
+        assertSame(train, train.forBlockEntity(7));
+        engine.delete();
+    }
+
     @Test
     void newIdsForAMadeVisualHaveFlywheelMakeItAgain() {
         engine.createVisualizationContext().forBlockEntity(7);

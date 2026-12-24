@@ -55,9 +55,9 @@ final class EntityVisualizers {
     record OwnedBlock<T extends BlockEntity>(BlockEntityVisualizer<T> inner) implements BlockEntityVisualizer<T> {
         @Override
         public BlockEntityVisual<? super T> createVisual(VisualizationContext context, T block, float partialTick) {
-            if (context instanceof FlywheelEngine.Context level) {
-                context = level.forBlockEntity(Block.getId(block.getBlockState()));
-            }
+            int state = Block.getId(block.getBlockState());
+            if (context instanceof FlywheelEngine.Context level) context = level.forBlockEntity(state);
+            else if (context instanceof Embedding structure) context = structure.forBlockEntity(state);
             return inner.createVisual(context, block, partialTick);
         }
 

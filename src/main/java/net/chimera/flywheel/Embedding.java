@@ -9,6 +9,7 @@ import dev.engine_room.flywheel.api.instance.Instancer;
 import dev.engine_room.flywheel.api.instance.InstancerProvider;
 import dev.engine_room.flywheel.api.model.Model;
 import dev.engine_room.flywheel.api.visualization.VisualEmbedding;
+import dev.engine_room.flywheel.api.visualization.VisualizationContext;
 import net.minecraft.core.Vec3i;
 import org.joml.Matrix3f;
 import org.joml.Matrix3fc;
@@ -65,6 +66,34 @@ class Embedding implements VisualEmbedding {
     @Override
     public VisualEmbedding createEmbedding(Vec3i renderOrigin) {
         return owner.create(renderOrigin, this, provider.visual());
+    }
+
+    /**
+     * This space for a block entity the pack knows by an id of its own, as one on a ship. A contraption's blocks keep
+     * the contraption's.
+     *
+     * @param block the game's number for its block state
+     */
+    VisualizationContext forBlockEntity(int block) {
+        if (!provider.visual().equals(VisualOwner.NONE)) return this;
+        VisualOwner visual = provider.instancers().owners.blockEntity(block);
+        Provider owned = new Provider(provider.instancers(), this, visual);
+        return new VisualizationContext() {
+            @Override
+            public InstancerProvider instancerProvider() {
+                return owned;
+            }
+
+            @Override
+            public Vec3i renderOrigin() {
+                return renderOrigin;
+            }
+
+            @Override
+            public VisualEmbedding createEmbedding(Vec3i origin) {
+                return owner.create(origin, Embedding.this, visual);
+            }
+        };
     }
 
     @Override

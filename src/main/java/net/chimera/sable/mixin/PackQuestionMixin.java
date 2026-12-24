@@ -23,19 +23,19 @@ public abstract class PackQuestionMixin {
     @ModifyExpressionValue(method = {"getFirstPersonFocusPos", "render", "onRenderLevelStage"}, at = @At(
             value = "FIELD", target = "Lfoundry/veil/Veil;IRIS:Z", ordinal = 0), require = 0)
     private static boolean chimera$ask(boolean iris) {
-        return iris || ChimeraRenderer.packProjectionActive();
+        return iris || ChimeraRenderer.packDraws();
     }
 
     @WrapOperation(method = {"render", "onRenderLevelStage"}, at = @At(value = "INVOKE",
             target = "Lnet/irisshaders/iris/Iris;isPackInUseQuick()Z"), require = 0)
     private static boolean chimera$answer(Operation<Boolean> original) {
-        return ChimeraRenderer.packProjectionActive();
+        return ChimeraRenderer.packDraws();
     }
 
     /** The point is taken back out of the hand's matrices, which are the pack's only when it draws the hand. */
     @WrapOperation(method = "getFirstPersonFocusPos", at = @At(value = "INVOKE",
             target = "Lnet/irisshaders/iris/Iris;isPackInUseQuick()Z"), require = 0)
     private static boolean chimera$answerForHand(Operation<Boolean> original) {
-        return ChimeraRenderer.packProjectionActive() && !ChimeraRenderer.packLacksHand();
+        return ChimeraRenderer.packDraws() && !ChimeraRenderer.packLacksHand();
     }
 }

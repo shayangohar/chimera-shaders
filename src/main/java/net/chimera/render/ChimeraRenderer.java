@@ -327,6 +327,11 @@ public final class ChimeraRenderer {
         return segmentsActive() && chimeraPass != null && chimeraPass.packLoaded();
     }
 
+    /** Whether the loaded pack still draws the world; one that failed stays loaded. */
+    public static boolean packDraws() {
+        return packProjectionActive() && !chimeraPass.packRuntimeRejected();
+    }
+
     /** True while Chimera's shadow pass records (ChimeraShadowProjectionMixin). */
     public static boolean shadowPassActive() {
         return chimeraPass != null && chimeraPass.shadowPass.shadowPassActive;

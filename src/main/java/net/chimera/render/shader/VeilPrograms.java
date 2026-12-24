@@ -38,7 +38,8 @@ public final class VeilPrograms {
 
     /** What {@code converter} makes of {@code program}, rewritten where it would refuse it or write bad GLSL. */
     public static Result convert(LinkedProgram program, Function<LinkedProgram, Result> converter) {
-        LinkedProgram ready = withVertex(withoutUnreadOutputs(VeilCamera.withoutBlock(program)),
+        LinkedProgram ready = withVertex(
+                withoutUnreadOutputs(VeilSamplers.prepared(VeilCamera.withoutBlock(program))),
                 source -> source.replaceAll("\\bgl_VertexID\\b", "gl_VertexIndex"));
         Result result = converter.apply(ready);
         // without a uniform it writes a block with no members

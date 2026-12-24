@@ -171,7 +171,10 @@ final class PerformancePage {
         return Component.translatable("options.chimera.shaderCache.clear.button", size);
     }
 
-    /** Flywheel's block; changing the switch reloads the level, which is when Flywheel chooses its backend. */
+    /**
+     * Flywheel's block, with Create's own rows where Create is installed; changing the switch reloads the level,
+     * which is when Flywheel chooses its backend.
+     */
     private static OptionBlock flywheelBlock(ChimeraConfig config) {
         SwitchOption instancing = new SwitchOption(Component.translatable("options.chimera.flywheel"), on -> {
             if (on == config.flywheelInstancing()) return;
@@ -212,9 +215,11 @@ final class PerformancePage {
         // chains follow instancing off; back on, they return to what was applied, or on
         instancing.setOnChange(() -> chains.setNewValue(instancing.getNewValue()
                 && (!instancing.getAppliedValue() || chains.getAppliedValue())));
-        String title = Component.translatable("options.chimera.flywheel.block").getString();
-        return new OptionBlock(title, new Option<?>[]{instancing, chains, blockEntities, culling, shadows, distance,
-                preload});
+        boolean create = FlywheelMod.drawsCreate();
+        String title = Component.translatable("options.chimera.flywheel.block" + (create ? "" : ".plain")).getString();
+        return new OptionBlock(title, create
+                ? new Option<?>[]{instancing, chains, blockEntities, culling, shadows, distance, preload}
+                : new Option<?>[]{instancing, blockEntities, culling, preload});
     }
 
     /** The multiplier goes as far as the GPU has said it generates, which it says once Frame Generation has run. */

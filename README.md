@@ -25,7 +25,7 @@ Thus far, Chimera has been tested on 46 different shader packs, which you can fi
 - Runs Iris and OptiFine shader packs
 - [DLSS](https://github.com/shayangohar/chimera-shaders/wiki/DLSS) Super Resolution and DLAA on NVIDIA RTX cards
 - [DLSS Frame Generation](https://github.com/shayangohar/chimera-shaders/wiki/Frame-Generation) and Reflex Low Latency on RTX 40 series cards and newer, on Windows.
-- Instanced rendering for [Create](https://modrinth.com/mod/create) through Chimera's own Flywheel backend
+- Instanced rendering for [Create](https://modrinth.com/mod/create), and for the game's own chests, beds, signs and more, through Chimera's own Flywheel backend
 - Shader cache on disk to reduce compilation times
 - Suite of optimizations
 

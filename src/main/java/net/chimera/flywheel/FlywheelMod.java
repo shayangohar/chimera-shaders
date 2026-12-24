@@ -3,13 +3,16 @@
 package net.chimera.flywheel;
 
 import net.chimera.ChimeraMod;
+import net.chimera.LoadedMods;
 import net.neoforged.fml.ModList;
-import net.neoforged.fml.loading.LoadingModList;
 import org.apache.maven.artifact.versioning.ArtifactVersion;
 import org.apache.maven.artifact.versioning.InvalidVersionSpecificationException;
 import org.apache.maven.artifact.versioning.VersionRange;
 
-/** Whether a Flywheel the backend works with is installed; the one class of this package safe to load without it. */
+/**
+ * Whether a Flywheel the backend works with is loaded, Chimera's own copy or another mod's; the one class of this
+ * package safe to load without it.
+ */
 public final class FlywheelMod {
     /**
      * The Flywheel API the backend is built against, and what Create 6.0.10 asks for. Another mod's bundled copy can
@@ -26,11 +29,13 @@ public final class FlywheelMod {
         return installed;
     }
 
-    /** As {@link #installed}, but safe to ask at the first pack load, while mods still load. */
-    public static boolean supportedLoading() {
-        LoadingModList mods = LoadingModList.get();
-        return mods != null && mods.getMods().stream()
-                .anyMatch(mod -> mod.getModId().equals("flywheel") && supports(mod.getVersion()));
+    /**
+     * Whether Create is there to draw its parts through Flywheel, which every Chimera brings; safe to ask at the
+     * first pack load, while mods still load.
+     */
+    public static boolean drawsCreate() {
+        ArtifactVersion version = LoadedMods.version("flywheel");
+        return version != null && supports(version) && LoadedMods.version("create") != null;
     }
 
     private static boolean check() {
@@ -38,7 +43,7 @@ public final class FlywheelMod {
         if (mods == null || !mods.isLoaded("flywheel")) return false;
         ArtifactVersion version = mods.getModContainerById("flywheel").orElseThrow().getModInfo().getVersion();
         if (supports(version)) return true;
-        ChimeraMod.LOGGER.warn("[chimera] Flywheel {} is loaded; instancing needs {}, so Create draws without it",
+        ChimeraMod.LOGGER.warn("[chimera] Flywheel {} is loaded; instancing needs {}, so nothing is instanced",
                 version, SUPPORTED);
         return false;
     }

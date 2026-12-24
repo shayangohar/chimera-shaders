@@ -589,7 +589,7 @@ final class PackSessionLifecycle {
         // Iris reads MC_MIPMAP_LEVEL once per pack load; reading it on a dimension switch would mix two levels
         if (fresh) {
             PackEngineDefines.setMipmapLevel(Minecraft.getInstance().options.mipmapLevels().get());
-            PackEngineDefines.setColorwheel(FlywheelMod.supportedLoading());
+            PackEngineDefines.setColorwheel(FlywheelMod.drawsCreate());
             WorldJitter.setEnabled(Dlss.on());
             DlssPackOverrides.setEnabled(Dlss.changesPackTaa());
             ObjectMotionScope.set(Dlss.objectMotion().entities(), Dlss.objectMotion().terrain());

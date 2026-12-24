@@ -26,7 +26,7 @@ public final class PackEngineDefines {
     private static final Map<String, String> STANDARD = standardMacros();
     /** Minecraft's default mipmap levels, until a pack load reads the game's option. */
     private static volatile int mipmapLevel = 4;
-    /** Whether Chimera's Flywheel backend runs this session, so packs see Colorwheel's macros. */
+    /** Whether Chimera's Flywheel backend draws Create this session, so packs see Colorwheel's macros. */
     private static volatile boolean colorwheel;
 
     private PackEngineDefines() {}
@@ -77,7 +77,7 @@ public final class PackEngineDefines {
 
     /**
      * Defines Colorwheel's macros and reads a pack's Colorwheel programs, as Colorwheel does whenever it is
-     * installed; fixed for the session.
+     * installed, which is for Create; fixed for the session.
      */
     public static void setColorwheel(boolean defined) {
         colorwheel = defined;

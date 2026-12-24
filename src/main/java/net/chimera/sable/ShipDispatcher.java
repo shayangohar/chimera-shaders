@@ -14,8 +14,8 @@ import net.minecraft.server.packs.resources.ResourceManager;
 import org.joml.Matrix4f;
 
 /**
- * Sable's view of Chimera's ship renderer. Chimera draws ships' blocks with the world's terrain ({@link ShipDrawer}),
- * so only their block entities draw when Sable asks.
+ * Sable's view of Chimera's ship renderer. In the level Chimera draws ships' blocks with the world's terrain
+ * ({@link ShipDrawer}), so only their block entities draw when Sable asks.
  */
 final class ShipDispatcher implements SubLevelRenderDispatcher {
     /** Must not throw: Sable crashes the game when it does. */
@@ -47,6 +47,12 @@ final class ShipDispatcher implements SubLevelRenderDispatcher {
     public void renderSectionLayer(Iterable<ClientSubLevel> ships, RenderType type, ShaderInstance shader,
                                    double cameraX, double cameraY, double cameraZ, Matrix4f view,
                                    Matrix4f projection, float partialTick) {
+        if (!Ships.drawing() || !PlainShips.outsideLevel()) return;
+        try {
+            PlainShips.draw(ships, type, cameraX, cameraY, cameraZ, view, projection);
+        } catch (RuntimeException | LinkageError failure) {
+            Ships.fail(failure);
+        }
     }
 
     @Override

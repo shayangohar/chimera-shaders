@@ -9,6 +9,7 @@ import net.vulkanmod.render.vertex.VertexBuilder;
 import org.joml.Quaterniond;
 import org.joml.Vector3d;
 import org.joml.Vector3dc;
+import org.joml.Vector3f;
 import org.junit.jupiter.api.Test;
 import org.lwjgl.system.MemoryStack;
 import org.lwjgl.system.MemoryUtil;
@@ -30,6 +31,22 @@ final class ShipPlacementTest {
             Vector3d expected = orientation.transform(stored.sub(PIVOT).mul(scale)).add(position).sub(CAMERA);
             assertClose(expected, seen(placement, corner));
         }
+    }
+
+    /** PlainShips turns the camera into the ship's axes instead. */
+    @Test
+    void aShipOutsideTheLevelStandsTheSame() {
+        Vector3dc position = new Vector3d(100.125, 70.5, -30.0625);
+        Quaterniond orientation = new Quaterniond().rotateXYZ(0.3, 1.1, -0.7);
+        Vector3d scale = new Vector3d(0.5, 2.0, 1.25);
+        ShipPlacement placement = new ShipPlacement();
+        placement.set(position, orientation, scale, PIVOT);
+        Vector3d camera = orientation.transformInverse(new Vector3d(CAMERA).sub(position)).div(scale).add(PIVOT);
+        Vector3f offset = ShipPlacement.offset(20_480_000, 96, 20_480_000, camera);
+        Vector3d corner = new Vector3d(3.5, 0.0625, 9.0);
+        Vector3d along = new Vector3d(corner).add(new Vector3d(VertexBuilder.CompressedVertexBuilder.POS_OFFSET))
+                .add(offset.x, offset.y, offset.z);
+        assertClose(seen(placement, corner), orientation.transform(along.mul(scale)));
     }
 
     @Test

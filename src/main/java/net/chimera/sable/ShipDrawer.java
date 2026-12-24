@@ -198,10 +198,7 @@ final class ShipDrawer implements ShipPasses.Drawer {
                 : Family.TERRAIN, pipeline, TerrainLayers.irisAlphaReference(layer));
         try {
             if (!open) return;
-            // the atlas and the lightmap
-            for (int unit : new int[] {0, 2}) {
-                VTextureSelector.bindTexture(unit, ChimeraTextures.imageOrWhite(RenderSystem.getShaderTexture(unit)));
-            }
+            bindTextures();
             if (!Ships.drawing()) {
                 // Sable still draws, so the driver can take its time
                 if (ExpectedDraws.ready(pipeline)) made.add(lane);
@@ -223,7 +220,14 @@ final class ShipDrawer implements ShipPasses.Drawer {
         }
     }
 
-    private static void bind(AreaBuffer vertices, TerrainRenderType layer) {
+    /** The atlas and the lightmap, as the layer's state set them. */
+    static void bindTextures() {
+        for (int unit : new int[] {0, 2}) {
+            VTextureSelector.bindTexture(unit, ChimeraTextures.imageOrWhite(RenderSystem.getShaderTexture(unit)));
+        }
+    }
+
+    static void bind(AreaBuffer vertices, TerrainRenderType layer) {
         VkCommandBuffer commands = Renderer.getCommandBuffer();
         try (MemoryStack stack = MemoryStack.stackPush()) {
             VK10.vkCmdBindVertexBuffers(commands, 0, stack.longs(vertices.getId()), stack.longs(0));
@@ -250,7 +254,7 @@ final class ShipDrawer implements ShipPasses.Drawer {
         batch.submit();
     }
 
-    private static TerrainBatches.Parameters parameters(ShipSection section, TerrainRenderType layer) {
+    static TerrainBatches.Parameters parameters(ShipSection section, TerrainRenderType layer) {
         return (TerrainBatches.Parameters) section.getDrawParameters(layer);
     }
 }

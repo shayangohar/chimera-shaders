@@ -7,6 +7,7 @@ import org.joml.Matrix3d;
 import org.joml.Quaterniondc;
 import org.joml.Vector3d;
 import org.joml.Vector3dc;
+import org.joml.Vector3f;
 import org.lwjgl.system.MemoryUtil;
 
 /**
@@ -41,6 +42,16 @@ final class ShipPlacement {
         row(address, turn.m00, turn.m10, turn.m20, origin.x);
         row(address + 16, turn.m01, turn.m11, turn.m21, origin.y);
         row(address + 32, turn.m02, turn.m12, turn.m22, origin.z);
+    }
+
+    /**
+     * What to add to the vertices of the section at x, y, z for where they are from the camera, along the ship's axes.
+     *
+     * @param camera where the ship's blocks are stored
+     */
+    static Vector3f offset(int x, int y, int z, Vector3dc camera) {
+        return new Vector3f((float) (x + BIAS - camera.x()), (float) (y + BIAS - camera.y()),
+                (float) (z + BIAS - camera.z()));
     }
 
     private static void row(long address, double x, double y, double z, double offset) {

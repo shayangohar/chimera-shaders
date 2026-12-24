@@ -6,6 +6,7 @@ import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.mojang.blaze3d.pipeline.MainTarget;
 import com.mojang.blaze3d.pipeline.RenderTarget;
+import foundry.veil.ext.RenderTargetExtension;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Pseudo;
 import org.spongepowered.asm.mixin.injection.At;
@@ -24,6 +25,8 @@ public abstract class ChimeraVeilMainTargetMixin {
     @WrapOperation(method = {"resolveToRenderTarget", "bindDraw", "getId"}, at = @At(value = "FIELD",
             target = "Lcom/mojang/blaze3d/pipeline/RenderTarget;frameBufferId:I"), require = 0)
     private int chimera$shownFramebuffer(RenderTarget target, Operation<Integer> original) {
-        return target instanceof MainTarget ? 0 : original.call(target);
+        // Veil may have pointed it at a framebuffer of its own
+        boolean redirected = ((RenderTargetExtension) target).veil$getTexture(0) != 0;
+        return target instanceof MainTarget && !redirected ? 0 : original.call(target);
     }
 }

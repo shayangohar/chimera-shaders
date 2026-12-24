@@ -1,5 +1,6 @@
 #version 460
-// a ship's terrain mesh drawn outside the level; ChunkOffset is its section from the camera, along the ship's axes
+// a ship's terrain mesh drawn outside the level; ChunkOffset (ShipPlacement.offset) takes a vertex to where it is from
+// the camera, along the ship's axes
 
 layout(binding = 0) uniform ViewUBO {
     mat4 MVP;

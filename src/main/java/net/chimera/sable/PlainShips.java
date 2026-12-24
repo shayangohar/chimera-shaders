@@ -17,6 +17,7 @@ import net.vulkanmod.vulkan.shader.GraphicsPipeline;
 import net.vulkanmod.vulkan.shader.Pipeline;
 import org.joml.Matrix4f;
 import org.joml.Vector3d;
+import org.joml.Vector3f;
 import org.lwjgl.opengl.GL11;
 
 /**
@@ -70,8 +71,8 @@ final class PlainShips {
                              Vector3d camera) {
         for (ShipSection section : ship.sections()) {
             if (!section.isCompiled() || ShipDrawer.parameters(section, layer).chimera$empty()) continue;
-            VRenderSystem.setChunkOffset((float) (section.xOffset - camera.x), (float) (section.yOffset - camera.y),
-                    (float) (section.zOffset - camera.z));
+            Vector3f offset = ShipPlacement.offset(section.xOffset, section.yOffset, section.zOffset, camera);
+            VRenderSystem.setChunkOffset(offset.x, offset.y, offset.z);
             Renderer.getInstance().pushConstants(pipeline);
             ShipDrawer.parameters(section, layer).chimera$drawAs(BATCH, -1, 0);
             BATCH.submit();

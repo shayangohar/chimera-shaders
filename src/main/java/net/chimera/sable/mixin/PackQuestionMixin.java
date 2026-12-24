@@ -27,9 +27,16 @@ public abstract class PackQuestionMixin {
         return iris || ChimeraRenderer.packProjectionActive();
     }
 
-    @WrapOperation(method = {"getFirstPersonFocusPos", "render", "onRenderLevelStage"}, at = @At(value = "INVOKE",
+    @WrapOperation(method = {"render", "onRenderLevelStage"}, at = @At(value = "INVOKE",
             target = "Lnet/irisshaders/iris/Iris;isPackInUseQuick()Z"), require = 0)
     private static boolean chimera$answer(Operation<Boolean> original) {
         return ChimeraRenderer.packProjectionActive();
+    }
+
+    /** The point is taken back out of the hand's matrices, which are the pack's only when it draws the hand. */
+    @WrapOperation(method = "getFirstPersonFocusPos", at = @At(value = "INVOKE",
+            target = "Lnet/irisshaders/iris/Iris;isPackInUseQuick()Z"), require = 0)
+    private static boolean chimera$answerForHand(Operation<Boolean> original) {
+        return ChimeraRenderer.packProjectionActive() && !ChimeraRenderer.packLacksHand();
     }
 }

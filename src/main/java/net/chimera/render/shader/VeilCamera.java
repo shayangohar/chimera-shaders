@@ -4,6 +4,7 @@ package net.chimera.render.shader;
 
 import foundry.veil.api.client.registry.VeilShaderBufferRegistry;
 import foundry.veil.api.client.render.VeilRenderSystem;
+import foundry.veil.api.client.render.shader.block.ShaderBlock;
 import java.nio.ByteBuffer;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -58,6 +59,29 @@ public final class VeilCamera {
             Veil.write(uniform.name().substring(PREFIX.length()),
                     GlProgram.uniformBuffer(program, uniform.name()).buffer);
         }
+    }
+
+    /** Stands in for the camera's block, which Veil makes, and keeps its camera for, only where a program has it. */
+    public static final class NoBlock implements ShaderBlock<Object> {
+        private static final NoBlock INSTANCE = new NoBlock();
+
+        private NoBlock() {}
+
+        /** {@code block}, or a stand-in when there is none. */
+        public static ShaderBlock<?> instead(ShaderBlock<?> block) {
+            return block == null ? INSTANCE : block;
+        }
+
+        @Override
+        public void set(Object value) {}
+
+        @Override
+        public Object getValue() {
+            return null;
+        }
+
+        @Override
+        public void free() {}
     }
 
     /** Apart, so that Veil's classes load only once one of its programs reads the camera. */

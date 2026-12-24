@@ -96,6 +96,7 @@
     "ChimeraBufferUploaderMixin",
     "ChimeraVertexBufferMixin",
     "ChimeraVeilAttributesMixin",
+    "ChimeraVeilCameraMatricesMixin",
     "ChimeraVeilCameraMixin",
     "ChimeraVeilConverterMixin",
     "ChimeraVeilDrawMixin",

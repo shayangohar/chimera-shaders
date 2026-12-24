@@ -14,7 +14,8 @@ import org.lwjgl.opengl.GL20;
 
 /**
  * The textures of the programs mods bring through Veil. VulkanMod keeps the screen's picture top row first, where
- * OpenGL has the bottom row first, and allows for that in Minecraft's own shaders only.
+ * OpenGL has the bottom row first, and allows for that in Minecraft's own shaders only. A read at gl_FragCoord would
+ * come out upside down, as Vulkan counts that from the top as well.
  */
 public final class VeilSamplers {
     private static final String TOP_FIRST = "ChimeraTopFirst_";

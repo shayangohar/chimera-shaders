@@ -75,7 +75,7 @@ public final class BareDraws {
                 .map(sampler -> VeilSamplers.image(program, sampler.name())).distinct()
                 .filter(image -> image != null
                         && image.getCurrentLayout() != VK10.VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL
-                        // VulkanMod copies a depth that is being drawn to
+                        // VulkanMod copies the main depth while it is drawn to
                         && image != target).toList();
         if (drawn.isEmpty()) return;
         GlFramebuffer.BindingSnapshot bindings = GlFramebuffer.captureBindings();

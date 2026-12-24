@@ -396,11 +396,15 @@ bool flw_light(vec3 worldPos, vec3 normal, ivec3 renderOrigin, out FlwLightAo li
 }
 
 bool flw_light(vec3 worldPos, vec3 normal, out FlwLightAo light) {
+    uint scene = 0u;
+    ivec3 origin = flw_renderOrigin;
     #ifdef FLW_EMBEDDED
-    uint scene = _chimera_embedding.scene;
+    scene = _chimera_embedding.scene;
     if (scene != 0u) {
-        return flw_light(scene, vec4(worldPos, 1.0) * _chimera_embedding.light, normal, ivec3(0), light);
+        worldPos = vec4(worldPos, 1.0) * _chimera_embedding.light;
+        origin = ivec3(0);
     }
     #endif
-    return flw_light(0u, worldPos, normal, flw_renderOrigin, light);
+    // one call for both, as each is compiled in whole
+    return flw_light(scene, worldPos, normal, origin, light);
 }

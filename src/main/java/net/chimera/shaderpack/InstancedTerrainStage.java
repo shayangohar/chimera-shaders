@@ -15,9 +15,9 @@ public final class InstancedTerrainStage {
     private static final List<String> INPUTS = inputs(GlslVertexPreambles.MODERN_TERRAIN_VERTEX_PREAMBLE);
     /** Position, colour and texture: every converted terrain stage declares them. */
     private static final int HOST_INPUTS = 3;
-    private static final String POSITION = function("vec3 chimeraWorldPosition() {");
-    private static final String TEXTURE = function("vec4 chimeraTexCoord0Value() {");
-    private static final String TANGENT = function("vec4 chimeraTangentValue() {");
+    private static final String POSITION = GlslVertexPreambles.function("vec3 chimeraWorldPosition() {");
+    private static final String TEXTURE = GlslVertexPreambles.function("vec4 chimeraTexCoord0Value() {");
+    private static final String TANGENT = GlslVertexPreambles.function("vec4 chimeraTangentValue() {");
 
     private InstancedTerrainStage() {
     }
@@ -54,12 +54,5 @@ public final class InstancedTerrainStage {
     private static List<String> inputs(String preamble) {
         return Arrays.stream(preamble.split("(?<=\n)")).filter(line -> line.startsWith("layout(location = ")
                 && line.contains(") in ")).toList();
-    }
-
-    /** The preamble's function opened by {@code signature}, up to the line holding only its closing brace. */
-    private static String function(String signature) {
-        String preamble = GlslVertexPreambles.MODERN_TERRAIN_VERTEX_PREAMBLE;
-        int start = preamble.indexOf(signature);
-        return preamble.substring(start, preamble.indexOf("\n}\n", start) + 3);
     }
 }

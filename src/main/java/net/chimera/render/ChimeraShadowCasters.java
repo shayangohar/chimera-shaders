@@ -185,8 +185,8 @@ public final class ChimeraShadowCasters implements AutoCloseable {
     }
 
     /**
-     * Block entities in the shadow-culled sections and the level's global ones, as Iris draws them. lightsOnly
-     * is shadowLightBlockEntities without shadowBlockEntities.
+     * Block entities in the shadow-culled sections, on ships and among the level's global ones, as Iris draws them.
+     * lightsOnly is shadowLightBlockEntities without shadowBlockEntities.
      */
     private void drawBlockEntities(Minecraft minecraft, float partialTick, boolean lightsOnly, PoseStack poses,
                                    double cameraX, double cameraY, double cameraZ) {
@@ -196,23 +196,27 @@ public final class ChimeraShadowCasters implements AutoCloseable {
                 draw(dispatcher, blockEntity, partialTick, lightsOnly, poses, cameraX, cameraY, cameraZ);
             }
         }
+        ShipPasses.castBlockEntities(ShadowSectionQueue.culling(), cameraX, cameraY, cameraZ,
+                (blockEntity, shipPoses, origin) -> draw(dispatcher, blockEntity, partialTick, lightsOnly, shipPoses,
+                        origin.x(), origin.y(), origin.z()));
         var renderer = (ChimeraLevelRendererAccessor) minecraft.levelRenderer;
         Set<BlockEntity> global = renderer.chimera$globalBlockEntities();
         synchronized (global) {
             for (BlockEntity blockEntity : global) {
-                if (!blockEntity.isRemoved()) {
+                if (!blockEntity.isRemoved() && !ShipPasses.holds(blockEntity)) {
                     draw(dispatcher, blockEntity, partialTick, lightsOnly, poses, cameraX, cameraY, cameraZ);
                 }
             }
         }
     }
 
+    /** {@code poses} stands at x, y, z: at the camera in the world, at its pivot on a ship. */
     private void draw(BlockEntityRenderDispatcher dispatcher, BlockEntity blockEntity, float partialTick,
-                      boolean lightsOnly, PoseStack poses, double cameraX, double cameraY, double cameraZ) {
+                      boolean lightsOnly, PoseStack poses, double x, double y, double z) {
         if (lightsOnly && LightEmission.of(blockEntity.getBlockState()) == 0) return;
         BlockPos position = blockEntity.getBlockPos();
         poses.pushPose();
-        poses.translate(position.getX() - cameraX, position.getY() - cameraY, position.getZ() - cameraZ);
+        poses.translate(position.getX() - x, position.getY() - y, position.getZ() - z);
         dispatcher.render(blockEntity, partialTick, poses, buffers);
         poses.popPose();
         this.blockEntitiesDrawn++;

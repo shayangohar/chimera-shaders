@@ -36,6 +36,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * the target's.
  */
 final class MixinTargetAuditTest {
+    /** Flywheel's own config is left out: its targets are internals the tests have no classes of. */
+    private static final List<String> CONFIGS = List.of("chimera.mixins.json", "chimera.sable.mixins.json");
     private static final Set<String> INJECTORS = Set.of(
             "Lorg/spongepowered/asm/mixin/injection/Inject;",
             "Lorg/spongepowered/asm/mixin/injection/Redirect;",
@@ -67,13 +69,19 @@ final class MixinTargetAuditTest {
     void everyMixinResolvesAgainstItsTarget() throws IOException {
         Map<String, List<ClassNode>> merged = hostMixinsByTarget();
         List<String> problems = new ArrayList<>();
-        List<String> mixins = registeredMixins("chimera.mixins.json");
-        assertTrue(!mixins.isEmpty(), "no Chimera mixins registered");
+        List<String> mixins = new ArrayList<>();
+        for (String config : CONFIGS) {
+            List<String> registered = registeredMixins(config);
+            assertTrue(!registered.isEmpty(), "no mixins registered in " + config);
+            mixins.addAll(registered);
+        }
         for (String mixinName : mixins) {
             ClassNode mixin = MixinBytecode.nativeClass(mixinName);
             List<String> targets = targetsOf(mixin);
             if (targets.isEmpty()) problems.add(mixinName + ": no target");
             for (String targetName : targets) {
+                // Sable is only compiled against
+                if (targetName.startsWith("dev/ryanhcode/sable/")) continue;
                 ClassNode target;
                 try {
                     target = MixinBytecode.nativeClass(targetName);
@@ -81,32 +89,40 @@ final class MixinTargetAuditTest {
                     problems.add(mixinName + ": missing target class " + targetName);
                     continue;
                 }
-                new Audit(simpleName(mixinName), mixin, target, merged.getOrDefault(targetName, List.of()), problems)
-                        .run();
+                new Audit(simpleName(mixinName), mixin, target, merged.getOrDefault(targetName, List.of()),
+                        targets.size() > 1, problems).run();
             }
         }
         assertTrue(problems.isEmpty(), problems.size() + " unresolved mixin targets:\n" + String.join("\n", problems));
     }
 
-    /** Every class in Chimera's mixin package is registered: one left out never applies, and nothing says so. */
+    /** Every class in a mixin package is registered: one left out never applies, and nothing says so. */
     @Test
     void everyMixinSourceIsRegistered() throws IOException {
-        Path directory = Path.of("src/main/java/net/chimera/mixin");
-        List<String> sources;
-        try (Stream<Path> files = Files.list(directory)) {
-            sources = files.map(file -> file.getFileName().toString()).filter(name -> name.endsWith(".java"))
-                    .map(name -> "net/chimera/mixin/" + name.substring(0, name.length() - ".java".length()))
-                    .sorted().toList();
+        for (String config : CONFIGS) {
+            Set<String> registered = new HashSet<>(registeredMixins(config));
+            String first = registered.iterator().next();
+            String mixinPackage = first.substring(0, first.lastIndexOf('/') + 1);
+            Path directory = Path.of("src/main/java", mixinPackage);
+            List<String> sources;
+            try (Stream<Path> files = Files.list(directory)) {
+                sources = files.map(file -> file.getFileName().toString()).filter(name -> name.endsWith(".java"))
+                        .map(name -> mixinPackage + name.substring(0, name.length() - ".java".length()))
+                        .sorted().toList();
+            }
+            assertTrue(!sources.isEmpty(), "no mixin sources under " + directory.toAbsolutePath());
+            List<String> missing = sources.stream().filter(name -> !registered.contains(name)).toList();
+            assertTrue(missing.isEmpty(), "mixins missing from " + config + ": " + missing);
         }
-        assertTrue(!sources.isEmpty(), "no mixin sources under " + directory.toAbsolutePath());
-        Set<String> registered = new HashSet<>(registeredMixins("chimera.mixins.json"));
-        List<String> missing = sources.stream().filter(name -> !registered.contains(name)).toList();
-        assertTrue(missing.isEmpty(), "mixins missing from chimera.mixins.json: " + missing);
     }
 
-    /** One mixin against one target class. */
+    /**
+     * One mixin against one target class.
+     *
+     * @param shared the mixin has other targets, so an injector may name methods for them; one has to fit this one
+     */
     private record Audit(String mixinName, ClassNode mixin, ClassNode target, List<ClassNode> hostMixins,
-                         List<String> problems) {
+                         boolean shared, List<String> problems) {
         void run() {
             for (MethodNode handler : mixin.methods) {
                 for (AnnotationNode annotation : MixinBytecode.annotations(handler.visibleAnnotations,
@@ -138,30 +154,36 @@ final class MixinTargetAuditTest {
                 points.addAll(annotations(MixinBytecode.annotationValue(slice, "from")));
                 points.addAll(annotations(MixinBytecode.annotationValue(slice, "to")));
             }
-            for (String selector : selectors) {
-                List<MethodNode> methods = findMethods(selector);
-                if (methods.isEmpty()) {
-                    problems.add(mixinName + "." + handler.name + ": method " + selector + " is not in " + target.name);
-                    continue;
-                }
-                for (AnnotationNode point : points) {
-                    String failure = pointFailure(point, methods);
-                    if (failure != null) {
-                        problems.add(mixinName + "." + handler.name + " in " + selector + ": " + failure);
-                    }
-                }
-                if (!handlerFits(annotation.desc, handler, methods)) {
-                    problems.add(mixinName + "." + handler.name + ": handler " + handler.desc + " fits no "
-                            + selector + " " + methods.stream().map(method -> method.desc).toList());
-                }
-                List<AnnotationNode> at = annotations(MixinBytecode.annotationValue(annotation, "at"));
-                Site site = at.isEmpty() ? null : site(at.get(0), methods);
-                if (site != null && !siteFits(annotation, handler, site)) {
-                    problems.add(mixinName + "." + handler.name + ": handler " + handler.desc
-                            + " does not fit its call or field (" + Arrays.toString(site.values()) + " -> "
-                            + site.result() + ")");
-                }
+            List<List<String>> found = selectors.stream()
+                    .map(selector -> selectorProblems(handler, annotation, points, selector)).toList();
+            if (shared && found.stream().anyMatch(List::isEmpty)) return;
+            found.forEach(problems::addAll);
+        }
+
+        /** What stops the injector in the methods {@code selector} names; empty when nothing does. */
+        private List<String> selectorProblems(MethodNode handler, AnnotationNode annotation,
+                                              List<AnnotationNode> points, String selector) {
+            List<MethodNode> methods = findMethods(selector);
+            if (methods.isEmpty()) {
+                return List.of(mixinName + "." + handler.name + ": method " + selector + " is not in " + target.name);
             }
+            List<String> faults = new ArrayList<>();
+            for (AnnotationNode point : points) {
+                String failure = pointFailure(point, methods);
+                if (failure != null) faults.add(mixinName + "." + handler.name + " in " + selector + ": " + failure);
+            }
+            if (!handlerFits(annotation.desc, handler, methods)) {
+                faults.add(mixinName + "." + handler.name + ": handler " + handler.desc + " fits no "
+                        + selector + " " + methods.stream().map(method -> method.desc).toList());
+            }
+            List<AnnotationNode> at = annotations(MixinBytecode.annotationValue(annotation, "at"));
+            Site site = at.isEmpty() ? null : site(at.get(0), methods);
+            if (site != null && !siteFits(annotation, handler, site)) {
+                faults.add(mixinName + "." + handler.name + ": handler " + handler.desc
+                        + " does not fit its call or field (" + Arrays.toString(site.values()) + " -> "
+                        + site.result() + ")");
+            }
+            return faults;
         }
 
         /** Whether a call or field injector's handler fits its target instruction, by that injector's rule. */

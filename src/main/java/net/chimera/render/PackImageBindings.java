@@ -7,7 +7,6 @@ import net.chimera.shaderpack.PackPipelines;
 import net.chimera.shaderpack.PackResourcePlan;
 import net.chimera.shaderpack.ProgramImageBindingManifest;
 import net.vulkanmod.gl.GlSampler;
-import net.vulkanmod.gl.GlTexture;
 import net.vulkanmod.vulkan.Renderer;
 import net.vulkanmod.vulkan.shader.GraphicsPipeline;
 import net.vulkanmod.vulkan.texture.VTextureSelector;
@@ -97,10 +96,8 @@ final class PackImageBindings {
      * the empty unit, so entityColor comes out zero.
      */
     private static ChimeraTextureBindingState.Snapshot overlay(int unit) {
-        GlTexture texture = GlTexture.getTexture(RenderSystem.getShaderTexture(unit));
-        VulkanImage image = texture == null ? null : texture.getVulkanImage();
-        return new ChimeraTextureBindingState.Snapshot(image != null ? image : VTextureSelector.getWhiteTexture(),
-                0L);
+        return new ChimeraTextureBindingState.Snapshot(
+                ChimeraTextures.imageOrWhite(RenderSystem.getShaderTexture(unit)), 0L);
     }
 
     private static boolean followsDraw(ProgramImageBindingManifest.Kind kind) {

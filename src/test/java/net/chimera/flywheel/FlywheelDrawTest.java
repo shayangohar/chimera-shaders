@@ -38,6 +38,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import net.chimera.flywheel.ShaderAssembly.Binding;
+import net.chimera.render.WrittenMemory;
 import net.chimera.render.shader.ChimeraTerrainPipelines;
 import net.chimera.render.shader.GlslCompiler;
 import net.chimera.shaderpack.InstancedTerrainStageTest;
@@ -373,7 +374,7 @@ final class FlywheelDrawTest {
         }
 
         /** A drawing buffer of a frame slot: replaced by a larger one when it is outgrown. */
-        private final class Grown implements SlotData.Buffer {
+        private final class Grown implements WrittenMemory {
             HostBuffer buffer;
 
             @Override

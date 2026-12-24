@@ -1,0 +1,18 @@
+{
+  "required": false,
+  "minVersion": "0.8",
+  "package": "net.chimera.sable.mixin",
+  "plugin": "net.chimera.sable.SableMixins",
+  "compatibilityLevel": "JAVA_21",
+  "client": [
+    "ShipFramesMixin",
+    "ShipRegionMixin",
+    "ShipResultsMixin",
+    "ShipSortMixin",
+    "ShipTaskAccessor",
+    "SubLevelRendererMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

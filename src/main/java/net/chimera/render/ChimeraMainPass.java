@@ -421,9 +421,22 @@ public final class ChimeraMainPass implements MainPass {
         return pipelines.laneVariants.get(lane);
     }
 
+    /** The program Sable's ships draw {@code lane} with; null when the pack or Sable has none. */
+    public LaneVariants shipVariants(ShipLane lane) {
+        // a pack that failed draws nothing more until it loads again
+        if (this.session.packPostChainRejected) return null;
+        // without the pack's own shadow map the pass draws the host's
+        return lane.shadow() && !shadowPass.usePackShadowRuntime() ? null : pipelines.ships.get(lane);
+    }
+
     /** Whether {@code lane} can draw this frame: Colorwheel's translucent one waits for its inputs, as water does. */
     public boolean inputsReady(ChimeraEntityBridge.Family lane, GraphicsPipeline built) {
-        return lane != ChimeraEntityBridge.Family.COLORWHEEL_TRANSLUCENT || images.packTranslucentInputsReady(built);
+        return lane != ChimeraEntityBridge.Family.COLORWHEEL_TRANSLUCENT || translucentInputsReady(built);
+    }
+
+    /** Whether the targets and depth copies a translucent program reads can all be bound this frame. */
+    public boolean translucentInputsReady(GraphicsPipeline built) {
+        return images.packTranslucentInputsReady(built);
     }
 
     /** Where see-through instances draw in depth order. */

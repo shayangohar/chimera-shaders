@@ -11,6 +11,7 @@ import java.util.List;
 import java.util.Map;
 import net.chimera.render.ComputeKernel;
 import net.chimera.render.GpuTimer;
+import net.chimera.render.GrownBuffer;
 import net.chimera.render.ShadowCullingFrustum;
 import net.minecraft.core.Vec3i;
 import net.minecraft.world.phys.Vec3;

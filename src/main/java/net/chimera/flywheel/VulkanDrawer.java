@@ -14,9 +14,12 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Predicate;
+import net.chimera.render.ChimeraTextures;
 import net.chimera.render.GpuTimer;
+import net.chimera.render.GrownBuffer;
 import net.chimera.render.LoadWait;
 import net.chimera.render.ShadowCullingFrustum;
+import net.chimera.render.Uploads;
 import net.chimera.render.shader.ChimeraEntityBridge;
 import net.chimera.render.shader.ChimeraEntityBridge.Family;
 import net.chimera.render.shader.ExpectedDraws;
@@ -29,13 +32,11 @@ import net.minecraft.client.renderer.texture.AbstractTexture;
 import net.minecraft.client.renderer.texture.TextureManager;
 import net.minecraft.client.resources.model.ModelBakery;
 import net.minecraft.resources.ResourceLocation;
-import net.vulkanmod.gl.GlTexture;
 import net.vulkanmod.vulkan.Renderer;
 import net.vulkanmod.vulkan.VRenderSystem;
 import net.vulkanmod.vulkan.shader.GraphicsPipeline;
 import net.vulkanmod.vulkan.shader.descriptor.UBO;
 import net.vulkanmod.vulkan.texture.VTextureSelector;
-import net.vulkanmod.vulkan.texture.VulkanImage;
 import org.joml.Matrix4fc;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL13;
@@ -348,8 +349,10 @@ final class VulkanDrawer implements FlywheelEngine.Drawer, InstancedPasses.Drawe
         GameRenderer game = Minecraft.getInstance().gameRenderer;
         game.overlayTexture().setupOverlayColor();
         game.lightTexture().turnOnLightLayer();
-        VTextureSelector.bindTexture(Programs.OVERLAY_UNIT, image(RenderSystem.getShaderTexture(1)));
-        VTextureSelector.bindTexture(Programs.LIGHT_UNIT, image(RenderSystem.getShaderTexture(2)));
+        VTextureSelector.bindTexture(Programs.OVERLAY_UNIT,
+                ChimeraTextures.imageOrWhite(RenderSystem.getShaderTexture(1)));
+        VTextureSelector.bindTexture(Programs.LIGHT_UNIT,
+                ChimeraTextures.imageOrWhite(RenderSystem.getShaderTexture(2)));
         try (MemoryStack stack = MemoryStack.stackPush()) {
             VK10.vkCmdBindVertexBuffers(Renderer.getCommandBuffer(), 0, stack.longs(meshes.vertices.buffer().getId()),
                     stack.longs(0));
@@ -385,9 +388,10 @@ final class VulkanDrawer implements FlywheelEngine.Drawer, InstancedPasses.Drawe
                 : ModelBakery.BREAKING_LOCATIONS.get(call.breaking());
         AbstractTexture texture = textures.getTexture(stage != null && pack ? stage : material.texture());
         texture.setFilter(material.blur(), material.mipmap());
-        VTextureSelector.bindTexture(Programs.DIFFUSE_UNIT, image(texture.getId()));
+        VTextureSelector.bindTexture(Programs.DIFFUSE_UNIT, ChimeraTextures.imageOrWhite(texture.getId()));
         if (stage != null) {
-            VTextureSelector.bindTexture(Programs.CRUMBLING_UNIT, image(textures.getTexture(stage).getId()));
+            VTextureSelector.bindTexture(Programs.CRUMBLING_UNIT,
+                    ChimeraTextures.imageOrWhite(textures.getTexture(stage).getId()));
         }
         Renderer renderer = Renderer.getInstance();
         long start = ready ? 0 : System.nanoTime();
@@ -410,13 +414,6 @@ final class VulkanDrawer implements FlywheelEngine.Drawer, InstancedPasses.Drawe
     private static void state(Material material, boolean atDepth) {
         MaterialState.apply(material);
         if (atDepth) RenderSystem.depthFunc(GL11.GL_EQUAL);
-    }
-
-    /** The image behind one of the game's texture ids; white where the game has none yet. */
-    private static VulkanImage image(int textureId) {
-        GlTexture texture = GlTexture.getTexture(textureId);
-        VulkanImage image = texture == null ? null : texture.getVulkanImage();
-        return image == null ? VTextureSelector.getWhiteTexture() : image;
     }
 
     @Override

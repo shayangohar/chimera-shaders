@@ -117,7 +117,7 @@ public final class InstancedTerrainStageTest {
     }
 
     /** Terrain and shadow stages, legacy and modern: the shadow preambles drop a matrix and keep the inputs. */
-    private static String[] stages() {
+    static String[] stages() {
         return new String[] {legacy(), modern(),
                 "#version 460\n" + GlslVertexPreambles.SHADOW_VERTEX_PREAMBLE + LEGACY_BODY,
                 "#version 460\n" + GlslVertexPreambles.MODERN_SHADOW_VERTEX_PREAMBLE + MODERN_BODY,

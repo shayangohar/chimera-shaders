@@ -44,4 +44,14 @@ public abstract class ChimeraDrawParametersMixin implements TerrainBatches.Param
     public void chimera$draw(TerrainBatches batch, int mask) {
         batch.section(chimera$faceEnds, mask, indexCount, firstIndex, vertexOffset, baseInstance);
     }
+
+    @Override
+    public void chimera$drawAs(TerrainBatches batch, int instance) {
+        batch.section(chimera$faceEnds, -1, indexCount, firstIndex, vertexOffset, instance);
+    }
+
+    @Override
+    public boolean chimera$empty() {
+        return indexCount == 0;
+    }
 }

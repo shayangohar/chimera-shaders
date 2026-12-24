@@ -89,6 +89,8 @@ final class PackPipelineSet {
     /** The block-entity lanes' programs as other vertex stages draw them. */
     final EnumMap<ChimeraEntityBridge.Family, LaneVariants> laneVariants =
             new EnumMap<>(ChimeraEntityBridge.Family.class);
+    /** The programs Sable's ships draw with; none without Sable, and none for shadows a pack does not draw. */
+    final EnumMap<ShipLane, LaneVariants> ships = new EnumMap<>(ShipLane.class);
     /** Programs of the installed host-layout lanes, such as weather, lines, glint and lightning. */
     final EnumMap<ChimeraEntityBridge.Family, PackPipelines.PackParticle> hostLayout =
             new EnumMap<>(ChimeraEntityBridge.Family.class);
@@ -97,6 +99,18 @@ final class PackPipelineSet {
     PackPipelines.PackSkyFamily skyTextured;
     PackPipelines.PackSky cloud;
     boolean cloudsDrawNothing;
+
+    /** Keeps a shadow program for ships, picked as {@link PackShadowPass#shadowTerrainProgram} does, in any order. */
+    void putShipShadow(String program, LaneVariants variants) {
+        switch (program) {
+            case "shadow_cutout" -> ships.put(ShipLane.SHADOW, variants);
+            case "shadow_water" -> ships.put(ShipLane.SHADOW_WATER, variants);
+            default -> {
+                ships.putIfAbsent(ShipLane.SHADOW, variants);
+                ships.putIfAbsent(ShipLane.SHADOW_WATER, variants);
+            }
+        }
+    }
 
     /** Destroys every installed pipeline. */
     void destroy() {
@@ -109,6 +123,8 @@ final class PackPipelineSet {
         waterRoute = null;
         laneVariants.values().forEach(LaneVariants::cleanUp);
         laneVariants.clear();
+        ships.values().forEach(LaneVariants::cleanUp);
+        ships.clear();
         Stream.of(shadowEntities, shadowMovingBlock, shadowBlock, entity, translucentEntity, spiderEyes, block,
                         blockTranslucent, movingBlock, damagedBlock, translucentEntityText, blockTranslucentText)
                 .filter(Objects::nonNull).forEach(value -> value.pipeline().cleanUp());

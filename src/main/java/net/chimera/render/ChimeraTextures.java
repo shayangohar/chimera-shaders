@@ -4,6 +4,7 @@ package net.chimera.render;
 
 import net.minecraft.client.renderer.texture.AbstractTexture;
 import net.vulkanmod.gl.GlTexture;
+import net.vulkanmod.vulkan.texture.VTextureSelector;
 import net.vulkanmod.vulkan.texture.VulkanImage;
 
 /** The Vulkan images behind Minecraft's textures, which VulkanMod keeps under their OpenGL names. */
@@ -14,6 +15,13 @@ public final class ChimeraTextures {
     public static VulkanImage image(AbstractTexture texture) {
         GlTexture gl = texture == null ? null : GlTexture.getTexture(texture.getId());
         return gl == null ? null : gl.getVulkanImage();
+    }
+
+    /** The image behind one of the game's texture ids; white where the game has none yet. */
+    public static VulkanImage imageOrWhite(int textureId) {
+        GlTexture gl = GlTexture.getTexture(textureId);
+        VulkanImage image = gl == null ? null : gl.getVulkanImage();
+        return image == null ? VTextureSelector.getWhiteTexture() : image;
     }
 
     /**

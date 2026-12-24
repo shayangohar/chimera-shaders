@@ -11,6 +11,8 @@ import net.chimera.gui.ShaderPackScreen;
 import net.chimera.render.ChimeraMaterialReloadListener;
 import net.chimera.render.ChimeraRenderer;
 import net.chimera.render.PackFailureNotices;
+import net.chimera.sable.SableMod;
+import net.chimera.sable.Ships;
 import net.chimera.shaderpack.PackTemporaryRoots;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.IEventBus;
@@ -50,6 +52,7 @@ public final class ChimeraMod {
         PackTemporaryRoots.sweepInBackground();
         // Flywheel closes its backend registry when the first resource load begins
         if (FlywheelMod.installed()) FlywheelBackend.register();
+        if (SableMod.supported()) Ships.register();
         modBus.addListener(RegisterClientReloadListenersEvent.class, event -> {
             event.registerReloadListener(ChimeraMaterialReloadListener.live());
             if (FlywheelMod.installed()) event.registerReloadListener(FlywheelBackend.reloadListener());

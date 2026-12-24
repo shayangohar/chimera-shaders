@@ -9,6 +9,7 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import java.util.ArrayList;
 import java.util.List;
 import net.chimera.flywheel.Fixtures.DotType;
+import net.chimera.render.WrittenMemory;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.lwjgl.system.MemoryUtil;
@@ -20,7 +21,7 @@ final class MeshBuffersTest {
     private final List<Memory> memories = new ArrayList<>();
     private final MeshBuffers<Memory> meshes = new MeshBuffers<>(Memory::new);
 
-    private final class Memory implements SlotData.Buffer {
+    private final class Memory implements WrittenMemory {
         private long address;
 
         Memory() {

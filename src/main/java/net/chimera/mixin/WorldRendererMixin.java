@@ -9,6 +9,7 @@ import net.chimera.render.ChimeraMainPass;
 import net.chimera.render.ChimeraRenderer;
 import net.chimera.render.GpuTimer;
 import net.chimera.render.PreSkyPasses;
+import net.chimera.render.ShipPasses;
 import net.chimera.render.TerrainLayers;
 import net.chimera.render.shader.FamilyBufferSource;
 import net.chimera.render.shader.InstancedPasses;
@@ -78,6 +79,7 @@ public abstract class WorldRendererMixin {
             } finally {
                 GpuTimer.pop("terrain", type.name());
             }
+            ShipPasses.draw(type, ChimeraRenderer.shadowPassActive(), renderType, camX, camY, camZ, view, projection);
             // Flywheel's see-through parts come after water, as Colorwheel draws them: water shows through a
             // train's windows, though the windows no longer show from under water
             if (type == TerrainRenderType.TRANSLUCENT && !ChimeraRenderer.shadowPassActive()) {

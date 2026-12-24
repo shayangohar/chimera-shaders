@@ -27,6 +27,8 @@ public final class ShadowSectionQueue {
     /** Drawn by the caster pass. */
     private final List<RenderSection> blockEntitySections = new ArrayList<>();
     private boolean active;
+    /** What chose the last fill's sections. */
+    private ShadowCullingFrustum culling = ShadowCullingFrustum.none();
     // the last fill's casting sections, and how many it kept
     private int consideredSections;
     private int keptSections;
@@ -45,6 +47,11 @@ public final class ShadowSectionQueue {
     /** As Iris takes block entities from its shadow-culled section list. Empty while inactive. */
     public static List<RenderSection> blockEntitySections() {
         return INSTANCE.active ? INSTANCE.blockEntitySections : List.of();
+    }
+
+    /** The frustum the sections were chosen with, for casters that have none in the grid. */
+    static ShadowCullingFrustum culling() {
+        return INSTANCE.culling;
     }
 
     public static AreaSetQueue areas() {
@@ -80,6 +87,7 @@ public final class ShadowSectionQueue {
     private boolean fill(SectionGrid grid, int areaCount, Matrix4fc lightVolume,
                          ShadowCullingFrustum culling, double cameraX, double cameraY, double cameraZ) {
         this.active = false;
+        this.culling = culling;
         this.blockEntitySections.clear();
         this.consideredSections = 0;
         this.keptSections = 0;

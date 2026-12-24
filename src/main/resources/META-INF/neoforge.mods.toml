@@ -21,6 +21,10 @@ config = "chimera.mixins.json"
 [[mixins]]
 config = "chimera.flywheel.mixins.json"
 
+# draws Sable's ships with the pack, applied only with the Sable it was written for (SableMixins)
+[[mixins]]
+config = "chimera.sable.mixins.json"
+
 [[dependencies.chimera]]
 modId = "neoforge"
 type = "required"

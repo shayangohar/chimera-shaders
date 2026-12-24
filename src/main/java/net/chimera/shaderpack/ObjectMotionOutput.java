@@ -152,6 +152,24 @@ public final class ObjectMotionOutput {
         return new Stages(moving, written(fragment, varying, location, terrain));
     }
 
+    /**
+     * A terrain or water stage that moves its own vertices: {@code position} is where one stands and {@code last}
+     * where it stood last frame, both GLSL and relative to this frame's camera.
+     */
+    static Stages addToMoved(String vertex, String fragment, List<PackDescriptorLayout.Field> hostFields,
+                             int location, String position, String last) {
+        int varying = varyingLocation(vertex, fragment);
+        String declared = LegacyGlslConverter.insertAfterFirstLine(
+                withFields(vertex, TERRAIN_VIEW, hostFields, FIELDS), varyings("out", varying));
+        declared = LegacyGlslConverter.injectMainPrologue(declared,
+                PREVIOUS_VARYING + " = " + PREVIOUS_CLIP + " * vec4(" + last + ", 1.0);");
+        // the program's fragment also serves vertices that keep the camera's motion, which it tells by z
+        declared = LegacyGlslConverter.injectMainPrologue(declared, CURRENT_VARYING + ".z = 1.0;");
+        declared = LegacyGlslConverter.injectMainPrologue(declared,
+                CURRENT_VARYING + " = " + CLIP + " * vec4(" + position + ", 1.0);");
+        return new Stages(declared, written(fragment, varying, location, true));
+    }
+
     private static boolean onTerrain(String vertex) {
         return vertex.contains(TERRAIN_VIEW);
     }

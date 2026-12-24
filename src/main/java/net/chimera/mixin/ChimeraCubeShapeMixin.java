@@ -12,10 +12,15 @@ import org.spongepowered.asm.mixin.Unique;
 public abstract class ChimeraCubeShapeMixin implements ModelShape.Holder {
     @Unique
     private ModelShape chimera$shape;
+    @Unique
+    private boolean chimera$shaped;
 
     @Override
     public ModelShape chimera$shape() {
-        if (chimera$shape == null) chimera$shape = ModelShape.of((ModelPart.Cube) (Object) this);
+        if (!chimera$shaped) {
+            chimera$shape = ModelShape.of((ModelPart.Cube) (Object) this);
+            chimera$shaped = true;
+        }
         return chimera$shape;
     }
 }

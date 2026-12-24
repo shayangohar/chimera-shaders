@@ -77,30 +77,36 @@ public abstract class ChimeraBufferBuilderMixin implements ModelShape.Sink {
         return chimera$family == null ? color : BulkQuadColor.forFamily(color);
     }
 
+    /** The level's builders are written on the render thread alone. */
+    @Unique
+    private static final ModelShape.Draw chimera$draw = new ModelShape.Draw();
+
     /** In the level only: elsewhere the vertices keep the normals they are written with. */
     @Override
-    public boolean chimera$shapes(List<?> shapes, int[] colours, PoseStack.Pose pose, TextureAtlasSprite sprite,
+    public boolean chimera$shapes(List<?> shapes, int colour, PoseStack.Pose pose, TextureAtlasSprite sprite,
                                   int light, int overlay) {
         FamilyVertexWriter family = chimera$family;
-        if (family == null || !ChimeraEntityBridge.renderingLevel()) return false;
+        // a pose flat along an axis has no normals to turn by
+        if (family == null || !ChimeraEntityBridge.renderingLevel() || pose.pose().determinant3x3() == 0) return false;
         int count = 0;
         for (Object holder : shapes) {
             ModelShape shape = ((ModelShape.Holder) holder).chimera$shape();
             if (shape == null) return false;
             count += shape.vertices();
         }
+        if (count == 0) return true;
         ensureBuilding();
         endLastVertex();
         if (!family.takesShapes()) return false;
-        if (count == 0) return true;
-        ModelShape.Draw draw = new ModelShape.Draw(pose, sprite, overlay, light,
-                FamilyVertexWriter.ids(ChimeraEntityBridge.currentEntityId(),
+        ModelShape.Draw draw = chimera$draw;
+        draw.place(pose, sprite, ColorUtil.RGBA.fromArgb32(colour), overlay, light);
+        draw.own(FamilyVertexWriter.ids(ChimeraEntityBridge.currentEntityId(),
                         ChimeraEntityBridge.currentBlockEntityId(), RenderedItemIds.current()),
                 ChimeraEntityBridge.tangentsRead(), family.moves(), ChimeraEntityBridge.currentOwner());
         long to = buffer.reserve(count * vertexSize);
         for (int i = 0; i < shapes.size(); i++) {
             ModelShape shape = ((ModelShape.Holder) shapes.get(i)).chimera$shape();
-            shape.write(to, vertexSize, draw, ColorUtil.RGBA.fromArgb32(colours[Math.min(i, colours.length - 1)]));
+            shape.write(to, vertexSize, draw);
             to += (long) shape.vertices() * vertexSize;
         }
         vertices += count;

@@ -52,7 +52,7 @@ public final class ModelShape {
 
     /** A cube or face that keeps its shape. */
     public interface Holder {
-        /** Null for one whose corners have colours of their own. */
+        /** Null for one that has to be written a vertex at a time. */
         ModelShape chimera$shape();
     }
 
@@ -61,41 +61,46 @@ public final class ModelShape {
         /**
          * Takes {@code shapes}, or returns false having written nothing.
          *
-         * @param shapes  each a {@link Holder}
-         * @param colours ARGB, one a shape or one for all
-         * @param sprite  where the shapes' texture lies on its atlas, or null for texture coordinates used as they are
+         * @param shapes each a {@link Holder}
+         * @param colour ARGB
+         * @param sprite where the shapes' texture lies on its atlas, or null for texture coordinates used as they are
          */
-        boolean chimera$shapes(List<?> shapes, int[] colours, PoseStack.Pose pose, TextureAtlasSprite sprite,
-                               int light, int overlay);
+        boolean chimera$shapes(List<?> shapes, int colour, PoseStack.Pose pose, TextureAtlasSprite sprite, int light,
+                               int overlay);
     }
 
-    /** What the shapes of one draw share: their pose, their inputs, and where their moves come from. */
+    /** What the shapes of one draw share: their pose, their inputs, and where their moves come from. Kept for reuse. */
     public static final class Draw {
-        private final Matrix4f pose;
-        private final Matrix3f turn;
+        private Matrix4f pose;
+        private Matrix3f turn;
         /** -1 where the pose is mirrored, which turns a face's winding, and so its normal, the other way. */
-        private final float side;
-        private final TextureAtlasSprite sprite;
-        private final long overlayAndLight;
-        private final long ids;
-        private final boolean tangents;
-        private final ObjectMotionHistory moves;
-        private final ObjectMotionHistory.Track track;
+        private float side;
+        private TextureAtlasSprite sprite;
+        private int colour;
+        private long overlayAndLight;
+        private long ids;
+        private boolean tangents;
+        private ObjectMotionHistory moves;
+        private ObjectMotionHistory.Track track;
         private final float[] moved = new float[3];
         private final Vector3f point = new Vector3f();
         private float[] posed = new float[24];
+
+        /** @param colour as the layout stores it */
+        public void place(PoseStack.Pose pose, TextureAtlasSprite sprite, int colour, int overlay, int light) {
+            this.pose = pose.pose();
+            this.turn = pose.normal();
+            this.side = this.pose.determinant3x3() < 0 ? -1 : 1;
+            this.sprite = sprite;
+            this.colour = colour;
+            this.overlayAndLight = overlay & 0xFFFFFFFFL | (long) light << 32;
+        }
 
         /**
          * @param ids   EntityIds, as FamilyVertexWriter writes them
          * @param moves null for a layout without them
          */
-        public Draw(PoseStack.Pose pose, TextureAtlasSprite sprite, int overlay, int light, long ids,
-                    boolean tangents, ObjectMotionHistory moves, Object owner) {
-            this.pose = pose.pose();
-            this.turn = pose.normal();
-            this.side = this.pose.determinant3x3() < 0 ? -1 : 1;
-            this.sprite = sprite;
-            this.overlayAndLight = overlay & 0xFFFFFFFFL | (long) light << 32;
+        public void own(long ids, boolean tangents, ObjectMotionHistory moves, Object owner) {
             this.ids = ids;
             this.tangents = tangents;
             this.moves = moves;
@@ -125,18 +130,18 @@ public final class ModelShape {
         for (int face = 0; face < faces; face++) recorded.face(face, this);
     }
 
-    /** What the game's own code draws for {@code cube}, unposed. */
+    /** What the game's own code draws for {@code cube}, unposed; null when a mod's cube is no set of a few quads. */
     public static ModelShape of(ModelPart.Cube cube) {
-        Recorder recorder = new Recorder();
+        Recorder recorder = new Recorder(6 * FACE);
         cube.compile(new PoseStack().last(), recorder, 0, 0, -1);
-        return new ModelShape(recorder);
+        return recorder.count % FACE == 0 && recorder.count <= Byte.MAX_VALUE ? new ModelShape(recorder) : null;
     }
 
-    /** Null when the quad's corners are not all white. */
+    /** Null when the quad is tinted, which mods change as the game works it out, or its corners are not all white. */
     public static ModelShape of(BakedQuad quad) {
         int[] corners = quad.getVertices();
-        if (corners.length != FACE * QUAD_INTS) return null;
-        Recorder recorder = new Recorder();
+        if (quad.isTinted() || corners.length != FACE * QUAD_INTS) return null;
+        Recorder recorder = new Recorder(FACE);
         Vec3i facing = quad.getDirection().getNormal();
         for (int at = 0; at < corners.length; at += QUAD_INTS) {
             if (corners[at + 3] != -1) return null;
@@ -157,12 +162,8 @@ public final class ModelShape {
         return corners.length;
     }
 
-    /**
-     * Writes the shape, posed, from {@code to}, {@code stride} bytes a vertex.
-     *
-     * @param colour as the layout stores it
-     */
-    public void write(long to, int stride, Draw draw, int colour) {
+    /** Writes the shape, posed, from {@code to}, {@code stride} bytes a vertex. */
+    public void write(long to, int stride, Draw draw) {
         if (draw.posed.length < corners.length) draw.posed = new float[corners.length];
         float[] posed = draw.posed;
         Vector3f point = draw.point;
@@ -184,7 +185,7 @@ public final class ModelShape {
                 MemoryUtil.memPutFloat(to, posed[at]);
                 MemoryUtil.memPutFloat(to + 4, posed[at + 1]);
                 MemoryUtil.memPutFloat(to + 8, posed[at + 2]);
-                MemoryUtil.memPutInt(to + COLOUR, colour);
+                MemoryUtil.memPutInt(to + COLOUR, draw.colour);
                 MemoryUtil.memPutLong(to + UV, uvWord);
                 MemoryUtil.memPutLong(to + OVERLAY, draw.overlayAndLight);
                 MemoryUtil.memPutInt(to + NORMAL, normalWord);
@@ -250,9 +251,12 @@ public final class ModelShape {
     private static final class Recorder implements VertexConsumer {
         /** Position, texture and normal. */
         static final int FLOATS = 8;
-        /** A cube's six faces. */
-        private float[] values = new float[24 * FLOATS];
+        private float[] values;
         private int count;
+
+        Recorder(int vertices) {
+            values = new float[vertices * FLOATS];
+        }
 
         /** Whether the vertex at {@code at} stands on corner {@code same} of {@code found}. */
         boolean stands(int at, float[] found, int same) {

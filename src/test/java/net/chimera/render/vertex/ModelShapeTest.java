@@ -25,6 +25,7 @@ import org.lwjgl.system.MemoryUtil;
 final class ModelShapeTest {
     private static final int OVERLAY = 10 << 16;
     private static final int LIGHT = 0x00F000A0;
+    private static final ModelShape.Draw DRAW = new ModelShape.Draw();
     private static final EnumSet<Direction> ALL = EnumSet.allOf(Direction.class);
     private static final List<ModelPart.Cube> CUBES = List.of(
             cube(0, 0, 8, 8, 8, 0, false, ALL),
@@ -100,8 +101,9 @@ final class ModelShapeTest {
             slow.tangents = tangents;
             int written = write(cube, pose, slow);
             slow.build();
-            shape.write(whole, stride, new ModelShape.Draw(pose, null, OVERLAY, LIGHT,
-                    FamilyVertexWriter.ids(17, 3, 9), tangents, moves == null ? null : moves[1], owner), 0xFF332211);
+            DRAW.place(pose, null, 0xFF332211, OVERLAY, LIGHT);
+            DRAW.own(FamilyVertexWriter.ids(17, 3, 9), tangents, moves == null ? null : moves[1], owner);
+            shape.write(whole, stride, DRAW);
 
             assertEquals(written, shape.vertices());
             for (int vertex = 0; vertex < written; vertex++) {
@@ -188,7 +190,7 @@ final class ModelShapeTest {
     }
 
     @Test
-    void anItemsFaceIsAShapeUnlessItsCornersAreColoured() {
+    void anItemsFaceIsAShapeUnlessItIsColoured() {
         int[] corners = new int[4 * 8];
         for (int i = 0; i < 4; i++) {
             corners[i * 8] = Float.floatToRawIntBits(i == 1 || i == 2 ? 1 : 0);
@@ -200,8 +202,9 @@ final class ModelShapeTest {
         assertEquals(4, face.vertices());
         long at = MemoryUtil.nmemCalloc(4, 56);
         try {
-            face.write(at, 56, new ModelShape.Draw(new PoseStack().last(), null, OVERLAY, LIGHT, 0, true, null, null),
-                    0xFF332211);
+            DRAW.place(new PoseStack().last(), null, 0xFF332211, OVERLAY, LIGHT);
+            DRAW.own(0, true, null, null);
+            face.write(at, 56, DRAW);
             for (int i = 0; i < 4; i++) {
                 assertEquals(i == 1 || i == 2 ? 1 : 0, MemoryUtil.memGetFloat(at + i * 56L));
                 assertEquals(i / 8F, MemoryUtil.memGetFloat(at + i * 56L + 16));
@@ -211,6 +214,7 @@ final class ModelShapeTest {
         } finally {
             MemoryUtil.nmemFree(at);
         }
+        assertNull(ModelShape.of(new BakedQuad(corners, 0, Direction.SOUTH, null, true)), "tinted");
         corners[3] = 0xFF00FF00;
         assertNull(ModelShape.of(new BakedQuad(corners, -1, Direction.SOUTH, null, true)));
     }

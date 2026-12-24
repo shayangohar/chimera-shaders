@@ -42,6 +42,6 @@ public abstract class ChimeraModelPartMixin {
             sprite = expander.chimera$sprite();
         }
         return builder instanceof ModelShape.Sink sink
-                && sink.chimera$shapes(cubes, new int[] {colour}, pose, sprite, light, overlay);
+                && sink.chimera$shapes(cubes, colour, pose, sprite, light, overlay);
     }
 }

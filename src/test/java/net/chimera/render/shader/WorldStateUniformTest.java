@@ -37,6 +37,7 @@ import java.util.OptionalLong;
 import java.util.TreeMap;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** World-state uniforms, the celestial frame, matrix history and custom uniform expressions. */
@@ -841,9 +842,8 @@ final class WorldStateUniformTest {
         assertEquals(UniformRegistry.Availability.REJECTED,
                 settings.customDescriptors().get("customBadFunction").availability(),
                 "a refused declaration must be refused rather than served");
-        assertEquals(UniformRegistry.Availability.REJECTED,
-                settings.customDescriptors().get("customBadConstant").availability(),
-                "a declaration with an unresolved reference must be refused");
+        assertNull(settings.customDescriptors().get("customBadConstant"),
+                "Iris declares nothing for a value built from an unknown name, so shaders read it as zero");
         assertTrue(settings.rejected().contains("customBadArity"),
                 "refused declaration was not recorded as rejected");
     }

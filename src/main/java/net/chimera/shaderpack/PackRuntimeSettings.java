@@ -18,6 +18,8 @@ import java.util.TreeSet;
  * an engine input's, which the host answers.
  */
 public final class PackRuntimeSettings {
+    private static final String UNKNOWN_NAME = "CUSTOM_EXPRESSION_UNKNOWN:";
+
     /** The engine inputs that change when passes run at another size. */
     public static final Set<String> VIEW_SIZE = Set.of("viewWidth", "viewHeight", "aspectRatio", "screenSize");
     private final List<Value> values;
@@ -86,10 +88,16 @@ public final class PackRuntimeSettings {
         List<String> result = new ArrayList<>(deviations == null ? List.of() : deviations);
 
         Map<String, Declaration> byName = declarationsByName(declarations);
+        // Iris logs a declaration under a name it serves itself and keeps its own value
+        byName.keySet().removeIf(name -> {
+            boolean served = UniformRegistry.isEngineInput(name);
+            if (served) result.add("CUSTOM_VALUE_SHADOWS_BUILTIN:" + name);
+            return served;
+        });
         Map<String, ParsedValue> parsed = new TreeMap<>();
         Set<String> rejected = new TreeSet<>();
-        // Iris logs a value it cannot parse and declares nothing, so shaders read that name as zero; its
-        // dependents are still refused
+        // Iris logs a value it cannot parse, or that names something it does not know, and declares nothing, so
+        // shaders read that name as zero; its dependents are still refused
         Set<String> dropped = new TreeSet<>();
         // a declared value sets the width of every reference to it; any other name is a host input
         PackExpression.Widths widths = name -> {
@@ -101,7 +109,7 @@ public final class PackRuntimeSettings {
             if (compiled.refusal() != null) {
                 result.add(compiled.refusal());
                 rejected.add(declaration.name());
-                if (compiled.refusal().startsWith(PackExpression.SYNTAX + ":")) dropped.add(declaration.name());
+                if (irisDrops(compiled.refusal())) dropped.add(declaration.name());
             } else {
                 parsed.put(declaration.name(), new ParsedValue(declaration, compiled.program()));
             }
@@ -132,6 +140,12 @@ public final class PackRuntimeSettings {
         return byName;
     }
 
+    /** Whether Iris drops the refused value too; a name Iris serves and Chimera does not is Chimera's own gap. */
+    private static boolean irisDrops(String refusal) {
+        return refusal.startsWith(PackExpression.SYNTAX + ":") || refusal.startsWith(UNKNOWN_NAME)
+                && !UniformRegistry.irisServes(refusal.substring(refusal.lastIndexOf(':') + 1));
+    }
+
     /** One declaration's compiled program, or the deviation that refuses it. */
     private record Compiled(PackExpression.Program program, String refusal) {
         static Compiled refused(String refusal) {
@@ -140,16 +154,13 @@ public final class PackRuntimeSettings {
     }
 
     /**
-     * Compiles one declaration, or refuses it for an unserved type, an engine input's name, an expression that does
-     * not parse or has the wrong width, or a dependency nothing serves.
+     * Compiles one declaration, or refuses it for an unserved type, an expression that does not parse or has the
+     * wrong width, or a dependency nothing serves.
      */
     private static Compiled compile(Declaration declaration, PackExpression.Constants constants,
                                     PackExpression.Widths widths, Set<String> declared) {
         if (width(declaration.type()) == 0) {
             return Compiled.refused("CUSTOM_VALUE_TYPE_UNSUPPORTED:" + declaration.name());
-        }
-        if (UniformRegistry.isEngineInput(declaration.name())) {
-            return Compiled.refused("CUSTOM_VALUE_SHADOWS_BUILTIN:" + declaration.name());
         }
         PackExpression.Program program;
         try {
@@ -164,7 +175,7 @@ public final class PackRuntimeSettings {
         }
         String unknown = unresolved(program, declared);
         if (unknown != null) {
-            return Compiled.refused("CUSTOM_EXPRESSION_UNKNOWN:" + declaration.name() + ":" + unknown);
+            return Compiled.refused(UNKNOWN_NAME + declaration.name() + ":" + unknown);
         }
         String unreadable = unreadable(program, declared);
         if (unreadable != null) {

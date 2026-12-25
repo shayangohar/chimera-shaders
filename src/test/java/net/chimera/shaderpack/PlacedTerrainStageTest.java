@@ -69,6 +69,8 @@ final class PlacedTerrainStageTest {
                         "a pixel of jitter");
                 assertEquals(0, bench.outOfPlace(after(stage, "gl_Position += MVP * vec4(0.0, 0.1, 0.0, 0.0);"), 0.2F),
                         "a swaying plant");
+                String diagonal = "gl_Position += MVP * vec4(0.14, 0.14, 0.14, 0.0);";
+                assertNotEquals(0, bench.outOfPlace(after(stage, diagonal), 0.2F), "within reach on each axis alone");
                 String bent = "vec3 far = chimeraWorldPosition(); gl_Position -= MVP * vec4(0.0, "
                         + "dot(far.xz, far.xz) / 1024.0, 0.0, 0.0);";
                 assertNotEquals(0, bench.outOfPlace(after(stage, bent), 0.2F), "a curved world");

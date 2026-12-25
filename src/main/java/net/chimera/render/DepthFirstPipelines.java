@@ -66,11 +66,13 @@ final class DepthFirstPipelines implements DepthFirst.Pipelines, TerrainQueries.
         // whose two pipelines round their positions apart can
         boolean hideable = HiddenTerrain.wanted() && (off == null ? built() : depth != null)
                 && placed.verdict() != PlacedCheck.Verdict.REFUSED;
-        boolean hidden = hideable && placed.verdict() == PlacedCheck.Verdict.ALLOWED && HiddenTerrain.pays();
+        boolean hidden = hideable && placed.verdict() == PlacedCheck.Verdict.ALLOWED && HiddenTerrain.pays()
+                && ResumedVariants.settled();
         turns = plan.next(mode, hidden, view);
-        if (hideable && !plan.proving(mode)) {
-            HiddenTerrain.plan(whole(), depth, (plan.way() & DepthFirstPlan.HIDDEN) != 0, placed);
-        }
+        if (!hideable || plan.proving(mode) || !ResumedVariants.settled()) return;
+        boolean culls = (plan.way() & DepthFirstPlan.HIDDEN) != 0;
+        placed.want(culls);
+        HiddenTerrain.plan(whole(), depth, culls && placed.fresh(), placed);
     }
 
     /** Draws a layer the way the frame goes. */

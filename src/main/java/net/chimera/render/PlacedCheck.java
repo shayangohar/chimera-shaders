@@ -40,13 +40,74 @@ final class PlacedCheck {
         REFUSED
     }
 
-    /** The frames in which no vertex may be out of place before anything is left out. */
-    private static final int CLEAN_FRAMES = 30;
+    /** What the frames measured so far add up to. */
+    static final class Findings {
+        /**
+         * How far beyond its blocks a section's box reaches: a little for swaying plants, or more where that won't do.
+         */
+        private static final float[] MARGINS = {0.5F, 1};
+        /** The frames in which no vertex may be out of place before anything is left out. */
+        static final int CLEAN_FRAMES = 30;
+        private int step;
+        private int cleanFrames;
+        private int age = FRESH_FRAMES;
+        private String refused;
+
+        /** Another frame begins. */
+        void frame() {
+            age = Math.min(age + 1, FRESH_FRAMES);
+        }
+
+        /** A frame measured at {@code at} compared so many vertices, and found {@code out} of place or in depth. */
+        void found(int at, int compared, int out) {
+            if (refused != null || at != step || compared == 0) return;
+            if (out == 0) {
+                cleanFrames++;
+                age = 0;
+            } else if (step + 1 < MARGINS.length) {
+                step++;
+                cleanFrames = 0;
+                age = FRESH_FRAMES;
+            } else {
+                refused = "it moves vertices " + ((out & 1) != 0 ? "out of place" : "in depth");
+            }
+        }
+
+        void refuse(String reason) {
+            if (refused == null) refused = reason;
+        }
+
+        String refused() {
+            return refused;
+        }
+
+        int step() {
+            return step;
+        }
+
+        /** How far the program may move a vertex from its place, in blocks. */
+        float margin() {
+            return MARGINS[step];
+        }
+
+        Verdict verdict() {
+            if (refused != null) return Verdict.REFUSED;
+            return cleanFrames < CLEAN_FRAMES ? Verdict.UNKNOWN : Verdict.ALLOWED;
+        }
+
+        /** Whether the last frames were measured, and are those of a program that may be tested. */
+        boolean fresh() {
+            return verdict() == Verdict.ALLOWED && age < FRESH_FRAMES;
+        }
+    }
+
+    /** What was measured longer ago than this many frames may not hold any more. */
+    static final int FRESH_FRAMES = 6;
     private static final int RUNS = 8;
+    /** One run in so many is the cutout layer's, where packs move most. */
+    private static final int CUTOUT_EVERY = 3;
     private static final int MOST_INDICES = 256 * 6;
     private static final int COMMAND_BYTES = 5 * Integer.BYTES;
-    /** How far beyond its blocks a section's box reaches: a little for swaying plants, or more where that won't do. */
-    private static final float[] MARGINS = {0.5F, 1};
     // less than what the test's boxes allow for, by some for rounding
     private static final float ALLOWED_BLOCKS = 0.8F;
     private static final float ALLOWED_PIXELS = 0.75F * HiddenTest.SLACK_PIXELS;
@@ -57,10 +118,8 @@ final class PlacedCheck {
 
     private final String program;
     private final LaneVariants variants;
-    private String refused;
-    private int cleanFrames;
-    /** Which of {@link #MARGINS} the program is held to. */
-    private int step;
+    private final Findings findings = new Findings();
+    private boolean wanted;
     private GrownBuffer[] reports = new GrownBuffer[0];
     /** Per frame slot, the step its last frame was measured at, or -1 when it was not. */
     private int[] measured = new int[0];
@@ -71,80 +130,101 @@ final class PlacedCheck {
         this.program = program;
         this.variants = variants;
         if (!PackDevice.current().features().contains("vertexPipelineStoresAndAtomics")) {
-            refused = "this device can't measure where it draws";
+            findings.refuse("this device can't measure where it draws");
         }
     }
 
     Verdict verdict() {
-        if (refused != null) return Verdict.REFUSED;
-        return cleanFrames < CLEAN_FRAMES ? Verdict.UNKNOWN : Verdict.ALLOWED;
+        return findings.verdict();
     }
 
-    /** How far the program may move a vertex from its place, in blocks. */
+    /** Whether anything may be left out in this frame; if not yet, {@link #want} has it measured. */
+    boolean fresh() {
+        return findings.fresh();
+    }
+
     float margin() {
-        return MARGINS[step];
+        return findings.margin();
+    }
+
+    /** Says whether the frame would leave something out if it might. */
+    void want(boolean culls) {
+        wanted = culls;
+    }
+
+    /** Whether the frame has to be measured though it leaves nothing out. */
+    boolean wanted() {
+        return wanted || verdict() == Verdict.UNKNOWN;
     }
 
     private void refuse(String reason) {
-        refused = reason;
-        ChimeraMod.LOGGER.info("[chimera] {} draws hidden terrain too, as {}", program, reason);
+        findings.refuse(reason);
+        ChimeraMod.LOGGER.info("[chimera] {} draws hidden terrain too, as {}", program, findings.refused());
     }
 
     /** For the GPU timer. */
     String report() {
-        return refused == null ? "" : "; hidden parts too, as " + refused;
+        return findings.refused() == null ? "" : "; hidden parts too, as " + findings.refused();
     }
 
-    /** Reads what the slot's last frame measured, whose fence has passed. */
+    /** Begins a frame with what the slot's last one measured, whose fence has passed. */
     void collect() {
+        findings.frame();
         int slot = Renderer.getCurrentFrame();
         if (slot >= measured.length || measured[slot] < 0) return;
-        boolean current = measured[slot] == step;
-        measured[slot] = -1;
-        if (refused != null || !current) return;
+        Verdict before = verdict();
         long report = reports[slot].address();
-        int out = MemoryUtil.memGetInt(report + PlacedTerrainStage.FOUND_OFFSET);
-        if (out != 0 && step + 1 < MARGINS.length) {
-            step++;
-            cleanFrames = 0;
-        } else if (out != 0) {
-            refuse("it moves vertices " + ((out & 3) != 0 ? "out of place" : "in depth"));
-        } else if (MemoryUtil.memGetInt(report + PlacedTerrainStage.COMPARED_OFFSET) != 0
-                && ++cleanFrames == CLEAN_FRAMES) {
-            ChimeraMod.LOGGER.debug("[chimera] {} draws terrain within {} blocks of its place", program,
-                    ALLOWED_BLOCKS * margin());
-        }
+        findings.found(measured[slot], MemoryUtil.memGetInt(report + PlacedTerrainStage.COMPARED_OFFSET),
+                MemoryUtil.memGetInt(report + PlacedTerrainStage.FOUND_OFFSET));
+        measured[slot] = -1;
+        if (verdict() == before || verdict() == Verdict.UNKNOWN) return;
+        ChimeraMod.LOGGER.info("[chimera] {} {}", program, verdict() == Verdict.REFUSED
+                ? "draws hidden terrain too, as " + findings.refused()
+                : "keeps terrain within " + ALLOWED_BLOCKS * margin() + " blocks of its place");
     }
 
     /**
-     * Measures some of the draws in {@code lists}, in the open layer with its state set, and draws nothing. Returns
-     * whether it bound another program. {@code width} and {@code height} are the target's.
+     * Measures some of the draws in {@code lists}, in the open opaque layer with its state set, and draws nothing.
+     * Returns whether it bound another program. {@code width} and {@code height} are the target's.
      */
-    boolean measure(HiddenLists lists, List<ChunkArea> areas, TerrainRenderType type, double x, double y, double z,
-                    int width, int height) {
-        // what is about to be left out, or all while nothing is
-        int list = lists.count(HiddenLists.REST) > 0 ? HiddenLists.REST : HiddenLists.FIRST;
-        int runs = lists.count(list);
-        Placed placed = runs == 0 || refused != null ? null : placed();
+    boolean measure(HiddenLists lists, List<ChunkArea> areas, double x, double y, double z, int width, int height) {
+        Placed placed = lists.sections() == 0 || verdict() == Verdict.REFUSED ? null : placed();
         if (placed == null || !ExpectedDraws.ready(placed.pipeline)) return false;
         int slot = Renderer.getCurrentFrame();
-        placed.report.setUniformBuffer(allowances(slot, width, height).buffer());
         Renderer renderer = Renderer.getInstance();
-        renderer.bindGraphicsPipeline(placed.pipeline);
-        renderer.uploadAndBindUBOs(placed.pipeline);
-        VkCommandBuffer commands = Renderer.getCommandBuffer();
-        ByteBuffer draws = lists.draws(list);
-        // areas come nearest first, so the last draws are far off
-        int far = Math.max(1, runs / 8);
-        for (int i = 0; i < Math.min(RUNS, runs); i++) {
-            int run = i % 2 == 0 ? nextRun++ % runs : runs - 1 - nextFar++ % far;
-            areas.get(lists.areaOf(list, run)).getDrawBuffers().bindBuffers(commands, placed.pipeline, type, x, y, z);
-            int at = run * COMMAND_BYTES;
-            vkCmdDrawIndexed(commands, Math.min(draws.getInt(at), MOST_INDICES), 1, draws.getInt(at + 8),
-                    draws.getInt(at + 12), draws.getInt(at + 16));
+        try {
+            placed.report.setUniformBuffer(allowances(slot, width, height).buffer());
+            // throws here if the driver refused the pipeline
+            renderer.bindGraphicsPipeline(placed.pipeline);
+            renderer.uploadAndBindUBOs(placed.pipeline);
+        } catch (RuntimeException failure) {
+            refuse("where it draws can't be measured: " + failure.getMessage());
+            return true;
         }
-        measured[slot] = step;
+        // what is about to be left out, or all while nothing is
+        int opaque = lists.count(HiddenLists.REST) > 0 ? HiddenLists.REST : HiddenLists.FIRST;
+        for (int i = 0; i < RUNS; i++) {
+            boolean cutout = i % CUTOUT_EVERY == CUTOUT_EVERY - 1 && lists.count(HiddenLists.CUTOUT) > 0;
+            int list = cutout ? HiddenLists.CUTOUT : opaque;
+            int runs = lists.count(list);
+            if (runs == 0) continue;
+            // areas come nearest first, so the last draws are far off
+            int run = i % 2 == 0 ? nextRun++ % runs : runs - 1 - nextFar++ % Math.max(1, runs / 8);
+            draw(lists, list, run, areas, placed.pipeline, x, y, z);
+        }
+        measured[slot] = findings.step();
         return true;
+    }
+
+    private static void draw(HiddenLists lists, int list, int run, List<ChunkArea> areas, GraphicsPipeline pipeline,
+                             double x, double y, double z) {
+        VkCommandBuffer commands = Renderer.getCommandBuffer();
+        areas.get(lists.areaOf(list, run)).getDrawBuffers().bindBuffers(commands, pipeline,
+                list == HiddenLists.CUTOUT ? TerrainRenderType.CUTOUT : TerrainLayers.OPAQUE, x, y, z);
+        ByteBuffer draws = lists.draws(list);
+        int at = run * COMMAND_BYTES;
+        vkCmdDrawIndexed(commands, Math.min(draws.getInt(at), MOST_INDICES), 1, draws.getInt(at + 8),
+                draws.getInt(at + 12), draws.getInt(at + 16));
     }
 
     private Placed placed() {
@@ -183,7 +263,7 @@ final class PlacedCheck {
         for (GrownBuffer report : reports) if (report != null) report.free();
         reports = new GrownBuffer[0];
         measured = new int[0];
-        if (refused == null) refused = "the pack is unloaded";
+        findings.refuse("the pack is unloaded");
     }
 
     /** @param format the terrain vertex the level is meshed in */

@@ -60,6 +60,7 @@ layout(std140, binding = 5) uniform Values {
     uint restStart; // of the lists in the commands
     uint cutoutStart;
     uint writesWhole;
+    uint holdsBack; // else every draw stays, whatever is found
 };
 
 /** Whether some depth under the pixels from low to high is as far as near, or farther. */
@@ -135,7 +136,7 @@ void main() {
     // what has drawn its depth needs its colours though it's found hidden, or it would leave a hole
     if (writesWhole != 0u) copy(first, draws, section.order, early ? 1u : shown);
     uint indices = show(first, draws, !early, shown)
-            + show(cutoutStart + section.firstCutout, section.counts >> 16 & 0x7FFFu, true, shown);
+            + show(cutoutStart + section.firstCutout, section.counts >> 16 & 0x7FFFu, holdsBack != 0u, shown);
     if (shown != 0u) {
         seen[atomicAdd(seenCount, 1u)] = index;
         if (!early) atomicAdd(recovered, 1u);

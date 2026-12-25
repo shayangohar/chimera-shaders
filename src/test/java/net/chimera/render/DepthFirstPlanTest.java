@@ -164,4 +164,13 @@ final class DepthFirstPlanTest {
         }
         assertEquals(DepthFirstPlan.PARTS, parts.size());
     }
+
+    @Test
+    void whatWasTimedWithDepthFirstAlwaysOnSaysNothingOfAuto() {
+        prove();
+        assertEquals(BOTH, draw(ON, 1000, 1, 1000, 1, 700));
+        plan.next(AUTO, true, VIEW);
+        assertEquals(DepthFirstPlan.TODAY, plan.way(), "not the hidden alone, which has the number both had");
+        assertEquals(0, plan.ways.median(DepthFirstPlan.HIDDEN));
+    }
 }

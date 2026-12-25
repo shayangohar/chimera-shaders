@@ -9,10 +9,10 @@ import net.vulkanmod.vulkan.shader.GraphicsPipeline;
 import net.vulkanmod.vulkan.shader.PipelineState;
 
 /**
- * Makes the pipeline variants that draws after {@link HiddenTerrain}'s break will need, before the first one. Without
- * a pack, VulkanMod enters its main pass again as another render pass, and builds every pipeline anew for it: all in
- * one frame, if left to the draws. Here each pipeline bound gets its second variant early, one a frame. On the render
- * thread, as the pass can go at a resize.
+ * Makes the pipeline variants that draws after {@link HiddenTerrain}'s break will need, before the first one. A main
+ * pass is entered again as another render pass, and VulkanMod builds every pipeline anew for that: all in one frame, if
+ * left to the draws. Here each pipeline bound gets its second variant early, one a frame. On the render thread, as the
+ * pass can go at a resize. A pack's windows of dynamic rendering stay the same pass and need none.
  */
 public final class ResumedVariants {
     /** How long no variant may be missing before terrain can break the pass. */
@@ -28,7 +28,8 @@ public final class ResumedVariants {
     private ResumedVariants() {}
 
     static void beginFrame(boolean wanted) {
-        if (looking) settled = made || missing ? 0 : settled + 1;
+        // once settled it stays so: what a new kind of draw needs is made early too, but holds nothing up
+        if (looking && !settled()) settled = made || missing ? 0 : settled + 1;
         looking = wanted && (!settled() || frame++ % LOOK_FRAMES == 0);
         made = false;
         missing = false;

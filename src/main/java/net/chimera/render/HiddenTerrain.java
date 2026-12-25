@@ -51,7 +51,8 @@ public final class HiddenTerrain {
 
     /**
      * How a frame's terrain draws: with the pipeline {@code whole}, or {@code depth} for its depth alone, which may be
-     * null, and with the hidden left out if {@code culls}. {@code placed} measures a pack's program, or is null.
+     * null, and with the hidden left out if {@code culls}. {@code placed} measures a pack's program, for which a frame
+     * is tested where the program has to be measured again, or is null.
      */
     private record Plan(GraphicsPipeline whole, GraphicsPipeline depth, boolean culls, PlacedCheck placed) {}
 
@@ -189,8 +190,7 @@ public final class HiddenTerrain {
             test.release();
             cut = true;
         }
-        return plan.culls || plan.placed != null && plan.placed.verdict() == PlacedCheck.Verdict.UNKNOWN
-                || WORTH.looks();
+        return plan.culls || plan.placed != null && plan.placed.wanted() || WORTH.looks();
     }
 
     /** Whether the view is another than the last frame's: a teleport, a respawn, another entity or perspective. */
@@ -223,8 +223,10 @@ public final class HiddenTerrain {
      */
     private static boolean drawsToMainDepth() {
         Framebuffer bound = ChimeraMainPass.boundFramebuffer();
+        MainPass main = Renderer.getInstance().getMainPass();
         if (bound == null || bound.getDepthAttachment() == null
-                || bound.getDepthAttachment() != Renderer.getInstance().getMainPass().getDepthAttachment()) {
+                || bound.getDepthAttachment() != main.getDepthAttachment()
+                || bound.getColorAttachment() != main.getColorAttachment()) {
             return false;
         }
         int width = Renderer.getViewportBox(2);
@@ -344,21 +346,22 @@ public final class HiddenTerrain {
         layer = null;
         Turn turn = DepthFirst.turn();
         if (type != TerrainLayers.OPAQUE || turn != Turn.ONLY && turn != Turn.DEPTH || lists.sections() == 0) return;
-        boolean rebind = test(type, x, y, z);
+        boolean rebind = test(x, y, z);
         // a layer drawn apart has its next turn for that
         if (turn == Turn.ONLY) drawRest(type, rebind, x, y, z);
     }
 
     /** Leaves the pass for the test and enters it again. Returns whether another program's descriptors are bound. */
-    private static boolean test(TerrainRenderType type, double x, double y, double z) {
+    private static boolean test(double x, double y, double z) {
         Renderer renderer = Renderer.getInstance();
         MainPass main = renderer.getMainPass();
         VulkanImage depth = main.getDepthAttachment();
         boolean rebind = plan.placed != null
-                && plan.placed.measure(lists, AREAS, type, x, y, z, depth.width, depth.height);
+                && plan.placed.measure(lists, AREAS, x, y, z, depth.width, depth.height);
         HiddenTest.View view = new HiddenTest.View(new Matrix4f().set(VRenderSystem.getMVP().buffer), x, y, z,
                 ChimeraRasterOrientation.boundPassGlOriented(),
-                plan.placed == null ? HiddenTest.MARGIN : plan.placed.margin(), DepthFirst.takes(Turn.COLOUR));
+                plan.placed == null ? HiddenTest.MARGIN : plan.placed.margin(), DepthFirst.takes(Turn.COLOUR),
+                culled);
         renderer.endRenderPass();
         test.record(Renderer.getCommandBuffer(), view, depth);
         main.rebindMainTarget();

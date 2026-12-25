@@ -25,7 +25,9 @@ final class DepthFirstPlan {
     static final int TODAY = 0;
     static final int FIRST = 1;
     static final int HIDDEN = 2;
-    final FastestWay ways = new FastestWay(0, 0, HiddenTerrain.WARM_UP, HiddenTerrain.WARM_UP);
+    /** A program is measured anew before anything is left out. */
+    private static final int HIDDEN_WARM_UP = HiddenTerrain.WARM_UP + PlacedCheck.FRESH_FRAMES;
+    final FastestWay ways = new FastestWay(0, 0, HIDDEN_WARM_UP, HIDDEN_WARM_UP);
 
     private Object view;
     private int depthPassed;
@@ -55,7 +57,10 @@ final class DepthFirstPlan {
         }
         counts = false;
         way = TODAY;
-        forced = first == TerrainDepthFirst.ON ? FIRST : 0;
+        int always = first == TerrainDepthFirst.ON ? FIRST : 0;
+        // the ways' numbers change their meaning
+        if (always != forced) ways.startOver();
+        forced = always;
         if (first != TerrainDepthFirst.OFF) {
             if (depthPassed < PROOF || another) return DepthFirst.TODAY_CHECKED;
             if (colourPassed < PROOF) return DepthFirst.DEPTH_CHECKED;

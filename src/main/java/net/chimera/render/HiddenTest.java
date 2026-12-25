@@ -186,9 +186,10 @@ final class HiddenTest implements AutoCloseable {
     /**
      * How a view drew its first draws: {@code clip} takes positions round the eye to their clip space, and
      * {@code glRows} says that its rows run bottom-up. {@code margin} is how far vertices may be moved, and
-     * {@code whole} whether {@link HiddenLists#WHOLE} is to be drawn too.
+     * {@code whole} whether {@link HiddenLists#WHOLE} is to be drawn too. Unless it {@code culls}, every draw stays.
      */
-    record View(Matrix4fc clip, double eyeX, double eyeY, double eyeZ, boolean glRows, float margin, boolean whole) {}
+    record View(Matrix4fc clip, double eyeX, double eyeY, double eyeZ, boolean glRows, float margin, boolean whole,
+                boolean culls) {}
 
     /**
      * Tests the uploaded sections against {@code depth}, of the size they were uploaded for and an attachment only the
@@ -269,7 +270,7 @@ final class HiddenTest implements AutoCloseable {
         values.putFloat(at + 32, (float) (view.eyeX - x)).putFloat(at + 36, (float) (view.eyeY - y));
         values.putFloat(at + 40, (float) (view.eyeZ - z)).putFloat(at + 44, view.margin);
         values.putFloat(at + 48, SLACK_PIXELS).putFloat(at + 52, SLACK_DEPTH);
-        values.putInt(at + 64, view.whole ? 1 : 0);
+        values.putInt(at + 64, view.whole ? 1 : 0).putInt(at + 68, view.culls ? 1 : 0);
     }
 
     /** How many sections there are, and where the two lists that wait for the test start in the commands. */

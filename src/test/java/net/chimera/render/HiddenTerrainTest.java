@@ -173,6 +173,7 @@ final class HiddenTerrainTest {
             draws.chimera$draw(today, -1);
         }
         assertEquals(today.commands().flip(), lists.draws(HiddenLists.FIRST).flip());
+        assertEquals(300, lists.count(HiddenLists.CUTOUT));
         assertEquals(0, lists.count(HiddenLists.REST));
     }
 
@@ -314,6 +315,26 @@ final class HiddenTerrainTest {
         }
     }
 
+    /** While a pack's program is measured the test may look anywhere, and nothing may go for what it finds. */
+    @Test
+    void aFrameThatLeavesNothingOutShowsBothLayersWhateverIsFound() {
+        HeadlessVulkan.assumeEnabled();
+        try (HeadlessVulkan.Device gpu = new HeadlessVulkan.Device("Chimera hidden terrain test",
+                VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT);
+             Renderer renderer = new Renderer(gpu); Scene scene = new Scene(gpu, new Random(9))) {
+            Matrix4f clip = new Matrix4f().perspective(1.2f, 1, 0.05f, 1000, true).rotateY(0.4f);
+            Matrix4f elsewhere = new Matrix4f().translation(500, 0, 0).mul(clip);
+            boolean[] all = new boolean[SECTIONS];
+            Arrays.fill(all, true);
+            int[] today = renderer.draw(scene, all, clip, clip, false, Way.TODAY);
+            renderer.culls = false;
+            for (Way way : List.of(Way.HIDDEN, Way.DEPTH_FIRST)) {
+                assertArrayEquals(today, renderer.draw(scene, all, clip, elsewhere, false, way), way.toString());
+                assertTrue(renderer.found.mapped.getInt(12) > 0, "something is found hidden");
+            }
+        }
+    }
+
     /** By rounding, a section whose depth is drawn may be found hidden: without its colours it would be a hole. */
     @Test
     void whatDrewItsDepthGetsItsColoursThoughFoundHidden() {
@@ -401,6 +422,8 @@ final class HiddenTerrainTest {
         private final HostBuffer sections;
         private final HostBuffer found;
         private HiddenLists lists;
+        /** As in a frame that leaves something out. */
+        private boolean culls = true;
         private final HostBuffer pyramidValues;
         private final HostBuffer testValues;
 
@@ -502,7 +525,7 @@ final class HiddenTerrainTest {
             HiddenTest.writePyramid(pyramidValues.mapped, squares, SIZE, SIZE);
             HiddenTest.writePyramid(testValues.mapped, squares, SIZE, SIZE);
             HiddenTest.writeView(testValues.mapped, new HiddenTest.View(clip, Scene.EYE[0], Scene.EYE[1], Scene.EYE[2],
-                    glRows, HiddenTest.MARGIN, way == Way.DEPTH_FIRST), SIZE, SIZE);
+                    glRows, HiddenTest.MARGIN, way == Way.DEPTH_FIRST, culls), SIZE, SIZE);
             HiddenTest.writeLists(testValues.mapped, lists.sections(), rest, cutout);
             try (MemoryStack stack = MemoryStack.stackPush();
                  HostBuffer pixels = new HostBuffer(gpu, SIZE * SIZE * 4, VK_BUFFER_USAGE_TRANSFER_DST_BIT)) {

@@ -153,6 +153,13 @@ final class FastestWay {
         stay = 0;
     }
 
+    /** The ways are others now, and way 0 the one in use. */
+    void startOver() {
+        fastest = 0;
+        Arrays.fill(medians, 0);
+        restart();
+    }
+
     /** What the ways had learnt of the view is gone, such as after a teleport. */
     void cut() {
         step = 0;

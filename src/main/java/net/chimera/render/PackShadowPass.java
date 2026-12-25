@@ -408,8 +408,9 @@ final class PackShadowPass {
     }
 
     /**
-     * Chooses the shadow sections with Iris's terrain shadow frustum. Only the host's shadow is bounded by the
-     * light volume, since a pack's shadow vertex stage may scale depth past the ortho's planes.
+     * Chooses the shadow sections with Iris's terrain shadow frustum. Its view ends at the last terrain drawn, as
+     * past that only air is left to shade. Only the host's shadow is bounded by the light volume, since a pack's
+     * shadow vertex stage may scale depth past the ortho's planes.
      */
     void beginShadowSections(double cameraX, double cameraY, double cameraZ, boolean pack) {
         WorldRenderer world = WorldRenderer.getInstance();
@@ -417,8 +418,12 @@ final class PackShadowPass {
         if (grid == null) return;
         Matrix4f lightVolume = pack ? null
                 : new Matrix4f(this.shadowMap.getPackLightProjection()).mul(this.shadowMap.getLightView());
+        var level = WorldRenderer.getLevel();
+        boolean endsView = pack && pass.session.shadowCuts.sections() && ChimeraConfig.get().shadowTerrainCulling();
+        ShadowCullingFrustum.Extent ground = !endsView ? null : TerrainBatches.extent(
+                cameraY - level.getMinBuildHeight(), level.getMaxBuildHeight() - cameraY);
         ShadowSectionQueue.begin(grid.sections, ((ChimeraSectionGridAccessor) grid).chimera$width(),
-                grid.getChunkAreaManager().size, lightVolume, shadowCullingFrustum(ShadowCullingPlan::terrain),
+                grid.getChunkAreaManager().size, lightVolume, shadowCullingFrustum(ShadowCullingPlan::terrain, ground),
                 cameraX, cameraY, cameraZ);
     }
 
@@ -427,15 +432,19 @@ final class PackShadowPass {
         ShadowCullingPlan.Culler of(ShadowCullingPlan plan, int renderDistance, int shadowChunks);
     }
 
-    /** With the render distance read each frame, as in Iris. */
     private ShadowCullingFrustum shadowCullingFrustum(Volume volume) {
+        return shadowCullingFrustum(volume, null);
+    }
+
+    /** With the render distance read each frame, as in Iris. */
+    private ShadowCullingFrustum shadowCullingFrustum(Volume volume, ShadowCullingFrustum.Extent ground) {
         ShadowCullingPlan culling = pass.session.shadowCulling;
         if (culling == null) return ShadowCullingFrustum.none();
         int renderDistance = Minecraft.getInstance().options.getEffectiveRenderDistance() * 16;
         int shadowChunks = ChimeraConfig.get().maxShadowRenderDistance();
         ShadowCullingPlan.Culler culler = volume.of(culling, renderDistance, shadowChunks);
         return new ShadowCullingFrustum(culler, PackUniformProvider.currentCameraViewProjection(new Matrix4f()),
-                PackUniformProvider.currentSunLightVector());
+                PackUniformProvider.currentSunLightVector(), ground);
     }
 
     /**

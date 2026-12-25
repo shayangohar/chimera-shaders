@@ -76,6 +76,18 @@ public final class TerrainBatches {
         return dx * dx + dz * dz < radius * radius && Math.abs(y - 8) < radius + 9;
     }
 
+    /** How far the terrain drawn now reaches from the camera, in a level that ends this far below and above it. */
+    static ShadowCullingFrustum.Extent extent(double below, double above) {
+        int radius = WorldRenderer.getInstance().getRenderDistance() * 16;
+        return extent(radius, ChimeraRenderer.packDisablesFrustumCulling(), below, above);
+    }
+
+    /** To the far corners of the last sections {@link #withinDistance}, or of the {@code whole} grid. */
+    static ShadowCullingFrustum.Extent extent(int radius, boolean whole, double below, double above) {
+        double side = whole ? (radius + 17) * Math.sqrt(2) : radius + 18 * Math.sqrt(2);
+        return new ShadowCullingFrustum.Extent(side, Math.max(0, below) + 1, Math.max(0, above) + 1);
+    }
+
     /**
      * Returns false to leave the original draw to VulkanMod. An opaque layer is never left to it, since a long
      * section would read past the shared index buffer.
@@ -108,8 +120,8 @@ public final class TerrainBatches {
             if (radius > 0 && !withinDistance(x - section.xOffset, y - section.yOffset, z - section.zOffset,
                     radius)) continue;
             var parameters = (Parameters) section.getDrawParameters(type);
-            int mask = !faces ? TerrainFaces.ALL : shadow ? shadowFaces
-                    : TerrainFaces.mask(cameraX - section.xOffset, cameraY - section.yOffset, cameraZ - section.zOffset);
+            int mask = !faces ? TerrainFaces.ALL : shadow ? shadowFaces : TerrainFaces.mask(
+                    cameraX - section.xOffset, cameraY - section.yOffset, cameraZ - section.zOffset);
             if (BATCH.full()) drew |= submit(commands, indirect);
             parameters.chimera$draw(BATCH, mask);
         }

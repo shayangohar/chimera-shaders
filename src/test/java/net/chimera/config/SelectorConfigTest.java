@@ -63,6 +63,9 @@ final class SelectorConfigTest {
         assertTrue(config.terrainFaceCulling(), "existing settings without the switch");
         config.setTerrainFaceCulling(false);
         assertFalse(ChimeraConfig.load(file).terrainFaceCulling());
+        assertTrue(ChimeraConfig.load(file).shadowTerrainCulling());
+        config.setShadowTerrainCulling(false);
+        assertFalse(ChimeraConfig.load(file).shadowTerrainCulling());
         config.setTerrainFaceCulling(true);
         assertTrue(ChimeraConfig.load(file).terrainFaceCulling());
     }

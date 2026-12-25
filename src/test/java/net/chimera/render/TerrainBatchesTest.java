@@ -28,6 +28,20 @@ final class TerrainBatchesTest {
     }
 
     @Test
+    void theExtentHoldsEveryCornerOfEverySectionDrawn() {
+        double farthest = 0;
+        double side = TerrainBatches.extent(160, false, 100, 100).side();
+        for (double x = -200; x < 200; x += 0.7) {
+            for (double z = -200; z < 200; z += 0.7) {
+                if (!TerrainBatches.withinDistance(x, 8, z, 160)) continue;
+                farthest = Math.max(farthest, Math.hypot(Math.max(Math.abs(x), Math.abs(x - 16)),
+                        Math.max(Math.abs(z), Math.abs(z - 16))));
+            }
+        }
+        assertTrue(farthest > 180 && farthest <= side, farthest + " of " + side);
+    }
+
+    @Test
     void bothSidesStayWithinSodiumsMarginAndOnlyTheNearSideBeyondIt() {
         assertEquals(0b1111111, TerrainFaces.mask(0, 0, 0));
         assertEquals(0b1111111, TerrainFaces.mask(-2, -2, -2));

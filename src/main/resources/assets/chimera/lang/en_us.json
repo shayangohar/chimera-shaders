@@ -37,6 +37,8 @@
   "options.chimera.colorSpace.tooltip": "Converts the shader pack's image for a wide-gamut display. Choose your display's color space; sRGB leaves the image unchanged.",
   "options.chimera.page.performance": "Performance",
   "options.chimera.optimizations": "Optimizations",
+  "options.chimera.shadowTerrainCulling": "Shadow Terrain Culling",
+  "options.chimera.shadowTerrainCulling.tooltip": "Skips terrain whose shadow falls beyond the terrain you can see. Shader packs that need all of it ignore this.",
   "options.chimera.terrainFaceCulling": "Terrain Face Culling",
   "options.chimera.terrainFaceCulling.tooltip": "Skips terrain faces that point away from you. Without shaders, needs VulkanMod's Back-Face Culling.",
   "options.chimera.fastChunkLoading": "Fast Chunk Loading",

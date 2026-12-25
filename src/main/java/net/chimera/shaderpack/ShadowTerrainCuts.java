@@ -9,7 +9,7 @@ import java.util.List;
  * A cut needs shadow programs that do nothing but draw into the map, and the reason it is off is null when it is on.
  *
  * @param facesOff    why quads turned away from the light, which the pipelines cull, are still sent
- * @param sectionsOff why sections whose shadow falls on nothing in view are still drawn
+ * @param sectionsOff why sections whose shadow falls past the last terrain in view are still drawn
  */
 public record ShadowTerrainCuts(String facesOff, String sectionsOff) {
     public static final ShadowTerrainCuts NONE = new ShadowTerrainCuts("no pack", "no pack");

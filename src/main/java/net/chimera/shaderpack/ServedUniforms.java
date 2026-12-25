@@ -85,7 +85,7 @@ public final class ServedUniforms {
      * Fog reads FogMode.OFF's values.
      */
     public static Compute computeSource(String source, Predicate<String> irisSets) {
-        String initialized = readInitializers(GlslTokenRewriter.splitUniformDeclarators(source), irisSets).source();
+        String initialized = readInitializers(source, irisSets).source();
         String served = serveFogOff(withoutSetInitializers(initialized, irisSets));
         LegacyShaderNormalizer.Result normalized = LegacyShaderNormalizer.normalizeCompute(served);
         if (normalized.successful()) return new Compute(normalized.source(), List.of());

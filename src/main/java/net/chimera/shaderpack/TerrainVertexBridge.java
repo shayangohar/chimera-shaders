@@ -599,10 +599,7 @@ final class TerrainVertexBridge {
         GlslVersion.requireSupported(source, stage, true);
         String result = LegacyGlslConverter.withoutVersionLines(source);
         result = LegacyGlslConverter.withoutKnownLegacyExtensions(result);
-        result = LegacyGlslConverter.withoutPrecisionStatements(result);
-        result = LegacyGlslConverter.withoutInterfaceLayouts(result, fragment);
-        result = GlslTokenRewriter.replaceIdentifiers(result, Map.of("lowp", "", "mediump", "", "highp", ""));
-        return "#version 460\n" + GlslTokenRewriter.relaxNonConstantGlobals(result);
+        return "#version 460\n" + LegacyGlslConverter.withoutInterfaceLayouts(result, fragment);
     }
 
     static boolean hasShadowTerrainVersion(String source) {

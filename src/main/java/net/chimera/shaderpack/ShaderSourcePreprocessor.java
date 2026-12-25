@@ -2,6 +2,8 @@
 
 package net.chimera.shaderpack;
 
+import net.chimera.shaderpack.options.IncludePath;
+
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -33,7 +35,6 @@ public final class ShaderSourcePreprocessor {
     private static final int MAX_EXPANDED_CHARS = 4 * 1024 * 1024;
     // a directive name ends at the first non-word character, as JCPP tokenises it, so #endif//X is an #endif
     private static final Pattern DIRECTIVE = Pattern.compile("^\\s*#\\s*(\\w+)(.*?)\\s*$");
-    private static final Pattern INCLUDE = Pattern.compile("^[<\"]([^>\"]+)[>\"]$");
     private static final Pattern DEFINE = Pattern.compile("^([A-Za-z_]\\w*)(?:\\s+(.*))?$");
     // a macro is function-like only when "(" follows its name directly, as in C
     private static final Pattern FUNCTION_DEFINE = Pattern.compile(
@@ -86,8 +87,8 @@ public final class ShaderSourcePreprocessor {
             } catch (IllegalArgumentException failure) {
                 throw new PreparationFailure("PREPROCESSOR_MACRO_EXPANSION_FAILED");
             }
-            // every stage passes here, so a uniform's type has one spelling downstream
-            return new Result(GlslTokenRewriter.shortenSquareMatrixUniforms(expanded),
+            // every stage passes here
+            return new Result(GlslSpelling.plain(expanded),
                     List.copyOf(new TreeSet<>(context.deviations)),
                     List.copyOf(new TreeSet<>(context.dependencies)));
         } catch (PreparationFailure e) {
@@ -260,11 +261,7 @@ public final class ShaderSourcePreprocessor {
                 return;
             }
             emitLockedDefinitions();
-            Matcher matcher = INCLUDE.matcher(argument);
-            if (!matcher.matches()) {
-                throw new PreparationFailure("SOURCE_INCLUDE_UNRESOLVED");
-            }
-            Path include = resolveInclude(sourceFile, matcher.group(1));
+            Path include = resolveInclude(sourceFile, argument);
             if (!Files.isRegularFile(include)) {
                 throw new PreparationFailure("SOURCE_INCLUDE_UNRESOLVED");
             }
@@ -288,20 +285,16 @@ public final class ShaderSourcePreprocessor {
         }
 
         /** The include's file; a name that is no path on this system ({@code a*b.glsl} on Windows) is unresolved. */
-        private Path resolveInclude(Path sourceFile, String name) {
+        private Path resolveInclude(Path sourceFile, String argument) {
             Path include;
             try {
-                if (name.startsWith("/")) {
-                    include = shadersRoot.resolve(name.substring(1));
-                } else {
-                    Path base = sourceFile == null || sourceFile.getParent() == null
-                            ? shadersRoot : sourceFile.getParent();
-                    include = base.resolve(name);
-                }
+                String from = sourceFile == null ? "/" : "/" + relativePath(sourceFile);
+                include = shadersRoot.resolve(IncludePath.resolve(from, argument).substring(1));
             } catch (InvalidPathException invalid) {
                 throw new PreparationFailure("SOURCE_INCLUDE_UNRESOLVED");
             }
             include = include.normalize().toAbsolutePath();
+            // a drive letter makes the path an absolute one on Windows
             if (!include.startsWith(shadersRoot)) {
                 throw new PreparationFailure("SOURCE_INCLUDE_UNSAFE");
             }

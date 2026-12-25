@@ -37,13 +37,13 @@ final class PackDirectivesTest {
                         && !GlslVersion.first("#version 130").irisCore(),
                 "Iris core mode: the core profile, or 150 and above with no profile");
         assertEquals("writeonly uniform image3D a;\nwriteonly uniform image3D b;",
-                GlslTokenRewriter.splitUniformDeclarators("writeonly uniform image3D a, b;"),
+                GlslTokenRewriter.splitInterfaceDeclarators("writeonly uniform image3D a, b;"),
                 "each image of a list takes its own binding");
         assertEquals("layout(rgba8) uniform writeonly image3D a;\nlayout(rgba8) uniform writeonly image3D b;",
-                GlslTokenRewriter.splitUniformDeclarators("layout(rgba8) uniform writeonly image3D a, b;"),
+                GlslTokenRewriter.splitInterfaceDeclarators("layout(rgba8) uniform writeonly image3D a, b;"),
                 "qualifiers on either side of uniform stay on every declarator");
         assertEquals("#define W writeonly\nuniform sampler3D a;\nuniform sampler3D b;",
-                GlslTokenRewriter.splitUniformDeclarators("#define W writeonly\nuniform sampler3D a, b;"),
+                GlslTokenRewriter.splitInterfaceDeclarators("#define W writeonly\nuniform sampler3D a, b;"),
                 "a directive before the declaration is not a qualifier");
         assertEquals("/* a comment\nover two lines */\n\nin vec3 mc_Entity;",
                 GlslMacroExpander.expand(

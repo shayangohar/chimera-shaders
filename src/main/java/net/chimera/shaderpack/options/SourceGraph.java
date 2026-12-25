@@ -95,25 +95,7 @@ final class SourceGraph {
     static String includeTarget(String from, String line) {
         String trimmed = line.trim();
         if (!trimmed.startsWith("#include") || trimmed.length() <= "#include ".length()) return null;
-        String target = trimmed.substring("#include ".length()).trim();
-        if (target.startsWith("\"")) target = target.substring(1);
-        if (target.endsWith("\"")) target = target.substring(0, target.length() - 1);
-        String base = target.startsWith("/") ? "" : from.substring(0, from.lastIndexOf('/'));
-        return normalize(base + "/" + target);
-    }
-
-    /** Collapses {@code .} and {@code ..} segments; a {@code ..} at the shaders root stays there, as in Iris. */
-    private static String normalize(String path) {
-        Deque<String> segments = new ArrayDeque<>();
-        for (String segment : path.split("/")) {
-            if (segment.isEmpty() || segment.equals(".")) continue;
-            if (segment.equals("..")) {
-                if (!segments.isEmpty()) segments.removeLast();
-            } else {
-                segments.addLast(segment);
-            }
-        }
-        return "/" + String.join("/", segments);
+        return IncludePath.resolve(from, trimmed.substring("#include ".length()));
     }
 
     private static List<String> readLines(Path shadersRoot, String path) {

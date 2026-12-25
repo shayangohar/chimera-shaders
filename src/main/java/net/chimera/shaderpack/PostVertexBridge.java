@@ -37,11 +37,7 @@ final class PostVertexBridge {
         GlslVersion.requireSupported(source, "modern post", true);
         String result = LegacyGlslConverter.withoutVersionLines(source);
         result = LegacyGlslConverter.withoutKnownLegacyExtensions(result);
-        result = LegacyGlslConverter.withoutPrecisionStatements(result);
-        result = withoutInputLayouts(result);
-        result = GlslTokenRewriter.replaceIdentifiers(result, Map.of(
-                "lowp", "", "mediump", "", "highp", ""));
-        return GlslTokenRewriter.relaxNonConstantGlobals(result);
+        return withoutInputLayouts(result);
     }
 
     /**

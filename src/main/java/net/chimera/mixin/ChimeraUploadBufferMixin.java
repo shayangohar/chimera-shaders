@@ -19,10 +19,16 @@ import java.nio.ByteBuffer;
 @Mixin(value = UploadBuffer.class, remap = false)
 public abstract class ChimeraUploadBufferMixin implements TerrainFaces.Upload {
     @Unique private int[] chimera$faceEnds;
+    @Unique private long chimera$bounds;
 
     @Override
     public int[] chimera$faceEnds() {
         return chimera$faceEnds;
+    }
+
+    @Override
+    public long chimera$bounds() {
+        return chimera$bounds;
     }
 
     @WrapOperation(method = "<init>", at = @At(value = "INVOKE", ordinal = 0,
@@ -38,6 +44,7 @@ public abstract class ChimeraUploadBufferMixin implements TerrainFaces.Upload {
         ByteBuffer copy = MemoryUtil.memAlloc(source.remaining());
         try {
             chimera$faceEnds = faces.copy(source, copy, state.vertexSize() * 4);
+            chimera$bounds = faces.bounds();
             return copy;
         } catch (RuntimeException | Error failure) {
             MemoryUtil.memFree(copy);

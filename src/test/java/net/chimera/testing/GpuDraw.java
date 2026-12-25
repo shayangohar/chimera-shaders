@@ -98,11 +98,13 @@ public final class GpuDraw implements AutoCloseable {
                             .layout(VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL))
                     .pDepthStencilAttachment(VkAttachmentReference.calloc(stack).attachment(1)
                             .layout(VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL));
-            // what follows the pass, a copy out of the colour image, waits for its colour writes
+            // what follows the pass, a copy out of the colour image or a read of the depth, waits for its writes
             VkSubpassDependency.Buffer after = VkSubpassDependency.calloc(1, stack).srcSubpass(0)
-                    .dstSubpass(VK_SUBPASS_EXTERNAL).srcStageMask(VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT)
-                    .srcAccessMask(VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT)
-                    .dstStageMask(VK_PIPELINE_STAGE_TRANSFER_BIT).dstAccessMask(VK_ACCESS_TRANSFER_READ_BIT);
+                    .dstSubpass(VK_SUBPASS_EXTERNAL).srcStageMask(VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT
+                            | VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT)
+                    .srcAccessMask(VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT | VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT)
+                    .dstStageMask(VK_PIPELINE_STAGE_TRANSFER_BIT | VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT)
+                    .dstAccessMask(VK_ACCESS_TRANSFER_READ_BIT | VK_ACCESS_SHADER_READ_BIT);
             LongBuffer handle = stack.mallocLong(1);
             ok(vkCreateRenderPass(device, VkRenderPassCreateInfo.calloc(stack).sType$Default()
                     .pAttachments(attachments).pSubpasses(subpass).pDependencies(after), null, handle));
@@ -293,6 +295,19 @@ public final class GpuDraw implements AutoCloseable {
             vkCmdBindVertexBuffers(command, 0, stack.longs(vertices.buffer), stack.longs(0));
             vkCmdBindIndexBuffer(command, indices.buffer, 0, VK_INDEX_TYPE_UINT32);
             vkCmdDrawIndexed(command, indexCount, instanceCount, firstIndex, vertexOffset, firstInstance);
+        }
+
+        /** Draws {@code count} commands from {@code commands}, one at a time as multiDrawIndirect may be off. */
+        public void drawIndirect(MemoryStack stack, VkCommandBuffer command, HostBuffer vertices, HostBuffer indices,
+                HostBuffer commands, int first, int count) {
+            vkCmdBindPipeline(command, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
+            vkCmdBindDescriptorSets(command, VK_PIPELINE_BIND_POINT_GRAPHICS, layout, 0,
+                    stack.longs(descriptors.set()), null);
+            vkCmdBindVertexBuffers(command, 0, stack.longs(vertices.buffer), stack.longs(0));
+            vkCmdBindIndexBuffer(command, indices.buffer, 0, VK_INDEX_TYPE_UINT32);
+            for (int i = first; i < first + count; i++) {
+                vkCmdDrawIndexedIndirect(command, commands.buffer, i * 20L, 1, 20);
+            }
         }
 
         private void close() {

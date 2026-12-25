@@ -56,6 +56,7 @@ public final class GrownBuffer implements WrittenMemory {
         this(!direct());
     }
 
+    /** Unstaged, the GPU reads host memory where the device does not map enough of its own. */
     public GrownBuffer(boolean staged) {
         this.staged = staged;
     }
@@ -144,7 +145,7 @@ public final class GrownBuffer implements WrittenMemory {
         if (written != null && written.getBufferSize() >= bytes) return false;
         // half as much again, so steady growth replaces the buffer rarely
         int size = Math.toIntExact(bytes + bytes / 2);
-        Bound replacement = staged ? new Bound(size, MemoryTypes.HOST_MEM) : new MappedDevice(size);
+        Bound replacement = staged || !direct() ? new Bound(size, MemoryTypes.HOST_MEM) : new MappedDevice(size);
         Bound replacementCopy = staged ? new Bound(size, MemoryTypes.GPU_MEM) : null;
         free();
         written = replacement;

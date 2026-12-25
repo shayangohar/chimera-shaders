@@ -25,6 +25,7 @@ import java.util.Arrays;
 public final class TerrainBatches {
     public interface Parameters extends TerrainFaces.Upload {
         void chimera$setFaceEnds(int[] ends);
+        void chimera$setBounds(long bounds);
         void chimera$draw(TerrainBatches batch, int mask);
 
         /** The {@code mask}ed faces, with {@code instance} as the draw's first instance. */
@@ -70,6 +71,31 @@ public final class TerrainBatches {
         submit(commands, null, null);
     }
 
+    void clear() {
+        commands.clear();
+    }
+
+    /** The draws so far, from the buffer's start to its position. */
+    ByteBuffer commands() {
+        return commands;
+    }
+
+    int count() {
+        return commands.position() / STRIDE;
+    }
+
+    /** The quads of the draws from {@code first} on. */
+    int quads(int first) {
+        int indices = 0;
+        for (int at = first * STRIDE; at < commands.position(); at += STRIDE) indices += commands.getInt(at);
+        return indices / 6;
+    }
+
+    /** The same draws with twice the room. */
+    TerrainBatches grown() {
+        return new TerrainBatches(BufferUtils.createByteBuffer(2 * commands.capacity()).put(commands.flip()));
+    }
+
     /** Whether a draw of {@code type}, its state set up, may leave out faces turned away. */
     public static boolean cullsFaces(TerrainRenderType type) {
         return TerrainFaces.enabled() && dropsBackFaces(type);
@@ -103,6 +129,7 @@ public final class TerrainBatches {
     /** Draws an area's sections, as one batch in {@code indirect} or, where that is null, one by one. */
     public static void draw(StaticQueue<RenderSection> queue, TerrainRenderType type, IndirectBuffer indirect,
                             double x, double y, double z) {
+        if (HiddenTerrain.draws(queue)) return;
         if (DepthFirst.drawsAgain()) {
             TerrainRedraw.draw(queue);
             return;

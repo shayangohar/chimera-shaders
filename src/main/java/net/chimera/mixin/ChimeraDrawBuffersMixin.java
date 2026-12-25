@@ -40,6 +40,7 @@ public abstract class ChimeraDrawBuffersMixin {
                                     boolean full, CallbackInfoReturnable<DrawBuffers.PendingUpload> cir,
                                     @Local(name = "staged") DrawBuffers.DrawParameters staged) {
         ((TerrainBatches.Parameters) staged).chimera$setFaceEnds(((TerrainFaces.Upload) buffer).chimera$faceEnds());
+        ((TerrainBatches.Parameters) staged).chimera$setBounds(((TerrainFaces.Upload) buffer).chimera$bounds());
     }
 
     @Inject(method = "bindBuffers", at = @At("HEAD"))

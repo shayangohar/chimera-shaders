@@ -55,6 +55,15 @@ final class SelectorConfigTest {
     }
 
     @Test
+    void hiddenTerrainCullingIsOffUntilChosen(@TempDir Path root) throws IOException {
+        Path file = root.resolve("chimera.properties");
+        ChimeraConfig config = ChimeraConfig.load(file);
+        assertFalse(config.hiddenTerrainCulling());
+        config.setHiddenTerrainCulling(true);
+        assertTrue(ChimeraConfig.load(file).hiddenTerrainCulling());
+    }
+
+    @Test
     void terrainCullingOptionsDefaultOnAndPersistIndependently(@TempDir Path root) throws IOException {
         Path file = root.resolve("chimera.properties");
         assertTrue(ChimeraConfig.load(file).terrainFaceCulling());

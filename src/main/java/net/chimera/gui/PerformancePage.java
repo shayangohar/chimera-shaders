@@ -144,6 +144,10 @@ final class PerformancePage {
         depth.setTranslator(next -> Component.translatable("options.chimera.terrainDepthFirst." + key(next)));
         depth.setTooltip(Component.translatable("options.chimera.terrainDepthFirst.tooltip"));
         depth.setImpact(PerformanceImpact.HIGH);
+        SwitchOption hidden = new SwitchOption(Component.translatable("options.chimera.hiddenTerrainCulling"),
+                config::setHiddenTerrainCulling, config::hiddenTerrainCulling);
+        hidden.setTooltip(Component.translatable("options.chimera.hiddenTerrainCulling.tooltip"));
+        hidden.setImpact(PerformanceImpact.MEDIUM);
         // reloads the chunks, as VulkanMod's own thread setting does, to start the new builder threads
         SwitchOption loading = new SwitchOption(Component.translatable("options.chimera.fastChunkLoading"), on -> {
             if (on == config.fastChunkLoading()) return;
@@ -153,7 +157,7 @@ final class PerformancePage {
         loading.setTooltip(Component.translatable("options.chimera.fastChunkLoading.tooltip"));
         loading.setImpact(PerformanceImpact.MEDIUM);
         String title = Component.translatable("options.chimera.optimizations").getString();
-        return new OptionBlock(title, new Option<?>[]{faces, shadows, depth, loading});
+        return new OptionBlock(title, new Option<?>[]{faces, shadows, depth, hidden, loading});
     }
 
     /** The compiled shaders kept on disk: how much they may take up, and a button that deletes them. */

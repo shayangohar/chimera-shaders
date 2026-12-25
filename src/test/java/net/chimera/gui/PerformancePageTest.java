@@ -120,6 +120,7 @@ final class PerformancePageTest {
                 "options.chimera.terrainDepthFirst", "options.chimera.terrainDepthFirst.tooltip",
                 "options.chimera.terrainDepthFirst.off", "options.chimera.terrainDepthFirst.auto",
                 "options.chimera.terrainDepthFirst.on",
+                "options.chimera.hiddenTerrainCulling", "options.chimera.hiddenTerrainCulling.tooltip",
                 "options.chimera.fastChunkLoading", "options.chimera.fastChunkLoading.tooltip",
                 "options.chimera.dlss.mode.auto.now", "options.chimera.dlss.model.auto.fp8",
                 "options.chimera.dlss.model.auto.older", "options.chimera.upscaling.failed",

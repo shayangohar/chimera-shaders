@@ -20,7 +20,7 @@ public abstract class ChimeraTerrainFacesMixin implements TerrainFaces.Source {
     @Override
     public void chimera$beginFaces() {
         if (chimera$faces == null) chimera$faces = new TerrainFaces();
-        else chimera$faces.clear();
+        chimera$faces.clear();
     }
 
     @Override

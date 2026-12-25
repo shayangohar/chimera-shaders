@@ -22,6 +22,9 @@ public final class TerrainFaces {
 
     public interface Upload {
         int[] chimera$faceEnds();
+
+        /** What the quads reach, as TerrainBounds packs it. */
+        long chimera$bounds();
     }
 
     // Sodium's ModelQuadFacing order; some packs' emitter colours follow face order
@@ -41,9 +44,13 @@ public final class TerrainFaces {
      */
     private static final float TURNED = 0.2F;
     private final float[] positions = new float[12];
+    private final float[] low = new float[3];
+    private final float[] high = new float[3];
     /** Each quad's group and edge. */
     private byte[] places = new byte[256];
     private int size;
+    /** Whether some quads were written without {@link #vertex}, so where they stand is not known. */
+    private boolean unseen;
 
     /** Whether draws skip faces turned away; that also needs a pipeline that culls back faces. */
     public static boolean enabled() {
@@ -52,6 +59,14 @@ public final class TerrainFaces {
 
     public void clear() {
         size = 0;
+        unseen = false;
+        Arrays.fill(low, Float.MAX_VALUE);
+        Arrays.fill(high, -Float.MAX_VALUE);
+    }
+
+    /** What the quads {@link #copy} copied reach. */
+    public long bounds() {
+        return unseen || low[0] > high[0] ? TerrainBounds.NONE : TerrainBounds.pack(low, high);
     }
 
     /** Block and fluid writers pass section-local positions in winding order. */
@@ -60,6 +75,10 @@ public final class TerrainFaces {
         positions[corner * 3] = x;
         positions[corner * 3 + 1] = y;
         positions[corner * 3 + 2] = z;
+        for (int axis = 0; axis < 3; axis++) {
+            low[axis] = Math.min(low[axis], positions[corner * 3 + axis]);
+            high[axis] = Math.max(high[axis], positions[corner * 3 + axis]);
+        }
         if (corner == 3) {
             fillTo(index >> 2);
             places[size++] = place(facing());
@@ -69,6 +88,7 @@ public final class TerrainFaces {
     // light-block quads bypass vertex()
     private void fillTo(int quad) {
         if (quad >= places.length) places = Arrays.copyOf(places, Math.max(quad + 1, 2 * places.length));
+        unseen |= size < quad;
         while (size < quad) places[size++] = OTHER * EDGES;
     }
 

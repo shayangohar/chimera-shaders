@@ -284,6 +284,7 @@ public final class ChimeraRenderer {
 
     /** Applies pending pack work before VulkanMod begins a new main command buffer. */
     public static void beforeMainCommandBuffer() {
+        HiddenTerrain.beginFrame();
         if (!ready || chimeraPass == null) {
             return;
         }
@@ -522,6 +523,7 @@ public final class ChimeraRenderer {
     /** A level unloading under an open screen hands the frame to the host until a live level returns. */
     public static void onLevelUnloaded() {
         ShadowSectionQueue.release();
+        HiddenTerrain.release();
         // its owners would keep the level alive
         ObjectMotionHistory.shared().clear();
         if (!screenOpen || screenMode || !installed) {
@@ -538,6 +540,7 @@ public final class ChimeraRenderer {
      */
     public static void onLevelLoaded(ClientLevel level) {
         ShadowSectionQueue.release();
+        HiddenTerrain.release();
         if (chimeraPass != null && level != null) {
             chimeraPass.onLevelChanged(level.dimension().location().toString());
         }

@@ -1,0 +1,97 @@
+#version 460
+// which sections' boxes some drawn pixel lets through, told to the CPU and to their draws; whatever can't be told
+// counts as seen (HiddenTest)
+layout(local_size_x = 64) in;
+
+const int LEVELS = 4;
+const int TILE = 8;
+const uint COMMAND = 5u; // VkDrawIndexedIndirectCommand, its instance count second
+
+struct Section {
+    float low[3]; // from the camera
+    float high[3];
+    uint firstDraw; // of those that wait for the test
+    uint draws;
+    uint firstCutout;
+    uint cutouts;
+};
+
+layout(std430, binding = 0) readonly buffer Sections {
+    Section sections[];
+};
+
+layout(std430, binding = 1) readonly buffer Pyramid {
+    float farthest[];
+};
+
+layout(std430, binding = 2) writeonly buffer Commands {
+    uint commands[];
+};
+
+layout(std430, binding = 3) writeonly buffer Seen {
+    uint seen[];
+};
+
+layout(std140, binding = 4) uniform Values {
+    ivec4 widths;
+    ivec4 heights;
+    ivec4 starts;
+    ivec4 size;
+    mat4 clip;
+    vec4 pixels; // scale and offset from clip space
+    uint count;
+    float margin; // that each box grows by, in blocks
+    float slackPixels;
+    float slackDepth;
+};
+
+/** Whether some depth under the pixels from low to high is as far as near, or farther. */
+bool reaches(ivec2 low, ivec2 high, float near) {
+    low /= TILE;
+    high /= TILE;
+    int level = 0;
+    while (level < LEVELS - 1 && any(greaterThan(high - low, ivec2(3)))) {
+        low >>= 1;
+        high >>= 1;
+        level++;
+    }
+    for (int y = low.y; y <= high.y; y++) {
+        for (int x = low.x; x <= high.x; x++) {
+            if (farthest[starts[level] + y * widths[level] + x] >= near) return true;
+        }
+    }
+    return false;
+}
+
+bool visible(vec3 low, vec3 high) {
+    vec2 least = vec2(1e9);
+    vec2 most = vec2(-1e9);
+    float near = 1.0;
+    for (int i = 0; i < 8; i++) {
+        vec4 corner = clip * vec4(mix(low, high, bvec3(i & 1, i & 2, i & 4)), 1.0);
+        // the box reaches the near plane, or the eye is in it
+        if (corner.z <= 0.0 || corner.w <= 0.0) return true;
+        vec3 place = corner.xyz / corner.w;
+        vec2 pixel = place.xy * pixels.xy + pixels.zw;
+        least = min(least, pixel);
+        most = max(most, pixel);
+        near = min(near, place.z);
+    }
+    least -= slackPixels;
+    most += slackPixels;
+    vec2 edge = vec2(size.xy);
+    if (any(greaterThanEqual(least, edge)) || any(lessThan(most, vec2(0.0)))) return false;
+    return reaches(ivec2(max(least, vec2(0.0))), ivec2(min(most, edge - 1.0)), near - slackDepth);
+}
+
+void main() {
+    uint index = gl_GlobalInvocationID.x;
+    if (index >= count) return;
+    Section section = sections[index];
+    vec3 low = vec3(section.low[0], section.low[1], section.low[2]);
+    vec3 high = vec3(section.high[0], section.high[1], section.high[2]);
+    uint shown = visible(low - margin, high + margin) ? 1u : 0u;
+    seen[index] = shown;
+    for (uint i = 0u; i < section.draws; i++) commands[(section.firstDraw + i) * COMMAND + 1u] = shown;
+    for (uint i = 0u; i < section.cutouts; i++) commands[(section.firstCutout + i) * COMMAND + 1u] = shown;
+}

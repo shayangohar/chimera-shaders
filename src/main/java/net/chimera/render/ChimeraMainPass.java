@@ -940,6 +940,7 @@ public final class ChimeraMainPass implements MainPass {
         this.frameFeed.close();
         cleanUpPipelines();
         ChimeraTerrainPipelines.cleanUp();
+        HiddenTerrain.cleanUp();
         if (this.packSource != null) this.packSource.close();
         this.packSource = null;
         this.sessions.packPath = null;

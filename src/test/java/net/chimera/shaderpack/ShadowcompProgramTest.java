@@ -97,8 +97,8 @@ final class ShadowcompProgramTest {
     }
 
     /**
-     * A colortex format Chimera cannot make refuses the programs that write that target, never a shadowcomp or
-     * shadow-pass program, though their default {0, 1} matches colortex0 and colortex1's indices.
+     * A colortex format Chimera does not know is no fault of a shadowcomp or shadow-pass program, though their
+     * default {0, 1} matches colortex0 and colortex1's indices.
      */
     @Test
     void aColortexFormatErrorLeavesTheShadowTargetsAlone(@TempDir Path root) throws Exception {

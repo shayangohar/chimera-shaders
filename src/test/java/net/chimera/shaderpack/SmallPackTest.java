@@ -45,6 +45,9 @@ final class SmallPackTest {
         assertTrue(analysis.plan().shouldAttempt(program) && analysis.report().shouldAttempt(program),
                 () -> program + ": " + analysis.report().program(program).deviations());
         assertEquals(List.of(), PackCompileTest.run(root, analysis).failures());
+        TargetStep step = PackTargetGraphPlan.build(analysis.plan().programs(), analysis.config(),
+                analysis.plan().resources(), 1920, 1080, 8, 16384).step(program);
+        assertTrue(step == null || step.executable(), () -> program + " is skipped: " + step.deviations());
     }
 
     private void post(String fragment, String properties) throws IOException {
@@ -85,15 +88,44 @@ final class SmallPackTest {
         runs("gbuffers_entities", Map.of("gbuffers_entities.vsh", vertex, "gbuffers_entities.fsh", WORLD_FRAGMENT));
     }
 
+    @Test
+    void aGeometryStageMaySpaceItsLayoutAndSizeItsTypes() throws IOException {
+        runs("shadow", Map.of("shadow.vsh", """
+                #version 330 compatibility
+                out vec2 corner;
+                void main() { corner = gl_MultiTexCoord0.xy; gl_Position = ftransform(); }
+                """, "shadow.gsh", """
+                #version 330 compatibility
+                layout( triangles ) in;
+                layout( triangle_strip, max_vertices = 3 ) out;
+                in vec2[] corner;
+                out vec2 uv;
+                void main() {
+                    for (int i = 0; i < 3; i++) {
+                        uv = corner[i];
+                        gl_Position = gl_in[i].gl_Position;
+                        EmitVertex();
+                    }
+                    EndPrimitive();
+                }
+                """, "shadow.fsh", """
+                #version 330 compatibility
+                uniform sampler2D gtexture;
+                in vec2 uv;
+                void main() { gl_FragData[0] = texture(gtexture, uv); }
+                """));
+    }
+
     /** Iris warns of a format it does not know and keeps the target's own. */
     @Test
     void aTargetMayNameAnUnknownFormat() throws IOException {
         post("""
                 #version 120
-                const int colortex0Format = RGB10A2;
+                const int colortex1Format = RGB10A2;
                 uniform sampler2D colortex0;
                 varying vec2 uv;
-                void main() { gl_FragData[0] = texture2D(colortex0, uv); }
+                /* DRAWBUFFERS:01 */
+                void main() { gl_FragData[0] = gl_FragData[1] = texture2D(colortex0, uv); }
                 """, "");
     }
 
@@ -124,12 +156,16 @@ final class SmallPackTest {
                 uniform float wetness;
                 uniform float puddles;
                 uniform float missing;
+                uniform float builtOnMissing;
                 varying vec2 uv;
-                void main() { gl_FragData[0] = texture2D(colortex0, uv) * (wetness + puddles + missing); }
+                void main() {
+                    gl_FragData[0] = texture2D(colortex0, uv) * (wetness + puddles + missing + builtOnMissing);
+                }
                 """, """
                 uniform.float.wetness=rainStrength * 2.0
                 uniform.float.puddles=wetness * 0.5
                 uniform.float.missing=someNewerIrisUniform + 1.0
+                uniform.float.builtOnMissing=missing * 2.0
                 """);
     }
 

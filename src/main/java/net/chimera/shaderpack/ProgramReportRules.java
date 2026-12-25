@@ -625,7 +625,8 @@ final class ProgramReportRules {
      * authored vertex stage, a program without one is reported too; Iris draws it with a default vertex stage.
      */
     static String unlanedProgram(String name, PackProbe.Inventory inventory) {
-        if (!FamilyAdapterRegistry.isExecutableFamily(name)) return laneReason(name);
+        boolean unread = ColorwheelProgram.isColorwheel(name) && !PackEngineDefines.colorwheel();
+        if (unread || !FamilyAdapterRegistry.isExecutableFamily(name)) return laneReason(name);
         return executableName(name, inventory, false) ? null : "IRIS_DEFAULT_VERTEX_UNSUPPORTED";
     }
 

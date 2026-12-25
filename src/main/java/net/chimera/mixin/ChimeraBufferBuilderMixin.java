@@ -5,11 +5,16 @@ package net.chimera.mixin;
 import com.llamalad7.mixinextras.injector.ModifyReturnValue;
 import com.mojang.blaze3d.vertex.BufferBuilder;
 import com.mojang.blaze3d.vertex.ByteBufferBuilder;
+import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexFormat;
+import java.util.List;
 import net.chimera.render.shader.ChimeraEntityBridge;
 import net.chimera.render.shader.RenderedItemIds;
 import net.chimera.render.vertex.BulkQuadColor;
 import net.chimera.render.vertex.FamilyVertexWriter;
+import net.chimera.render.vertex.ModelShape;
+import net.minecraft.client.renderer.texture.TextureAtlasSprite;
+import net.vulkanmod.vulkan.util.ColorUtil;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
@@ -25,9 +30,12 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
  * builder stops waiting for them.
  */
 @Mixin(BufferBuilder.class)
-public abstract class ChimeraBufferBuilderMixin {
+public abstract class ChimeraBufferBuilderMixin implements ModelShape.Sink {
     @Shadow @Final private ByteBufferBuilder buffer;
+    @Shadow @Final private int vertexSize;
     @Shadow private int elementsToFill;
+    @Shadow private int vertices;
+    @Shadow private long vertexPointer;
 
     @Unique
     private FamilyVertexWriter chimera$family;
@@ -68,6 +76,49 @@ public abstract class ChimeraBufferBuilderMixin {
     private int chimera$bulkColor(int color) {
         return chimera$family == null ? color : BulkQuadColor.forFamily(color);
     }
+
+    /** The level's builders are written on the render thread alone. */
+    @Unique
+    private static final ModelShape.Draw chimera$draw = new ModelShape.Draw();
+
+    /** In the level only: elsewhere the vertices keep the normals they are written with. */
+    @Override
+    public boolean chimera$shapes(List<?> shapes, int colour, PoseStack.Pose pose, TextureAtlasSprite sprite,
+                                  int light, int overlay) {
+        FamilyVertexWriter family = chimera$family;
+        // a pose flat along an axis has no normals to turn by
+        if (family == null || !ChimeraEntityBridge.renderingLevel() || pose.pose().determinant3x3() == 0) return false;
+        int count = 0;
+        for (Object holder : shapes) {
+            ModelShape shape = ((ModelShape.Holder) holder).chimera$shape();
+            if (shape == null) return false;
+            count += shape.vertices();
+        }
+        if (count == 0) return true;
+        ensureBuilding();
+        endLastVertex();
+        if (!family.takesShapes()) return false;
+        ModelShape.Draw draw = chimera$draw;
+        draw.place(pose, sprite, ColorUtil.RGBA.fromArgb32(colour), overlay, light);
+        draw.own(FamilyVertexWriter.ids(ChimeraEntityBridge.currentEntityId(),
+                        ChimeraEntityBridge.currentBlockEntityId(), RenderedItemIds.current()),
+                ChimeraEntityBridge.tangentsRead(), family.moves(), ChimeraEntityBridge.currentOwner());
+        long to = buffer.reserve(count * vertexSize);
+        for (int i = 0; i < shapes.size(); i++) {
+            ModelShape shape = ((ModelShape.Holder) shapes.get(i)).chimera$shape();
+            shape.write(to, vertexSize, draw);
+            to += (long) shape.vertices() * vertexSize;
+        }
+        vertices += count;
+        vertexPointer = to - vertexSize;
+        return true;
+    }
+
+    @Shadow
+    protected abstract void ensureBuilding();
+
+    @Shadow
+    protected abstract void endLastVertex();
 
     @Unique
     private long chimera$base() {

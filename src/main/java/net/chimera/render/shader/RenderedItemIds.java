@@ -20,7 +20,6 @@ public final class RenderedItemIds {
     static final int BLOCK_ITEM_ENTITY_ID = 1;
 
     private static PackItemIdResolver items = PackItemIdResolver.empty();
-    /** The item.properties ids found so far. */
     private static final Reference2IntMap<Item> FOUND = new Reference2IntOpenHashMap<>();
     private static int current;
 

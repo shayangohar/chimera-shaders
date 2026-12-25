@@ -19,6 +19,7 @@ import net.chimera.flywheel.vanilla.DrawnPrograms;
 import net.chimera.flywheel.vanilla.GameModelMaterial.Program;
 import net.chimera.render.ChimeraRenderer;
 import net.chimera.render.ChimeraTextures;
+import net.chimera.render.EdgeClampedImages;
 import net.chimera.render.GpuTimer;
 import net.chimera.render.GrownBuffer;
 import net.chimera.render.LoadWait;
@@ -41,6 +42,7 @@ import net.vulkanmod.vulkan.VRenderSystem;
 import net.vulkanmod.vulkan.shader.GraphicsPipeline;
 import net.vulkanmod.vulkan.shader.descriptor.UBO;
 import net.vulkanmod.vulkan.texture.VTextureSelector;
+import net.vulkanmod.vulkan.texture.VulkanImage;
 import org.joml.Matrix4fc;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL13;
@@ -424,7 +426,10 @@ final class VulkanDrawer implements FlywheelEngine.Drawer, InstancedPasses.Drawe
                 : ModelBakery.BREAKING_LOCATIONS.get(call.breaking());
         AbstractTexture texture = textures.getTexture(stage != null && pack ? stage : material.texture());
         texture.setFilter(material.blur(), material.mipmap());
-        VTextureSelector.bindTexture(Programs.DIFFUSE_UNIT, ChimeraTextures.imageOrWhite(texture.getId()));
+        VulkanImage image = ChimeraTextures.imageOrWhite(texture.getId());
+        // setFilter has VulkanMod repeat it, and Flywheel's shader does not clamp as the game's shadow one does
+        if (EdgeClampedImages.contains(image)) image.updateTextureSampler(material.blur(), true, material.mipmap());
+        VTextureSelector.bindTexture(Programs.DIFFUSE_UNIT, image);
         if (stage != null) {
             VTextureSelector.bindTexture(Programs.CRUMBLING_UNIT,
                     ChimeraTextures.imageOrWhite(textures.getTexture(stage).getId()));

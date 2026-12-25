@@ -337,7 +337,6 @@ final class MeshPool {
         return vertexLayout;
     }
 
-    /** Changes when the indices do. */
     int indexLayout() {
         return indexLayout;
     }

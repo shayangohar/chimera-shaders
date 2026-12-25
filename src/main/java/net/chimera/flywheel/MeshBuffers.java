@@ -25,7 +25,6 @@ final class MeshBuffers<B extends WrittenMemory> {
         this.buffers = buffers;
     }
 
-    /** Copies what changed in the pool since the last call. */
     void sync(MeshPool meshes) {
         if (vertices == null || meshes.vertexLayout() != vertexLayout) {
             vertices = replacement(vertices);

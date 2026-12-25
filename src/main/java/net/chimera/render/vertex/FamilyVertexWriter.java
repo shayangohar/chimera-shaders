@@ -72,6 +72,7 @@ public final class FamilyVertexWriter {
     private final int polygonSize;
     /** Quads of a layout with material inputs. */
     private final boolean materialQuads;
+    private final boolean entityQuads;
     private final ObjectMotionHistory history;
 
     private final long[] corners = new long[4];
@@ -105,6 +106,8 @@ public final class FamilyVertexWriter {
         };
         this.history = history;
         this.materialQuads = polygonSize == 4 && midTexCoord >= 0;
+        this.entityQuads = polygonSize == 4
+                && ChimeraVertexFormats.withoutMotion(layout.format) == ChimeraVertexFormats.EXTENDED_ENTITY;
     }
 
     /** Null unless {@code format} is a family format (by identity). */
@@ -127,15 +130,18 @@ public final class FamilyVertexWriter {
         return ownElements;
     }
 
+    /** EntityIds: three shorts and a zero one, low address first. */
+    public static long ids(int entityId, int blockEntityId, int itemId) {
+        return entityId & 0xFFFFL | (blockEntityId & 0xFFFFL) << 16 | (itemId & 0xFFFFL) << 32;
+    }
+
     /**
      * The reserved bytes are stale, so this writes defaults. Call {@link #fillCompletePolygon} first, so a vertex
      * never joins a complete polygon. {@code owner} is the entity, block entity or particle drawing, or null.
      */
     public void startVertex(long base, long vertex, int entityId, int blockEntityId, int itemId, Object owner) {
         if (entityIds >= 0) {
-            // three shorts and a zero one, low address first
-            MemoryUtil.memPutLong(vertex + entityIds,
-                    entityId & 0xFFFFL | (blockEntityId & 0xFFFFL) << 16 | (itemId & 0xFFFFL) << 32);
+            MemoryUtil.memPutLong(vertex + entityIds, ids(entityId, blockEntityId, itemId));
             MemoryUtil.memPutLong(vertex + midTexCoord, 0L);
             MemoryUtil.memPutInt(vertex + tangent, ChimeraEntityVertexData.FLAT_TANGENT);
         }
@@ -148,6 +154,16 @@ public final class FamilyVertexWriter {
             ordinals[cornerCount] = track == null ? -1 : track.nextOrdinal();
         }
         corners[cornerCount++] = vertex - base;
+    }
+
+    /** Whether a {@link ModelShape} may come next: in the widened entity layout, with no quad begun. */
+    public boolean takesShapes() {
+        return entityQuads && cornerCount == 0;
+    }
+
+    /** Where vertices take their moves from, or null in a layout without them. */
+    public ObjectMotionHistory moves() {
+        return motionDelta >= 0 ? history : null;
     }
 
     /** Whether {@link #fillCompletePolygon} has a polygon to fill, so a caller can skip sampling its arguments. */

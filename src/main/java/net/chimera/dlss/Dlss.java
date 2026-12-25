@@ -3,10 +3,13 @@
 package net.chimera.dlss;
 
 import net.chimera.ChimeraMod;
-import net.chimera.config.ChimeraConfig;
-import net.chimera.config.ObjectMotion;
+import net.chimera.config.Upscaling;
 import net.chimera.framegen.FrameGeneration;
 import net.chimera.render.ChimeraDevice;
+import net.chimera.upscale.Upscale;
+import net.chimera.upscale.UpscaleQuality;
+import net.chimera.upscale.UpscaleSettings;
+import net.chimera.upscale.Upscaler;
 import net.neoforged.fml.loading.FMLPaths;
 import net.vulkanmod.vulkan.Renderer;
 import net.vulkanmod.vulkan.Vulkan;
@@ -48,20 +51,14 @@ public final class Dlss {
     static final int OS_UNSUPPORTED = 8;
     private static final String NEEDS_RTX = "DLSS needs an NVIDIA RTX graphics card.";
 
-    /** The pack's render size at {@code quality}. */
-    public record Upscale(Ngx.Quality quality, int width, int height) {}
-
     private static NgxCore core;
     private static Ngx.Setup setup;
     /** For the player; null while DLSS can run. */
     private static String unavailable = "Vulkan is not up yet";
-    private static boolean started;
     private static boolean extensionsOn;
     private static boolean needsLibrary;
     private static Ngx ngx;
     private static DlssGpu gpu;
-    /** The player's settings; read from chimera.properties when DLSS first starts. */
-    private static DlssSettings settings;
     private static boolean running;
     /** Whether NGX or DLSS failed this session, which keeps DLSS off until restart. */
     private static boolean failed;
@@ -134,16 +131,16 @@ public final class Dlss {
         return needsLibrary;
     }
 
-    /** Takes the library once it's in chimera/dlss, downloaded or copied; NGX then says whether this GPU runs DLSS. */
-    public static void findLibrary() {
-        if (!needsLibrary || !hasLibrary(setup.dataFolder())) return;
+    /**
+     * Takes the library once it's in chimera/dlss, downloaded or copied; NGX then says whether this GPU runs DLSS.
+     * True when it was just found.
+     */
+    public static boolean findLibrary() {
+        if (!needsLibrary || !hasLibrary(setup.dataFolder())) return false;
         needsLibrary = false;
         unavailable = unsupportedReason(Ngx.unsupported(core, DeviceManager.physicalDevice, setup));
         if (unavailable != null) LOGGER.info("[chimera] DLSS off: {}", unavailable);
-        if (!started) return;
-        boolean was = running;
-        follow();
-        if (running != was) Renderer.scheduleSwapChainUpdate();
+        return true;
     }
 
     /** Where NGX writes and finds NVIDIA's library. */
@@ -157,26 +154,26 @@ public final class Dlss {
                 : "DLSS needs NVIDIA's libnvidia-ngx-dlss.so in " + folder + ".";
     }
 
-    /** How DLSS upscales a {@code width} x {@code height} window, or null when it doesn't; starts NGX once. */
+    /** How DLSS upscales a {@code width} x {@code height} window, or null when it doesn't. */
     public static Upscale upscale(int width, int height) {
-        if (!started) start();
         if (!running || width < MIN_OUTPUT || height < MIN_OUTPUT) return null;
-        Ngx.Quality quality = settings.mode().quality(width, height);
+        UpscaleQuality quality = Upscaler.settings().mode().quality(width, height);
         try {
             Ngx.RenderSize size = ngx.renderSize(width, height, quality);
             if (size.width() <= 0 || size.height() <= 0 || size.width() > width || size.height() > height) {
                 throw new IllegalStateException("render size " + size + " for " + width + "x" + height);
             }
-            return new Upscale(quality, size.width(), size.height());
+            return new Upscale(Upscaling.DLSS, quality, size.width(), size.height());
         } catch (RuntimeException failure) {
             fail("the render size query", failure);
             return null;
         }
     }
 
-    /** The model DLSS upscales with now. */
-    public static Ngx.Preset model() {
-        return settings == null ? Ngx.Preset.AUTO : model(settings.model(), gpu);
+    /** The model DLSS upscales with, or empty where NVIDIA picks it. */
+    public static String variant() {
+        Ngx.Preset model = model(Upscaler.settings().model(), gpu);
+        return model == Ngx.Preset.AUTO ? "" : "preset " + model;
     }
 
     /** The preset NGX is asked for: the player's, or for Auto the one that suits {@code gpu}. */
@@ -184,20 +181,19 @@ public final class Dlss {
         return chosen != Ngx.Preset.AUTO || gpu == null ? chosen : gpu.autoModel();
     }
 
-    /** Whether DLSS still runs this session; starts NGX once. */
-    public static boolean on() {
-        if (!started) start();
-        return running;
-    }
-
-    /** A DLSS instance for {@code upscale}, created on VulkanMod's immediate command buffer, which this waits on. */
-    public static DlssFeature createFeature(Upscale upscale, Ngx.Preset model, int displayWidth, int displayHeight,
-                                            int flags) {
+    /**
+     * A DLSS instance for {@code upscale}, created on VulkanMod's immediate command buffer, which this waits on. HDR
+     * colour takes DLSS's own exposure, and {@code alpha} is upscaled too where the pack may still read it.
+     */
+    public static DlssFeature create(Upscale upscale, int displayWidth, int displayHeight, boolean hdr,
+            boolean alpha) {
         if (ngx == null) throw new IllegalStateException("NGX is not up");
+        int flags = DlssFeature.DISPLAY_READY | (alpha ? DlssFeature.FLAG_ALPHA_UPSCALING : 0)
+                | (hdr ? DlssFeature.FLAG_HDR | DlssFeature.FLAG_AUTO_EXPOSURE : 0);
         VkCommandBuffer command = Vulkan.beginImmediateCmd();
         try {
             return DlssFeature.create(ngx, command, upscale.width(), upscale.height(), displayWidth, displayHeight,
-                    upscale.quality(), model, flags);
+                    upscale.quality(), model(Upscaler.settings().model(), gpu), flags);
         } finally {
             Vulkan.endImmediateCmd();
         }
@@ -211,40 +207,6 @@ public final class Dlss {
         LOGGER.warn("[chimera] DLSS off until restart: {} failed: {}", step, failure.toString());
         LOGGER.debug("[chimera] dlss: failure", failure);
         Renderer.scheduleSwapChainUpdate();
-    }
-
-    /** Takes the Performance page's settings; a change to what DLSS runs on rebuilds the targets. */
-    public static void configure(DlssSettings next) {
-        DlssSettings previous = settings;
-        settings = next;
-        if (!started || !next.rebuildsFrom(previous)) return;
-        follow();
-        Renderer.scheduleSwapChainUpdate();
-    }
-
-    /** The sharpening after DLSS, from 0 to 1; none while DLSS doesn't run. */
-    public static float sharpness() {
-        return running ? settings.sharpness() / 100.0F : 0.0F;
-    }
-
-    /** What a pack loaded now writes its own motion for; nothing while neither DLSS nor Frame Generation runs. */
-    public static ObjectMotion objectMotion() {
-        return on() || FrameGeneration.usesMotion() ? settings.objectMotion() : ObjectMotion.OFF;
-    }
-
-    /** Whether the pack's passes after its TAA run at window size, after DLSS. */
-    public static boolean postAtWindowSize() {
-        return on() && settings.fullResPost();
-    }
-
-    /** Whether a pack loaded now takes DLSS's changes to its TAA settings. */
-    public static boolean changesPackTaa() {
-        return on() && settings.packTaa();
-    }
-
-    /** The player's offset to NVIDIA's mip bias, in levels. */
-    public static float mipBiasOffset() {
-        return settings == null ? 0.0F : settings.mipBias() / 4.0F;
     }
 
     /** Whether DLSS upscales the world. */
@@ -274,20 +236,10 @@ public final class Dlss {
         ngx = null;
     }
 
-    /** Reads the saved settings and follows them, or says why DLSS stays off. */
-    private static void start() {
-        started = true;
-        if (settings == null) settings = ChimeraConfig.get().dlss();
-        if (settings.enabled() && unavailable != null) {
-            LOGGER.warn("[chimera] DLSS off: {}", unavailable);
-        }
-        follow();
-    }
-
-    /** Runs DLSS as the settings say, where this machine and session allow; starts NGX once. */
-    private static void follow() {
+    /** Runs DLSS where the settings pick it and this machine and session allow; starts NGX once. */
+    public static void follow(UpscaleSettings settings) {
         boolean was = running;
-        running = settings.enabled() && !failed && unavailable == null && (ngx != null || startNgx());
+        running = settings.method() == Upscaling.DLSS && !failed && unavailable == null && (ngx != null || startNgx());
         if (running) {
             LOGGER.info("[chimera] DLSS on: {}, model {}", settings.mode(), settings.model());
         } else if (was) {

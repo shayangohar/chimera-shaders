@@ -5,6 +5,7 @@ package net.chimera.mixin;
 import net.chimera.dlss.Dlss;
 import net.chimera.framegen.FrameGeneration;
 import net.chimera.render.ChimeraDevice;
+import net.chimera.render.ComputeDerivatives;
 import net.chimera.render.DeviceFeatureChain;
 import net.chimera.render.ProvokingVertex;
 import net.chimera.shaderpack.PackDevice;
@@ -142,9 +143,9 @@ public abstract class ChimeraDeviceFeaturesMixin {
     }
 
     /**
-     * Chains the offered Vulkan 1.2 features, buffer device address for NGX, dynamic rendering and last-vertex
-     * mode after the host's own structs, then makes the device, through Streamline where Frame Generation runs.
-     * New structs live on the caller's stack frame, which outlasts vkCreateDevice.
+     * Chains the offered Vulkan 1.2 features, buffer device address for NGX, dynamic rendering, last-vertex mode
+     * and FSR's compute derivatives after the host's own structs, then makes the device, through Streamline where
+     * Frame Generation runs. New structs live on the caller's stack frame, which outlasts vkCreateDevice.
      */
     @Redirect(
             method = "createLogicalDevice",
@@ -159,6 +160,7 @@ public abstract class ChimeraDeviceFeaturesMixin {
         DeviceFeatureChain.apply(info, MemoryStack.stackGet(), chimera$offered, ChimeraDevice.dynamicRendering(),
                 Dlss.deviceReady() && chimera$offersBufferDeviceAddress);
         if (ProvokingVertex.last()) ProvokingVertex.enable(info, MemoryStack.stackGet());
+        if (ComputeDerivatives.wanted(physical)) ComputeDerivatives.enable(info, MemoryStack.stackGet());
         return FrameGeneration.createDevice(physical, info, device);
     }
 
@@ -180,9 +182,7 @@ public abstract class ChimeraDeviceFeaturesMixin {
             names.add(extensions.getStringUTF8(index));
         }
         List<String> added = new ArrayList<>();
-        if (ChimeraDevice.dynamicRendering() && names.add(VK_KHR_DYNAMIC_RENDERING_EXTENSION_NAME)) {
-            added.add(VK_KHR_DYNAMIC_RENDERING_EXTENSION_NAME);
-        }
+        chimera$add(ChimeraDevice.dynamicRendering(), VK_KHR_DYNAMIC_RENDERING_EXTENSION_NAME, names, added);
         for (String pack : PackDevice.PACK_EXTENSIONS) {
             if (!names.contains(pack) && ChimeraDevice.supportsExtension(DeviceManager.physicalDevice, pack)) {
                 names.add(pack);
@@ -190,11 +190,13 @@ public abstract class ChimeraDeviceFeaturesMixin {
             }
         }
         ProvokingVertex.setLast(ProvokingVertex.offersLast(DeviceManager.physicalDevice));
-        if (ProvokingVertex.last() && names.add(ProvokingVertex.EXTENSION)) added.add(ProvokingVertex.EXTENSION);
+        chimera$add(ProvokingVertex.last(), ProvokingVertex.EXTENSION, names, added);
         if (!ProvokingVertex.last()) {
             LOGGER.warn("[chimera] no {} last-vertex mode; a pack's flat varyings take each triangle's first vertex,"
                     + " not OpenGL's last", ProvokingVertex.EXTENSION);
         }
+        chimera$add(ComputeDerivatives.wanted(DeviceManager.physicalDevice), ComputeDerivatives.EXTENSION, names,
+                added);
         for (String ngx : Dlss.deviceExtensions(DeviceManager.physicalDevice)) {
             if (!names.contains(ngx) && ChimeraDevice.supportsExtension(DeviceManager.physicalDevice, ngx)) {
                 names.add(ngx);
@@ -216,5 +218,10 @@ public abstract class ChimeraDeviceFeaturesMixin {
         }
         added.forEach(name -> withPackExtensions.put(stack.UTF8(name)));
         return withPackExtensions.flip();
+    }
+
+    @Unique
+    private static void chimera$add(boolean wanted, String extension, Set<String> names, List<String> added) {
+        if (wanted && names.add(extension)) added.add(extension);
     }
 }

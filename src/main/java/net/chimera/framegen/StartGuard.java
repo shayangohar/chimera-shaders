@@ -7,21 +7,20 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 
 /**
- * A mark file held through the stretches where a crash would be Streamline's: from its start until its first
- * present, and from the first ask for generated frames until one shows. A session that finds the mark stands down.
+ * A mark file held through the stretches where a crash would be a vendor library's, such as Streamline from its start
+ * until its first present, and FSR while it loads and makes its pipelines. A session that finds the mark stands down.
  */
-final class StartGuard {
-    static final String MARK = "frame-generation.starting";
-
+public final class StartGuard {
     private final Path mark;
     private boolean held;
 
-    StartGuard(Path folder) {
-        this.mark = folder.resolve(MARK);
+    /** Guards with the file {@code mark}. */
+    public StartGuard(Path mark) {
+        this.mark = mark;
     }
 
     /** False when the last session left its mark; else leaves this session's. Either way the old mark goes. */
-    boolean begin() {
+    public boolean begin() {
         try {
             if (Files.deleteIfExists(mark)) return false;
         } catch (IOException held) {
@@ -33,7 +32,7 @@ final class StartGuard {
     }
 
     /** Holds the mark while {@code risky}, and writes to disk only when that changes. */
-    void follow(boolean risky) {
+    public void follow(boolean risky) {
         if (risky == held) return;
         held = risky;
         try {

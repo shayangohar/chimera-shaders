@@ -6,11 +6,11 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import net.chimera.config.ObjectMotion;
 import net.chimera.config.Upscaling;
-import net.chimera.dlss.DlssMode;
 import net.chimera.dlss.Ngx;
 import net.chimera.framegen.FrameGenerationSettings;
 import net.chimera.framegen.ReflexMode;
 import net.chimera.shaderpack.DlssPackOverrides;
+import net.chimera.upscale.UpscaleMode;
 import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
@@ -28,7 +28,7 @@ final class PerformancePageTest {
     /** The page cycles through each enum in its order. */
     @Test
     void autoComesFirst() {
-        assertEquals(DlssMode.AUTO, DlssMode.values()[0]);
+        assertEquals(UpscaleMode.AUTO, UpscaleMode.values()[0]);
         assertEquals(List.of(Ngx.Preset.AUTO, Ngx.Preset.K, Ngx.Preset.M, Ngx.Preset.L),
                 List.of(Ngx.Preset.values()));
     }
@@ -87,9 +87,12 @@ final class PerformancePageTest {
             String key = "options.chimera.upscaling." + lower(method);
             assertTrue(names.has(key) && names.has(key + ".tooltip"), key);
         }
-        for (DlssMode mode : DlssMode.values()) {
-            assertTrue(names.has("chimera.dlss.mode." + lower(mode)), lower(mode));
-            assertTrue(names.has("options.chimera.dlss.mode." + lower(mode) + ".tooltip"), lower(mode));
+        for (UpscaleMode mode : UpscaleMode.values()) {
+            for (String method : List.of("dlss", "fsr")) {
+                assertTrue(names.has("chimera." + method + ".mode." + lower(mode)), method + " " + lower(mode));
+                assertTrue(names.has("options.chimera." + method + ".mode." + lower(mode) + ".tooltip"),
+                        method + " " + lower(mode));
+            }
         }
         for (Ngx.Preset model : Ngx.Preset.values()) {
             String key = "options.chimera.dlss.model." + lower(model);
@@ -115,10 +118,24 @@ final class PerformancePageTest {
                 "options.chimera.terrainFaceCulling.tooltip",
                 "options.chimera.fastChunkLoading", "options.chimera.fastChunkLoading.tooltip",
                 "options.chimera.dlss.mode.auto.now", "options.chimera.dlss.model.auto.fp8",
-                "options.chimera.dlss.model.auto.older", "options.chimera.dlss.failed",
-                "options.chimera.dlss.sharpness", "options.chimera.dlss.sharpness.tooltip",
+                "options.chimera.dlss.model.auto.older", "options.chimera.upscaling.failed",
+                "options.chimera.dlss.mode", "options.chimera.fsr.mode", "options.chimera.dlss.sharpness",
+                "options.chimera.dlss.sharpness.tooltip", "options.chimera.fsr.sharpness.tooltip",
                 "options.chimera.renderScale.dlss", "options.chimera.renderScale.shaderPack")) {
             assertTrue(names.has(key), key);
+        }
+    }
+
+    /** The download row and the licence screen build their keys from each source's stem. */
+    @Test
+    void everyDownloadExplainsItself() throws IOException {
+        JsonObject names = english();
+        for (String source : List.of("dlss", "frameGeneration", "fsr")) {
+            for (String part : List.of("", ".tooltip", ".download", ".downloading", ".retry", ".failed", ".terms",
+                    ".accept", ".read")) {
+                String key = "options.chimera." + source + ".library" + part;
+                assertTrue(names.has(key), key);
+            }
         }
     }
 

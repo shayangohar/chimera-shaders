@@ -2,6 +2,7 @@
 
 package net.chimera.gui.options;
 
+import net.chimera.upscale.Upscaler;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.network.chat.Component;
@@ -73,9 +74,10 @@ abstract class ValueCell extends OptionCell {
         }
     }
 
-    /** Says DLSS sets the option, with the player's own value. */
+    /** Says the upscaler sets the option, with the player's own value. */
     void setByDlssTooltip(int mouseX, int mouseY) {
-        Component text = Component.translatable("options.chimera.setByDlss", valueText().getString());
+        Component text = Component.translatable("options.chimera.setByDlss", Upscaler.name(),
+                valueText().getString());
         if (isFocused()) {
             tooltipBeside(text);
         } else {

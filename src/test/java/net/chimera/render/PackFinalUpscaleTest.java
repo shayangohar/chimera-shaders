@@ -2,9 +2,10 @@
 
 package net.chimera.render;
 
-import net.chimera.dlss.Dlss;
-import net.chimera.dlss.Ngx;
+import net.chimera.config.Upscaling;
 import net.chimera.shaderpack.MixinBytecode;
+import net.chimera.upscale.Upscale;
+import net.chimera.upscale.UpscaleQuality;
 import org.junit.jupiter.api.Test;
 import org.objectweb.asm.Opcodes;
 import org.objectweb.asm.tree.AbstractInsnNode;
@@ -89,7 +90,7 @@ final class PackFinalUpscaleTest {
     /** DLSS takes only an image at the size the targets were made for, while it still runs. */
     @Test
     void dlssTakesOnlyItsRenderSize() {
-        Dlss.Upscale quality = new Dlss.Upscale(Ngx.Quality.QUALITY, 1707, 960);
+        Upscale quality = new Upscale(Upscaling.DLSS, UpscaleQuality.QUALITY, 1707, 960);
         assertTrue(PackFinalUpscale.runs(quality, true, true, 1707, 960));
         assertFalse(PackFinalUpscale.runs(null, true, true, 1707, 960), "targets made without DLSS");
         assertFalse(PackFinalUpscale.runs(quality, false, true, 1707, 960), "DLSS failed since");

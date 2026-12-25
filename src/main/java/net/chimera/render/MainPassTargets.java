@@ -2,11 +2,12 @@
 
 package net.chimera.render;
 
-import net.chimera.dlss.Dlss;
 import net.chimera.framegen.FrameGeneration;
 import net.chimera.mixin.ChimeraRenderPassAccessor;
 import net.chimera.render.shader.PackGeometryContext;
 import net.chimera.shaderpack.PackConfig;
+import net.chimera.upscale.Upscale;
+import net.chimera.upscale.Upscaler;
 import net.vulkanmod.gl.GlTexture;
 import net.vulkanmod.vulkan.Renderer;
 import net.vulkanmod.vulkan.Vulkan;
@@ -67,8 +68,8 @@ final class MainPassTargets {
     /** The pack's render size; null without targets. */
     private PackRenderSize renderSize;
 
-    /** How DLSS upscales the pack; null when it doesn't. */
-    private Dlss.Upscale upscale;
+    /** How the pack is upscaled; null when it isn't. */
+    private Upscale upscale;
     /** Whether the targets were built with the effects after the pack's TAA at window size. */
     private boolean postAtWindowSize;
 
@@ -99,13 +100,13 @@ final class MainPassTargets {
         int width = Math.max(swapChain.getWidth(), 1);
         int height = Math.max(swapChain.getHeight(), 1);
         this.presentFormat = swapChain.getFormat();
-        this.upscale = Dlss.upscale(width, height);
-        this.postAtWindowSize = Dlss.postAtWindowSize();
+        this.upscale = Upscaler.upscale(width, height);
+        this.postAtWindowSize = Upscaler.postAtWindowSize();
         this.renderSize = this.upscale == null ? new PackRenderSize(width, height)
                 : new PackRenderSize(this.upscale.width(), this.upscale.height());
         if (this.upscale != null) {
-            ChimeraMainPass.LOGGER.debug("[chimera] DLSS {} renders {}x{} for {}x{}", this.upscale.quality(),
-                    this.upscale.width(), this.upscale.height(), width, height);
+            ChimeraMainPass.LOGGER.debug("[chimera] {} {} renders {}x{} for {}x{}", Upscaler.name(),
+                    this.upscale.quality(), this.upscale.width(), this.upscale.height(), width, height);
         }
 
         pass.sessions.loadPackConfig();
@@ -146,13 +147,13 @@ final class MainPassTargets {
         SwapChain swapChain = Vulkan.getSwapChain();
         // the effects after the pack's TAA move to window size and back with new targets
         return serves(output.getWidth(), output.getHeight(), this.presentFormat, this.upscale,
-                swapChain.getWidth(), swapChain.getHeight(), swapChain.getFormat(), Dlss::upscale)
-                && this.postAtWindowSize == Dlss.postAtWindowSize();
+                swapChain.getWidth(), swapChain.getHeight(), swapChain.getFormat(), Upscaler::upscale)
+                && this.postAtWindowSize == Upscaler.postAtWindowSize();
     }
 
     /** Whether targets built at one size, format and upscale serve the swapchain; a 0x0 one draws nothing. */
-    static boolean serves(int builtWidth, int builtHeight, int builtFormat, Dlss.Upscale builtUpscale, int width,
-            int height, int format, BiFunction<Integer, Integer, Dlss.Upscale> upscale) {
+    static boolean serves(int builtWidth, int builtHeight, int builtFormat, Upscale builtUpscale, int width,
+            int height, int format, BiFunction<Integer, Integer, Upscale> upscale) {
         if (width == 0 && height == 0) return true;
         return builtWidth == width && builtHeight == height && builtFormat == format
                 && Objects.equals(builtUpscale, upscale.apply(width, height));
@@ -279,8 +280,8 @@ final class MainPassTargets {
         return new PackRenderSize(swapChain.getWidth(), swapChain.getHeight());
     }
 
-    /** How DLSS upscales these targets; null when it doesn't. */
-    Dlss.Upscale upscale() {
+    /** How these targets are upscaled; null when they aren't. */
+    Upscale upscale() {
         return this.upscale;
     }
 

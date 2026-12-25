@@ -37,7 +37,7 @@ final class FrameGenerationCamera {
                 new float[] {(float) camera.x(), (float) camera.y(), (float) camera.z()},
                 new float[] {up.x, up.y, up.z}, new float[] {right.x, right.y, right.z},
                 new float[] {forward.x, forward.y, forward.z}, near(viewToClip), far(viewToClip),
-                2.0F * (float) Math.atan(1.0 / viewToClip.m11()), viewToClip.m11() / viewToClip.m00(), reset);
+                fieldOfView(viewToClip), viewToClip.m11() / viewToClip.m00(), reset);
     }
 
     /**
@@ -46,6 +46,11 @@ final class FrameGenerationCamera {
      */
     static float near(Matrix4f projection) {
         return projection.m32() / projection.m22();
+    }
+
+    /** The vertical field of view, in radians. */
+    static float fieldOfView(Matrix4f projection) {
+        return 2.0F * (float) Math.atan(1.0 / projection.m11());
     }
 
     /** The far plane; the largest float for a projection without one. */

@@ -4,7 +4,10 @@ package net.chimera.dlss;
 
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
-import net.chimera.config.ObjectMotion;
+import net.chimera.config.Upscaling;
+import net.chimera.upscale.UpscaleMode;
+import net.chimera.upscale.UpscaleQuality;
+import net.chimera.upscale.UpscaleSettings;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.lwjgl.system.Platform;
@@ -37,12 +40,12 @@ final class DlssTest {
     /** NVSDK_NGX_Parameter_DLSS_Hint_Render_Preset_* in nvsdk_ngx_defs.h. */
     @Test
     void eachModeHasItsModelHint() {
-        assertEquals("DLSS.Hint.Render.Preset.DLAA", DlssFeature.presetHint(Ngx.Quality.DLAA));
-        assertEquals("DLSS.Hint.Render.Preset.Quality", DlssFeature.presetHint(Ngx.Quality.QUALITY));
-        assertEquals("DLSS.Hint.Render.Preset.Balanced", DlssFeature.presetHint(Ngx.Quality.BALANCED));
-        assertEquals("DLSS.Hint.Render.Preset.Performance", DlssFeature.presetHint(Ngx.Quality.PERFORMANCE));
+        assertEquals("DLSS.Hint.Render.Preset.DLAA", DlssFeature.presetHint(UpscaleQuality.DLAA));
+        assertEquals("DLSS.Hint.Render.Preset.Quality", DlssFeature.presetHint(UpscaleQuality.QUALITY));
+        assertEquals("DLSS.Hint.Render.Preset.Balanced", DlssFeature.presetHint(UpscaleQuality.BALANCED));
+        assertEquals("DLSS.Hint.Render.Preset.Performance", DlssFeature.presetHint(UpscaleQuality.PERFORMANCE));
         assertEquals("DLSS.Hint.Render.Preset.UltraPerformance",
-                DlssFeature.presetHint(Ngx.Quality.ULTRA_PERFORMANCE));
+                DlssFeature.presetHint(UpscaleQuality.ULTRA_PERFORMANCE));
     }
 
     @Test
@@ -62,46 +65,9 @@ final class DlssTest {
 
     @Test
     void withoutNgxDlssPickedStaysOffAndSaysWhy() {
-        Dlss.configure(new DlssSettings(true, DlssMode.AUTO, Ngx.Preset.AUTO, 0));
-        assertFalse(Dlss.on());
+        Dlss.follow(new UpscaleSettings(Upscaling.DLSS, UpscaleMode.AUTO, Ngx.Preset.AUTO, 0));
         assertFalse(Dlss.running());
         assertEquals("Vulkan is not up yet", Dlss.unavailable());
-    }
-
-    /** NVIDIA's RTX UI guidelines by output pixels, with DLAA where they turn DLSS off; a picked mode stays. */
-    @Test
-    void autoModeFollowsNvidiasTable() {
-        assertEquals(Ngx.Quality.DLAA, DlssMode.AUTO.quality(1600, 900), "below 1080p");
-        assertEquals(Ngx.Quality.QUALITY, DlssMode.AUTO.quality(1920, 1080));
-        assertEquals(Ngx.Quality.QUALITY, DlssMode.AUTO.quality(2560, 1440));
-        assertEquals(Ngx.Quality.PERFORMANCE, DlssMode.AUTO.quality(3440, 1440), "ultrawide 1440p");
-        assertEquals(Ngx.Quality.PERFORMANCE, DlssMode.AUTO.quality(3840, 2160));
-        assertEquals(Ngx.Quality.ULTRA_PERFORMANCE, DlssMode.AUTO.quality(5120, 2880));
-        assertEquals(Ngx.Quality.ULTRA_PERFORMANCE, DlssMode.AUTO.quality(7680, 4320));
-        assertEquals(Ngx.Quality.DLAA, DlssMode.DLAA.quality(7680, 4320));
-        assertEquals(Ngx.Quality.BALANCED, DlssMode.BALANCED.quality(1280, 720));
-    }
-
-    /** Off, Auto, Quality, Balanced, Performance, Ultra Performance, DLAA in NVIDIA's guidelines. */
-    @Test
-    void modesComeInNvidiasOrder() {
-        assertEquals(List.of(DlssMode.AUTO, DlssMode.QUALITY, DlssMode.BALANCED, DlssMode.PERFORMANCE,
-                DlssMode.ULTRA_PERFORMANCE, DlssMode.DLAA), List.of(DlssMode.values()));
-    }
-
-    /** Sharpening is read each frame; only what DLSS's instance or render size depends on rebuilds them. */
-    @Test
-    void onlyWhatDlssRunsOnRebuildsIt() {
-        DlssSettings quality = new DlssSettings(true, DlssMode.QUALITY, Ngx.Preset.AUTO, 0);
-        assertTrue(quality.rebuildsFrom(null), "the first settings");
-        assertFalse(new DlssSettings(true, DlssMode.QUALITY, Ngx.Preset.AUTO, 40).rebuildsFrom(quality), "sharper");
-        assertTrue(new DlssSettings(false, DlssMode.QUALITY, Ngx.Preset.AUTO, 0).rebuildsFrom(quality), "off");
-        assertTrue(new DlssSettings(true, DlssMode.DLAA, Ngx.Preset.AUTO, 0).rebuildsFrom(quality), "mode");
-        assertTrue(new DlssSettings(true, DlssMode.QUALITY, Ngx.Preset.AUTO, 0, ObjectMotion.ALL, 0, true, true)
-                .rebuildsFrom(quality), "post effects move to window size");
-        assertFalse(new DlssSettings(true, DlssMode.QUALITY, Ngx.Preset.K, 0).rebuildsFrom(quality),
-                "a model only remakes the DLSS instance");
-        assertEquals(100, new DlssSettings(true, DlssMode.QUALITY, Ngx.Preset.AUTO, 300).sharpness(), "held");
     }
 
     /** NVIDIA's chip IDs: Turing and Ampere below 0x2600, Ada and Blackwell from it. */
@@ -143,7 +109,7 @@ final class DlssTest {
         try (InputStream stream = DlssTest.class.getResourceAsStream("/assets/chimera/lang/en_us.json")) {
             JsonObject names = JsonParser.parseReader(new InputStreamReader(stream, StandardCharsets.UTF_8))
                     .getAsJsonObject();
-            for (Ngx.Quality mode : Ngx.Quality.values()) {
+            for (UpscaleQuality mode : UpscaleQuality.values()) {
                 assertTrue(names.has("chimera.dlss.mode." + mode.name().toLowerCase(Locale.ROOT)), mode.name());
             }
         }

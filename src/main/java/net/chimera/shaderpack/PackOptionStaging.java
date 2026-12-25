@@ -7,6 +7,7 @@ import net.chimera.shaderpack.options.OptionSet;
 import net.chimera.shaderpack.options.OptionValues;
 import net.chimera.shaderpack.options.PendingOptions;
 import net.chimera.shaderpack.options.ShaderPackOptions;
+import net.chimera.upscale.Upscaler;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -60,7 +61,8 @@ final class PackOptionStaging {
             String result = patch.applyTo(text);
             // the family checked the player's values and its own; only a -Dchimera.option edit takes the line
             if (result == null) {
-                LOGGER.warn("[chimera] DLSS: {} lacks the patched line; pack TAA may stay on", patch.file());
+                LOGGER.warn("[chimera] {}: {} lacks the patched line; pack TAA may stay on", Upscaler.name(),
+                        patch.file());
             } else {
                 patched.put(patch.file(), result);
             }
@@ -116,11 +118,12 @@ final class PackOptionStaging {
                     .forEach(file -> deviations.add("DLSS_SOURCE_PATCHED:" + file));
             // the player turns an unknown pack's TAA off
             if (dlss.state() == DlssPackOverrides.TaaState.UNKNOWN) {
-                LOGGER.warn("[chimera] DLSS: {}; turn off {} in its settings", dlss.status(), dlss.describe());
+                LOGGER.warn("[chimera] {}: {}; turn off {} in its settings", Upscaler.name(), dlss.status(),
+                        dlss.describe());
             } else {
-                LOGGER.info("[chimera] DLSS: {}", dlss.status());
-                if (!dlss.lost().isEmpty()) LOGGER.warn("[chimera] DLSS: {}", dlss.lost());
-                if (!dlss.isEmpty()) LOGGER.debug("[chimera] DLSS sets {}", dlss.describe());
+                LOGGER.info("[chimera] {}: {}", Upscaler.name(), dlss.status());
+                if (!dlss.lost().isEmpty()) LOGGER.warn("[chimera] {}: {}", Upscaler.name(), dlss.lost());
+                if (!dlss.isEmpty()) LOGGER.debug("[chimera] {} sets {}", Upscaler.name(), dlss.describe());
             }
         }
         disabled.addAll(dlss.skippedPrograms());

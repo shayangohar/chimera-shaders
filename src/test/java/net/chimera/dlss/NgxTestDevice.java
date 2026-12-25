@@ -4,6 +4,7 @@ package net.chimera.dlss;
 
 import net.chimera.testing.GpuImage;
 import net.chimera.testing.HeadlessVulkan;
+import net.chimera.upscale.UpscaleFrame;
 
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -55,8 +56,8 @@ final class NgxTestDevice implements AutoCloseable {
     }
 
     /** {@code image} as DLSS takes it. */
-    static DlssFeature.Image image(GpuImage image) {
-        return new DlssFeature.Image(image.view, image.image, image.format, image.width, image.height,
+    static UpscaleFrame.Image image(GpuImage image) {
+        return new UpscaleFrame.Image(image.view, image.image, image.format, image.width, image.height,
                 image.viewAspect);
     }
 

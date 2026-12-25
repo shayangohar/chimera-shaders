@@ -2,7 +2,6 @@
 
 package net.chimera.render;
 
-import net.chimera.dlss.Dlss;
 import net.chimera.render.shader.ChimeraEntityBridge;
 import net.chimera.render.shader.ChimeraSkyBridge;
 import net.chimera.render.shader.ChimeraTerrainPipelines;
@@ -21,6 +20,7 @@ import net.chimera.shaderpack.PackTargetGraphPlan;
 import net.chimera.shaderpack.PassComputePlan;
 import net.chimera.shaderpack.PostTargetPlan;
 import net.chimera.shaderpack.TargetStep;
+import net.chimera.upscale.Upscaler;
 import net.vulkanmod.vulkan.Renderer;
 import net.vulkanmod.vulkan.framebuffer.Framebuffer;
 import net.vulkanmod.vulkan.framebuffer.RenderPass;
@@ -842,7 +842,7 @@ final class PackPostChain {
     }
 
     /**
-     * The programs that run before DLSS: all of them, or, where DLSS splits the chain after the pack's TAA pass,
+     * The programs that run before the upscale: all of them, or, where that splits the chain after the pack's TAA pass,
      * those up to it, with the tail installed at window size.
      */
     private List<PackProgramPlan> split(List<PackProgramPlan> programs, PackTargetGraphPlan full) {
@@ -851,7 +851,7 @@ final class PackPostChain {
         Framebuffer window = pass.targets.compositeFramebuffer;
         DlssSplitPlan plan = DlssSplitPlan.of(pass.packSource.options().dlss().family(), programs, full,
                 pass.packPlan.resources(), computePasses());
-        String why = plan.refusal();
+        String why = plan.splits() ? colourRefusal(plan, programs, full) : plan.refusal();
         if (why == null) {
             List<PackProgramPlan> tail = programs.stream().filter(program -> plan.tail().contains(program.name()))
                     .toList();
@@ -869,20 +869,28 @@ final class PackPostChain {
         }
         if (why != null) {
             pass.postTail.cleanUp();
-            LOGGER.debug("[chimera] DLSS after final: {}", why);
+            LOGGER.debug("[chimera] {} after final: {}", Upscaler.name(), why);
             if (pass.conformanceReport != null) pass.conformanceReport.addDeviation("DLSS_AFTER_FINAL:" + why);
             return programs;
         }
-        LOGGER.debug("[chimera] DLSS after {}: tail {}, seeds {} {}, carries {}", plan.stage(), plan.tail(),
-                plan.seeds(), plan.depthSeeds(), plan.carried());
+        LOGGER.debug("[chimera] {} after {}: tail {}, seeds {} {}, carries {}", Upscaler.name(), plan.stage(),
+                plan.tail(), plan.seeds(), plan.depthSeeds(), plan.carried());
         if (pass.conformanceReport != null) pass.conformanceReport.addDeviation("DLSS_SPLIT:" + plan.stage());
         return programs.stream().filter(program -> !plan.tail().contains(program.name())).toList();
     }
 
-    /** DLSS upscales, the pack's TAA takes DLSS's changes, and the player wants the effects after it at full size. */
+    /** Why the running upscaler can't take the colour at the split, or null. */
+    private String colourRefusal(DlssSplitPlan plan, List<PackProgramPlan> programs, PackTargetGraphPlan full) {
+        String colour = "colortex" + plan.colour();
+        if (!Upscaler.reads(full.target(plan.colour()).format())) return Upscaler.name() + " can't read " + colour;
+        String reader = Upscaler.keepsAlpha() ? null : plan.alphaReader(programs, pass.packPlan.resources());
+        return reader == null ? null : reader + " reads " + colour + "'s alpha, which " + Upscaler.name() + " drops";
+    }
+
+    /** The world is upscaled, the pack's TAA was changed for that, and the player wants what follows at full size. */
     private boolean splitsWanted() {
         return pass.targets.upscale() != null && pass.targets.compositeFramebuffer != null && pass.packSource != null
-                && DlssPackOverrides.enabled() && Dlss.postAtWindowSize();
+                && DlssPackOverrides.enabled() && Upscaler.postAtWindowSize();
     }
 
     /** Whether the post chain runs: the graph has a step, or computes run in it, as Iris runs compute-only passes. */

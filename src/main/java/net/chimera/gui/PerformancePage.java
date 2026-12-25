@@ -8,7 +8,6 @@ import net.chimera.config.Upscaling;
 import net.chimera.dlss.Dlss;
 import net.chimera.dlss.DlssDownload;
 import net.chimera.dlss.DlssGpu;
-import net.chimera.dlss.DlssMode;
 import net.chimera.dlss.Ngx;
 import net.chimera.flywheel.FlywheelBackend;
 import net.chimera.flywheel.FlywheelMod;
@@ -16,10 +15,14 @@ import net.chimera.framegen.FrameGeneration;
 import net.chimera.framegen.FrameGenerationSettings;
 import net.chimera.framegen.ReflexMode;
 import net.chimera.framegen.StreamlineDownload;
+import net.chimera.fsr.Fsr;
 import net.chimera.render.ChimeraRenderer;
 import net.chimera.render.shader.ChimeraTerrainPipelines;
 import net.chimera.render.shader.ShaderDiskCache;
 import net.chimera.shaderpack.DlssPackOverrides;
+import net.chimera.upscale.UpscaleMode;
+import net.chimera.upscale.UpscaleQuality;
+import net.chimera.upscale.Upscaler;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.Screen;
@@ -39,7 +42,7 @@ import java.util.Locale;
 import java.util.stream.IntStream;
 
 /**
- * Chimera's Performance page: upscaling and DLSS, Frame Generation, NVIDIA's libraries while they're missing,
+ * Chimera's Performance page: upscaling, Frame Generation, the vendors' libraries while they're missing,
  * terrain culling and chunk loading, the shader cache, and Flywheel instancing where Flywheel is installed.
  */
 final class PerformancePage {
@@ -81,22 +84,21 @@ final class PerformancePage {
     static OptionPage page() {
         ChimeraConfig config = ChimeraConfig.get();
         // a library copied in by hand counts once the screen reopens
-        Dlss.findLibrary();
-        Component blocked = blocked();
-        CyclingOption<Upscaling> method = new LockableCyclingOption<>(
-                Component.translatable("options.chimera.upscaling"), Upscaling.values(), config::setUpscaling,
-                () -> blocked == null ? config.upscaling() : Upscaling.OFF);
+        Upscaler.findLibraries();
+        CyclingOption<Upscaling> method = new CyclingOption<>(Component.translatable("options.chimera.upscaling"),
+                Upscaling.values(), config::setUpscaling, config::upscaling);
         method.setTranslator(next -> Component.translatable("options.chimera.upscaling." + key(next)));
-        method.setTooltip(next -> methodTooltip(next, blocked));
-        method.setActivationFn(() -> blocked == null);
+        method.setTooltip(PerformancePage::methodTooltip);
         method.setOnChange(() -> METHOD.set(method.getNewValue(), config.upscaling()));
 
+        Upscaling shown = shown(config.upscaling());
+        List<Option<?>> first = new ArrayList<>(List.of(method));
+        if (DlssDownload.offered()) first.add(new LibraryOption(LibraryOption.Source.DLSS));
+        // FSR runs on any card, so its download waits until it's picked
+        if (shown == Upscaling.FSR && Fsr.downloadOffered()) first.add(new LibraryOption(LibraryOption.Source.FSR));
         List<OptionBlock> blocks = new ArrayList<>();
-        Option<?>[] first = DlssDownload.offered()
-                ? new Option<?>[]{method, new LibraryOption(LibraryOption.Source.DLSS)} : new Option<?>[]{method};
-        blocks.add(new OptionBlock("", first));
-        Upscaling shown = blocked == null ? shown(config.upscaling()) : Upscaling.OFF;
-        if (shown == Upscaling.DLSS) blocks.add(dlssBlock(config, method));
+        blocks.add(new OptionBlock("", first.toArray(Option<?>[]::new)));
+        if (shown != Upscaling.OFF && blocked(shown) == null) blocks.add(upscalingBlock(config, shown));
         blocks.add(frameGenerationBlock(config));
         blocks.add(optimisationsBlock(config));
         blocks.add(shaderCacheBlock(config));
@@ -105,23 +107,25 @@ final class PerformancePage {
         return new OptionPage(name, blocks.toArray(OptionBlock[]::new));
     }
 
-    private static OptionBlock dlssBlock(ChimeraConfig config, CyclingOption<Upscaling> method) {
-        CyclingOption<DlssMode> mode = new CyclingOption<>(
-                Component.translatable("options.chimera.dlss.mode"), DlssMode.values(), config::setDlssMode,
-                () -> config.dlss().mode());
-        mode.setTranslator(PerformancePage::modeName);
-        mode.setTooltip(PerformancePage::modeTooltip);
+    /** The picked method's own settings: its mode, DLSS's model, and the sharpness. */
+    private static OptionBlock upscalingBlock(ChimeraConfig config, Upscaling method) {
+        String stem = "options.chimera." + key(method);
+        CyclingOption<UpscaleMode> mode = new CyclingOption<>(Component.translatable(stem + ".mode"),
+                UpscaleMode.values(), config::setDlssMode, () -> config.upscale().mode());
+        mode.setTranslator(next -> modeName(method, next));
+        mode.setTooltip(next -> modeTooltip(method, next));
         CyclingOption<Ngx.Preset> model = new CyclingOption<>(
                 Component.translatable("options.chimera.dlss.model"), Ngx.Preset.values(), config::setDlssModel,
-                () -> config.dlss().model());
+                () -> config.upscale().model());
         model.setTranslator(next -> Component.translatable("options.chimera.dlss.model." + key(next)));
         model.setTooltip(PerformancePage::modelTooltip);
         RangeOption sharpness = new RangeOption(
                 Component.translatable("options.chimera.dlss.sharpness"), 0, 100, 5,
-                PerformancePage::sharpnessText, config::setDlssSharpness, () -> config.dlss().sharpness());
-        sharpness.setTooltip(Component.translatable("options.chimera.dlss.sharpness.tooltip"));
-        String title = Component.translatable("options.chimera.upscaling.dlss").getString();
-        return new OptionBlock(title, new Option<?>[]{mode, model, sharpness});
+                PerformancePage::sharpnessText, config::setDlssSharpness, () -> config.upscale().sharpness());
+        sharpness.setTooltip(Component.translatable(stem + ".sharpness.tooltip"));
+        String title = Component.translatable("options.chimera.upscaling." + key(method)).getString();
+        return new OptionBlock(title, method == Upscaling.DLSS ? new Option<?>[]{mode, model, sharpness}
+                : new Option<?>[]{mode, sharpness});
     }
 
     private static OptionBlock optimisationsBlock(ChimeraConfig config) {
@@ -332,7 +336,7 @@ final class PerformancePage {
     static void apply() {
         METHOD.clear();
         GENERATING.clear();
-        Dlss.configure(ChimeraConfig.get().dlss());
+        Upscaler.configure(ChimeraConfig.get().upscale());
         FrameGeneration.configure(ChimeraConfig.get().frameGeneration());
         Minecraft minecraft = Minecraft.getInstance();
         if (ChimeraConfig.get().frameGeneration().enabled() && minecraft.options.enableVsync().get()) {
@@ -362,45 +366,54 @@ final class PerformancePage {
                 && GENERATING.get(ChimeraConfig.get().frameGeneration().enabled());
     }
 
-    /** Why no upscaling method can run, or null when DLSS can. */
-    static Component blocked() {
-        if (Dlss.failed()) return Component.translatable("options.chimera.dlss.failed");
-        String reason = Dlss.unavailable();
+    /** Why {@code method} can't run, or null when it can. */
+    static Component blocked(Upscaling method) {
+        if (Upscaler.failed(method)) return Component.translatable("options.chimera.upscaling.failed", method.name());
+        String reason = Upscaler.unavailable(method);
         return reason == null ? null : Component.literal(reason);
     }
 
-    private static Component methodTooltip(Upscaling method, Component blocked) {
+    private static Component methodTooltip(Upscaling method) {
         MutableComponent text = Component.translatable("options.chimera.upscaling." + key(method) + ".tooltip");
-        Component state = blocked != null ? blocked : method == Upscaling.DLSS ? packState() : null;
+        Component state = methodState(method);
         if (state != null) text.append("\n\n").append(state.copy().withStyle(ChatFormatting.GOLD));
         return text;
     }
 
-    /** What DLSS left of the loaded pack's own TAA; none until a pack has loaded with DLSS on. */
+    private static Component methodState(Upscaling method) {
+        Component blocked = blocked(method);
+        if (blocked != null) return blocked;
+        if (method == Upscaling.OFF) return Fsr.turnedOff() == null ? null : Component.literal(Fsr.turnedOff());
+        return method == ChimeraConfig.get().upscaling() ? packState() : null;
+    }
+
+    /** What the upscaler left of the loaded pack's own TAA; none until a pack has loaded with it on. */
     private static Component packState() {
         ChimeraRenderer.LoadedPack loaded = ChimeraRenderer.loadedPack();
-        if (loaded == null || !Dlss.running() || !DlssPackOverrides.enabled()) return null;
+        if (loaded == null || !Upscaler.running() || !DlssPackOverrides.enabled()) return null;
         DlssPackOverrides.Overrides dlss = loaded.options().dlss();
         String key = "options.chimera.dlss.pack." + key(dlss.state());
         return switch (dlss.state()) {
-            case OFF, PARTIAL -> Component.translatable(key, dlss.family());
+            case OFF -> Component.translatable(key, Upscaler.name(), dlss.family());
+            case PARTIAL -> Component.translatable(key, dlss.family());
             case UNKNOWN -> Component.translatable(key, String.join(", ", dlss.unknown().keySet()));
             case NONE -> Component.translatable(key);
         };
     }
 
-    private static Component modeName(DlssMode mode) {
-        return Component.translatable("chimera.dlss.mode." + key(mode));
+    private static Component modeName(Upscaling method, Enum<?> mode) {
+        return Component.translatable("chimera." + key(method) + ".mode." + key(mode));
     }
 
     /** Auto names the mode it picks for the window as it is now. */
-    private static Component modeTooltip(DlssMode mode) {
-        MutableComponent text = Component.translatable("options.chimera.dlss.mode." + key(mode) + ".tooltip");
-        if (mode != DlssMode.AUTO) return text;
-        Ngx.Quality now = mode.quality(Minecraft.getInstance().getWindow().getWidth(),
+    private static Component modeTooltip(Upscaling method, UpscaleMode mode) {
+        MutableComponent text = Component.translatable(
+                "options.chimera." + key(method) + ".mode." + key(mode) + ".tooltip");
+        if (mode != UpscaleMode.AUTO) return text;
+        UpscaleQuality now = mode.quality(Minecraft.getInstance().getWindow().getWidth(),
                 Minecraft.getInstance().getWindow().getHeight());
         return text.append("\n\n").append(Component.translatable("options.chimera.dlss.mode.auto.now",
-                Component.translatable("chimera.dlss.mode." + key(now))).withStyle(ChatFormatting.GOLD));
+                modeName(method, now)).withStyle(ChatFormatting.GOLD));
     }
 
     /** Auto says what it picks on this GPU. */

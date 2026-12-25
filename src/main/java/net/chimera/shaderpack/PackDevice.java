@@ -62,7 +62,7 @@ public record PackDevice(String profile, int vendorId, int driverId, String name
     public static final List<String> VULKAN12_FEATURES = List.of("shaderFloat16", "shaderInt8",
             "storageBuffer8BitAccess", "uniformAndStorageBuffer8BitAccess", "storagePushConstant8",
             "shaderSubgroupExtendedTypes", "subgroupBroadcastDynamicId", "shaderBufferInt64Atomics",
-            "shaderSharedInt64Atomics");
+            "shaderSharedInt64Atomics", "separateDepthStencilLayouts");
     /**
      * Device extensions pack GLSL compiles to that need no feature struct; subgroup_vote serves GLSL 4.60's
      * anyInvocation family, which packs call without GL_KHR_shader_subgroup.

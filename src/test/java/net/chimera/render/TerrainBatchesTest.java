@@ -108,7 +108,7 @@ final class TerrainBatchesTest {
         ByteBuffer commands = ByteBuffer.allocate(16 * 20);
         var batch = new TerrainBatches(commands);
         int[] ends = {20_000, 20_000, 37_000, 37_100, 37_100, 37_100, 70_000};
-        batch.section(ends, 0b1000101, ends[6] * 6, -1, 8, 5);
+        batch.section(ends, 0b1000111, ends[6] * 6, -1, 8, 5);
         batch.section(null, -1, 16_385 * 6, -1, 0, 6);
         batch.section(null, -1, 16_385 * 6, 12, 0, 7);
         int[] values = new int[9 * 5];
@@ -138,7 +138,7 @@ final class TerrainBatchesTest {
     }
 
     @Test
-    void everyVisibleQuadAppearsOnceAndAdjacentRunsCoalesceEvenAcrossEmptyGroups() {
+    void everyVisibleQuadAppearsOnceAndNeighbouringGroupsShareADraw() {
         ByteBuffer commands = ByteBuffer.allocate(4 * 20);
         var batch = new TerrainBatches(commands);
         int[] ends = new int[7];
@@ -148,15 +148,18 @@ final class TerrainBatchesTest {
                 commands.clear();
                 batch.section(ends, mask, ends[6] * 6, -1, 73, 123);
                 commands.flip();
+                if (present == 127) {
+                    assertEquals(Integer.bitCount(mask & ~(mask << 1)), commands.remaining() / 20);
+                }
                 int covered = 0;
-                int last = -1;
+                int last = 0;
                 while (commands.hasRemaining()) {
                     int quads = commands.getInt() / 6;
                     assertEquals(1, commands.getInt());
                     assertEquals(0, commands.getInt());
                     int start = (commands.getInt() - 73) / 4;
                     assertEquals(123, commands.getInt());
-                    if (start <= last) throw new AssertionError("overlapping or adjacent draws");
+                    assertTrue(quads > 0 && start >= last, "an empty draw, or one over another");
                     last = start + quads;
                     covered |= ((1 << quads) - 1) << start;
                 }

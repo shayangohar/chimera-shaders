@@ -16,6 +16,7 @@ import org.lwjgl.vulkan.VK10;
 import org.lwjgl.vulkan.VkCommandBuffer;
 
 import java.nio.ByteBuffer;
+import java.util.Arrays;
 
 /**
  * Terrain's draws in place of VulkanMod's, no longer than its shared index buffer. They leave out sections too far from
@@ -41,6 +42,13 @@ public final class TerrainBatches {
     private static final int LONGEST = RUNS + (1 << 20) / INDEXED_QUADS;
     // a full area would overflow LWJGL's default stack
     private static final TerrainBatches BATCH = ofSections(512);
+    /** For each mask, its runs of groups: the group before one, or -1, then its last. */
+    private static final int[][] RUNS_OF = new int[TerrainFaces.ALL + 1][];
+
+    static {
+        for (int mask = 0; mask < RUNS_OF.length; mask++) RUNS_OF[mask] = runs(mask);
+    }
+
     /** The face groups the shadow pass draws, the same for every section under one light. */
     private static int shadowFaces = TerrainFaces.ALL;
     private final ByteBuffer commands;
@@ -167,21 +175,39 @@ public final class TerrainBatches {
             emit(count, first, vertex, base);
             return;
         }
-        if (ends == null) {
+        if (ends == null || (mask & TerrainFaces.ALL) == TerrainFaces.ALL) {
             emitQuads(0, count / 6, vertex, base);
             return;
         }
-        int start = 0;
-        int end = 0;
-        for (int i = 0; i < ends.length; i++) {
-            if (ends[i] == end) continue;
-            if ((mask & 1 << i) == 0) {
-                emitQuads(start, end, vertex, base);
-                start = ends[i];
-            }
-            end = ends[i];
+        boolean dense = count > INDEXED_QUADS * 6;
+        int[] runs = RUNS_OF[mask & TerrainFaces.ALL];
+        for (int i = 0; i < runs.length; i += 2) {
+            int start = runs[i] < 0 ? 0 : ends[runs[i]];
+            int end = ends[runs[i + 1]];
+            if (dense) emitQuads(start, end, vertex, base);
+            else emitAny(end - start, vertex + start * 4, base);
         }
-        emitQuads(start, end, vertex, base);
+    }
+
+    private static int[] runs(int mask) {
+        int[] runs = new int[2 * RUNS];
+        int size = 0;
+        for (int group = 0; 1 << group <= mask; group++) {
+            if ((mask & 1 << group) == 0) continue;
+            if (size == 0 || runs[size - 1] != group - 1) {
+                runs[size] = group - 1;
+                size += 2;
+            }
+            runs[size - 1] = group;
+        }
+        return Arrays.copyOf(runs, size);
+    }
+
+    /** Writes a draw, and keeps it if it has quads. Not a branch, as which groups are empty is hard to foresee. */
+    private void emitAny(int quads, int vertex, int base) {
+        int at = commands.position();
+        emit(quads * 6, 0, vertex, base);
+        commands.position(at + (-quads >> 31 & STRIDE));
     }
 
     /** The section's quads from {@code start} up to {@code end}, in draws the shared index buffer can cover. */

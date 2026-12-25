@@ -18,8 +18,8 @@ import org.lwjgl.vulkan.VkCommandBuffer;
 import java.nio.ByteBuffer;
 
 /**
- * Terrain's draws, no longer than VulkanMod's shared index buffer. The main view's leave out far sections and faces
- * turned away; translucent sections stay back to front.
+ * Terrain's draws in place of VulkanMod's, no longer than its shared index buffer. They leave out sections too far from
+ * the camera and faces turned from it, or from the light in the shadow pass; translucent sections stay back to front.
  */
 public final class TerrainBatches {
     public interface Parameters extends TerrainFaces.Upload {
@@ -64,8 +64,12 @@ public final class TerrainBatches {
 
     /** Whether a draw of {@code type}, its state set up, may leave out faces turned away. */
     public static boolean cullsFaces(TerrainRenderType type) {
-        return type != TerrainRenderType.TRANSLUCENT && type != TerrainRenderType.TRIPWIRE
-                && TerrainFaces.enabled() && VRenderSystem.cull
+        return TerrainFaces.enabled() && dropsBackFaces(type);
+    }
+
+    /** Whether the pipelines bound now would drop the faces {@code type} leaves out. */
+    private static boolean dropsBackFaces(TerrainRenderType type) {
+        return type != TerrainRenderType.TRANSLUCENT && type != TerrainRenderType.TRIPWIRE && VRenderSystem.cull
                 && VRenderSystem.cullFace == VK10.VK_CULL_MODE_BACK_BIT;
     }
 
@@ -88,25 +92,20 @@ public final class TerrainBatches {
         return new ShadowCullingFrustum.Extent(side, Math.max(0, below) + 1, Math.max(0, above) + 1);
     }
 
-    /**
-     * Returns false to leave the original draw to VulkanMod. An opaque layer is never left to it, since a long
-     * section would read past the shared index buffer.
-     */
-    public static boolean tryDraw(StaticQueue<RenderSection> queue, TerrainRenderType type, IndirectBuffer indirect,
-                                  double x, double y, double z) {
+    /** Draws an area's sections, as one batch in {@code indirect} or, where that is null, one by one. */
+    public static void draw(StaticQueue<RenderSection> queue, TerrainRenderType type, IndirectBuffer indirect,
+                            double x, double y, double z) {
         boolean shadow = ChimeraRenderer.shadowPassActive() || ShadowSectionQueue.active();
         int radius = shadow || ChimeraRenderer.packDisablesFrustumCulling() ? 0
                 : WorldRenderer.getInstance().getRenderDistance() * 16;
-        if (type == TerrainRenderType.TRANSLUCENT && radius <= 0) return false;
         boolean drew = draw(queue, type, indirect, shadow, radius, x, y, z);
         if (drew && shadow && ChimeraRenderer.getMainPass() != null) ChimeraRenderer.getMainPass().recordShadowDraw();
-        return true;
     }
 
     /** Without a {@code radius} no section is too far. Returns whether there was anything to draw. */
     private static boolean draw(StaticQueue<RenderSection> queue, TerrainRenderType type, IndirectBuffer indirect,
                                 boolean shadow, int radius, double x, double y, double z) {
-        boolean faces = cullsFaces(type);
+        boolean faces = shadow ? dropsBackFaces(type) : cullsFaces(type);
         ByteBuffer commands = BATCH.commands.clear();
         int cameraX = (int) Math.floor(x);
         int cameraY = (int) Math.floor(y);

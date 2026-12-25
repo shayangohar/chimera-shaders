@@ -39,6 +39,8 @@ final class TerrainBatchesTest {
             }
         }
         assertTrue(farthest > 180 && farthest <= side, farthest + " of " + side);
+        // ten sections each way of the camera's, which may stand at its far edge
+        assertTrue(Math.hypot(176, 176) <= TerrainBatches.extent(160, true, 100, 100).side());
     }
 
     @Test

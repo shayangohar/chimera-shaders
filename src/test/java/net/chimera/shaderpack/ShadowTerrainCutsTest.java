@@ -61,12 +61,13 @@ final class ShadowTerrainCutsTest {
                 Map.of("shadow.vsh", counting, "shadow.fsh", FSH)).facesOff());
     }
 
-    /** As BSL's family has it: off by default, with the function included only when on. */
+    /** As BSL's family has it, with the function there only when on, though one pack always declares the constant. */
     @Test
-    void aPackThatCurvesTheWorldKeepsEveryQuadWhileItDoes(@TempDir Path root) throws Exception {
+    void aPackThatBendsTheWorldKeepsEveryQuadWhileItDoes(@TempDir Path root) throws Exception {
         String vertex = """
                 #version 120
                 %s#define WORLD_CURVATURE
+                const float curvatureInverse = 1.0 / 256.0;
                 #ifdef WORLD_CURVATURE
                 float WorldCurvature(vec2 pos) { return dot(pos, pos) / 256.0; }
                 #endif
@@ -83,8 +84,18 @@ final class ShadowTerrainCutsTest {
         assertTrue(flat.faces() && flat.sections(), flat.toString());
         ShadowTerrainCuts curved = cuts(root.resolve("b"), "",
                 Map.of("shadow.vsh", vertex.formatted(""), "shadow.fsh", FSH));
-        assertEquals("shadow_cutout curves the world", curved.facesOff());
-        assertEquals("shadow_cutout curves the world", curved.sectionsOff());
+        assertEquals("shadow_cutout bends the world", curved.facesOff());
+        assertEquals("shadow_cutout bends the world", curved.sectionsOff());
+        ShadowTerrainCuts mirror = cuts(root.resolve("c"), "", Map.of("shadow.vsh", """
+                #version 120
+                void doMirrorDimension(inout vec4 position) { position.y += 15.0 * sin(position.x); }
+                void main() {
+                    vec4 position = gl_Vertex;
+                    doMirrorDimension(position);
+                    gl_Position = gl_ModelViewProjectionMatrix * position;
+                }
+                """, "shadow.fsh", FSH));
+        assertEquals("shadow_cutout bends the world", mirror.facesOff());
     }
 
     /** Iris draws solid and cutout terrain with shadow_cutout, which falls back to shadow; water has its own. */

@@ -54,19 +54,21 @@ public record ShadowTerrainCuts(String facesOff, String sectionsOff) {
             if (!active.name().equals(program)) continue;
             List<BetweenStages.Stage> between = active.betweenStages().present();
             if (!between.isEmpty()) return program + " has a " + between.getFirst().name() + " stage";
-            if (curvesTheWorld(active.convertedVertex())) return program + " curves the world";
+            if (bendsTheWorld(active.convertedVertex())) return program + " bends the world";
         }
         return null;
     }
 
     /**
-     * Some packs have an option that bends far ground down, which turns its faces and moves its shadows. They call it
-     * curvature, and with the option off no such name appears more than once.
+     * Some packs have options that bend far ground, which turns its faces and moves its shadows. With them off, none of
+     * the names they use appears more than once.
      */
-    private static boolean curvesTheWorld(String vertex) {
+    private static boolean bendsTheWorld(String vertex) {
         Set<String> declared = new HashSet<>();
-        return GlslTokenRewriter.containsIdentifier(vertex, name ->
-                name.toLowerCase(Locale.ROOT).contains("curvature") && !declared.add(name));
+        return GlslTokenRewriter.containsIdentifier(vertex, name -> {
+            String lower = name.toLowerCase(Locale.ROOT);
+            return (lower.contains("curvature") || lower.contains("mirrordimension")) && !declared.add(name);
+        });
     }
 
     private static boolean runsShadowcomp(PackPlan plan, PassComputePlan computes) {

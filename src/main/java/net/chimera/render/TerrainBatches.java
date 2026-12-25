@@ -171,22 +171,32 @@ public final class TerrainBatches {
     /** One command per run of visible groups; {@code ends} are each group's exclusive end, in quads. */
     public void section(int[] ends, int mask, int count, int first, int vertex, int base) {
         if (count == 0) return;
-        if (first != -1) {
-            emit(count, first, vertex, base);
-            return;
-        }
-        if (ends == null || (mask & TerrainFaces.ALL) == TerrainFaces.ALL) {
-            emitQuads(0, count / 6, vertex, base);
-            return;
-        }
-        boolean dense = count > INDEXED_QUADS * 6;
+        boolean fits = count <= INDEXED_QUADS * 6;
+        boolean whole = ends == null || (mask & TerrainFaces.ALL) == TerrainFaces.ALL;
         int[] runs = RUNS_OF[mask & TerrainFaces.ALL];
+        if (first != -1 || whole && fits) {
+            emit(count, Math.max(0, first), vertex, base);
+        } else if (whole) {
+            emitQuads(0, count / 6, vertex, base);
+        } else if (fits) {
+            emitRuns(ends, runs, vertex, base);
+        } else {
+            for (int i = 0; i < runs.length; i += 2) {
+                emitQuads(runs[i] < 0 ? 0 : ends[runs[i]], ends[runs[i + 1]], vertex, base);
+            }
+        }
+    }
+
+    /** A run without quads is written too, then over: which groups are empty is a branch a processor can't foresee. */
+    private void emitRuns(int[] ends, int[] runs, int vertex, int base) {
+        int at = commands.position();
         for (int i = 0; i < runs.length; i += 2) {
             int start = runs[i] < 0 ? 0 : ends[runs[i]];
             int end = ends[runs[i + 1]];
-            if (dense) emitQuads(start, end, vertex, base);
-            else emitAny(end - start, vertex + start * 4, base);
+            put(at, (end - start) * 6, 0, vertex + start * 4, base);
+            at += start - end >> 31 & STRIDE;
         }
+        commands.position(at);
     }
 
     private static int[] runs(int mask) {
@@ -203,13 +213,6 @@ public final class TerrainBatches {
         return Arrays.copyOf(runs, size);
     }
 
-    /** Writes a draw, and keeps it if it has quads. Not a branch, as which groups are empty is hard to foresee. */
-    private void emitAny(int quads, int vertex, int base) {
-        int at = commands.position();
-        emit(quads * 6, 0, vertex, base);
-        commands.position(at + (-quads >> 31 & STRIDE));
-    }
-
     /** The section's quads from {@code start} up to {@code end}, in draws the shared index buffer can cover. */
     private void emitQuads(int start, int end, int vertex, int base) {
         for (int at = start; at < end; at += INDEXED_QUADS) {
@@ -218,6 +221,13 @@ public final class TerrainBatches {
     }
 
     private void emit(int count, int first, int vertex, int base) {
-        commands.putInt(count).putInt(1).putInt(first).putInt(vertex).putInt(base);
+        int at = commands.position();
+        put(at, count, first, vertex, base);
+        commands.position(at + STRIDE);
+    }
+
+    private void put(int at, int count, int first, int vertex, int base) {
+        commands.putInt(at, count).putInt(at + 4, 1).putInt(at + 8, first).putInt(at + 12, vertex)
+                .putInt(at + 16, base);
     }
 }

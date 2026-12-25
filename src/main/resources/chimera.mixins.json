@@ -51,6 +51,7 @@
     "ChimeraSectionScheduleMixin",
     "ChimeraTaskDispatcherMixin",
     "ChimeraShadowSectionsMixin",
+    "ChimeraSectionGridAccessor",
     "WorldRendererLevelMixin",
     "ChimeraLiquidRendererMixin",
     "ChimeraItemBlockRenderTypesMixin",

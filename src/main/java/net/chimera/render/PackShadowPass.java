@@ -5,6 +5,7 @@ package net.chimera.render;
 import net.chimera.config.ChimeraConfig;
 import net.chimera.config.CreateShadows;
 import net.chimera.flywheel.FlywheelMod;
+import net.chimera.mixin.ChimeraSectionGridAccessor;
 import net.chimera.render.shader.ChimeraTerrainPipelines;
 import net.chimera.render.shader.InstancedPasses;
 import net.chimera.render.shader.PackGeometryContext;
@@ -411,8 +412,9 @@ final class PackShadowPass {
         if (grid == null) return;
         Matrix4f lightVolume = pack ? null
                 : new Matrix4f(this.shadowMap.getPackLightProjection()).mul(this.shadowMap.getLightView());
-        ShadowSectionQueue.begin(grid, grid.getChunkAreaManager().size, lightVolume,
-                shadowCullingFrustum(ShadowCullingPlan::terrain), cameraX, cameraY, cameraZ);
+        ShadowSectionQueue.begin(grid.sections, ((ChimeraSectionGridAccessor) grid).chimera$width(),
+                grid.getChunkAreaManager().size, lightVolume, shadowCullingFrustum(ShadowCullingPlan::terrain),
+                cameraX, cameraY, cameraZ);
     }
 
     /** One of a plan's frustums, for a render distance in blocks and a Max Shadow Distance in chunks. */

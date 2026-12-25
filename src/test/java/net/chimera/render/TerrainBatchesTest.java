@@ -71,6 +71,30 @@ final class TerrainBatchesTest {
                 faces.copy(ByteBuffer.allocate(80), ByteBuffer.allocate(80), 80));
     }
 
+    /** VulkanMod's shared index buffer holds 16,384 quads; a translucent section has one of its own. */
+    @Test
+    void aLongRunIsDrawnInPiecesTheSharedIndicesReach() {
+        ByteBuffer commands = ByteBuffer.allocate(16 * 20);
+        var batch = new TerrainBatches(commands);
+        int[] ends = {20_000, 20_000, 37_000, 37_100, 37_100, 37_100, 70_000};
+        batch.section(ends, 0b1000101, ends[6] * 6, -1, 8, 5);
+        batch.section(null, -1, 16_385 * 6, -1, 0, 6);
+        batch.section(null, -1, 16_385 * 6, 12, 0, 7);
+        int[] values = new int[9 * 5];
+        assertEquals(values.length * Integer.BYTES, commands.position());
+        commands.flip().asIntBuffer().get(values);
+        assertArrayEquals(new int[]{
+                98_304, 1, 0, 8, 5,
+                98_304, 1, 0, 8 + 65_536, 5,
+                (37_000 - 32_768) * 6, 1, 0, 8 + 131_072, 5,
+                98_304, 1, 0, 8 + 37_100 * 4, 5,
+                98_304, 1, 0, 8 + (37_100 + 16_384) * 4, 5,
+                (70_000 - 37_100 - 32_768) * 6, 1, 0, 8 + (37_100 + 32_768) * 4, 5,
+                98_304, 1, 0, 0, 6,
+                6, 1, 0, 65_536, 6,
+                16_385 * 6, 1, 12, 0, 7}, values);
+    }
+
     private static void quad(TerrainFaces faces, int index, int axis, boolean reverse, float plane) {
         float[] pos = new float[3];
         pos[axis] = plane;

@@ -32,9 +32,12 @@ public final class TerrainBatches {
     private static final int STRIDE = 5 * Integer.BYTES;
     /** What a section's seven groups make at most. */
     private static final int RUNS = 4;
+    /** VulkanMod draws opaque quads with one shared index buffer of this many, and never grows it. */
+    private static final int INDEXED_QUADS = 65536 / 4;
+    /** Room for a section of a million quads. */
+    private static final int LONGEST = RUNS + (1 << 20) / INDEXED_QUADS;
     // a full area would overflow LWJGL's default stack
-    private static final int AREA_BYTES = 512 * RUNS * STRIDE;
-    private static final TerrainBatches BATCH = new TerrainBatches(BufferUtils.createByteBuffer(AREA_BYTES));
+    private static final TerrainBatches BATCH = ofSections(512);
     /** The face groups the shadow pass draws, the same for every section under one light. */
     private static int shadowFaces = TerrainFaces.ALL;
     private final ByteBuffer commands;
@@ -44,17 +47,16 @@ public final class TerrainBatches {
     }
 
     public static TerrainBatches ofSections(int sections) {
-        return new TerrainBatches(BufferUtils.createByteBuffer(sections * RUNS * STRIDE));
+        return new TerrainBatches(BufferUtils.createByteBuffer((sections * RUNS + LONGEST) * STRIDE));
     }
 
     /** Whether another section might not fit. */
     public boolean full() {
-        return commands.remaining() < RUNS * STRIDE;
+        return commands.remaining() < LONGEST * STRIDE;
     }
 
     public void submit() {
         submit(commands, null);
-        commands.clear();
     }
 
     /** Whether a draw of {@code type}, its state set up, may leave out faces turned away. */
@@ -71,24 +73,23 @@ public final class TerrainBatches {
         return dx * dx + dz * dz < radius * radius && Math.abs(y - 8) < radius + 9;
     }
 
-    /** Returns false to leave the original draw to VulkanMod. */
+    /**
+     * Returns false to leave the original draw to VulkanMod. An opaque layer is never left to it, since a long
+     * section would read past the shared index buffer.
+     */
     public static boolean tryDraw(StaticQueue<RenderSection> queue, TerrainRenderType type, IndirectBuffer indirect,
                                   double x, double y, double z) {
+        boolean shadow = ChimeraRenderer.shadowPassActive() || ShadowSectionQueue.active();
         boolean faces = cullsFaces(type);
-        if (ChimeraRenderer.shadowPassActive() || ShadowSectionQueue.active()) {
-            if (!faces || shadowFaces == TerrainFaces.ALL) return false;
-            drawShadow(queue, type, indirect);
-            return true;
-        }
-        int radius = ChimeraRenderer.packDisablesFrustumCulling() ? 0
+        int radius = shadow || ChimeraRenderer.packDisablesFrustumCulling() ? 0
                 : WorldRenderer.getInstance().getRenderDistance() * 16;
-        if (!faces && radius <= 0) return false;
+        boolean reverse = type == TerrainRenderType.TRANSLUCENT;
+        if (reverse && radius <= 0) return false;
 
         ByteBuffer commands = BATCH.commands.clear();
         int cameraX = (int) Math.floor(x);
         int cameraY = (int) Math.floor(y);
         int cameraZ = (int) Math.floor(z);
-        boolean reverse = type == TerrainRenderType.TRANSLUCENT;
         int size = queue.size();
         long since = TerrainCpu.now();
         for (int i = 0; i < size; i++) {
@@ -96,30 +97,21 @@ public final class TerrainBatches {
             if (radius > 0 && !withinDistance(x - section.xOffset, y - section.yOffset, z - section.zOffset,
                     radius)) continue;
             var parameters = (Parameters) section.getDrawParameters(type);
-            int mask = faces ? TerrainFaces.mask(cameraX - section.xOffset, cameraY - section.yOffset,
-                    cameraZ - section.zOffset) : -1;
+            int mask = !faces ? TerrainFaces.ALL : shadow ? shadowFaces : TerrainFaces.mask(cameraX - section.xOffset,
+                    cameraY - section.yOffset, cameraZ - section.zOffset);
+            if (BATCH.full()) submit(commands, indirect);
             parameters.chimera$draw(BATCH, mask);
         }
         TerrainCpu.step(Step.COMMANDS, since);
         TerrainCpu.drew(size, 0, 0);
         submit(commands, indirect);
+        if (shadow && ChimeraRenderer.getMainPass() != null) ChimeraRenderer.getMainPass().recordShadowDraw();
         return true;
     }
 
+    /** Sets the face groups of every shadow draw from here on; {@link TerrainFaces#ALL} but while a pack's pass draws. */
     static void drawShadowFaces(int mask) {
         shadowFaces = mask;
-    }
-
-    private static void drawShadow(StaticQueue<RenderSection> queue, TerrainRenderType type, IndirectBuffer indirect) {
-        ByteBuffer commands = BATCH.commands.clear();
-        int size = queue.size();
-        long since = TerrainCpu.now();
-        for (int i = 0; i < size; i++) {
-            ((Parameters) queue.get(i).getDrawParameters(type)).chimera$draw(BATCH, shadowFaces);
-        }
-        TerrainCpu.step(Step.COMMANDS, since);
-        TerrainCpu.drew(size, 0, 0);
-        submit(commands, indirect);
     }
 
     private static void submit(ByteBuffer commands, IndirectBuffer indirect) {
@@ -135,21 +127,26 @@ public final class TerrainBatches {
             VK10.vkCmdDrawIndexedIndirect(commandBuffer, indirect.getId(), indirect.getOffset(), count, STRIDE);
             TerrainCpu.step(Step.CALLS, since);
             TerrainCpu.drew(0, count, 1);
-            return;
+        } else {
+            for (int at = 0; at < count * STRIDE; at += STRIDE) {
+                VK10.vkCmdDrawIndexed(commandBuffer, commands.getInt(at), 1, commands.getInt(at + 8),
+                        commands.getInt(at + 12), commands.getInt(at + 16));
+            }
+            TerrainCpu.step(Step.CALLS, since);
+            TerrainCpu.drew(0, count, count);
         }
-        for (int at = 0; at < count * STRIDE; at += STRIDE) {
-            VK10.vkCmdDrawIndexed(commandBuffer, commands.getInt(at), 1, commands.getInt(at + 8),
-                    commands.getInt(at + 12), commands.getInt(at + 16));
-        }
-        TerrainCpu.step(Step.CALLS, since);
-        TerrainCpu.drew(0, count, count);
+        commands.clear();
     }
 
     /** One command per run of visible groups; {@code ends} are each group's exclusive end, in quads. */
     public void section(int[] ends, int mask, int count, int first, int vertex, int base) {
         if (count == 0) return;
-        if (ends == null || first != -1) {
-            emit(count, Math.max(0, first), vertex, base);
+        if (first != -1) {
+            emit(count, first, vertex, base);
+            return;
+        }
+        if (ends == null) {
+            emitQuads(0, count / 6, vertex, base);
             return;
         }
         int start = 0;
@@ -157,12 +154,19 @@ public final class TerrainBatches {
         for (int i = 0; i < ends.length; i++) {
             if (ends[i] == end) continue;
             if ((mask & 1 << i) == 0) {
-                if (end > start) emit((end - start) * 6, 0, vertex + start * 4, base);
+                emitQuads(start, end, vertex, base);
                 start = ends[i];
             }
             end = ends[i];
         }
-        if (end > start) emit((end - start) * 6, 0, vertex + start * 4, base);
+        emitQuads(start, end, vertex, base);
+    }
+
+    /** The section's quads from {@code start} up to {@code end}, in draws the shared index buffer can cover. */
+    private void emitQuads(int start, int end, int vertex, int base) {
+        for (int at = start; at < end; at += INDEXED_QUADS) {
+            emit(Math.min(end - at, INDEXED_QUADS) * 6, 0, vertex + at * 4, base);
+        }
     }
 
     private void emit(int count, int first, int vertex, int base) {

@@ -190,4 +190,19 @@ final class DepthFirstTest {
             throw new IllegalStateException();
         }));
     }
+
+    @Test
+    void whatWasHeldBackDrawsItsDepthBeforeAnyColour() {
+        assertEquals(List.of("DEPTH LEQUAL writes", "REST LEQUAL writes", "COLOUR EQUAL colours"),
+                draw(new Fake(), DepthFirst.BOTH));
+        assertEquals("CHECK_COLOUR LESS colours", draw(new Fake(), DepthFirst.BOTH_CHECKED).getLast());
+        assertFalse(DepthFirst.takes(Turn.REST), "outside a layer");
+        List<Boolean> takes = new ArrayList<>();
+        DepthFirst.draw(new Fake(), DepthFirst.FIRST, () -> {
+            DepthFirst.pipeline(null);
+            takes.add(DepthFirst.takes(Turn.REST));
+            takes.add(DepthFirst.takes(Turn.COLOUR));
+        });
+        assertEquals(List.of(false, true, false, true), takes);
+    }
 }

@@ -47,7 +47,7 @@
   "options.chimera.terrainDepthFirst.on": "On",
   "options.chimera.terrainDepthFirst.tooltip": "Finds the nearest terrain before the shader pack colors it, so hidden terrain costs less. Helps with demanding shader packs, but can slow down simple ones. Auto measures both ways as you play and keeps the faster one.",
   "options.chimera.hiddenTerrainCulling": "Hidden Terrain Culling",
-  "options.chimera.hiddenTerrainCulling.tooltip": "Skips terrain hidden behind other terrain. For now, it works only with shaders off.",
+  "options.chimera.hiddenTerrainCulling.tooltip": "Skips terrain hidden behind other terrain, where that proves faster. Has no effect with shader packs that bend the world.",
   "options.chimera.fastChunkLoading": "Fast Chunk Loading",
   "options.chimera.fastChunkLoading.tooltip": "Builds and uploads as many chunk sections as each frame has time for, as Sodium does. Ignores VulkanMod's Chunk Upload Ceiling, and uses more Chunk Builder Threads when they are on Auto.",
   "options.chimera.shaderCache": "Shader Cache",

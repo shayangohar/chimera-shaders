@@ -17,6 +17,7 @@ struct Section {
     uint first; // of its opaque draws, in their list
     uint firstCutout;
     uint counts; // of opaque draws, of cutout ones above them, and whether it drew before the test
+    uint order; // of its first opaque draw among all of them, in the order the sections came in
 };
 
 layout(std430, binding = 0) readonly buffer Sections {
@@ -39,7 +40,11 @@ layout(std430, binding = 3) buffer Found {
     uint seen[];
 };
 
-layout(std140, binding = 4) uniform Values {
+layout(std430, binding = 4) writeonly buffer Whole {
+    uint whole[]; // the opaque draws in that order
+};
+
+layout(std140, binding = 5) uniform Values {
     ivec4 widths;
     ivec4 heights;
     ivec4 starts;
@@ -54,6 +59,7 @@ layout(std140, binding = 4) uniform Values {
     float slackDepth;
     uint restStart; // of the lists in the commands
     uint cutoutStart;
+    uint writesWhole;
 };
 
 /** Whether some depth under the pixels from low to high is as far as near, or farther. */
@@ -109,6 +115,14 @@ uint show(uint start, uint draws, bool waiting, uint shown) {
     return indices;
 }
 
+void copy(uint start, uint draws, uint to, uint shown) {
+    for (uint i = 0u; i < draws; i++) {
+        for (uint word = 0u; word < COMMAND; word++) {
+            whole[(to + i) * COMMAND + word] = word == 1u ? shown : commands[(start + i) * COMMAND + word];
+        }
+    }
+}
+
 void main() {
     uint index = gl_GlobalInvocationID.x;
     if (index >= count) return;
@@ -116,7 +130,11 @@ void main() {
     vec3 corner = vec3(ivec3(section.x, section.y, section.z) - eyeBlock) - eyePart;
     uint shown = visible(corner + reach(section.low) - margin, corner + reach(section.high) + margin) ? 1u : 0u;
     bool early = (section.counts & EARLY) != 0u;
-    uint indices = show((early ? 0u : restStart) + section.first, section.counts & 0xFFFFu, !early, shown)
+    uint first = (early ? 0u : restStart) + section.first;
+    uint draws = section.counts & 0xFFFFu;
+    // what has drawn its depth needs its colours though it's found hidden, or it would leave a hole
+    if (writesWhole != 0u) copy(first, draws, section.order, early ? 1u : shown);
+    uint indices = show(first, draws, !early, shown)
             + show(cutoutStart + section.firstCutout, section.counts >> 16 & 0x7FFFu, true, shown);
     if (shown != 0u) {
         seen[atomicAdd(seenCount, 1u)] = index;

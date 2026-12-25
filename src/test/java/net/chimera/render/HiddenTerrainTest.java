@@ -2,6 +2,7 @@
 
 package net.chimera.render;
 
+import net.chimera.render.DepthFirst.Turn;
 import net.chimera.render.shader.GlslCompiler;
 import net.chimera.render.vertex.TerrainBounds;
 import net.chimera.render.vertex.TerrainFaces;
@@ -102,12 +103,16 @@ final class HiddenTerrainTest {
         assertEquals(1, lists.count(HiddenLists.CUTOUT, 1));
         assertEquals(8, lists.draws(HiddenLists.REST).getInt(12));
         assertEquals(20, lists.draws(HiddenLists.REST).getInt(20 + 12));
-        int[] a = new int[8];
-        int[] c = new int[8];
-        records.get(0, a).get(16, c);
+        int[] a = new int[9];
+        int[] c = new int[9];
+        records.get(0, a).get(18, c);
         long whole = TerrainBounds.known(TerrainBounds.NONE);
-        assertArrayEquals(new int[]{1, 2, 3, (int) whole, (int) (whole >>> 32), 0, 0, 1 << 31 | 1 << 16 | 1}, a);
-        assertArrayEquals(new int[]{7, 8, 9, (int) whole, (int) (whole >>> 32), 1, 1, 1 << 16 | 1}, c);
+        assertArrayEquals(new int[]{1, 2, 3, (int) whole, (int) (whole >>> 32), 0, 0, 1 << 31 | 1 << 16 | 1,
+                0}, a);
+        assertArrayEquals(new int[]{7, 8, 9, (int) whole, (int) (whole >>> 32), 1, 1, 1 << 16 | 1, 2}, c);
+        assertEquals(3, lists.count(HiddenLists.WHOLE));
+        assertEquals(2, lists.count(HiddenLists.WHOLE, 0));
+        assertEquals(2, lists.start(HiddenLists.WHOLE, 1));
     }
 
     @Test
@@ -123,6 +128,37 @@ final class HiddenTerrainTest {
         assertEquals(4999 * 4, lists.draws(HiddenLists.REST).getInt((lists.count(HiddenLists.REST) - 1) * 20 + 12));
         lists.release();
         assertEquals(0, lists.sections());
+    }
+
+    @Test
+    void everyDrawIsFoundInItsArea() {
+        HiddenLists lists = lists(100);
+        List<Integer> areas = new ArrayList<>();
+        // areas 0, 3 and 5 have nothing held back
+        for (int area = 0; area < 7; area++) {
+            lists.area();
+            boolean held = area % 3 != 0 && area != 5;
+            for (int i = 0; i < 4; i++) lists.section(i, !held, new Draws(1, 0, 0), null, -1, 0, 0, 0);
+            if (held) areas.addAll(List.of(area, area, area, area));
+        }
+        for (int i = 0; i < areas.size(); i++) assertEquals(areas.get(i), lists.areaOf(HiddenLists.REST, i));
+        assertEquals(6, lists.areaOf(HiddenLists.FIRST, lists.count(HiddenLists.FIRST) - 1));
+    }
+
+    @Test
+    void everyTurnDrawsItsList() {
+        assertEquals(HiddenLists.FIRST, HiddenTerrain.listOf(Turn.ONLY, true));
+        assertEquals(HiddenLists.FIRST, HiddenTerrain.listOf(Turn.DEPTH, true));
+        assertEquals(HiddenLists.REST, HiddenTerrain.listOf(Turn.REST, true));
+        assertEquals(HiddenLists.WHOLE, HiddenTerrain.listOf(Turn.COLOUR, true));
+        for (Turn turn : List.of(Turn.ONLY, Turn.DEPTH, Turn.COLOUR)) {
+            assertEquals(HiddenLists.CUTOUT, HiddenTerrain.listOf(turn, false));
+        }
+        assertEquals(-1, HiddenTerrain.listOf(Turn.REST, false), "it was drawn with the depth");
+        // what is checked is what was drawn
+        for (boolean opaque : new boolean[] {true, false}) {
+            assertEquals(HiddenTerrain.listOf(Turn.COLOUR, opaque), HiddenTerrain.listOf(Turn.CHECK_COLOUR, opaque));
+        }
     }
 
     /** What a frame that is only looked at draws before its test: all of the opaque layer, as today writes it. */
@@ -251,7 +287,7 @@ final class HiddenTerrainTest {
                         .translate(random.nextFloat() * 6 - 3, random.nextFloat() * 6 - 3, random.nextFloat() * 6 - 3);
                 boolean[] all = new boolean[SECTIONS];
                 Arrays.fill(all, true);
-                int[] today = renderer.draw(scene, all, clip, glRows, false);
+                int[] today = renderer.draw(scene, all, clip, glRows, Way.TODAY);
                 boolean[] seen = renderer.seen();
                 boolean[] visible = new boolean[SECTIONS];
                 for (int id : today) if (id != 0) visible[id - 1] = true;
@@ -270,10 +306,36 @@ final class HiddenTerrainTest {
                     mixed[i] = random.nextBoolean();
                 }
                 for (boolean[] known : List.of(all, seen, wrong, mixed, new boolean[SECTIONS])) {
-                    assertArrayEquals(today, renderer.draw(scene, known, clip, glRows, true));
+                    assertArrayEquals(today, renderer.draw(scene, known, clip, glRows, Way.HIDDEN));
+                    assertArrayEquals(today, renderer.draw(scene, known, clip, glRows, Way.DEPTH_FIRST));
                 }
             }
             assertTrue(skipped > 12 * SECTIONS / 10, "only " + skipped + " skipped");
+        }
+    }
+
+    /** By rounding, a section whose depth is drawn may be found hidden: without its colours it would be a hole. */
+    @Test
+    void whatDrewItsDepthGetsItsColoursThoughFoundHidden() {
+        HeadlessVulkan.assumeEnabled();
+        try (HeadlessVulkan.Device gpu = new HeadlessVulkan.Device("Chimera hidden terrain test",
+                VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT);
+             Renderer renderer = new Renderer(gpu); Scene scene = new Scene(gpu, new Random(9))) {
+            Matrix4f clip = new Matrix4f().perspective(1.2f, 1, 0.05f, 1000, true).rotateY(0.4f);
+            // the test looks for the sections beside the screen, so all but those round the eye are found hidden
+            Matrix4f elsewhere = new Matrix4f().translation(500, 0, 0).mul(clip);
+            boolean[] all = new boolean[SECTIONS];
+            Arrays.fill(all, true);
+            int[] opaque = renderer.draw(scene, all, clip, clip, false, Way.TODAY_OPAQUE);
+            int[] drawn = renderer.draw(scene, all, clip, elsewhere, false, Way.DEPTH_FIRST);
+            boolean[] seen = renderer.seen();
+            int foundHidden = 0;
+            for (int i = 0; i < drawn.length; i++) {
+                if (opaque[i] != 0 && !seen[opaque[i] - 1]) foundHidden++;
+                // only a section that was seen has its cutout layer to put before the opaque one
+                assertTrue(drawn[i] == opaque[i] || drawn[i] != 0 && seen[drawn[i] - 1], "a hole at pixel " + i);
+            }
+            assertTrue(foundHidden > SIZE * SIZE / 10, "only " + foundHidden + " pixels of what is found hidden");
         }
     }
 
@@ -299,7 +361,7 @@ final class HiddenTerrainTest {
                 Matrix4f jittered = new Matrix4f().translation((frame % 8 - 3.5f) / 4 / SIZE,
                         (frame * 3 % 8 - 3.5f) / 4 / SIZE, 0).mul(still);
                 // the box test knows nothing of the jitter
-                renderer.draw(scene, first, jittered, still, false, true);
+                renderer.draw(scene, first, jittered, still, false, Way.HIDDEN);
                 boolean[] seen = renderer.seen();
                 int now = history.next();
                 for (int i = 0; i < SECTIONS; i++) {
@@ -312,6 +374,15 @@ final class HiddenTerrainTest {
         }
     }
 
+    private enum Way {
+        TODAY,
+        TODAY_OPAQUE,
+        /** What is known first, then what the test finds. */
+        HIDDEN,
+        /** The same for the depth alone, then the colours where they are at that depth. */
+        DEPTH_FIRST
+    }
+
     /** Draws a scene plainly, or round the test, through the shaders and records the game uses. */
     private static final class Renderer implements AutoCloseable {
         private static final int ROOM = 1 << 16;
@@ -319,11 +390,14 @@ final class HiddenTerrainTest {
         private final List<AutoCloseable> owned = new ArrayList<>();
         private final GpuDraw target;
         private final GpuDraw.Pipeline pipeline;
+        private final GpuDraw.Pipeline depthAlone;
+        private final GpuDraw.Pipeline coloursAlone;
         private final GpuDraw.Layer layer;
         private final GpuCompute pyramid;
         private final GpuCompute test;
         private final HostBuffer view;
         private final HostBuffer commands;
+        private final HostBuffer whole;
         private final HostBuffer sections;
         private final HostBuffer found;
         private HiddenLists lists;
@@ -348,20 +422,26 @@ final class HiddenTerrainTest {
                     layout(location = 0) out vec4 colour;
                     void main() { colour = tint; }
                     """, Shaderc.shaderc_glsl_fragment_shader);
-            pipeline = target.pipeline(vertex, fragment, VERTEX, new int[]{VK_FORMAT_R32G32B32_SFLOAT,
-                    VK_FORMAT_R8G8B8A8_UNORM}, new int[]{0, 12}, false, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER);
+            pipeline = pipeline(vertex, fragment);
+            target.depthTest(VK_COMPARE_OP_LESS_OR_EQUAL, false);
+            depthAlone = pipeline(vertex, fragment);
+            target.depthTest(VK_COMPARE_OP_EQUAL, true);
+            coloursAlone = pipeline(vertex, fragment);
             MemoryUtil.memFree(vertex);
             MemoryUtil.memFree(fragment);
             int storage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT;
             int uniform = VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT;
             view = own(new HostBuffer(gpu, 64, uniform));
             commands = own(new HostBuffer(gpu, ROOM, storage | VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT));
+            whole = own(new HostBuffer(gpu, ROOM, storage | VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT));
             sections = own(new HostBuffer(gpu, ROOM, storage));
             found = own(new HostBuffer(gpu, ROOM, storage));
             HostBuffer farthest = own(new HostBuffer(gpu, ROOM, storage));
             pyramidValues = own(new HostBuffer(gpu, 64, uniform));
             testValues = own(new HostBuffer(gpu, HiddenTest.TEST_VALUES, uniform));
-            pipeline.descriptors.writeBuffer(0, view);
+            for (GpuDraw.Pipeline each : List.of(pipeline, depthAlone, coloursAlone)) {
+                each.descriptors.writeBuffer(0, view);
+            }
             pyramid = compute("pyramid", VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
                     VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER);
             pyramid.writeImage(0, layer.depth, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
@@ -369,12 +449,18 @@ final class HiddenTerrainTest {
             pyramid.writeBuffer(2, pyramidValues);
             test = compute("test", VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
                     VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
-                    VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER);
+                    VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER);
             test.writeBuffer(0, sections);
             test.writeBuffer(1, farthest);
             test.writeBuffer(2, commands);
             test.writeBuffer(3, found);
-            test.writeBuffer(4, testValues);
+            test.writeBuffer(4, whole);
+            test.writeBuffer(5, testValues);
+        }
+
+        private GpuDraw.Pipeline pipeline(ByteBuffer vertex, ByteBuffer fragment) {
+            return target.pipeline(vertex, fragment, VERTEX, new int[]{VK_FORMAT_R32G32B32_SFLOAT,
+                    VK_FORMAT_R8G8B8A8_UNORM}, new int[]{0, 12}, false, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER);
         }
 
         private <T extends AutoCloseable> T own(T resource) {
@@ -393,12 +479,13 @@ final class HiddenTerrainTest {
             return GlslCompiler.compile("hidden", source, kind, GlslCompiler.Settings.PLAIN);
         }
 
-        /** Each pixel's section, counted from 1. Every draw before the test, unless it's {@code split}. */
-        int[] draw(Scene scene, boolean[] early, Matrix4f clip, boolean glRows, boolean split) {
-            return draw(scene, early, clip, clip, glRows, split);
+        /** Each pixel's section, counted from 1. */
+        int[] draw(Scene scene, boolean[] early, Matrix4f clip, boolean glRows, Way way) {
+            return draw(scene, early, clip, clip, glRows, way);
         }
 
-        int[] draw(Scene scene, boolean[] early, Matrix4f drawn, Matrix4f clip, boolean glRows, boolean split) {
+        /** The same, drawn in the clip space {@code drawn} and tested in {@code clip}. */
+        int[] draw(Scene scene, boolean[] early, Matrix4f drawn, Matrix4f clip, boolean glRows, Way way) {
             lists = scene.lists(early, sections);
             // the target draws rows top-down, so bottom-up ones take a mirrored view
             new Matrix4f().scaling(1, glRows ? -1 : 1, 1).mul(drawn).get(0, view.mapped);
@@ -414,7 +501,8 @@ final class HiddenTerrainTest {
             int[] squares = HiddenTest.squares(SIZE, SIZE);
             HiddenTest.writePyramid(pyramidValues.mapped, squares, SIZE, SIZE);
             HiddenTest.writePyramid(testValues.mapped, squares, SIZE, SIZE);
-            HiddenTest.writeView(testValues.mapped, clip, Scene.EYE[0], Scene.EYE[1], Scene.EYE[2], SIZE, SIZE, glRows);
+            HiddenTest.writeView(testValues.mapped, new HiddenTest.View(clip, Scene.EYE[0], Scene.EYE[1], Scene.EYE[2],
+                    glRows, HiddenTest.MARGIN, way == Way.DEPTH_FIRST), SIZE, SIZE);
             HiddenTest.writeLists(testValues.mapped, lists.sections(), rest, cutout);
             try (MemoryStack stack = MemoryStack.stackPush();
                  HostBuffer pixels = new HostBuffer(gpu, SIZE * SIZE * 4, VK_BUFFER_USAGE_TRANSFER_DST_BIT)) {
@@ -422,7 +510,9 @@ final class HiddenTerrainTest {
                 target.begin(stack, command, 0, 0, 0, 1);
                 target.end(command);
                 target.resume(stack, command, layer, true);
-                pipeline.drawIndirect(stack, command, scene.vertices, scene.indices, commands, 0, split ? rest : count);
+                int first = way == Way.TODAY ? count : way == Way.TODAY_OPAQUE ? cutout : rest;
+                GpuDraw.Pipeline before = way == Way.DEPTH_FIRST ? depthAlone : pipeline;
+                before.drawIndirect(stack, command, scene.vertices, scene.indices, commands, 0, first);
                 target.end(command);
                 everything(stack, command);
                 pyramid.dispatch(command, (SIZE + 63) / 64, (SIZE + 63) / 64);
@@ -430,8 +520,17 @@ final class HiddenTerrainTest {
                 test.dispatch(command, (lists.sections() + 63) / 64, 1);
                 everything(stack, command);
                 target.resume(stack, command, layer, false);
-                if (split) {
+                if (way == Way.HIDDEN) {
                     pipeline.drawIndirect(stack, command, scene.vertices, scene.indices, commands, rest, count - rest);
+                } else if (way == Way.DEPTH_FIRST) {
+                    depthAlone.drawIndirect(stack, command, scene.vertices, scene.indices, commands, rest,
+                            cutout - rest);
+                    coloursAlone.drawIndirect(stack, command, scene.vertices, scene.indices, whole, 0, cutout);
+                    // the cutout layer goes depth first on its own
+                    for (GpuDraw.Pipeline each : List.of(depthAlone, coloursAlone)) {
+                        each.drawIndirect(stack, command, scene.vertices, scene.indices, commands, cutout,
+                                count - cutout);
+                    }
                 }
                 target.end(command);
                 vkCmdCopyImageToBuffer(command, target.colour.image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,

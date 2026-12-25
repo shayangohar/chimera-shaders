@@ -8,7 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/** Terrain is left out only where several tests agree that it pays, and a view near the line does not flip. */
+/** Leaving terrain out is tried only where several tests agree that it may pay, and a view near the line stays. */
 final class HiddenWorthTest {
     private static final int NEEDED = 60_000;
 
@@ -16,12 +16,12 @@ final class HiddenWorthTest {
     void whereLittleIsHiddenOneFrameIsTestedThenTheRestAreNot() {
         HiddenWorth worth = new HiddenWorth();
         for (int look = 0; look < 3; look++) {
-            assertTrue(worth.tests());
+            assertTrue(worth.looks());
             int waited = 0;
             // the finding comes back two frames on
             for (int frame = 0; frame < HiddenWorth.REST_FRAMES; frame++) {
                 if (frame == 2) worth.found(1000, NEEDED);
-                if (!worth.tests()) waited++;
+                if (!worth.looks()) waited++;
             }
             assertEquals(HiddenWorth.REST_FRAMES, waited);
             assertFalse(worth.worth());
@@ -31,20 +31,21 @@ final class HiddenWorthTest {
     @Test
     void itTakesSeveralFindingsEitherWay() {
         HiddenWorth worth = new HiddenWorth();
-        assertTrue(worth.tests());
+        assertTrue(worth.looks());
         for (int i = 1; i <= HiddenWorth.AGREEING; i++) {
             assertFalse(worth.worth());
             worth.found(NEEDED, NEEDED);
-            assertTrue(worth.tests(), "the next look comes at once");
+            if (i < HiddenWorth.AGREEING) assertTrue(worth.looks(), "the next look comes at once");
         }
         assertTrue(worth.worth());
+        assertFalse(worth.looks(), "frames that leave terrain out tell enough");
         for (int i = 1; i < HiddenWorth.AGREEING; i++) worth.found(0, NEEDED);
         worth.found(NEEDED, NEEDED);
         worth.found(0, NEEDED);
         assertTrue(worth.worth(), "they were not in a row");
         for (int i = 1; i < HiddenWorth.AGREEING; i++) worth.found(0, NEEDED);
         assertFalse(worth.worth());
-        assertFalse(worth.tests());
+        assertFalse(worth.looks());
     }
 
     @Test
@@ -61,6 +62,6 @@ final class HiddenWorthTest {
         }
         on.restart();
         assertFalse(on.worth());
-        assertTrue(on.tests());
+        assertTrue(on.looks());
     }
 }

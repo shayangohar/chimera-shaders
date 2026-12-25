@@ -2,7 +2,11 @@
 
 package net.chimera.render;
 
+import net.vulkanmod.vulkan.device.DeviceManager;
+
 import java.util.Arrays;
+import java.util.List;
+import java.util.Locale;
 
 /**
  * Which of several ways to draw the same picture is fastest, found by timing them so that nobody feels it. A trial puts
@@ -39,6 +43,8 @@ final class FastestWay {
     /** The median each way last had in a trial; 0 for none. */
     private final long[] medians;
     private int fastest;
+    /** The way to begin with once it is allowed; 0 for none, or once it has. */
+    private int start;
     /** The ways a trial still times against the fastest, a bit each. */
     private int rivals;
     /** The ways clearly slower than the fastest in this scene. */
@@ -65,11 +71,21 @@ final class FastestWay {
         medians = new long[warmUps.length];
     }
 
+    /** Uses {@code way} from the first time it is allowed, until a trial finds another faster. */
+    void startWith(int way) {
+        start = way;
+    }
+
     /** The way of the frame about to be drawn, among those with a bit in {@code allowed}; ask once a frame. */
     int next(int allowed) {
         int ways = allowed | 1;
         if ((ways >> fastest & 1) == 0) {
             fastest = 0;
+            restart();
+        }
+        if (start != 0 && (ways >> start & 1) != 0) {
+            fastest = start;
+            start = 0;
             restart();
         }
         if (!trying) {
@@ -152,9 +168,16 @@ final class FastestWay {
         return medians[way];
     }
 
-    /** The share of the last trial that frames waited for the GPU. */
-    double waitedShare() {
-        return waitedShare;
+    /** The way kept, by its name in {@code names}, and the times of the last trial. */
+    String choice(List<String> names) {
+        double millis = DeviceManager.deviceProperties.limits().timestampPeriod() / 1e6;
+        StringBuilder choice = new StringBuilder(names.get(fastest));
+        for (int way = 0; way < medians.length; way++) {
+            if (medians[way] == 0) continue;
+            choice.append(String.format(Locale.ROOT, "; %.2f ms %s", medians[way] * millis, names.get(way)));
+        }
+        return choice.append(medians[fastest] == 0 ? ", not timed yet" : String.format(Locale.ROOT,
+                "; %.0f%% of the time waiting for the GPU", waitedShare * 100)).toString();
     }
 
     /**

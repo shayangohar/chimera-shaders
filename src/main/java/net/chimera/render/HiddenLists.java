@@ -19,9 +19,11 @@ final class HiddenLists {
     static final int REST = 1;
     /** The cutout layer's, all drawn after it. */
     static final int CUTOUT = 2;
+    /** The first two as one in the order the sections came in, which the test writes. */
+    static final int WHOLE = 3;
     private static final int LISTS = 3;
     /** A section as hidden_terrain/test.comp reads it. */
-    static final int SECTION_BYTES = 8 * Integer.BYTES;
+    static final int SECTION_BYTES = 9 * Integer.BYTES;
     private static final int EARLY = 1 << 31;
 
     private final TerrainBatches[] lists = new TerrainBatches[LISTS];
@@ -71,6 +73,7 @@ final class HiddenLists {
         TerrainBatches draws = roomIn(into);
         TerrainBatches cuts = roomIn(CUTOUT);
         int first = draws.count();
+        int order = count(WHOLE);
         int firstCut = cuts.count();
         opaque.chimera$draw(draws, mask);
         if (cutout != null) cutout.chimera$draw(cuts, mask);
@@ -87,6 +90,7 @@ final class HiddenLists {
         MemoryUtil.memPutInt(at + 20, first);
         MemoryUtil.memPutInt(at + 24, firstCut);
         MemoryUtil.memPutInt(at + 28, early ? counts | EARLY : counts);
+        MemoryUtil.memPutInt(at + 32, order);
     }
 
     private TerrainBatches roomIn(int list) {
@@ -113,21 +117,30 @@ final class HiddenLists {
         return owners[section];
     }
 
-    /** The draws of {@code list}, from the buffer's start to its position. */
+    /** The draws of {@code list}, from the buffer's start to its position; the CPU has none for {@link #WHOLE}. */
     ByteBuffer draws(int list) {
         return lists[list].commands();
     }
 
     int count(int list) {
-        return lists[list].count();
+        return list == WHOLE ? lists[FIRST].count() + lists[REST].count() : lists[list].count();
     }
 
     int start(int list, int area) {
-        return starts[list][area];
+        return list == WHOLE ? starts[FIRST][area] + starts[REST][area] : starts[list][area];
     }
 
     /** How many draws the area has in {@code list}. */
     int count(int list, int area) {
-        return (area + 1 < areas ? starts[list][area + 1] : lists[list].count()) - starts[list][area];
+        return (area + 1 < areas ? start(list, area + 1) : count(list)) - start(list, area);
+    }
+
+    /** The area that draw {@code command} of {@code list} is in; not for {@link #WHOLE}. */
+    int areaOf(int list, int command) {
+        int area = Arrays.binarySearch(starts[list], 0, areas, command);
+        if (area < 0) area = -area - 2;
+        // an area without draws in the list starts where the next does
+        while (area + 1 < areas && starts[list][area + 1] <= command) area++;
+        return area;
     }
 }

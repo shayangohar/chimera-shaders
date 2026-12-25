@@ -114,7 +114,7 @@ public final class GpuTimer {
                 ChimeraMainPass pass = ChimeraRenderer.getMainPass();
                 ChimeraMod.LOGGER.debug(TIMINGS.report(heading, (now - windowStart) / 1e9, frameStarts)
                         + TerrainCpu.report(frameStarts) + (pass == null ? "" : pass.terrainReport())
-                        + HiddenTerrain.report() + PACING.report());
+                        + HostTerrain.report() + HiddenTerrain.report() + PACING.report());
                 startWindow(now, packPlan, swapChain);
             }
         } catch (RuntimeException failure) {

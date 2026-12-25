@@ -188,4 +188,14 @@ final class FastestWayTest {
         draw(5, 0b11, 20, 30);
         assertEquals(0, ways.fastest());
     }
+
+    @Test
+    void theWayToBeginWithIsTakenOnceAndGivenUpLikeAnyOther() {
+        ways.startWith(3);
+        assertEquals(0, ways.next(1), "not allowed yet");
+        assertEquals(3, ways.next(1 | 1 << 3));
+        assertEquals(3, ways.fastest());
+        assertEquals(0, ways.next(1), "no longer allowed");
+        assertEquals(0, ways.next(1 | 1 << 3), "and from then on only a trial finds it");
+    }
 }

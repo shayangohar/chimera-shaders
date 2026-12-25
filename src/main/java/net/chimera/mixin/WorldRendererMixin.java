@@ -10,6 +10,7 @@ import net.chimera.render.ChimeraMainPass;
 import net.chimera.render.ChimeraRenderer;
 import net.chimera.render.DepthFirst;
 import net.chimera.render.GpuTimer;
+import net.chimera.render.HostTerrain;
 import net.chimera.render.PreSkyPasses;
 import net.chimera.render.ShipPasses;
 import net.chimera.render.TerrainCpu;
@@ -101,15 +102,17 @@ public abstract class WorldRendererMixin {
     @Unique
     private static void chimera$hostLayer(RenderType renderType, double camX, double camY, double camZ,
                                           Matrix4f view, Matrix4f projection, Operation<Void> original) {
-        TerrainRenderType type = GpuTimer.ENABLED ? TerrainRenderType.get(renderType) : null;
+        TerrainRenderType type = TerrainRenderType.get(renderType);
+        Runnable layer = () -> original.call(renderType, camX, camY, camZ, view, projection);
         if (type == null) {
-            original.call(renderType, camX, camY, camZ, view, projection);
+            layer.run();
             return;
         }
         GpuTimer.push("terrain", type.name());
         TerrainCpu.begin(type);
         try {
-            original.call(renderType, camX, camY, camZ, view, projection);
+            if (TerrainLayers.opaque(type)) HostTerrain.draw(layer);
+            else layer.run();
         } finally {
             TerrainCpu.end();
             GpuTimer.pop("terrain", type.name());

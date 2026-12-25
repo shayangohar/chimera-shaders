@@ -21,6 +21,8 @@ public final class DepthFirst {
         /** Depth and colours at once, as without this. */
         ONLY,
         DEPTH,
+        /** What {@link HiddenTerrain} kept back from {@link #DEPTH} and then found to show. */
+        REST,
         COLOUR,
         /** Passes, if anywhere, where the pipeline for colours is nearer than the {@link #DEPTH} in place. */
         CHECK_COLOUR,
@@ -31,10 +33,15 @@ public final class DepthFirst {
             return this == CHECK_COLOUR || this == CHECK_DEPTH;
         }
 
+        /** Whether the pipeline for depth draws it. */
+        private boolean forDepth() {
+            return this == DEPTH || this == REST || this == CHECK_DEPTH;
+        }
+
         /** Changes the state VulkanMod picks a pipeline variant by. */
         private void setState() {
             // the check of the colours keeps them, to be as near as can be to what draws them
-            if (this == DEPTH || this == CHECK_DEPTH) VRenderSystem.colorMask = 0;
+            if (forDepth()) VRenderSystem.colorMask = 0;
             if (this == COLOUR || checks()) {
                 VRenderSystem.depthFun = this == COLOUR ? GL11.GL_EQUAL : GL11.GL_LESS;
                 VRenderSystem.depthMask = false;
@@ -45,6 +52,9 @@ public final class DepthFirst {
     static final List<Turn> TODAY = List.of(Turn.ONLY);
     static final List<Turn> FIRST = List.of(Turn.DEPTH, Turn.COLOUR);
     static final List<Turn> FIRST_CHECKED = List.of(Turn.DEPTH, Turn.COLOUR, Turn.CHECK_COLOUR);
+    /** With what is hidden left out. */
+    static final List<Turn> BOTH = List.of(Turn.DEPTH, Turn.REST, Turn.COLOUR);
+    static final List<Turn> BOTH_CHECKED = List.of(Turn.DEPTH, Turn.REST, Turn.COLOUR, Turn.CHECK_COLOUR);
     static final List<Turn> TODAY_CHECKED = List.of(Turn.ONLY, Turn.CHECK_DEPTH);
     /** Today's picture, unless the depth is nearer than it. */
     static final List<Turn> DEPTH_CHECKED = List.of(Turn.DEPTH, Turn.CHECK_COLOUR, Turn.ONLY);
@@ -94,6 +104,11 @@ public final class DepthFirst {
 
     public static Turn turn() {
         return turn;
+    }
+
+    /** Whether {@code later} is among the layer's turns; without any it draws once. */
+    static boolean takes(Turn later) {
+        return chosen != null && wanted.contains(later);
     }
 
     /** Whether the layer draws again after the turn going on now, its first. */
@@ -157,7 +172,7 @@ public final class DepthFirst {
             replaced = HostState.now();
             turn.setState();
         }
-        return turn == Turn.DEPTH || turn == Turn.CHECK_DEPTH ? chosen.depth() : today;
+        return turn.forDepth() ? chosen.depth() : today;
     }
 
     /** Whether the state set now shows the nearest surface alone. */

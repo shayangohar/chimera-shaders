@@ -5,6 +5,7 @@ package net.chimera.mixin;
 import net.chimera.render.ChimeraMainPass;
 import net.chimera.render.ChimeraRenderer;
 import net.chimera.render.GpuTimer;
+import net.chimera.render.HostTerrain;
 import net.chimera.render.TerrainCpu;
 import net.vulkanmod.render.optimization.ChunkFrameDiagnostics;
 import org.spongepowered.asm.mixin.Final;
@@ -46,6 +47,7 @@ public abstract class ChimeraFrameWaitsMixin {
     private static void chimera$frameWaits(float frameMs, CallbackInfo info) {
         ChimeraMainPass pass = ChimeraRenderer.getMainPass();
         if (pass != null) pass.frameWaited(gpuWaitNanos);
+        HostTerrain.frameWaited(gpuWaitNanos);
         if (!GpuTimer.ENABLED) return;
         GpuTimer.frameWaits(fenceWaitNanos, gpuWaitNanos, presentWaitNanos);
         GpuTimer.chunkWork(workerBuildsCompleted.get(), uploadedSections, uploadedBytes,

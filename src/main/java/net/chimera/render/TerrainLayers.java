@@ -22,7 +22,7 @@ public final class TerrainLayers {
     }
 
     /** Whether the main view draws {@code type} with a pack's gbuffers_terrain. */
-    static boolean opaque(TerrainRenderType type) {
+    public static boolean opaque(TerrainRenderType type) {
         return type == TerrainRenderType.SOLID || type == OPAQUE || type == TerrainRenderType.CUTOUT;
     }
 

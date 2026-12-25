@@ -16,10 +16,19 @@ import java.util.Arrays;
 import static org.lwjgl.vulkan.VK10.*;
 
 /**
- * What the GPU says of the opaque terrain a pack program drew: how long it took, and whether anything passed the
- * checks of {@link DepthFirst}. Results are read when the frame's slot comes round again.
+ * What the GPU says of the opaque terrain a program drew: how long it took, and whether anything passed the checks of
+ * {@link DepthFirst}. Results are read when the frame's slot comes round again.
  */
-final class DepthFirstQueries {
+final class TerrainQueries {
+    /** What drew the terrain, and is told of it frames later. */
+    interface Program {
+        /** A check of {@code draws} commands is back, with whether a pixel differed; null when no answer came. */
+        void checked(Turn turn, int draws, Boolean differed);
+
+        /** A frame's layers, all drawn in {@code way}, took {@code ticks} of the GPU's clock. */
+        void timed(int way, long ticks);
+    }
+
     /** A frame's layers; any more, such as those of a second view, go unmeasured. */
     private static final int LAYERS = 4;
     private static final int BEGUN = 2;
@@ -29,12 +38,12 @@ final class DepthFirstQueries {
         final long nearer;
         final Turn[] checked = new Turn[LAYERS];
         final int[] draws = new int[LAYERS];
-        DepthFirstPipelines program;
+        Program program;
         int layers;
         int checks;
         boolean timed;
-        /** Whether the layers went depth first; {@link #uncounted} when not all alike, or some another way. */
-        boolean first;
+        /** How the layers were drawn; {@link #uncounted} when not all alike, or some another way. */
+        int way;
         boolean uncounted;
         boolean complete;
 
@@ -50,7 +59,7 @@ final class DepthFirstQueries {
     private boolean failed;
 
     /** Reads the slot's last frame, if it was measured, and gives {@code program} this one. Outside any rendering. */
-    void beginFrame(VkCommandBuffer frame, DepthFirstPipelines program) {
+    void beginFrame(VkCommandBuffer frame, Program program) {
         open = null;
         commands = frame;
         int index = Renderer.getCurrentFrame();
@@ -60,7 +69,7 @@ final class DepthFirstQueries {
             open = slot(index);
         } catch (IllegalStateException failure) {
             failed = true;
-            ChimeraMod.LOGGER.warn("[chimera] depth first can't be checked, so it stays off", failure);
+            ChimeraMod.LOGGER.warn("[chimera] terrain can't be timed or checked, so it draws in one go", failure);
             return;
         }
         vkCmdResetQueryPool(frame, open.times, 0, LAYERS * BEGUN);
@@ -74,7 +83,7 @@ final class DepthFirstQueries {
     }
 
     /** Whether what is drawn now is measured, and so can be checked. */
-    boolean measures(DepthFirstPipelines program) {
+    boolean measures(Program program) {
         return open != null && open.program == program && open.layers < LAYERS
                 && Renderer.getCommandBuffer() == commands;
     }
@@ -83,11 +92,11 @@ final class DepthFirstQueries {
         vkCmdWriteTimestamp(commands, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, open.times, open.layers * BEGUN);
     }
 
-    void endLayer(boolean depthFirst, boolean counted) {
+    void endLayer(int way, boolean counted) {
         endTime();
         open.timed = false;
-        open.uncounted |= !counted || open.layers > 0 && open.first != depthFirst;
-        open.first = depthFirst;
+        open.uncounted |= !counted || open.layers > 0 && open.way != way;
+        open.way = way;
         open.layers++;
     }
 
@@ -129,7 +138,7 @@ final class DepthFirstQueries {
 
     private void read(Slot slot) {
         slot.complete = false;
-        DepthFirstPipelines program = slot.program;
+        Program program = slot.program;
         slot.program = null;
         if (slot.checks > 0) {
             long[] samples = new long[slot.checks];
@@ -143,7 +152,7 @@ final class DepthFirstQueries {
         long took = 0;
         for (int i = 0; i < ticks.length; i += BEGUN) took += ticks[i + 1] - ticks[i];
         // negative where the clock's valid bits have gone round
-        if (took >= 0) program.timed(slot.first, took);
+        if (took >= 0) program.timed(slot.way, took);
     }
 
     private static boolean results(long pool, long[] into) {

@@ -4,6 +4,7 @@ package net.chimera.mixin;
 
 import net.chimera.render.ChimeraRenderer;
 import net.chimera.render.GpuTimer;
+import net.chimera.render.HostTerrain;
 import net.vulkanmod.vulkan.Renderer;
 import org.lwjgl.system.MemoryStack;
 import org.lwjgl.vulkan.VkCommandBuffer;
@@ -45,6 +46,7 @@ public abstract class RendererInitMixin {
                     + "Lorg/lwjgl/system/MemoryStack;)V"), require = 1)
     private void chimera$timeHostFrame(MemoryStack stack, CallbackInfo ci) {
         GpuTimer.beginHostFrame(currentCmdBuffer);
+        HostTerrain.beginFrame(currentCmdBuffer);
     }
 
     @Inject(method = "endFrame", at = @At(value = "INVOKE",

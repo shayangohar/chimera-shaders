@@ -68,7 +68,7 @@ public final class ChimeraMainPass implements MainPass {
     final PackPipelineSet pipelines = new PackPipelineSet();
     final PackShadowPass shadowPass = new PackShadowPass(this);
     final TerrainLayerWindows terrainLayers = new TerrainLayerWindows(this);
-    final DepthFirstQueries depthFirstQueries = new DepthFirstQueries();
+    final TerrainQueries terrainQueries = new TerrainQueries();
     final PackImageBindings images = new PackImageBindings(this);
     final PackPipelineLoad load = new PackPipelineLoad(this);
     final OpaqueDepthCapture depth = new OpaqueDepthCapture(this);
@@ -421,7 +421,8 @@ public final class ChimeraMainPass implements MainPass {
 
     /** Null when switched off, or without a pack's terrain program. */
     private DepthFirstPipelines depthFirst() {
-        return ChimeraConfig.get().terrainDepthFirst() == TerrainDepthFirst.OFF ? null : pipelines.terrainDepthFirst;
+        return ChimeraConfig.get().terrainDepthFirst() == TerrainDepthFirst.OFF && !HiddenTerrain.wanted() ? null
+                : pipelines.terrainDepthFirst;
     }
 
     /**
@@ -527,7 +528,7 @@ public final class ChimeraMainPass implements MainPass {
     public void begin(VkCommandBuffer commandBuffer, MemoryStack stack) {
         GpuTimer.beginFrame(commandBuffer, this.packPlan);
         DepthFirstPipelines depthFirst = depthFirst();
-        depthFirstQueries.beginFrame(commandBuffer, depthFirst);
+        terrainQueries.beginFrame(commandBuffer, depthFirst);
         if (depthFirst != null) {
             VulkanImage world = targets.hdrFramebuffer == null ? null : targets.hdrFramebuffer.getColorAttachment();
             depthFirst.beginFrame(ChimeraConfig.get().terrainDepthFirst(), world == null ? List.of()
@@ -928,7 +929,8 @@ public final class ChimeraMainPass implements MainPass {
     /** Final teardown, after the device goes idle, so every retired handle can go at once. */
     private void releaseAfterIdle() {
         GpuTimer.destroy();
-        depthFirstQueries.destroy();
+        terrainQueries.destroy();
+        HostTerrain.destroy();
         this.horizonRenderer.close();
         ChimeraCloudRenderer.shared().close();
         sessions.cleanUpPackVariant();
@@ -987,7 +989,7 @@ public final class ChimeraMainPass implements MainPass {
     @Override
     public void onResize() {
         GpuTimer.discardFrames();
-        depthFirstQueries.discardFrames();
+        terrainQueries.discardFrames();
         if (targets.serveSwapchain()) return;
         targets.createResources();
     }

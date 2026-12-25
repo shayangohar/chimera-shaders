@@ -67,10 +67,10 @@ final class PackFinalUpscale {
         this.pass = pass;
     }
 
-    /** Picks this frame's jitter before the world draws: the next in the cycle, or none when DLSS won't run. */
+    /** Picks this frame's jitter before the world draws: the next in the cycle, or none when it isn't upscaled. */
     void beginFrame() {
         this.worldFrame++;
-        // a pack loads for DLSS jittered with its own TAA off; once DLSS or its settings change it loads again
+        // a pack loads for an upscaler jittered with its own TAA off; once that or its settings change it loads again
         DlssReload.Load wanted = DlssReload.Load.wanted();
         DlssReload.Load loaded = DlssReload.Load.loaded();
         if (this.reload.check(wanted, loaded,
@@ -108,14 +108,14 @@ final class PackFinalUpscale {
                 source.height);
     }
 
-    /** Whether DLSS takes a {@code width} x {@code height} image: it runs, and the targets were sized for that. */
-    static boolean runs(Upscale upscale, boolean dlssOn, boolean window, int width, int height) {
-        return upscale != null && dlssOn && window && width == upscale.width() && height == upscale.height();
+    /** Whether the upscaler takes a {@code width} x {@code height} image: it runs, and the targets have that size. */
+    static boolean runs(Upscale upscale, boolean on, boolean window, int width, int height) {
+        return upscale != null && on && window && width == upscale.width() && height == upscale.height();
     }
 
     /**
-     * {@code source} upscaled to the window, or {@code source} itself for the resolve to stretch when DLSS doesn't
-     * run or fails. A run ends the open render pass.
+     * {@code source} upscaled to the window, or {@code source} itself for the resolve to stretch when nothing
+     * upscales it or that fails. A run ends the open render pass.
      */
     VulkanImage upscale(VkCommandBuffer command, VulkanImage source) {
         return upscale(command, source, false, false, VK_FORMAT_R8G8B8A8_UNORM);
@@ -191,7 +191,7 @@ final class PackFinalUpscale {
     }
 
     /**
-     * This frame's motion for {@code depth}, the world's sampled depth: what DLSS took when it upscaled this frame,
+     * This frame's motion for {@code depth}, the world's sampled depth: what the upscaler took this frame,
      * else recorded now, outside any render pass. Null where the motion pass doesn't build.
      */
     VulkanImage frameMotion(MemoryStack stack, VkCommandBuffer command, VulkanImage depth) {
@@ -212,7 +212,7 @@ final class PackFinalUpscale {
         return this.worldFrame;
     }
 
-    /** This frame's jitter in render pixels and GL's rows; zero when DLSS won't upscale it. */
+    /** This frame's jitter in render pixels and GL's rows; zero when it isn't upscaled. */
     float jitterX() {
         return this.jitterX;
     }

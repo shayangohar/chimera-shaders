@@ -842,7 +842,7 @@ final class PackPostChain {
     }
 
     /**
-     * The programs that run before DLSS: all of them, or, where DLSS splits the chain after the pack's TAA pass,
+     * The programs that run before the upscale: all of them, or, where that splits the chain after the pack's TAA pass,
      * those up to it, with the tail installed at window size.
      */
     private List<PackProgramPlan> split(List<PackProgramPlan> programs, PackTargetGraphPlan full) {
@@ -887,7 +887,7 @@ final class PackPostChain {
         return reader == null ? null : reader + " reads " + colour + "'s alpha, which " + Upscaler.name() + " drops";
     }
 
-    /** DLSS upscales, the pack's TAA takes DLSS's changes, and the player wants the effects after it at full size. */
+    /** The world is upscaled, the pack's TAA was changed for that, and the player wants what follows at full size. */
     private boolean splitsWanted() {
         return pass.targets.upscale() != null && pass.targets.compositeFramebuffer != null && pass.packSource != null
                 && DlssPackOverrides.enabled() && Upscaler.postAtWindowSize();

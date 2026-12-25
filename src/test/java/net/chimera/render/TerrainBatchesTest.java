@@ -71,6 +71,21 @@ final class TerrainBatchesTest {
                 faces.copy(ByteBuffer.allocate(80), ByteBuffer.allocate(80), 80));
     }
 
+    @Test
+    void aBatchIsFullWhileTheLongestSectionStillFits() {
+        var batch = TerrainBatches.ofSections(2);
+        int million = 1 << 20;
+        assertFalse(batch.full());
+        batch.section(null, -1, million * 6, -1, 0, 0);
+        assertTrue(batch.full(), "a second one would not fit");
+        var ordinary = TerrainBatches.ofSections(2);
+        for (int i = 0; i < 2; i++) {
+            assertFalse(ordinary.full());
+            ordinary.section(new int[]{1, 2, 3, 4, 5, 6, 7}, 0b1010101, 42, -1, 0, 0);
+        }
+        assertFalse(ordinary.full(), "an area of ordinary sections goes in one batch");
+    }
+
     /** VulkanMod's shared index buffer holds 16,384 quads; a translucent section has one of its own. */
     @Test
     void aLongRunIsDrawnInPiecesTheSharedIndicesReach() {

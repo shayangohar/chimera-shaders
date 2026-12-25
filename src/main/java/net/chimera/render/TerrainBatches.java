@@ -17,7 +17,10 @@ import org.lwjgl.vulkan.VkCommandBuffer;
 
 import java.nio.ByteBuffer;
 
-/** The main view's terrain draws without far sections or faces turned away; translucent sections stay back to front. */
+/**
+ * Terrain's draws, no longer than VulkanMod's shared index buffer. The main view's leave out far sections and faces
+ * turned away; translucent sections stay back to front.
+ */
 public final class TerrainBatches {
     public interface Parameters extends TerrainFaces.Upload {
         void chimera$setFaceEnds(int[] ends);
@@ -80,43 +83,50 @@ public final class TerrainBatches {
     public static boolean tryDraw(StaticQueue<RenderSection> queue, TerrainRenderType type, IndirectBuffer indirect,
                                   double x, double y, double z) {
         boolean shadow = ChimeraRenderer.shadowPassActive() || ShadowSectionQueue.active();
-        boolean faces = cullsFaces(type);
         int radius = shadow || ChimeraRenderer.packDisablesFrustumCulling() ? 0
                 : WorldRenderer.getInstance().getRenderDistance() * 16;
-        boolean reverse = type == TerrainRenderType.TRANSLUCENT;
-        if (reverse && radius <= 0) return false;
+        if (type == TerrainRenderType.TRANSLUCENT && radius <= 0) return false;
+        boolean drew = draw(queue, type, indirect, shadow, radius, x, y, z);
+        if (drew && shadow && ChimeraRenderer.getMainPass() != null) ChimeraRenderer.getMainPass().recordShadowDraw();
+        return true;
+    }
 
+    /** Without a {@code radius} no section is too far. Returns whether there was anything to draw. */
+    private static boolean draw(StaticQueue<RenderSection> queue, TerrainRenderType type, IndirectBuffer indirect,
+                                boolean shadow, int radius, double x, double y, double z) {
+        boolean faces = cullsFaces(type);
         ByteBuffer commands = BATCH.commands.clear();
         int cameraX = (int) Math.floor(x);
         int cameraY = (int) Math.floor(y);
         int cameraZ = (int) Math.floor(z);
+        boolean reverse = type == TerrainRenderType.TRANSLUCENT;
         int size = queue.size();
+        boolean drew = false;
         long since = TerrainCpu.now();
         for (int i = 0; i < size; i++) {
             RenderSection section = queue.get(reverse ? size - 1 - i : i);
             if (radius > 0 && !withinDistance(x - section.xOffset, y - section.yOffset, z - section.zOffset,
                     radius)) continue;
             var parameters = (Parameters) section.getDrawParameters(type);
-            int mask = !faces ? TerrainFaces.ALL : shadow ? shadowFaces : TerrainFaces.mask(cameraX - section.xOffset,
-                    cameraY - section.yOffset, cameraZ - section.zOffset);
-            if (BATCH.full()) submit(commands, indirect);
+            int mask = !faces ? TerrainFaces.ALL : shadow ? shadowFaces
+                    : TerrainFaces.mask(cameraX - section.xOffset, cameraY - section.yOffset, cameraZ - section.zOffset);
+            if (BATCH.full()) drew |= submit(commands, indirect);
             parameters.chimera$draw(BATCH, mask);
         }
         TerrainCpu.step(Step.COMMANDS, since);
         TerrainCpu.drew(size, 0, 0);
-        submit(commands, indirect);
-        if (shadow && ChimeraRenderer.getMainPass() != null) ChimeraRenderer.getMainPass().recordShadowDraw();
-        return true;
+        return submit(commands, indirect) || drew;
     }
 
-    /** Sets the face groups of every shadow draw from here on; {@link TerrainFaces#ALL} but while a pack's pass draws. */
+    /** The face groups shadow draws keep from here on: {@link TerrainFaces#ALL}, but while a pack's pass draws. */
     static void drawShadowFaces(int mask) {
         shadowFaces = mask;
     }
 
-    private static void submit(ByteBuffer commands, IndirectBuffer indirect) {
+    /** Whether there was anything to draw. */
+    private static boolean submit(ByteBuffer commands, IndirectBuffer indirect) {
         int count = commands.position() / STRIDE;
-        if (count == 0) return;
+        if (count == 0) return false;
         if (GpuTimer.ENABLED) GpuTimer.terrainDraws(count);
         VkCommandBuffer commandBuffer = Renderer.getCommandBuffer();
         Renderer.recordRasterWrite();
@@ -136,6 +146,7 @@ public final class TerrainBatches {
             TerrainCpu.drew(0, count, count);
         }
         commands.clear();
+        return true;
     }
 
     /** One command per run of visible groups; {@code ends} are each group's exclusive end, in quads. */

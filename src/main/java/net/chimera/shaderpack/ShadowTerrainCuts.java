@@ -2,11 +2,15 @@
 
 package net.chimera.shaderpack;
 
+import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
+import java.util.Set;
 
 /**
  * What the shadow pass may leave out of its terrain, though Iris draws it, without changing what the frame shows.
- * A cut needs shadow programs that do nothing but draw into the map, and the reason it is off is null when it is on.
+ * A cut needs shadow programs that do nothing but draw into the map, with the world the shape it has. The reason one is
+ * off is null when it is on.
  *
  * @param facesOff    why quads turned away from the light, which the pipelines cull, are still sent
  * @param sectionsOff why sections whose shadow falls past the last terrain in view are still drawn
@@ -46,10 +50,23 @@ public record ShadowTerrainCuts(String facesOff, String sectionsOff) {
         PackAdvancedResourcePlan advanced = plan.advancedResources();
         if (!advanced.graphicsImages(program).isEmpty()) return program + " stores to images";
         if (!advanced.storageBuffers(program).isEmpty()) return program + " binds storage buffers";
-        List<BetweenStages.Stage> between = plan.activePrograms().stream()
-                .filter(active -> active.name().equals(program))
-                .flatMap(active -> active.betweenStages().present().stream()).toList();
-        return between.isEmpty() ? null : program + " has a " + between.getFirst().name() + " stage";
+        for (PackProgramPlan active : plan.activePrograms()) {
+            if (!active.name().equals(program)) continue;
+            List<BetweenStages.Stage> between = active.betweenStages().present();
+            if (!between.isEmpty()) return program + " has a " + between.getFirst().name() + " stage";
+            if (curvesTheWorld(active.convertedVertex())) return program + " curves the world";
+        }
+        return null;
+    }
+
+    /**
+     * Some packs have an option that bends far ground down, which turns its faces and moves its shadows. They call it
+     * curvature, and with the option off no such name appears more than once.
+     */
+    private static boolean curvesTheWorld(String vertex) {
+        Set<String> declared = new HashSet<>();
+        return GlslTokenRewriter.containsIdentifier(vertex, name ->
+                name.toLowerCase(Locale.ROOT).contains("curvature") && !declared.add(name));
     }
 
     private static boolean runsShadowcomp(PackPlan plan, PassComputePlan computes) {

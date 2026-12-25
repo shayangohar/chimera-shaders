@@ -50,6 +50,43 @@ final class ShadowTerrainCutsTest {
                 Map.of("shadow.vsh", VSH, "shadow.fsh", FSH)).facesOff());
     }
 
+    @Test
+    void aBoundStorageBufferKeepsEveryQuad(@TempDir Path root) throws Exception {
+        String counting = """
+                #version 430 compatibility
+                layout(std430, binding = 0) buffer Counts { int seen; };
+                void main() { atomicAdd(seen, 1); gl_Position = ftransform(); }
+                """;
+        assertEquals("shadow_cutout binds storage buffers", cuts(root, "bufferObject.0=16\n",
+                Map.of("shadow.vsh", counting, "shadow.fsh", FSH)).facesOff());
+    }
+
+    /** As BSL's family has it: off by default, with the function included only when on. */
+    @Test
+    void aPackThatCurvesTheWorldKeepsEveryQuadWhileItDoes(@TempDir Path root) throws Exception {
+        String vertex = """
+                #version 120
+                %s#define WORLD_CURVATURE
+                #ifdef WORLD_CURVATURE
+                float WorldCurvature(vec2 pos) { return dot(pos, pos) / 256.0; }
+                #endif
+                void main() {
+                    vec4 position = gl_Vertex;
+                #ifdef WORLD_CURVATURE
+                    position.y -= WorldCurvature(position.xz); // the curvature of the world
+                #endif
+                    gl_Position = gl_ModelViewProjectionMatrix * position;
+                }
+                """;
+        ShadowTerrainCuts flat = cuts(root.resolve("a"), "",
+                Map.of("shadow.vsh", vertex.formatted("//"), "shadow.fsh", FSH));
+        assertTrue(flat.faces() && flat.sections(), flat.toString());
+        ShadowTerrainCuts curved = cuts(root.resolve("b"), "",
+                Map.of("shadow.vsh", vertex.formatted(""), "shadow.fsh", FSH));
+        assertEquals("shadow_cutout curves the world", curved.facesOff());
+        assertEquals("shadow_cutout curves the world", curved.sectionsOff());
+    }
+
     /** Iris draws solid and cutout terrain with shadow_cutout, which falls back to shadow; water has its own. */
     @Test
     void eachLayersOwnProgramDecides(@TempDir Path root) throws Exception {
@@ -68,6 +105,15 @@ final class ShadowTerrainCutsTest {
                 "shadowcomp.fsh", "#version 120\nvoid main() { gl_FragData[0] = vec4(0.5); }\n"));
         assertTrue(cuts.faces(), cuts.toString());
         assertEquals("shadowcomp reads the whole map", cuts.sectionsOff());
+        ShadowTerrainCuts compute = cuts(root.resolve("compute"), "", Map.of("shadow.vsh", VSH, "shadow.fsh", FSH,
+                "shadowcomp.csh", """
+                #version 430 compatibility
+                layout(local_size_x = 8, local_size_y = 8) in;
+                const ivec3 workGroups = ivec3(1, 1, 1);
+                layout(rgba8) uniform image2D shadowcolorimg0;
+                void main() { imageStore(shadowcolorimg0, ivec2(gl_GlobalInvocationID.xy), vec4(1.0)); }
+                """));
+        assertEquals("shadowcomp reads the whole map", compute.sectionsOff());
     }
 
     private static ShadowTerrainCuts cuts(Path root, String properties, Map<String, String> files) throws Exception {

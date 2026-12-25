@@ -5,44 +5,64 @@ package net.chimera.render;
 import java.util.Arrays;
 
 /**
- * Which of several ways to draw the same picture is fastest, found by timing them: a trial goes round the ways for a
- * few frames, then the fastest stays for a while, the longer the more trials in a row change nothing. A way that needs
- * some frames to work as it will is tried for several in a row. A way is a number; way 0 is always there to go back to,
- * and is kept while the GPU isn't what frames wait for, since the others may cost the render thread more.
+ * Which of several ways to draw the same picture is fastest, found by timing them so that nobody feels it. A trial puts
+ * single frames of the other ways between those of the way in use, and gives up a way that is far slower at a glance.
+ * The next one comes the later the more trials in a row change nothing, and leaves out what was clearly slower until
+ * the scene is another. A way is a number; way 0 is always there to go back to, and isn't left while the GPU isn't what
+ * frames wait for, since the others may cost the render thread more.
  */
 final class FastestWay {
-    /** The timed frames of each way after which one may be given up, and after which a trial ends. */
+    /** The timed frames of a way after which it may be given up or taken, and after which it must be. */
     static final int FEWEST = 6;
     static final int MOST = 20;
-    /** The frames a trial may take, as times that never come would keep it going. */
-    static final int LONGEST_TRIAL = 1000;
+    /** The frames after which a way slower than any frame of the one in use by this much is given up. */
+    static final int GLANCE = 2;
+    static final double FAR = 1.25;
     /** How much faster than the way in use another has to be. */
     static final double MARGIN = 0.03;
+    /** One frame in so many is another way's. */
+    static final int APART = 8;
+    /** The frames a trial may take, as times that never come would keep it going. */
+    static final int LONGEST_TRIAL = 2000;
     /** The least share of a trial that frames wait for the GPU. */
     static final double WAITING = 0.03;
-    static final int SHORTEST_STAY = 600;
-    static final int LONGEST_STAY = 9600;
+    // in nanoseconds
+    static final long SHORTEST_STAY = 30_000_000_000L;
+    static final long LONGEST_STAY = 300_000_000_000L;
+    static final long LOAD_MEMORY = 10_000_000_000L;
+    /** How many times more or less there is to draw in another scene. */
+    static final double ANOTHER_SCENE = 1.6;
 
     private final int[] warmUps;
     private final long[][] times;
     private final int[] timed;
+    /** The median each way last had in a trial; 0 for none. */
+    private final long[] medians;
     private int fastest;
-    /** The ways a trial still goes round, a bit each; 0 between trials. */
+    /** The ways a trial still times against the fastest, a bit each. */
     private int rivals;
-    private int tried;
-    /** The frames {@link #tried} has had in a row. */
-    private int row;
-    private int stay = SHORTEST_STAY;
-    private int staying;
+    /** The ways clearly slower than the fastest in this scene. */
+    private int slower;
+    private boolean trying;
     private int trialFrames;
+    private int tried;
+    /** The frames since the last of another way, then those of it. */
+    private int step;
     private long waited;
     private long lasted;
+    private double waitedShare;
+    /** How long to stay with the fastest before another trial, and how long it has been. */
+    private long stay;
+    private long stayed;
+    private double load;
+    private double loadThen;
 
     /** A way for each of {@code warmUps}, the frames it needs before its time says anything. */
     FastestWay(int... warmUps) {
         this.warmUps = warmUps;
         times = new long[warmUps.length][MOST];
         timed = new int[warmUps.length];
+        medians = new long[warmUps.length];
     }
 
     /** The way of the frame about to be drawn, among those with a bit in {@code allowed}; ask once a frame. */
@@ -52,48 +72,74 @@ final class FastestWay {
             fastest = 0;
             restart();
         }
-        if (Integer.bitCount(ways) == 1) return fastest;
-        if (staying > 0) {
-            staying--;
-            return fastest;
-        }
-        if (rivals == 0) {
-            rivals = ways;
-            trialFrames = 0;
-            waited = 0;
-            lasted = 0;
-            Arrays.fill(timed, 0);
-        }
-        if (++trialFrames > LONGEST_TRIAL) {
-            stay(fastest);
-            return fastest;
+        if (!trying) {
+            int others = ways & ~(1 << fastest) & ~slower;
+            if (others == 0 || stayed < stay) return fastest;
+            begin(others);
         }
         rivals &= ways;
-        row++;
-        int rows = warmUps[tried] == 0 ? 1 : warmUps[tried] + FEWEST;
-        while ((rivals >> tried & 1) == 0 || row > rows) {
-            tried = (tried + 1) % timed.length;
-            row = 1;
-            rows = Integer.MAX_VALUE;
+        if (rivals == 0 || ++trialFrames > LONGEST_TRIAL) {
+            keep(fastest);
+            return fastest;
         }
-        return tried;
+        if (++step > gap() + rows()) {
+            step = 1;
+            turnTo(tried + 1);
+        } else if ((rivals >> tried & 1) == 0) {
+            step = Math.min(step, gap());
+            turnTo(tried + 1);
+        }
+        return step > gap() ? tried : fastest;
     }
 
-    /** Whether the time of the frame {@link #next} was asked for says anything; the others aren't to be given. */
+    private void begin(int others) {
+        trying = true;
+        rivals = others;
+        trialFrames = 0;
+        step = 0;
+        waited = 0;
+        lasted = 0;
+        Arrays.fill(timed, 0);
+        turnTo(fastest + 1);
+    }
+
+    /** Tries the first rival from {@code way} on. */
+    private void turnTo(int way) {
+        tried = way % timed.length;
+        while ((rivals >> tried & 1) == 0) tried = (tried + 1) % timed.length;
+    }
+
+    /** The frames the way tried has in a row. */
+    private int rows() {
+        return warmUps[tried] == 0 ? 1 : warmUps[tried] + FEWEST;
+    }
+
+    /** The frames of the way in use before them. */
+    private int gap() {
+        return Math.max(APART - 1, warmUps[fastest] + rows());
+    }
+
+    /**
+     * Whether the time of the frame {@link #next} was asked for says anything; the others aren't to be given. Of the
+     * way in use it is the last frames before another's.
+     */
     boolean counts() {
-        return rivals != 0 && row > warmUps[tried];
+        if (!trying) return false;
+        int counted = rows() - warmUps[tried];
+        return step > gap() ? step - gap() > warmUps[tried] : step > gap() - counted;
     }
 
     /** The times found so far no longer hold, such as after a change of resolution. */
     void restart() {
+        trying = false;
         rivals = 0;
-        staying = 0;
-        stay = SHORTEST_STAY;
+        slower = 0;
+        stay = 0;
     }
 
     /** What the ways had learnt of the view is gone, such as after a teleport. */
     void cut() {
-        row = 0;
+        step = 0;
     }
 
     /** The way kept since the last trial. */
@@ -101,77 +147,109 @@ final class FastestWay {
         return fastest;
     }
 
-    boolean trying() {
-        return rivals != 0;
+    /** What {@code way}'s frames took in the last trial it was in, in the clock's ticks; 0 before one. */
+    long median(int way) {
+        return medians[way];
+    }
+
+    /** The share of the last trial that frames waited for the GPU. */
+    double waitedShare() {
+        return waitedShare;
     }
 
     /**
-     * A frame lasted {@code frame} and waited {@code gpu} of that for the GPU. A trial's frames count together: which
-     * of them waits depends on those before it.
+     * A frame is over that lasted {@code frame} nanoseconds, {@code gpu} of them waiting for the GPU, and had
+     * {@code drawn} to draw, in any measure that doesn't depend on the way.
      */
-    void waited(long gpu, long frame) {
+    void frame(long gpu, long frame, int drawn) {
         waited += gpu;
         lasted += frame;
+        stayed += frame;
+        load = load == 0 ? drawn : load + (drawn - load) * Math.min(1, (double) frame / LOAD_MEMORY);
+        boolean another = load > loadThen * ANOTHER_SCENE || load < loadThen / ANOTHER_SCENE;
+        if (!trying && another && stayed > SHORTEST_STAY) restart();
     }
 
     /** A frame that {@link #counts} was drawn in {@code way} and took {@code ticks}, maybe some frames ago. */
     void timed(int way, long ticks) {
-        if ((rivals >> way & 1) == 0 || timed[way] == MOST) return;
-        times[way][timed[way]++] = ticks;
-        int least = MOST;
-        for (int i = 0; i < timed.length; i++) {
-            if ((rivals >> i & 1) != 0) least = Math.min(least, timed[i]);
-        }
-        if (least < FEWEST) return;
-        dropSlower();
-        if (least == MOST || Integer.bitCount(rivals) == 1) settle();
+        if (!trying || way != fastest && (rivals >> way & 1) == 0) return;
+        times[way][timed[way]++ % MOST] = ticks;
+        if (rivals != 0) judge();
     }
 
-    /** Gives up each way that was slower in every frame than another in any. */
-    private void dropSlower() {
-        long[][] sorted = sorted();
-        int kept = rivals;
-        for (int way = 0; way < sorted.length; way++) {
-            for (int other = 0; other < sorted.length; other++) {
-                if (sorted[way] != null && sorted[other] != null
-                        && sorted[way][0] > sorted[other][sorted[other].length - 1]) kept &= ~(1 << way);
+    /** Gives up the ways that are clearly slower, and ends the trial once every other is told apart or timed out. */
+    private void judge() {
+        long[] used = sorted(fastest);
+        if (used.length < GLANCE) return;
+        boolean done = true;
+        for (int way = 0; way < timed.length; way++) {
+            if ((rivals >> way & 1) == 0) continue;
+            long[] other = sorted(way);
+            boolean enough = Math.min(other.length, used.length) >= FEWEST;
+            if (other.length >= GLANCE && other[0] > used[used.length - 1] * FAR
+                    || enough && other[0] > used[used.length - 1]) {
+                rivals &= ~(1 << way);
+                medians[way] = median(other);
+                if (clearlySlower(other, used)) slower |= 1 << way;
+            } else {
+                done &= enough && other[other.length - 1] < used[0] || timed[way] >= MOST;
             }
         }
-        rivals = kept;
+        if (done) settle(used);
     }
 
-    private void settle() {
-        long[][] sorted = sorted();
-        int best = (rivals >> fastest & 1) != 0 ? fastest : Integer.numberOfTrailingZeros(rivals);
-        for (int way = 0; way < sorted.length; way++) {
-            if (sorted[way] != null && way != best && faster(sorted[way], sorted[best])) best = way;
+    /** Whether every one of {@code way}'s frames took longer than any other, and by more than a change would need. */
+    private static boolean clearlySlower(long[] way, long[] other) {
+        return way[0] > other[other.length - 1] && median(way) > median(other) * (1 + 2 * MARGIN);
+    }
+
+    private void settle(long[] used) {
+        int best = fastest;
+        long[] least = used;
+        medians[fastest] = median(used);
+        for (int way = 0; way < timed.length; way++) {
+            if ((rivals >> way & 1) == 0) continue;
+            long[] other = sorted(way);
+            medians[way] = median(other);
+            if (faster(other, least)) {
+                best = way;
+                least = other;
+            }
         }
-        stay(waited < lasted * WAITING ? 0 : best);
+        waitedShare = lasted == 0 ? 0 : (double) waited / lasted;
+        // a way in use may itself be why frames no longer wait
+        if (fastest == 0 && waitedShare < WAITING) {
+            best = 0;
+        } else if (clearlySlower(used, least)) {
+            slower |= 1 << fastest;
+        }
+        keep(best);
     }
 
-    /** Ends the trial and keeps {@code way}. */
-    private void stay(int way) {
-        stay = way != fastest ? SHORTEST_STAY : Math.min(LONGEST_STAY, stay * 2);
+    /** Ends the trial and stays with {@code way}. */
+    private void keep(int way) {
+        stay = way != fastest ? SHORTEST_STAY : Math.clamp(stay * 2, SHORTEST_STAY, LONGEST_STAY);
         fastest = way;
-        staying = stay;
+        stayed = 0;
+        loadThen = load;
+        trying = false;
         rivals = 0;
     }
 
     /** Whether {@code other} is below {@code used} by the margin, and by more than their scatter. */
     private static boolean faster(long[] other, long[] used) {
-        long median = other[other.length / 2];
-        return median < used[used.length / 2] * (1 - MARGIN) && median < used[used.length / 4]
-                && other[other.length * 3 / 4] < used[used.length / 2];
+        return median(other) < median(used) * (1 - MARGIN) && median(other) < used[used.length / 4]
+                && other[other.length * 3 / 4] < median(used);
     }
 
-    /** Each rival's times in order; null for the rest. */
-    private long[][] sorted() {
-        long[][] sorted = new long[times.length][];
-        for (int way = 0; way < sorted.length; way++) {
-            if ((rivals >> way & 1) == 0) continue;
-            sorted[way] = Arrays.copyOf(times[way], timed[way]);
-            Arrays.sort(sorted[way]);
-        }
+    private static long median(long[] sorted) {
+        return sorted[sorted.length / 2];
+    }
+
+    /** The last times of {@code way}, in order. */
+    private long[] sorted(int way) {
+        long[] sorted = Arrays.copyOf(times[way], Math.min(timed[way], MOST));
+        Arrays.sort(sorted);
         return sorted;
     }
 }

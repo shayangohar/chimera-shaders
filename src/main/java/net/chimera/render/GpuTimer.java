@@ -111,8 +111,10 @@ public final class GpuTimer {
             frameSlot = slot;
             write(GpuPassStack.ROOT, true);
             if (now - windowStart >= REPORT_NANOS && TIMINGS.frames() > 0) {
+                ChimeraMainPass pass = ChimeraRenderer.getMainPass();
                 ChimeraMod.LOGGER.debug(TIMINGS.report(heading, (now - windowStart) / 1e9, frameStarts)
-                        + TerrainCpu.report(frameStarts) + PACING.report());
+                        + TerrainCpu.report(frameStarts) + (pass == null ? "" : pass.terrainReport())
+                        + PACING.report());
                 startWindow(now, packPlan, swapChain);
             }
         } catch (RuntimeException failure) {

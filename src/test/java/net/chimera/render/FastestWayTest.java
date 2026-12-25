@@ -4,6 +4,9 @@ package net.chimera.render;
 
 import org.junit.jupiter.api.Test;
 
+import java.util.ArrayDeque;
+import java.util.Arrays;
+import java.util.Deque;
 import java.util.Random;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -12,61 +15,140 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 final class FastestWayTest {
     private static final int ALL = 0b1111;
+    private static final long MILLI = 1_000_000L;
+    /** What a frame draws besides, in ms. */
+    private static final int REST = 10;
+    /** How many frames late a time comes. */
+    private static final int LATE = 3;
+
+    private record Timed(int way, long ticks) {}
+
     private final FastestWay ways = new FastestWay(0, 0, 0, 0);
     private final Random random = new Random(3);
+    private final Deque<Timed> underWay = new ArrayDeque<>();
     private final int[] drawn = new int[4];
+    private double noise = 0.04;
+    private double waiting = 0.5;
+    private int sections = 1000;
     private int changes;
+    /** The most frames in a row in a way other than the one in use. */
+    private int longestRow;
+    private int row;
 
-    private int wait = 50;
-
-    /** Draws {@code frames}, whose times come back at once: {@code took} per way, up to {@code noise} longer. */
-    private void draw(int frames, int allowed, double noise, double... took) {
-        for (int i = 0; i < frames; i++) {
+    /** Draws {@code seconds} of frames whose terrain takes {@code took} ms per way, up to {@link #noise} longer. */
+    private void draw(double seconds, int allowed, double... took) {
+        Arrays.fill(drawn, 0);
+        for (double left = seconds * 1000; left > 0;) {
             int before = ways.fastest();
             int way = ways.next(allowed);
             drawn[way]++;
-            ways.waited(wait, 1000);
-            ways.timed(way, (long) (took[way] * 1000 * (1 + noise * random.nextDouble())));
+            row = way == before ? 0 : row + 1;
+            longestRow = Math.max(longestRow, row);
+            double millis = took[way] * (1 + noise * random.nextDouble());
+            underWay.add(new Timed(ways.counts() ? way : -1, (long) (millis * MILLI)));
+            if (underWay.size() > LATE) {
+                Timed timed = underWay.remove();
+                if (timed.way >= 0) ways.timed(timed.way, timed.ticks);
+            }
+            double frame = millis + REST;
+            left -= frame;
+            ways.frame((long) (frame * waiting * MILLI), (long) (frame * MILLI), sections);
             if (ways.fastest() != before) changes++;
         }
     }
 
+    private int others() {
+        return Arrays.stream(drawn).sum() - drawn[ways.fastest()];
+    }
+
     @Test
-    void aClearWinnerTakesAFewFramesOfEach() {
-        draw(4 * FastestWay.FEWEST, ALL, 0.05, 100, 90, 80, 60);
+    void theFastestIsFoundWithinSeconds() {
+        draw(10, ALL, 54, 40, 30, 25);
         assertEquals(3, ways.fastest());
-        draw(FastestWay.SHORTEST_STAY, ALL, 0.05, 100, 90, 80, 60);
-        assertEquals(FastestWay.SHORTEST_STAY + FastestWay.FEWEST, drawn[3], "it stays");
-        draw(4 * FastestWay.MOST, ALL, 0.05, 60, 90, 80, 100);
-        assertEquals(0, ways.fastest(), "the view changed");
+        assertEquals(1, longestRow, "single frames of another way");
+    }
+
+    /** The first trial of a card on which a way costs far more, and what comes after it. */
+    @Test
+    void aFarSlowerWayIsLeftAtAGlanceAndNotTriedAgain() {
+        draw(5, 0b11, 30, 54);
+        assertEquals(0, ways.fastest());
+        assertEquals(FastestWay.GLANCE, drawn[1], "long frames");
+        draw(3600, 0b11, 30, 54);
+        assertEquals(0, drawn[1], "the scene is the same");
+        sections = 3000;
+        draw(120, 0b11, 30, 54);
+        // once on the way to the new count of sections, and once near it
+        assertEquals(2 * FastestWay.GLANCE, drawn[1], "in another scene");
     }
 
     @Test
-    void aSlowWayIsGivenUpBeforeTheCloseOnesAreTold() {
-        draw(4 * FastestWay.MOST, ALL, 0.04, 100, 100.5, 200, 99.5);
-        assertEquals(FastestWay.FEWEST, drawn[2]);
+    void theWayLeftBehindIsNotTriedAgainEither() {
+        draw(10, 0b11, 54, 30);
+        assertEquals(1, ways.fastest());
+        draw(3600, 0b11, 54, 30);
+        assertEquals(0, drawn[0]);
     }
 
     @Test
-    void closeWaysDoNotTakeTurns() {
-        draw(200_000, ALL, 0.04, 100, 99, 101, 100);
+    void anotherSceneIsNoticed() {
+        draw(60, 0b11, 54, 30);
+        assertEquals(1, ways.fastest());
+        sections = 200;
+        draw(60, 0b11, 20, 30);
+        assertEquals(0, ways.fastest());
+    }
+
+    /** Turning round changes what is in view for a moment only. */
+    @Test
+    void aGlanceElsewhereIsNoOtherScene() {
+        draw(60, 0b11, 54, 30);
+        for (int i = 0; i < 20; i++) {
+            sections = i % 2 == 0 ? 400 : 1600;
+            draw(2, 0b11, 54, 30);
+            assertEquals(0, drawn[0]);
+        }
+    }
+
+    @Test
+    void closeWaysAreTriedEverMoreRarelyAndDoNotTakeTurns() {
+        draw(3600, ALL, 30, 29.7, 30.3, 30);
         assertTrue(changes <= 2, changes + " changes");
+        draw(3600, ALL, 30, 29.7, 30.3, 30);
+        assertTrue(others() < 20 * 4 * FastestWay.MOST, others() + " frames of the others in an hour");
     }
 
     @Test
-    void trialsThatChangeNothingGrowRare() {
-        draw(200_000, ALL, 0.05, 60, 100, 100, 100);
-        assertTrue(200_000 - drawn[0] < 200_000 / 100, 200_000 - drawn[0] + " frames drawn a slower way");
+    void aSmallGainIsTaken() {
+        noise = 0.02;
+        draw(30, 0b11, 30, 28);
+        assertEquals(1, ways.fastest());
+    }
+
+    @Test
+    void aFasterGpuGainsNothingWhereFramesDoNotWaitForIt() {
+        waiting = 0.01;
+        draw(60, ALL, 30, 25, 20, 15);
+        assertEquals(0, ways.fastest());
+        waiting = 0.5;
+        draw(600, ALL, 30, 25, 20, 15);
+        assertEquals(3, ways.fastest());
+        waiting = 0;
+        sections = 3000;
+        draw(600, ALL, 30, 25, 20, 15);
+        assertEquals(3, ways.fastest(), "it may be why they no longer wait");
     }
 
     @Test
     void aWayNoLongerAllowedIsLeftAtOnce() {
-        draw(100, ALL, 0.05, 100, 90, 80, 60);
+        draw(10, ALL, 54, 40, 30, 25);
         assertEquals(3, ways.fastest());
-        assertEquals(0b101 >> ways.next(0b101) & 1, 1);
-        draw(100, 0b101, 0.05, 100, 90, 80, 60);
+        assertTrue((0b101 >> ways.next(0b101) & 1) != 0);
+        draw(10, 0b101, 54, 40, 30, 25);
+        assertEquals(0, drawn[1] + drawn[3]);
         assertEquals(2, ways.fastest());
-        draw(100, 0, 0.05, 100, 90, 80, 60);
+        draw(1, 0, 54, 40, 30, 25);
+        assertEquals(0, others());
         assertEquals(0, ways.fastest());
     }
 
@@ -74,52 +156,36 @@ final class FastestWayTest {
     void aWayThatWarmsUpIsTriedForFramesInARow() {
         FastestWay warming = new FastestWay(0, 8);
         StringBuilder order = new StringBuilder();
-        for (int i = 0; i < 2 * (1 + 8 + FastestWay.FEWEST); i++) {
+        for (int i = 0; i < 2 * 28; i++) {
             int way = warming.next(0b11);
-            order.append(way == 0 ? 't' : warming.counts() ? 'W' : 'w');
+            order.append(way == 0 ? warming.counts() ? 'T' : 't' : warming.counts() ? 'W' : 'w');
         }
-        String round = "twwwwwwww" + "W".repeat(FastestWay.FEWEST);
+        String round = "t".repeat(8) + "TTTTTT" + "w".repeat(8) + "WWWWWW";
         assertEquals(round + round, order.toString());
-        warming.next(0b11);
-        warming.next(0b11);
+        for (int i = 0; i < 20; i++) warming.next(0b11);
         warming.cut();
-        for (int i = 0; i < 8; i++) {
-            warming.next(0b11);
-            assertFalse(warming.counts(), "the view was cut");
-        }
-        warming.next(0b11);
-        assertTrue(warming.counts());
+        assertEquals(0, warming.next(0b11), "the view was cut, so its row starts over");
     }
 
     @Test
     void aTrialWhoseTimesNeverComeEnds() {
         for (int i = 0; i < FastestWay.LONGEST_TRIAL; i++) {
             ways.next(ALL);
-            // such as a pipeline that isn't ready, so that the frame was drawn in way 0
+            // such as a pipeline that isn't ready, so that every frame was drawn in way 0
             ways.timed(0, 100_000);
         }
-        assertTrue(ways.trying());
-        assertEquals(0, ways.next(ALL));
-        assertFalse(ways.trying());
+        assertTrue(ways.next(ALL) == 0 && !ways.counts());
+        for (int i = 0; i < 2 * FastestWay.APART; i++) {
+            ways.next(ALL);
+            assertFalse(ways.counts());
+        }
     }
 
     @Test
-    void aFasterGpuGainsNothingWhereFramesDoNotWaitForIt() {
-        wait = 10;
-        draw(1000, ALL, 0.05, 100, 90, 80, 60);
-        assertEquals(0, ways.fastest());
-        wait = 50;
-        draw(FastestWay.LONGEST_STAY, ALL, 0.05, 100, 90, 80, 60);
-        assertEquals(3, ways.fastest());
-    }
-
-    @Test
-    void anotherViewIsTriedAnew() {
-        draw(200, ALL, 0.05, 100, 90, 80, 60);
-        assertFalse(ways.trying());
+    void anotherResolutionIsTriedAnew() {
+        draw(20, 0b11, 54, 30);
         ways.restart();
-        ways.next(ALL);
-        assertTrue(ways.trying());
-        assertEquals(3, ways.fastest(), "until the times say otherwise");
+        draw(5, 0b11, 20, 30);
+        assertEquals(0, ways.fastest());
     }
 }

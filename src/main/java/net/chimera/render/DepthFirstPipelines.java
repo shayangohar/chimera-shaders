@@ -10,11 +10,14 @@ import net.chimera.render.shader.MrtPipelineContext;
 import net.chimera.render.shader.PipelineSide;
 import net.chimera.shaderpack.PackPipelines;
 import net.chimera.shaderpack.PackWorkers;
+import net.vulkanmod.render.chunk.WorldRenderer;
 import net.vulkanmod.vulkan.Renderer;
+import net.vulkanmod.vulkan.device.DeviceManager;
 import net.vulkanmod.vulkan.shader.GraphicsPipeline;
 import net.vulkanmod.vulkan.shader.PipelineState;
 
 import java.util.List;
+import java.util.Locale;
 import java.util.concurrent.Future;
 import java.util.concurrent.FutureTask;
 import java.util.function.Consumer;
@@ -34,7 +37,9 @@ final class DepthFirstPipelines implements DepthFirst.Pipelines {
     private final DepthFirstPlan plan = new DepthFirstPlan();
     private FutureTask<PackPipelines.TerrainDepth> compiling;
     private GraphicsPipeline depth;
-    private boolean off;
+    /** Why the program is drawn once for good, or null. */
+    private String off;
+    private boolean measured;
     private List<Turn> turns = DepthFirst.TODAY;
     /** Whether this frame has created a variant. */
     private boolean created;
@@ -52,12 +57,13 @@ final class DepthFirstPipelines implements DepthFirst.Pipelines {
     /** Chooses for the frame about to be drawn; {@code view} is what the times found so far hold for. */
     void beginFrame(TerrainDepthFirst mode, Object view) {
         created = false;
-        turns = off ? DepthFirst.TODAY : plan.next(mode == TerrainDepthFirst.AUTO, view);
+        measured = mode == TerrainDepthFirst.AUTO;
+        turns = off != null ? DepthFirst.TODAY : plan.next(measured, view);
     }
 
     /** Draws a layer the way the frame goes. */
     void draw(Runnable layer) {
-        if (off || !queries.measures(this)) {
+        if (off != null || !queries.measures(this)) {
             layer.run();
             return;
         }
@@ -84,11 +90,10 @@ final class DepthFirstPipelines implements DepthFirst.Pipelines {
 
     /** A check of {@code draws} commands is back, with whether a pixel differed; null when no answer came. */
     void checked(Turn turn, int draws, Boolean differed) {
-        if (off) return;
+        if (off != null) return;
         if (differed == null || differed) {
-            off = true;
-            ChimeraMod.LOGGER.info("[chimera] depth first off for {}: {}", program, differed == null
-                    ? "a check gave no answer" : "it would lose pixels on this driver");
+            off = differed == null ? "a check gave no answer" : "it would lose pixels on this driver";
+            ChimeraMod.LOGGER.info("[chimera] depth first off for {}: {}", program, off);
         } else if (plan.checked(turn, draws)) {
             ChimeraMod.LOGGER.debug("[chimera] depth first: {} gives one picture either way", program);
         }
@@ -97,16 +102,35 @@ final class DepthFirstPipelines implements DepthFirst.Pipelines {
     /** A frame is over that waited {@code nanos} for the GPU. */
     void frameWaited(long nanos) {
         long now = System.nanoTime();
-        if (frameEnd != 0) plan.waited(nanos, now - frameEnd);
+        if (frameEnd != 0) {
+            plan.ways.frame(nanos, now - frameEnd, WorldRenderer.getInstance().getVisibleSectionsCount());
+        }
         frameEnd = now;
     }
 
     /** A frame's layers took {@code ticks} of the GPU's clock. */
     void timed(boolean depthFirst, long ticks) {
-        if (plan.timed(depthFirst, ticks)) {
-            ChimeraMod.LOGGER.debug("[chimera] {} now draws {}", program,
-                    plan.first() ? "depth first" : "in one go");
-        }
+        int before = plan.ways.fastest();
+        plan.ways.timed(depthFirst ? DepthFirstPlan.FIRST : DepthFirstPlan.TODAY, ticks);
+        if (plan.ways.fastest() != before) ChimeraMod.LOGGER.debug("[chimera] {}: {}", program, choice());
+    }
+
+    /** The way measured frames go, and the times that chose it. */
+    private String choice() {
+        FastestWay ways = plan.ways;
+        String way = ways.fastest() == DepthFirstPlan.FIRST ? "depth first" : "in one go";
+        if (ways.median(DepthFirstPlan.FIRST) == 0) return way + ", not timed yet";
+        double millis = DeviceManager.deviceProperties.limits().timestampPeriod() / 1e6;
+        return String.format(Locale.ROOT, "%s: %.2f ms in one go, %.2f depth first, %.0f%% of the time waiting for "
+                + "the GPU", way, ways.median(DepthFirstPlan.TODAY) * millis,
+                ways.median(DepthFirstPlan.FIRST) * millis, ways.waitedShare() * 100);
+    }
+
+    /** For the GPU timer: how the terrain is drawn, and why. */
+    String report() {
+        String how = off != null ? "in one go, as " + off : !plan.proven() ? "in one go, being checked"
+                : measured ? choice() : "depth first, as set";
+        return String.format(Locale.ROOT, "%n  opaque terrain drawn %s", how);
     }
 
     @Override
@@ -121,7 +145,7 @@ final class DepthFirstPipelines implements DepthFirst.Pipelines {
 
     @Override
     public boolean built() {
-        if (off) return false;
+        if (off != null) return false;
         if (depth != null) return true;
         if (compiling == null) {
             compiling = new FutureTask<>(this::compile);
@@ -132,8 +156,8 @@ final class DepthFirstPipelines implements DepthFirst.Pipelines {
             if (compiling.state() != Future.State.SUCCESS) throw new IllegalStateException(compiling.exceptionNow());
             PackPipelines.TerrainDepth compiled = compiling.resultNow();
             if (compiled.refusal() != null) {
-                off = true;
-                ChimeraMod.LOGGER.debug("[chimera] depth first off for {}: {}", program, compiled.refusal());
+                off = compiled.refusal();
+                ChimeraMod.LOGGER.debug("[chimera] depth first off for {}: {}", program, off);
                 return false;
             }
             depth = compiled.pipeline().get();
@@ -156,7 +180,7 @@ final class DepthFirstPipelines implements DepthFirst.Pipelines {
 
     @Override
     public boolean ready(GraphicsPipeline pipeline) {
-        if (off || !ExpectedDraws.ready(pipeline)) return false;
+        if (off != null || !ExpectedDraws.ready(pipeline)) return false;
         PipelineState state = PipelineState.getCurrentPipelineState(Renderer.getInstance().getBoundRenderPass());
         if (((PipelineSide.Holder) (Object) pipeline).chimera$holds(state)) return true;
         // no worker makes those for VulkanMod's own passes, so they are spread over some frames
@@ -173,13 +197,13 @@ final class DepthFirstPipelines implements DepthFirst.Pipelines {
     }
 
     private void fail(RuntimeException failure) {
-        off = true;
-        ChimeraMod.LOGGER.warn("[chimera] depth first off for {}: {}", program, failure.toString());
+        off = failure.toString();
+        ChimeraMod.LOGGER.warn("[chimera] depth first off for {}: {}", program, off);
         ChimeraMod.LOGGER.debug("[chimera] depth first failure for {}", program, failure);
     }
 
     void cleanUp() {
-        off = true;
+        off = "the pack is unloaded";
         if (depth != null) depth.cleanUp();
     }
 }

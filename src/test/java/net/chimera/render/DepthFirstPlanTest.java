@@ -23,6 +23,8 @@ final class DepthFirstPlanTest {
             plan.checked(Turn.CHECK_DEPTH, 5000);
             plan.checked(Turn.CHECK_COLOUR, 5000);
         }
+        plan.next(false, VIEW);
+        plan.checked(Turn.CHECK_DEPTH, 5000);
     }
 
     private static boolean first(List<Turn> turns) {
@@ -52,64 +54,37 @@ final class DepthFirstPlanTest {
     }
 
     @Test
-    void alwaysOnGoesTodaysWayOnlyToBeChecked() {
+    void alwaysOnChecksEveryPartInTurn() {
         prove();
-        int today = 0;
         int checked = 0;
         Set<Integer> parts = new HashSet<>();
-        for (int i = 0; i < DepthFirstPlan.REST * 3 + 3; i++) {
+        for (int i = 0; i < DepthFirstPlan.CHECK_EVERY * DepthFirstPlan.PARTS * 3; i++) {
             List<Turn> turns = plan.next(false, VIEW);
-            if (first(turns)) {
-                if (turns == DepthFirst.FIRST_CHECKED) {
-                    checked++;
-                    parts.add(plan.part());
-                }
-            } else {
-                assertEquals(DepthFirst.TODAY_CHECKED, turns);
-                today++;
-            }
+            assertTrue(first(turns));
+            assertFalse(plan.counts());
+            if (turns != DepthFirst.FIRST_CHECKED) continue;
+            checked++;
+            parts.add(plan.part());
         }
-        assertEquals(3, today);
-        assertEquals(DepthFirstPlan.REST * 3 / DepthFirstPlan.CHECK_EVERY, checked);
-        assertEquals(DepthFirstPlan.PARTS, parts.size(), "every part is checked in turn");
+        assertEquals(DepthFirstPlan.PARTS * 3, checked);
+        assertEquals(DepthFirstPlan.PARTS, parts.size());
     }
 
     @Test
-    void autoKeepsTheFasterWayAndChecksTodaysOnceInEveryTrial() {
+    void autoDrawsMostlyTheWayInUse() {
         prove();
-        int trials = 0;
-        int checks = 0;
         int first = 0;
-        int frames = 40_000;
-        boolean trying = false;
-        for (int i = 0; i < frames; i++) {
-            List<Turn> turns = plan.next(true, VIEW);
-            if (plan.counts() && !trying) trials++;
-            trying = plan.counts();
-            if (first(turns)) first++;
-            if (turns == DepthFirst.TODAY_CHECKED) {
-                checks++;
-                plan.checked(Turn.CHECK_DEPTH, 500);
-            }
-            plan.waited(1, 10);
-            plan.timed(first(turns), first(turns) ? 60 + i % 5 : 100 + i % 7);
-        }
-        assertTrue(plan.first());
-        assertTrue(first > frames * 0.99, first + " frames went depth first");
-        assertTrue(trials >= 5, trials + " trials");
-        assertEquals(trials - 1, checks, "the first comes right after the proof");
+        for (int i = 0; i < FastestWay.APART * 4; i++) if (first(plan.next(true, VIEW))) first++;
+        assertEquals(4, first);
     }
 
     @Test
-    void anotherResolutionIsTimedAnew() {
+    void anotherResolutionIsCheckedAndTimedAnew() {
         prove();
-        for (int i = 0; i < 100; i++) {
-            List<Turn> turns = plan.next(true, VIEW);
-            plan.waited(1, 10);
-            plan.timed(first(turns), first(turns) ? 60 : 100);
-        }
-        assertFalse(plan.counts());
-        plan.next(true, "another");
-        assertTrue(plan.counts());
+        plan.next(false, VIEW);
+        assertEquals(DepthFirst.TODAY_CHECKED, plan.next(false, "another"));
+        assertEquals(DepthFirst.TODAY_CHECKED, plan.next(false, "another"), "until its check is back");
+        plan.checked(Turn.CHECK_DEPTH, 100);
+        assertTrue(first(plan.next(false, "another")));
     }
 }

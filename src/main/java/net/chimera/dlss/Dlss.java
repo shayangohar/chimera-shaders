@@ -163,7 +163,7 @@ public final class Dlss {
             if (size.width() <= 0 || size.height() <= 0 || size.width() > width || size.height() > height) {
                 throw new IllegalStateException("render size " + size + " for " + width + "x" + height);
             }
-            return new Upscale(quality, size.width(), size.height());
+            return new Upscale(Upscaling.DLSS, quality, size.width(), size.height());
         } catch (RuntimeException failure) {
             fail("the render size query", failure);
             return null;

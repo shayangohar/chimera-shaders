@@ -2,6 +2,7 @@
 
 package net.chimera.render;
 
+import net.chimera.config.Upscaling;
 import net.chimera.upscale.Upscale;
 import net.chimera.upscale.UpscaleQuality;
 import org.junit.jupiter.api.Test;
@@ -18,7 +19,7 @@ import static org.lwjgl.vulkan.VK10.VK_FORMAT_R8G8B8A8_UNORM;
 final class MainPassTargetsTest {
     private static final int FORMAT = VK_FORMAT_B8G8R8A8_UNORM;
     private static final BiFunction<Integer, Integer, Upscale> NO_DLSS = (width, height) -> null;
-    private static final Upscale QUALITY = new Upscale(UpscaleQuality.QUALITY, 1707, 907);
+    private static final Upscale QUALITY = new Upscale(Upscaling.DLSS, UpscaleQuality.QUALITY, 1707, 907);
 
     /** A minimized window recreates the swapchain at 0x0; Minecraft and Iris ignore that size. */
     @Test
@@ -59,6 +60,13 @@ final class MainPassTargetsTest {
         assertFalse(MainPassTargets.serves(2560, 1361, FORMAT, QUALITY, 2560, 1361, FORMAT, NO_DLSS));
         assertFalse(MainPassTargets.serves(2560, 1361, FORMAT, null, 2560, 1361, FORMAT,
                 (width, height) -> QUALITY));
+    }
+
+    /** Where the effects after the pack's TAA run depends on the method, even at the same render size. */
+    @Test
+    void anotherMethodRebuildsTheResources() {
+        Upscale fsr = new Upscale(Upscaling.FSR, QUALITY.quality(), QUALITY.width(), QUALITY.height());
+        assertFalse(MainPassTargets.serves(2560, 1361, FORMAT, QUALITY, 2560, 1361, FORMAT, (width, height) -> fsr));
     }
 
     /** Minimised, DLSS is never asked: it refuses tiny outputs, and the targets wait for the restore. */

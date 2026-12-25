@@ -94,7 +94,7 @@ public final class Fsr {
     public static Upscale upscale(int width, int height) {
         if (!running() || width < MIN_OUTPUT || height < MIN_OUTPUT) return null;
         UpscaleQuality quality = Upscaler.settings().mode().quality(width, height);
-        return new Upscale(quality, renderSize(width, quality), renderSize(height, quality));
+        return new Upscale(Upscaling.FSR, quality, renderSize(width, quality), renderSize(height, quality));
     }
 
     /** AMD's render size for one side of the window, cut to a whole pixel as AMD's own query does. */

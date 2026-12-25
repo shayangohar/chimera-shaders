@@ -2,5 +2,7 @@
 
 package net.chimera.upscale;
 
-/** The pack's render size at {@code quality}. */
-public record Upscale(UpscaleQuality quality, int width, int height) {}
+import net.chimera.config.Upscaling;
+
+/** The pack's render size for {@code method} at {@code quality}. */
+public record Upscale(Upscaling method, UpscaleQuality quality, int width, int height) {}

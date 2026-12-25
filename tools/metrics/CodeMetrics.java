@@ -137,10 +137,12 @@ public final class CodeMetrics {
 
     /** Names each file between the warning and the limit; the check still passes. */
     private void warnLongFiles() {
-        files.stream().filter(file -> file.lines() >= WARN_FILE_LINES && file.lines() < MAX_FILE_LINES)
-                .forEach(file -> System.out.println("  warning: " + file.path() + " has " + file.lines()
-                        + " lines (warns at " + WARN_FILE_LINES + ", fails at " + MAX_FILE_LINES
-                        + "): split it if it does two jobs, not to get under a number"));
+        List<SourceFile> warned = files.stream()
+                .filter(file -> file.lines() >= WARN_FILE_LINES && file.lines() < MAX_FILE_LINES).toList();
+        if (warned.isEmpty()) return;
+        System.out.println("  warning: files over " + WARN_FILE_LINES + " lines (the check fails at " + MAX_FILE_LINES
+                + "); split one only if it does two jobs");
+        warned.forEach(file -> System.out.println("    " + file.lines() + "  " + file.path()));
     }
 
     private void measureType(CompilationUnitTree unit, SourcePositions positions, String path, ClassTree type,

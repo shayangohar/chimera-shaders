@@ -396,8 +396,7 @@ public final class PackPlanBuilder {
                 vertex = FamilyAdapterRegistry.isGlintFamily(name)
                         ? IrisCoreProfile.prepareGlintVertex(vertex, vertexFile())
                         : lineLayout()
-                        ? IrisCoreProfile.prepareLineVertex(vertex, vertexFile(),
-                        directiveProgram.equals("gbuffers_line"))
+                        ? IrisCoreProfile.prepareLineVertex(vertex, vertexFile(), ownLine())
                         : IrisCoreProfile.prepareHostLayoutSource(vertex, vertexFile());
                 fragment = IrisCoreProfile.prepareHostLayoutSource(fragment, fragmentFile());
                 if (!FamilyAdapterRegistry.readsEntityIdsPerVertex(name)) {
@@ -501,7 +500,13 @@ public final class PackPlanBuilder {
 
         /** The Iris patch that compiles this program (IrisCoreProfile.patchFor). */
         private IrisCoreProfile.Patch irisPatch() {
-            return IrisCoreProfile.patchFor(name, stage, lineLayout() && directiveProgram.equals("gbuffers_line"));
+            return IrisCoreProfile.patchFor(name, stage, ownLine());
+        }
+
+        /** Whether the pack widens the line itself, in a gbuffers_line vertex stage it ships. */
+        private boolean ownLine() {
+            return lineLayout() && directiveProgram.equals("gbuffers_line")
+                    && !PackProgram.DEFAULT_VERTEX.equals(program.vertexSource());
         }
 
         /**

@@ -48,6 +48,52 @@ final class DefaultVertexStageTest {
         }
     }
 
+    /** The stage widens no line, unlike a gbuffers_line vertex stage a pack ships, so Chimera widens it. */
+    @Test
+    void aLoneLineFragmentDrawsAWideLine(@TempDir Path root) throws IOException {
+        Path shaders = Files.createDirectory(root.resolve("shaders"));
+        Files.writeString(shaders.resolve("gbuffers_line.fsh"), """
+                #version 120
+                void main() { gl_FragData[0] = gl_Color; }
+                """);
+        PackProbe.Analysis analysis = PackProbe.analyze(root);
+        PackProgramPlan line = analysis.plan().program("gbuffers_line");
+        assertTrue(line.executable(), line.deviations().toString());
+        assertTrue(line.convertedVertex().contains("chimeraWidenLine(gl_Position, farClip)"), line.convertedVertex());
+        assertEquals(List.of(), PackCompileTest.run(root, analysis).failures());
+    }
+
+    /** Iris links a geometry stage between the two as it does behind a pack's own vertex stage. */
+    @Test
+    void aGeometryStageRunsBehindIt(@TempDir Path root) throws IOException {
+        Path shaders = Files.createDirectory(root.resolve("shaders"));
+        Files.writeString(shaders.resolve("shadow.gsh"), """
+                #version 430 compatibility
+                layout(triangles) in;
+                layout(triangle_strip, max_vertices = 3) out;
+                out vec4 depth;
+                void main() {
+                    for (int i = 0; i < 3; i++) {
+                        gl_Position = gl_in[i].gl_Position;
+                        depth = gl_Position;
+                        EmitVertex();
+                    }
+                    EndPrimitive();
+                }
+                """);
+        Files.writeString(shaders.resolve("shadow.fsh"), """
+                #version 430 compatibility
+                in vec4 depth;
+                void main() { gl_FragData[0] = depth; }
+                """);
+        PackProbe.Analysis analysis = PackProbe.analyze(root);
+        for (String program : List.of("shadow", "shadow_entities")) {
+            PackProgramPlan plan = analysis.plan().program(program);
+            assertTrue(plan.executable() && plan.convertedGeometry() != null, plan.deviations().toString());
+        }
+        assertEquals(List.of(), PackCompileTest.run(root, analysis).failures());
+    }
+
     /** The stage writes only GL's own varyings, so one the pack named itself reads zero, as under Iris. */
     @Test
     void aFullscreenPassReadsZeroInItsOwnVarying(@TempDir Path root) throws IOException {

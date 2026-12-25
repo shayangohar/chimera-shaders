@@ -77,6 +77,23 @@ final class PackTexturesTest {
                 texels(new byte[] {1, 2, 3, 4, 5, 6}, halves), "half-float 1.0 is 0x3C00");
     }
 
+    /** As glTexImage: a channel the file lacks reads 0, alpha 1; one the format lacks is dropped. */
+    @Test
+    void aFileMayHoldOtherChannelsThanItsFormat() {
+        byte full = (byte) 0xFF;
+        assertArrayEquals(new byte[] {7, 0, 8, 0},
+                texels(new byte[] {7, 8}, RawTextureSpec.parse("a.dat TEXTURE_1D RG8 2 RED UNSIGNED_BYTE")));
+        assertArrayEquals(new byte[] {7, 0, 0, full},
+                texels(new byte[] {7}, RawTextureSpec.parse("a.dat TEXTURE_1D RGBA8 1 RED UNSIGNED_BYTE")));
+        assertArrayEquals(new byte[] {1, 2, 3, full},
+                texels(new byte[] {1, 2, 3, 4}, RawTextureSpec.parse("a.dat TEXTURE_1D RGB8 1 RGBA UNSIGNED_BYTE")));
+        assertArrayEquals(new byte[] {3, 2, 1, 4},
+                texels(new byte[] {1, 2, 3, 4}, RawTextureSpec.parse("a.dat TEXTURE_1D RGBA8 1 BGRA UNSIGNED_BYTE")));
+        assertArrayEquals(new byte[] {5, 6, 0, 0},
+                texels(new byte[] {5, 6}, RawTextureSpec.parse(
+                        "a.dat TEXTURE_1D RG16UI 1 RED_INTEGER UNSIGNED_SHORT")));
+    }
+
     /** RGB16F from FLOAT data: each float rounds to the nearest half, as glTexImage converts it, and gains alpha 1. */
     @Test
     void floatsHalveIntoASixteenBitFloatFormat() {

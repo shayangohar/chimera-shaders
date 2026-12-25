@@ -226,7 +226,13 @@ final class PackShadowPass {
         VRenderSystem.calculateMVP();
         beginShadowSections(frame.cameraX(), frame.cameraY(), frame.cameraZ(), packShadow);
         Vector3f light = packShadow && pass.session.shadowCuts.faces() ? this.shadowMap.lightDirection() : null;
-        TerrainBatches.drawShadowFaces(light == null ? TerrainFaces.ALL : TerrainFaces.towards(light));
+        int faces = light == null ? TerrainFaces.ALL : TerrainFaces.towards(light);
+        TerrainBatches.drawShadowFaces(faces);
+        if (packShadow && ShadowSectionQueue.active() && TerrainCpu.wantsShadowTally()) {
+            TerrainCpu.tallyShadow(ShadowSectionQueue.tally(shadowCullingFrustum(ShadowCullingPlan::terrain),
+                    TerrainFaces.enabled() ? faces : TerrainFaces.ALL, frame.cameraX(), frame.cameraY(),
+                    frame.cameraZ()));
+        }
         // Iris tests cutout shadows at alpha 0.1 (SodiumPrograms.getAlphaTest); solid blocks share VulkanMod's
         // cutout_mipped layer and pass it, and without it foliage would cast whole squares
         if (packShadow) {

@@ -3,6 +3,7 @@
 package net.chimera.render;
 
 import com.mojang.blaze3d.vertex.DefaultVertexFormat;
+import net.chimera.render.vertex.TerrainFaces;
 import net.chimera.shaderpack.ShadowCullingPlan;
 import net.vulkanmod.render.PipelineManager;
 import net.vulkanmod.render.chunk.ChunkArea;
@@ -93,6 +94,9 @@ final class ShadowSectionQueueTest {
             assertEquals(List.copyOf(kept.entrySet()), List.copyOf(queued.entrySet()));
             assertEquals(chests, ShadowSectionQueue.blockEntitySections());
             assertEquals(count + "/" + casting, ShadowSectionQueue.sectionCounts());
+            int drawn = kept.values().stream().mapToInt(List::size).sum();
+            assertEquals(new ShadowSectionQueue.Tally(drawn, drawn, 0, 0),
+                    ShadowSectionQueue.tally(culling, TerrainFaces.ALL, x, y, z));
         }
         ShadowSectionQueue.release();
     }

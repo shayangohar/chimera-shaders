@@ -52,6 +52,8 @@ public final class TerrainCpu {
     private static long opened;
     private static long graphNanos;
     private static int graphWalks;
+    /** One frame's of the window, as counting it takes a while. */
+    private static ShadowSectionQueue.Tally shadowTally;
 
     static {
         reset();
@@ -113,6 +115,22 @@ public final class TerrainCpu {
         open = null;
         graphNanos = 0;
         graphWalks = 0;
+        shadowTally = null;
+    }
+
+    static boolean wantsShadowTally() {
+        return GpuTimer.ENABLED && shadowTally == null;
+    }
+
+    static void tallyShadow(ShadowSectionQueue.Tally tally) {
+        shadowTally = tally;
+    }
+
+    static String line(ShadowSectionQueue.Tally tally) {
+        return String.format(Locale.ROOT, "\n  shadow cuts, in one frame: %d of %d sections drawn, %d shade nothing in"
+                        + " view; %.2fM of their %.2fM opaque quads drawn, %.2fM turned from the light",
+                tally.drawn(), tally.sections(), tally.sections() - tally.drawn(), tally.facing() / 1e6,
+                tally.quads() / 1e6, (tally.quads() - tally.facing()) / 1e6);
     }
 
     /** A line for each view drawn and one for the graph, as means over {@code frames}. */
@@ -123,6 +141,7 @@ public final class TerrainCpu {
             Totals totals = VIEWS[view.ordinal()];
             if (totals.layers > 0) out.append(totals.line(view.name().toLowerCase(Locale.ROOT), frames));
         }
+        if (shadowTally != null) out.append(line(shadowTally));
         if (graphWalks > 0) {
             out.append(String.format(Locale.ROOT, "\n  section graph: CPU %.3f ms, walked in %.0f%% of frames",
                     ms(graphNanos, frames), 100.0 * graphWalks / frames));

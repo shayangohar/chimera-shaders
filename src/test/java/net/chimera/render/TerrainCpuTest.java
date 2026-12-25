@@ -25,4 +25,11 @@ final class TerrainCpuTest {
                 + " draw calls 0.020, state 0.040); 1000 sections, 1500 commands, 20 draw calls",
                 totals.line("shadow", 2));
     }
+
+    @Test
+    void theShadowLineSaysWhatEachCutLeftOut() {
+        assertEquals("\n  shadow cuts, in one frame: 972 of 1876 sections drawn, 904 shade nothing in view;"
+                + " 0.51M of their 0.72M opaque quads drawn, 0.21M turned from the light",
+                TerrainCpu.line(new ShadowSectionQueue.Tally(1876, 972, 720_000, 510_000)));
+    }
 }

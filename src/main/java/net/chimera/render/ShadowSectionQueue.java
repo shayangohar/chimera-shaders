@@ -2,6 +2,7 @@
 
 package net.chimera.render;
 
+import net.chimera.render.vertex.TerrainFaces;
 import net.vulkanmod.render.chunk.ChunkArea;
 import net.vulkanmod.render.chunk.RenderSection;
 import net.vulkanmod.render.chunk.util.AreaSetQueue;
@@ -51,6 +52,41 @@ public final class ShadowSectionQueue {
     /** As Iris takes block entities from its shadow-culled section list. Empty while inactive. */
     public static List<RenderSection> blockEntitySections() {
         return INSTANCE.active ? INSTANCE.blockEntitySections : List.of();
+    }
+
+    /**
+     * What the last fill left out, for the GPU timer.
+     *
+     * @param sections with terrain, that Iris would draw
+     * @param drawn    of those
+     * @param quads    opaque, in the drawn sections
+     * @param facing   of those, in groups that may face the light
+     */
+    record Tally(int sections, int drawn, long quads, long facing) {}
+
+    /** Counts the last fill against what {@code uncut} keeps, drawn with a {@code mask} of face groups. */
+    static Tally tally(ShadowCullingFrustum uncut, int mask, double cameraX, double cameraY, double cameraZ) {
+        int sections = 0;
+        for (RenderSection section : INSTANCE.grid) {
+            if (!section.isCompletelyEmpty() && kept(null, uncut, (float) (section.xOffset - cameraX),
+                    (float) (section.yOffset - cameraY), (float) (section.zOffset - cameraZ))) sections++;
+        }
+        int drawn = 0;
+        long quads = 0;
+        long facing = 0;
+        for (ChunkArea area : INSTANCE.areas.queue()) {
+            for (RenderSection section : INSTANCE.sections[area.index]) {
+                drawn++;
+                int[] ends = section.getDrawParameters(TerrainLayers.OPAQUE) instanceof TerrainFaces.Upload upload
+                        ? upload.chimera$faceEnds() : null;
+                if (ends == null) continue;
+                quads += ends[ends.length - 1];
+                for (int group = 0; group < ends.length; group++) {
+                    if ((mask & 1 << group) != 0) facing += ends[group] - (group == 0 ? 0 : ends[group - 1]);
+                }
+            }
+        }
+        return new Tally(sections, drawn, quads, facing);
     }
 
     /** The frustum the sections were chosen with, for casters that have none in the grid. */

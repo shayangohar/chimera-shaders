@@ -101,7 +101,10 @@ public final class ChimeraDevice {
             vulkan12("shaderBufferInt64Atomics", VkPhysicalDeviceVulkan12Features::shaderBufferInt64Atomics,
                     VkPhysicalDeviceVulkan12Features::shaderBufferInt64Atomics),
             vulkan12("shaderSharedInt64Atomics", VkPhysicalDeviceVulkan12Features::shaderSharedInt64Atomics,
-                    VkPhysicalDeviceVulkan12Features::shaderSharedInt64Atomics));
+                    VkPhysicalDeviceVulkan12Features::shaderSharedInt64Atomics),
+            // for FSR, whose barriers name only the depth of a depth and stencil image
+            vulkan12("separateDepthStencilLayouts", VkPhysicalDeviceVulkan12Features::separateDepthStencilLayouts,
+                    VkPhysicalDeviceVulkan12Features::separateDepthStencilLayouts));
 
     // set as VulkanMod creates the device (ChimeraDeviceFeaturesMixin); false before
     private static volatile boolean dynamicRendering;

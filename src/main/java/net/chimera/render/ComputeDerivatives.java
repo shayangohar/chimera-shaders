@@ -12,8 +12,8 @@ import org.lwjgl.vulkan.VkPhysicalDeviceFeatures2;
 import static org.lwjgl.vulkan.VK11.vkGetPhysicalDeviceFeatures2;
 
 /**
- * Compute shader derivatives over groups in a line, which a shader of AMD's FSR declares: all it asks of the device
- * past what Chimera turns on for packs. FSR still tries to run where they aren't offered, as AMD's own sample does.
+ * Compute shader derivatives over groups in a line, which a shader of AMD's FSR declares. FSR still tries to run
+ * where they aren't offered, as AMD's own sample does.
  */
 public final class ComputeDerivatives {
     /** Newer than LWJGL's names; its features struct is the older NVIDIA extension's, renamed. */

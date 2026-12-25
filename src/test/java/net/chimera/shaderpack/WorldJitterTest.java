@@ -147,9 +147,9 @@ final class WorldJitterTest {
         }
     }
 
-    /** A legacy terrain program with a geometry stage is refused with or without the jitter, on the legacy format. */
+    /** A legacy terrain program with a geometry stage takes the modern bridge with or without the jitter. */
     @Test
-    void legacyTerrainWithAGeometryStageStaysRefused(@TempDir Path root) throws IOException {
+    void legacyTerrainWithAGeometryStageRuns(@TempDir Path root) throws IOException {
         Path shaders = Files.createDirectories(root.resolve("shaders"));
         Files.writeString(shaders.resolve("gbuffers_terrain.vsh"), VERTEX.replace("texcoord", "vertexTexcoord"));
         Files.writeString(shaders.resolve("gbuffers_terrain.gsh"), """
@@ -170,11 +170,10 @@ final class WorldJitterTest {
         Files.writeString(shaders.resolve("gbuffers_terrain.fsh"), FRAGMENT);
         for (boolean jitter : new boolean[] {false, true}) {
             WorldJitter.setEnabled(jitter);
-            PackPlan plan = PackProbe.analyze(root).plan();
-            PackProgramPlan terrain = plan.programs().stream()
-                    .filter(program -> program.name().equals("gbuffers_terrain")).findFirst().orElseThrow();
-            assertFalse(terrain.executable(), "jitter " + jitter);
-            assertFalse(terrain.terrainMaterial().modern(), "jitter " + jitter);
+            PackProbe.Analysis analysis = PackProbe.analyze(root);
+            PackProgramPlan terrain = analysis.plan().program("gbuffers_terrain");
+            assertTrue(terrain.executable() && terrain.terrainMaterial().modern(), "jitter " + jitter);
+            assertEquals(List.of(), PackCompileTest.run(root, analysis).failures(), "jitter " + jitter);
         }
     }
 

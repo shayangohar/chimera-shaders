@@ -117,7 +117,8 @@
         "PROGRAM_ALIAS_RECORDED:gbuffers_entities_translucent->gbuffers_entities",
         "PROGRAM_ALIAS_RECORDED:gbuffers_lightning->gbuffers_entities",
         "PROGRAM_ALIAS_RECORDED:text_bg->gbuffers_entities",
-        "TEXT_BG_VERTEX_BRIDGE_NOT_REACHED"
+        "TEXT_BG_VERTEX_BRIDGE_NOT_REACHED",
+        "UNIFORM_DECLARATION_UNUSED:chimeraHostEntityId"
       ]
     }
   }

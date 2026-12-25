@@ -37,8 +37,8 @@ public record TerrainMaterialPlan(
     }
 
     /**
-     * The program's plan. A {@code jittered} terrain or water vertex stage reads DLSS's jitter uniform, which only
-     * the modern bridge serves, so it takes that bridge even where the legacy one would do.
+     * The program's plan: the legacy bridge for a terrain or water vertex stage it can serve, else the modern one. A
+     * {@code jittered} stage reads DLSS's jitter uniform, which only the modern bridge serves.
      */
     public static TerrainMaterialPlan forProgram(
             String name,
@@ -54,7 +54,8 @@ public record TerrainMaterialPlan(
                 ? TerrainVertexBridge.supportsModernShadow(vertexSource, fragmentSource)
                 : TerrainVertexBridge.requiresExtendedTerrain(vertexSource)
                 || TerrainVertexBridge.requiresExtendedTerrain(fragmentSource)
-                || jittered && vertexSource != null && GlslVersion.supportedIfDeclared(vertexSource);
+                || vertexSource != null && GlslVersion.supportedIfDeclared(vertexSource)
+                && (jittered || TerrainVertexBridge.convertTerrainVertex(vertexSource, null, fragmentSource) == null);
         if (!supportedModern) {
             return legacy();
         }

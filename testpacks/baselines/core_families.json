@@ -3,7 +3,7 @@
   "fixture": "core_families/families",
   "fixtures": {
     "families": {
-      "reportSha256": "899a506413ed106ed43d7bd1a919f5299d8c9c57bdf22fbd2be8fff495afcfa3",
+      "reportSha256": "fe365a5ed14482c1a372561d29ca4fdb43aa1154fbc84a96a07467fab8e15e5e",
       "sourceHashes": {
         "final.fsh": "b0f83ea952bfdf0ff9f38b1e61ae325ec9482b3f9679dc225eaa208a6e24883a",
         "gbuffers_block.fsh": "80d96b5eab7d4baeee89f8f0a4d9a268fa79bfd7466b21ea0b608bed6f4219da",
@@ -61,7 +61,8 @@
         "PROGRAM_ALIAS_RECORDED:gbuffers_particles_translucent->gbuffers_particles",
         "PROGRAM_ALIAS_RECORDED:text_bg->gbuffers_entities",
         "TEXT_BG_STATE_FIXED_TO_HOST",
-        "TEXT_BG_VERTEX_BRIDGE"
+        "TEXT_BG_VERTEX_BRIDGE",
+        "UNIFORM_DECLARATION_UNUSED:chimeraHostEntityId"
       ]
     },
     "unsupported_families": {

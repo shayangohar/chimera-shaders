@@ -3,7 +3,7 @@
   "fixture": "world_families",
   "fixtures": {
     "families": {
-      "reportSha256": "c58f0cf4f34462e9686fef4ebabca662833b2c0f7b3a39f63eeebdaaa816d7a2",
+      "reportSha256": "acbe848e9773d0e7f6405cd23798e9a8d9237aec601baa1252c5c93eb1f3acb3",
       "sourceHashes": {
         "final.fsh": "b0f83ea952bfdf0ff9f38b1e61ae325ec9482b3f9679dc225eaa208a6e24883a",
         "gbuffers_block.fsh": "89c1fef42390ca7ffc3782cddff53f0b2e2adce07f81ecae445c2d646dd02016",
@@ -76,12 +76,13 @@
         "PROGRAM_ALIAS_RECORDED:text_bg->gbuffers_entities_translucent",
         "TEXT_BG_STATE_FIXED_TO_HOST",
         "TEXT_BG_VERTEX_BRIDGE",
+        "UNIFORM_DECLARATION_UNUSED:chimeraHostEntityId",
         "WEATHER_STATE_FIXED_TO_HOST",
         "WEATHER_VERTEX_BRIDGE"
       ]
     },
     "unsupported_families": {
-      "reportSha256": "2def41578548843313a6281834a35228b0928ebf30b38a0f5f5c71630bc6173b",
+      "reportSha256": "269d0d76e9a4df8115415283daf1ccb972078005d34f3b54997c1f98aebff7f9",
       "sourceHashes": {
         "final.fsh": "b0f83ea952bfdf0ff9f38b1e61ae325ec9482b3f9679dc225eaa208a6e24883a",
         "gbuffers_damagedblock.fsh": "89c1fef42390ca7ffc3782cddff53f0b2e2adce07f81ecae445c2d646dd02016",

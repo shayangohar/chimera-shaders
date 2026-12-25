@@ -68,9 +68,9 @@
       }
     },
     "unsupported_uniform": {
-      "reportSha256": "dc40831419f4e7e7306ab394d8f708739ca47a04f1e0a5cc21c0d48a5d7116d3",
+      "reportSha256": "9c2c51493b41e46964f4c1563da9862c990cdaae55c75206e384db50c94aaa82",
       "sourceHashes": {
-        "composite.fsh": "398fcc335a0ed8520929824c9696fa04202a2573500a634ad1f0f7c5635e6b38",
+        "composite.fsh": "a0ac9291b197ef825691a0f5d44432bbb9ecd1f98f080c51a787e28caa8b516f",
         "final.fsh": "5cb9494a788a703d7b8dfd8db593b8387def022fe3b0acd726270d748689b097",
         "gbuffers_terrain.fsh": "ca84e05ffaae89c5e1d72fd847c0b3530342c115f9bc5613a6a6d241a1cf283b",
         "shaders.json": "7acba5a997d27ac05442eb70105260b9795ac424717cd28596e06833c6daed58"

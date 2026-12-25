@@ -537,7 +537,7 @@ public final class PackPlanBuilder {
             PackSettingsPlan settings = config == null ? null : config.settings();
             Map<String, String> between = runningBetweenStages();
             interfacePlan = InterfacePlanner.planProgram(
-                    fragment, vertex, between, stage, targetPlan, !program.variantFolder().isBlank(),
+                    fragment, vertex, between, stage, targetPlan, program.preparedFragmentSource() != null,
                     settings == null ? Map.of() : settings.runtimeSettings().customDescriptors(),
                     settings == null ? Map.of() : settings.customSamplerSlots());
             unboundShadowSamplers = ShadowTargetDirectives.unboundShadowSamplers(interfacePlan.samplers(), config,

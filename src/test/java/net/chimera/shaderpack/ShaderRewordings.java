@@ -8,6 +8,7 @@ import net.chimera.shaderpack.GlslLexer.Token;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.UnaryOperator;
@@ -161,9 +162,10 @@ final class ShaderRewordings {
         return number.matches("0\\.\\d*[1-9]") ? number.substring(1) : number;
     }
 
-    /** A name or number that is one whole operand of a product. */
+    /** A name or number that is one whole operand of a product; not a macro's, whose value may be a sum. */
     private static String parenthesised(Token token, Token before, Token after) {
-        boolean operand = token.kind() == Kind.NUMBER || token.kind() == Kind.IDENTIFIER;
+        boolean operand = token.kind() == Kind.NUMBER
+                || token.kind() == Kind.IDENTIFIER && !token.text().equals(token.text().toUpperCase(Locale.ROOT));
         boolean starts = before != null && Set.of("=", "*", "+", "-", ",", "return").contains(before.text());
         boolean ends = after != null && Set.of("*", "+", ";").contains(after.text());
         boolean declared = before != null && before.text().equals(",") && after != null && after.text().equals(";");

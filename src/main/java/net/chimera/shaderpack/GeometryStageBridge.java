@@ -184,7 +184,7 @@ final class GeometryStageBridge {
             throw new IllegalArgumentException("geometry stage main is missing");
         }
         Matcher primitive = INPUT_PRIMITIVE.matcher(stripped);
-        if (primitive.find() && !List.of(primitive.group(1).split("\\s*,\\s*")).contains("triangles")) {
+        if (primitive.find() && !List.of(primitive.group(1).strip().split("\\s*,\\s*")).contains("triangles")) {
             throw new IllegalArgumentException("geometry stage input primitive is not triangles: "
                     + primitive.group(1).trim());
         }

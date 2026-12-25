@@ -37,6 +37,32 @@ final class GlslSpellingTest {
         assertEquals(words(plain), words(GlslSpelling.plain(authored)));
     }
 
+    /** Many readers find a declaration by its line, so each has one to itself; a line comment may still end it. */
+    @Test
+    void eachDeclarationHasItsLine() {
+        assertEquals("""
+                uniform sampler2D colortex0;
+                 /* scene */
+                /* time */\s
+                uniform   float frameTimeCounter; // seconds
+                uniform float viewWidth;
+                uniform float viewHeight;
+                float unread;\s
+                attribute vec4 mc_Entity;
+                /* DRAWBUFFERS:0 */
+                in vec2  corner[];
+                uniform float weights[2] = float[2](1.0, 2.0);
+                """, GlslSpelling.plain("""
+                uniform sampler2D colortex0; /* scene */
+                /* time */ uniform /* in */ float frameTimeCounter; // seconds
+                uniform float /* pixels */ viewWidth, // across
+                        viewHeight;
+                float unread; attribute vec4 mc_Entity;/* DRAWBUFFERS:0 */
+                in vec2 [] corner;
+                uniform float[2] weights = float[2](1.0, 2.0);
+                """));
+    }
+
     /** A return type, a call and names that only contain the words stay. */
     @Test
     void plainSourceStaysAsWritten() {
@@ -46,6 +72,12 @@ final class GlslSpellingTest {
                 void helper(float voided) {}
                 void main() { helper(highpass); }
                 """;
+        assertSame(source, GlslSpelling.plain(source));
+    }
+
+    @Test
+    void aSourceItCannotReadStaysAsWritten() {
+        String source = "uniform highp float a, b;\n/* never closed";
         assertSame(source, GlslSpelling.plain(source));
     }
 

@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Predicate;
+import java.util.stream.Collectors;
 
 /**
  * Rewrites for the legacy-to-Vulkan GLSL bridge. Function and declaration rewrites edit the parse tree; the
@@ -225,8 +226,9 @@ public final class GlslTokenRewriter {
 
     /**
      * Splits {@code [layout(...)] [writeonly] uniform T a, b[2], c = x;} into one declaration per name, so every
-     * per-name rewriter finds each one, and a stage's inputs and outputs likewise. Each starts a line of its own.
-     * Interface blocks and struct-typed lists are left alone.
+     * per-name rewriter finds each one, and a stage's inputs and outputs likewise. Each has a line of its own, with
+     * no block comment before, in or after it, and its array size after the name. Interface blocks and struct-typed
+     * lists are left alone.
      */
     static String splitInterfaceDeclarators(String source) {
         if (source == null) return null;
@@ -236,28 +238,65 @@ public final class GlslTokenRewriter {
         for (GlslTree.External external : tree.externals()) {
             int previous = previousEnd;
             previousEnd = external.range().end();
-            if (!(external instanceof GlslTree.Declaration declaration)
-                    || declaration.type() == null || declaration.type().struct() != null
-                    || declaration.qualifiers().stream()
-                    .noneMatch(value -> INTERFACE_QUALIFIERS.contains(tree.text(value.keyword())))) {
+            if (!(external instanceof GlslTree.Declaration declaration) || !interfaceVariables(tree, declaration)) {
                 continue;
             }
             int start = declaration.range().start();
-            if (previous > 0 && tree.line(previous - 1) == tree.line(start)) {
+            int end = declaration.range().end();
+            if (!startsLine(tree.text(new GlslTree.Range(previous, start)), previous == 0)) {
                 edits.add(new GlslTree.Edit(new GlslTree.Range(start, start), "\n"));
             }
-            if (declaration.declarators().size() < 2) continue;
-            // each split declaration starts with the qualifiers and type as written
-            String prefix = tree.text(new GlslTree.Range(declaration.range().start(),
-                    declaration.type().range().end()));
-            StringBuilder split = new StringBuilder();
-            for (GlslTree.Declarator declarator : declaration.declarators()) {
-                if (split.length() > 0) split.append('\n');
-                split.append(prefix).append(' ').append(tree.text(declarator.range())).append(';');
+            if (declaration.declarators().size() > 1 || !declaration.type().arrays().isEmpty()
+                    || !withoutComments(tree, declaration.range()).equals(tree.text(declaration.range()))) {
+                edits.add(new GlslTree.Edit(declaration.range(), onePerName(tree, declaration)));
             }
-            edits.add(new GlslTree.Edit(declaration.range(), split.toString()));
+            if (blockCommentFollows(tree, end)) edits.add(new GlslTree.Edit(new GlslTree.Range(end, end), "\n"));
         }
         return edits.isEmpty() ? source : tree.print(edits);
+    }
+
+    private static boolean interfaceVariables(GlslTree tree, GlslTree.Declaration declaration) {
+        return declaration.type() != null && declaration.type().struct() == null && declaration.qualifiers().stream()
+                .anyMatch(value -> INTERFACE_QUALIFIERS.contains(tree.text(value.keyword())));
+    }
+
+    /** Whether only spaces stand before a declaration on its line, given the text since the one before it. */
+    private static boolean startsLine(String before, boolean first) {
+        int line = before.lastIndexOf('\n');
+        return (line >= 0 || first) && before.substring(line + 1).isBlank();
+    }
+
+    /** One declaration per line for each name, each with the qualifiers and type as written. */
+    private static String onePerName(GlslTree tree, GlslTree.Declaration declaration) {
+        GlslTree.Range type = declaration.type().range();
+        List<GlslTree.Range> sizes = declaration.type().arrays();
+        int typeEnd = sizes.isEmpty() ? type.end() : sizes.get(0).start();
+        String prefix = withoutComments(tree, new GlslTree.Range(declaration.range().start(), typeEnd));
+        String size = withoutComments(tree, new GlslTree.Range(typeEnd, type.end()));
+        return declaration.declarators().stream().map(declarator -> {
+            int named = declarator.arrays().isEmpty() ? declarator.name() + 1
+                    : declarator.arrays().get(declarator.arrays().size() - 1).end();
+            return prefix + " " + withoutComments(tree, new GlslTree.Range(declarator.range().start(), named)) + size
+                    + withoutComments(tree, new GlslTree.Range(named, declarator.range().end())) + ";";
+        }).collect(Collectors.joining("\n"));
+    }
+
+    private static String withoutComments(GlslTree tree, GlslTree.Range range) {
+        return tree.tokens().subList(range.start(), range.end()).stream()
+                .map(token -> comment(token) ? " " : token.text()).collect(Collectors.joining());
+    }
+
+    private static boolean comment(GlslLexer.Token token) {
+        return !token.significant() && (token.text().startsWith("/*") || token.text().startsWith("//"));
+    }
+
+    private static boolean blockCommentFollows(GlslTree tree, int index) {
+        for (int current = index; current < tree.tokens().size(); current++) {
+            GlslLexer.Token token = tree.tokens().get(current);
+            if (token.significant() || token.text().contains("\n") && !token.text().startsWith("/*")) return false;
+            if (comment(token)) return token.text().startsWith("/*");
+        }
+        return false;
     }
 
     /**

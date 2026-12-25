@@ -191,15 +191,6 @@ final class GlslTree {
         return result.toString();
     }
 
-    /** The 1-based line a token starts on. */
-    int line(int token) {
-        int line = 1;
-        for (int index = 0; index < token && index < tokens.size(); index++) {
-            line += (int) tokens.get(index).text().chars().filter(value -> value == '\n').count();
-        }
-        return line;
-    }
-
     String print() {
         return print(List.of());
     }

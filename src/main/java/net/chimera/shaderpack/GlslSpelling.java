@@ -25,10 +25,11 @@ final class GlslSpelling {
      * global that is not constant.
      */
     static String plain(String source) {
-        String plain = plainTokens(source);
+        String plain = source;
         try {
+            plain = plainTokens(source);
             return GlslTokenRewriter.relaxNonConstantGlobals(GlslTokenRewriter.splitInterfaceDeclarators(plain));
-        } catch (GlslParser.ParseFailure unreadable) {
+        } catch (IllegalArgumentException unreadable) {
             // whichever pass needs its structure reports it
             return plain;
         }

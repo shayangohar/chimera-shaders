@@ -117,8 +117,9 @@ public final class GlslTokenRewriter {
             String replacement = switch (token.text()) {
                 case "texture2DLod", "texture3DLod" -> "textureLod";
                 case "texture2D", "texture3D" -> "texture";
-                case "texture2DProj" -> "textureProj";
-                case "texture2DGradARB" -> "textureGrad";
+                case "texture2DProj", "texture3DProj" -> "textureProj";
+                case "texture2DGrad", "texture2DGradARB", "texture3DGrad" -> "textureGrad";
+                case "textureSize2D" -> "textureSize";
                 case "texelFetch2D", "texelFetch3D" -> "texelFetch";
                 default -> null;
             };

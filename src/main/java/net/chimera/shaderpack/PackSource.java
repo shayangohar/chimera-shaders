@@ -591,8 +591,8 @@ public final class PackSource {
     }
 
     /**
-     * Preprocesses each geometry and tessellation stage file beside the fragment stage, with the same macros. These
-     * stages skip legacy normalisation, since GL gives them no compatibility varyings.
+     * Preprocesses each geometry and tessellation stage file beside the fragment stage, with the same macros. GL
+     * gives these stages no compatibility varyings, so they skip the rest of the legacy normalisation.
      */
     private static void prepareGeometryStages(PackProgram candidate, Path shadersRoot,
                                               Map<String, String> initialMacros, Set<String> lockedMacros,
@@ -603,7 +603,8 @@ public final class PackSource {
             ShaderSourcePreprocessor.Result prepared = ShaderSourcePreprocessor.prepare(
                     shadersRoot, path, source, initialMacros, lockedMacros);
             preparedSources.put(stage, new PreparedShaderSource(stage, relativePath(shadersRoot, path),
-                    prepared.source(), prepared.dependencies(), prepared.deviations()));
+                    LegacyShaderNormalizer.withExpressions(prepared.source()), prepared.dependencies(),
+                    prepared.deviations()));
         });
     }
 
@@ -614,7 +615,8 @@ public final class PackSource {
         if (prepared == null || !prepared.successful()) {
             return prepared;
         }
-        LegacyShaderNormalizer.Result normalized = LegacyShaderNormalizer.normalize(prepared.source(), vertexStage);
+        LegacyShaderNormalizer.Result normalized = LegacyShaderNormalizer.normalize(vertexStage ? prepared.source()
+                : IrisCoreProfile.withOutColorLocations(prepared.source()), vertexStage);
         List<String> deviations = new ArrayList<>(prepared.deviations());
         deviations.addAll(normalized.deviations());
         return new ShaderSourcePreprocessor.Result(

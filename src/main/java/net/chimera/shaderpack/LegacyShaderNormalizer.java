@@ -20,6 +20,22 @@ import java.util.regex.Pattern;
 final class LegacyShaderNormalizer {
     /** Iris's name for the legacy built-in fog distance varying. */
     static final String FOG_FRAG_COORD = "iris_FogFragCoord";
+    /** Iris's name for a fragment's gl_Color. A pack's vertex stage never writes it, so it reads zero. */
+    static final String FRAGMENT_COLOR = "irs_Color";
+
+    /** No vertex format carries a texture coordinate past the lightmap's. */
+    private static final String UNBOUND_TEX_COORD = "vec4(0.0, 0.0, 0.0, 1.0)";
+    /**
+     * The built-ins a stage reads as an expression. gl_MultiTexCoord3 is not among them: Iris reads it as
+     * mc_midTexCoord, but declares that with the attribute keyword, which NVIDIA's core profile rejects.
+     */
+    private static final Map<String, String> EXPRESSIONS = Map.of(
+            "gl_ModelViewMatrixInverse", "inverse(gl_ModelViewMatrix)",
+            "gl_ProjectionMatrixInverse", "inverse(gl_ProjectionMatrix)",
+            "gl_MultiTexCoord4", UNBOUND_TEX_COORD, "gl_MultiTexCoord5", UNBOUND_TEX_COORD,
+            "gl_MultiTexCoord6", UNBOUND_TEX_COORD, "gl_MultiTexCoord7", UNBOUND_TEX_COORD);
+    /** The colours only the vertex stage reads: Iris passes none on, and GL uses the back ones only when two-sided. */
+    private static final Set<String> VERTEX_COLORS = Set.of("gl_FrontColor", "gl_BackColor", "gl_BackSecondaryColor");
 
     record Result(String source, List<String> deviations, boolean successful) {
         Result {
@@ -317,21 +333,28 @@ final class LegacyShaderNormalizer {
         return found;
     }
 
+    /** A geometry or tessellation stage, whose legacy built-ins are only those read as an expression. */
+    static String withExpressions(String source) {
+        return source == null ? null : GlslTokenRewriter.replaceIdentifiers(source, EXPRESSIONS);
+    }
+
     /**
-     * Replaces a graphics stage's built-ins Vulkan lacks: its legacy varyings ({@link #renameLegacyVaryings}),
-     * and outside the vertex stage the reads of an unwritten gl_FragDepth ({@link UnwrittenFragDepth}). Returns
-     * the varyings the source now uses.
+     * Replaces a graphics stage's built-ins Vulkan lacks: those read as an expression, its legacy varyings
+     * ({@link #renameLegacyVaryings}), and outside the vertex stage the reads of an unwritten gl_FragDepth
+     * ({@link UnwrittenFragDepth}). Returns the varyings the source now uses.
      */
     private static Set<String> renameStageBuiltins(GlslTree tree, List<GlslLexer.Token> tokens, boolean vertexStage,
                                                    Set<String> privateGlobals) {
         if (!vertexStage) UnwrittenFragDepth.readRasterDepth(tree, tokens);
+        tokens.replaceAll(token -> token.kind() == GlslLexer.Kind.IDENTIFIER && EXPRESSIONS.containsKey(token.text())
+                ? new GlslLexer.Token(GlslLexer.Kind.IDENTIFIER, EXPRESSIONS.get(token.text())) : token);
         return renameLegacyVaryings(tokens, vertexStage, privateGlobals);
     }
 
     /**
-     * Renames the legacy colour and texture-coordinate varyings to ordinary ones. The back colours, which GL
-     * interpolates only under two-sided lighting, become globals in {@code privateGlobals}; a non-literal
-     * gl_TexCoord index is left for the compiler to reject. Returns the varyings the source now uses.
+     * Renames the legacy colour and texture-coordinate varyings to ordinary ones, and {@link #VERTEX_COLORS} to
+     * globals in {@code privateGlobals}. A non-literal gl_TexCoord index is left for the compiler to reject.
+     * Returns the varyings the source now uses.
      */
     private static Set<String> renameLegacyVaryings(List<GlslLexer.Token> tokens, boolean vertexStage,
                                                     Set<String> privateGlobals) {
@@ -340,7 +363,7 @@ final class LegacyShaderNormalizer {
             GlslLexer.Token token = tokens.get(index);
             if (token.kind() != GlslLexer.Kind.IDENTIFIER) continue;
             String name = legacyVarying(tokens, index, vertexStage);
-            if (vertexStage && (token.text().equals("gl_BackColor") || token.text().equals("gl_BackSecondaryColor"))) {
+            if (vertexStage && VERTEX_COLORS.contains(token.text())) {
                 String global = "chimera_" + token.text().substring(3);
                 privateGlobals.add(global);
                 tokens.set(index, new GlslLexer.Token(GlslLexer.Kind.IDENTIFIER, global));
@@ -356,9 +379,8 @@ final class LegacyShaderNormalizer {
     /** The ordinary varying that stands for the legacy one at {@code index} in this stage, or null. */
     private static String legacyVarying(List<GlslLexer.Token> tokens, int index, boolean vertexStage) {
         return switch (tokens.get(index).text()) {
-            case "gl_FrontColor" -> vertexStage ? "chimera_FrontColor" : null;
             case "gl_FrontSecondaryColor" -> vertexStage ? "chimera_SecondaryColor" : null;
-            case "gl_Color" -> vertexStage ? null : "chimera_FrontColor";
+            case "gl_Color" -> vertexStage ? null : FRAGMENT_COLOR;
             case "gl_SecondaryColor" -> vertexStage ? null : "chimera_SecondaryColor";
             case "gl_TexCoord" -> texCoordVarying(tokens, index);
             default -> null;

@@ -122,11 +122,11 @@ final class ModernPostTranslationTest {
         GlslResourceUsage.Analysis fragmentUsage = GlslResourceUsage.analyze(convertedFragment);
         assertTrue(fragmentUsage.successful() && fragmentUsage.liveSamplers().contains("colortex0"),
                 "Paired fragment lost its authored color input");
-        String unsupported = vertex.replace("ftransform()", "gl_ModelViewMatrixInverse * gl_Vertex");
+        String unsupported = vertex.replace("ftransform()", "gl_ModelViewMatrixTranspose * gl_Vertex");
         PostVertexBridge.PostVertexConversion rejected = PostVertexBridge.convertPostVertex(
                 unsupported, vs, fs, GlslInterfaceScanner.match(vs, fs), plan);
         assertTrue(rejected.source() == null && rejected.deviations().contains(
-                        "POST_VERTEX_BUILTIN_UNSUPPORTED:gl_ModelViewMatrixInverse"),
+                        "POST_VERTEX_BUILTIN_UNSUPPORTED:gl_ModelViewMatrixTranspose"),
                 "Unsupported authored builtin was not rejected by name");
     }
 

@@ -10,6 +10,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 import static net.chimera.shaderpack.GlslLexer.stripComments;
 
@@ -65,6 +67,28 @@ final class IrisCoreProfile {
     static boolean coreMode(String source) {
         GlslVersion version = GlslVersion.first(source);
         return version != null && version.irisCore();
+    }
+
+    /** The outputs Iris places by name, and the draw buffer each names. */
+    private static final Pattern OUT_COLOR = Pattern.compile("outColor0*([0-7])");
+
+    /**
+     * A core-mode fragment stage with each {@code outColorN} it declares without a location at location N, as in
+     * Iris's CompatibilityTransformer; GL would number it in declaration order.
+     */
+    static String withOutColorLocations(String fragment) {
+        GlslTree tree = fragment.contains("outColor") && coreMode(fragment)
+                ? GlslDeclarations.parseOrNull(fragment) : null;
+        if (tree == null) return fragment;
+        List<GlslTree.Edit> locations = new ArrayList<>();
+        for (GlslDeclarations.Variable output : GlslDeclarations.variables(tree)) {
+            Matcher name = OUT_COLOR.matcher(output.name());
+            if (!output.qualified("out") || output.qualified("layout") || !output.plain() || !name.matches()) continue;
+            int start = output.declaration().range().start();
+            locations.add(new GlslTree.Edit(new GlslTree.Range(start, start),
+                    "layout(location = " + name.group(1) + ") "));
+        }
+        return tree.print(locations);
     }
 
     /**

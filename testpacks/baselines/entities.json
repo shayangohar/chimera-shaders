@@ -3,7 +3,7 @@
   "fixture": "entities/entities",
   "fixtures": {
     "entities": {
-      "reportSha256": "1e4686b85346103dd783182f3f97fc28f7c4507b5be7bd13081206d8120601c7",
+      "reportSha256": "b9c0e46aad9197780281e6315fd07fd1285e0d9926ff53dcc9eec180eba3515f",
       "sourceHashes": {
         "final.fsh": "abe493a7258f3cb0bbe576f1667a7a91b9beca024f76c9729c546a5779f83de4",
         "gbuffers_entities.fsh": "1d9fc1ec14a079ee287fabc03344c028032138b1383189c3cff26c06c0c458f5",
@@ -28,15 +28,17 @@
         "LIGHTNING_STATE_FIXED_TO_HOST",
         "LIGHTNING_VERTEX_BRIDGE",
         "LIVE_UNIFORM_BRIDGE",
+        "POST_VERTEX_AUTHORED_TRANSLATED",
         "PROGRAM_ALIAS_RECORDED:gbuffers_entities_translucent->gbuffers_entities",
         "PROGRAM_ALIAS_RECORDED:gbuffers_lightning->gbuffers_entities",
         "PROGRAM_ALIAS_RECORDED:text_bg->gbuffers_entities",
         "TEXT_BG_STATE_FIXED_TO_HOST",
-        "TEXT_BG_VERTEX_BRIDGE"
+        "TEXT_BG_VERTEX_BRIDGE",
+        "VARYING_UNWRITTEN_ZEROED:texcoord"
       ]
     },
     "unsupported_entities": {
-      "reportSha256": "89392edb5f12f70ed63ac2d24b262d28c64f0b96686a02208e778275eca8a819",
+      "reportSha256": "7a71fd9cf6515c01940ac726367c7c2e1554a8e1434e252d4dee7dbac95a3ac4",
       "sourceHashes": {
         "final.fsh": "abe493a7258f3cb0bbe576f1667a7a91b9beca024f76c9729c546a5779f83de4",
         "gbuffers_entities.fsh": "8611ead5965d76e680dff0dea817d88f0921add13bddc2898f435b5251c0eefa",
@@ -57,10 +59,12 @@
         "ENTITY_VERTEX_BRIDGE_NOT_REACHED",
         "LIGHTNING_VERTEX_BRIDGE_NOT_REACHED",
         "LIVE_UNIFORM_BRIDGE",
+        "POST_VERTEX_AUTHORED_TRANSLATED",
         "PROGRAM_ALIAS_RECORDED:gbuffers_entities_translucent->gbuffers_entities",
         "PROGRAM_ALIAS_RECORDED:gbuffers_lightning->gbuffers_entities",
         "PROGRAM_ALIAS_RECORDED:text_bg->gbuffers_entities",
-        "TEXT_BG_VERTEX_BRIDGE_NOT_REACHED"
+        "TEXT_BG_VERTEX_BRIDGE_NOT_REACHED",
+        "VARYING_UNWRITTEN_ZEROED:texcoord"
       ]
     }
   }

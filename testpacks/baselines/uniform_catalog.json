@@ -1,7 +1,7 @@
 {
   "formatVersion": 1,
   "fixture": "uniform_catalog/uniform_catalog",
-  "reportSha256": "5c6ce179522da4c1728b1fcc86f556c7fb0c87b523a0bac056e257ff27806045",
+  "reportSha256": "594ae3a62bd086381e80764b27e4825efd36dd0f11de102e7bb2fc598e8f6827",
   "sourceHashes": {
     "composite.fsh": "575791b74d6fb168c4dfc8eab844be86bc90d8868bc07a379a561afb2b7f482d",
     "composite1.fsh": "eeb0f13bbfa6172a10414e131c0e18d387aae70211845c636d936f41012d2d9b",
@@ -16,8 +16,10 @@
   ],
   "expectedDeviations": [
     "LIVE_UNIFORM_BRIDGE",
+    "POST_VERTEX_AUTHORED_TRANSLATED",
     "PREPROCESSOR_MACRO_REDEFINED:CATALOG_FEATURE",
     "SHADOW_SETTING_LOGGED_ONLY:shadowMapResolution",
-    "UNIFORM_NAME_UNSUPPORTED:alphaTestRef"
+    "UNIFORM_NAME_UNSUPPORTED:alphaTestRef",
+    "VARYING_UNWRITTEN_ZEROED:texcoord"
   ]
 }

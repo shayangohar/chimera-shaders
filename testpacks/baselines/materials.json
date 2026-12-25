@@ -2,7 +2,7 @@
   "formatVersion": 1,
   "fixtures": {
     "material": {
-      "reportSha256": "636d2be99a77e14ca61a5ea6b1ebe241188b987a5c95f1b96abe9714e0d26c88",
+      "reportSha256": "b4f11090fe73de40ab7179c83307aaf2278c3c0cabb89c34dab7b89c4d0f1d94",
       "expectedPassInventory": [
         "composite",
         "final",
@@ -40,8 +40,14 @@
         "global": [
           "SHADOW_SETTING_LOGGED_ONLY:shadowMapResolution"
         ],
-        "composite": [],
-        "final": [],
+        "composite": [
+          "POST_VERTEX_AUTHORED_TRANSLATED",
+          "VARYING_UNWRITTEN_ZEROED:texcoord"
+        ],
+        "final": [
+          "POST_VERTEX_AUTHORED_TRANSLATED",
+          "VARYING_UNWRITTEN_ZEROED:texcoord"
+        ],
         "gbuffers_block": [
           "BLOCK_ENTITY_ID_DEFAULTED",
           "BLOCK_VERTEX_BRIDGE",
@@ -91,7 +97,7 @@
       }
     },
     "unsupported_vertex": {
-      "reportSha256": "b777e2bad398c56cb19c89bd0a760356aedfb6ce5060bf8c6463e654bd1335da",
+      "reportSha256": "6cbca3822a177614bae5b63324ea6373de1a9cb17c5e26b09be87f0cab0cc1a3",
       "expectedPassInventory": [
         "composite",
         "final",
@@ -129,8 +135,14 @@
         "global": [
           "SHADOW_SETTING_LOGGED_ONLY:shadowMapResolution"
         ],
-        "composite": [],
-        "final": [],
+        "composite": [
+          "POST_VERTEX_AUTHORED_TRANSLATED",
+          "VARYING_UNWRITTEN_ZEROED:texcoord"
+        ],
+        "final": [
+          "POST_VERTEX_AUTHORED_TRANSLATED",
+          "VARYING_UNWRITTEN_ZEROED:texcoord"
+        ],
         "gbuffers_block": [
           "BLOCK_ENTITY_ID_DEFAULTED",
           "BLOCK_VERTEX_BRIDGE",

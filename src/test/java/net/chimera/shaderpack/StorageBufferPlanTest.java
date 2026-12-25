@@ -529,7 +529,7 @@ final class StorageBufferPlanTest {
     /** One post program's builder matches its plan, and an unresolved extra descriptor fails closed. */
     private static void verifyPostBuilderParity(String packName, String label, PackProgramPlan post,
                                                 PackAdvancedResourcePlan resources) {
-        PackPipelines.PreparedPipeline prepared = PackPipelines.preparePost(post, "", resources);
+        PackPipelines.PreparedPipeline prepared = PackPipelines.preparePost(post, resources);
         PackDescriptorLayout layout = PackPipelines.prepareLayout(prepared, post.name(), resources);
         var actual = layout.descriptorBindings();
         assertEquals(null, PackAdvancedResourcePlan.layoutMismatch(prepared.layout(),

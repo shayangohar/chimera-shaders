@@ -3,7 +3,7 @@
   "fixture": "world_families",
   "fixtures": {
     "families": {
-      "reportSha256": "c58f0cf4f34462e9686fef4ebabca662833b2c0f7b3a39f63eeebdaaa816d7a2",
+      "reportSha256": "730e88e0451e045a7018ed143cf0a7ed96a3a87a29ea9b2d11ced6b6e2d86c68",
       "sourceHashes": {
         "final.fsh": "b0f83ea952bfdf0ff9f38b1e61ae325ec9482b3f9679dc225eaa208a6e24883a",
         "gbuffers_block.fsh": "89c1fef42390ca7ffc3782cddff53f0b2e2adce07f81ecae445c2d646dd02016",
@@ -40,14 +40,13 @@
         "gbuffers_lightning",
         "gbuffers_particles",
         "gbuffers_particles_translucent",
+        "gbuffers_skybasic",
         "gbuffers_spidereyes",
         "gbuffers_weather",
         "text_bg"
       ],
       "expectedFallbackPrograms": [],
-      "expectedUnsupportedPrograms": [
-        "gbuffers_skybasic"
-      ],
+      "expectedUnsupportedPrograms": [],
       "expectedDeviations": [
         "BLEND_PROGRAM_DEFAULT:gbuffers_spidereyes",
         "BLOCK_ENTITY_ID_DEFAULTED",
@@ -64,24 +63,26 @@
         "HAND_STATE_FIXED_TO_HOST",
         "HAND_TRANSLUCENT_ITEM_PHASE",
         "HAND_VERTEX_BRIDGE",
-        "IRIS_DEFAULT_VERTEX_UNSUPPORTED",
         "LIGHTNING_STATE_FIXED_TO_HOST",
         "LIGHTNING_VERTEX_BRIDGE",
         "LIVE_UNIFORM_BRIDGE",
         "PARTICLE_STATE_FIXED_TO_HOST",
         "PARTICLE_TRANSLUCENT_INSTALLED",
         "PARTICLE_VERTEX_BRIDGE",
+        "POST_VERTEX_AUTHORED_TRANSLATED",
         "PROGRAM_ALIAS_RECORDED:gbuffers_block_translucent->gbuffers_block",
         "PROGRAM_ALIAS_RECORDED:gbuffers_lightning->gbuffers_entities",
         "PROGRAM_ALIAS_RECORDED:text_bg->gbuffers_entities_translucent",
+        "SKY_VERTEX_BRIDGE",
         "TEXT_BG_STATE_FIXED_TO_HOST",
         "TEXT_BG_VERTEX_BRIDGE",
+        "VARYING_UNWRITTEN_ZEROED:texcoord",
         "WEATHER_STATE_FIXED_TO_HOST",
         "WEATHER_VERTEX_BRIDGE"
       ]
     },
     "unsupported_families": {
-      "reportSha256": "2def41578548843313a6281834a35228b0928ebf30b38a0f5f5c71630bc6173b",
+      "reportSha256": "91c4a3cff7596f70cd84f5d97925f80343283837754dc9d44322ec2dbf89a39f",
       "sourceHashes": {
         "final.fsh": "b0f83ea952bfdf0ff9f38b1e61ae325ec9482b3f9679dc225eaa208a6e24883a",
         "gbuffers_damagedblock.fsh": "89c1fef42390ca7ffc3782cddff53f0b2e2adce07f81ecae445c2d646dd02016",
@@ -92,7 +93,8 @@
       },
       "expectedExecutablePrograms": [
         "final",
-        "gbuffers_damagedblock"
+        "gbuffers_damagedblock",
+        "gbuffers_skybasic"
       ],
       "expectedFallbackPrograms": [
         "gbuffers_entities",
@@ -100,9 +102,7 @@
         "gbuffers_lightning",
         "text_bg"
       ],
-      "expectedUnsupportedPrograms": [
-        "gbuffers_skybasic"
-      ],
+      "expectedUnsupportedPrograms": [],
       "expectedDeviations": [
         "BLOCK_VERTEX_BRIDGE",
         "DAMAGED_BLOCK_INSTALLED",
@@ -110,13 +110,15 @@
         "ENTITY_SAMPLER_UNSUPPORTED:unsupportedSampler",
         "ENTITY_VERTEX_BRIDGE_NOT_REACHED",
         "ENTITY_VERTEX_FORMAT_EXTENDED",
-        "IRIS_DEFAULT_VERTEX_UNSUPPORTED",
         "LIGHTNING_VERTEX_BRIDGE_NOT_REACHED",
         "LIVE_UNIFORM_BRIDGE",
+        "POST_VERTEX_AUTHORED_TRANSLATED",
         "PROGRAM_ALIAS_RECORDED:gbuffers_entities_translucent->gbuffers_entities",
         "PROGRAM_ALIAS_RECORDED:gbuffers_lightning->gbuffers_entities",
         "PROGRAM_ALIAS_RECORDED:text_bg->gbuffers_entities",
-        "TEXT_BG_VERTEX_BRIDGE_NOT_REACHED"
+        "SKY_VERTEX_BRIDGE",
+        "TEXT_BG_VERTEX_BRIDGE_NOT_REACHED",
+        "VARYING_UNWRITTEN_ZEROED:texcoord"
       ]
     }
   }

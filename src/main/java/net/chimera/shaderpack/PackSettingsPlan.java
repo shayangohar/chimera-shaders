@@ -187,7 +187,7 @@ record PackSettingsPlan(
                 sourceFiles.putIfAbsent(relative(sourceRoot, program.fragmentPath()),
                         program.fragmentSource());
             }
-            if (program.vertexSource() != null) {
+            if (program.vertexPath() != null) {
                 sourceFiles.putIfAbsent(relative(sourceRoot, program.vertexPath()),
                         program.vertexSource());
             }

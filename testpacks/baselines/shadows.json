@@ -2,7 +2,7 @@
   "formatVersion": 1,
   "fixtures": {
     "shadow": {
-      "reportSha256": "a69e25d063e0067f95f532d2cc938ee0aa8425d4d83c92ceb6089103e23b4bbc",
+      "reportSha256": "13cc6d95a61d65e8e5497ee90efb82e6026bf7cdd2c3f33f6e5acae42c48a2a1",
       "expectedPassInventory": [
         "composite",
         "final"
@@ -73,9 +73,14 @@
           "SHADOW_SETTING_APPLIED:shadowMapResolution"
         ],
         "composite": [
-          "LIVE_UNIFORM_BRIDGE"
+          "LIVE_UNIFORM_BRIDGE",
+          "POST_VERTEX_AUTHORED_TRANSLATED",
+          "VARYING_UNWRITTEN_ZEROED:texcoord"
         ],
-        "final": [],
+        "final": [
+          "POST_VERTEX_AUTHORED_TRANSLATED",
+          "VARYING_UNWRITTEN_ZEROED:texcoord"
+        ],
         "shadow": [
           "LIVE_UNIFORM_BRIDGE",
           "SHADOW_VERTEX_BRIDGE"
@@ -173,7 +178,7 @@
       }
     },
     "unsupported_shadow": {
-      "reportSha256": "762327dac79c7c1e05d663e44210c125b7f2b188ccec9345fd613b6a0c251b4c",
+      "reportSha256": "086c6b65b8a96271975fe12134fabf44861f6f401db33efa7fa87632080c9555",
       "expectedPassInventory": [
         "composite",
         "final"
@@ -243,8 +248,14 @@
           "SHADOW_SETTING_DEFAULTED:shadowDistance",
           "SHADOW_SETTING_DEFAULTED:shadowMapResolution"
         ],
-        "composite": [],
-        "final": [],
+        "composite": [
+          "POST_VERTEX_AUTHORED_TRANSLATED",
+          "VARYING_UNWRITTEN_ZEROED:texcoord"
+        ],
+        "final": [
+          "POST_VERTEX_AUTHORED_TRANSLATED",
+          "VARYING_UNWRITTEN_ZEROED:texcoord"
+        ],
         "shadow": [
           "LIVE_UNIFORM_BRIDGE",
           "SHADOW_SAMPLER_UNSUPPORTED:volume",

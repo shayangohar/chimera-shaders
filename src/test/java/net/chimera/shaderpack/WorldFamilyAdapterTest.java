@@ -74,12 +74,7 @@ final class WorldFamilyAdapterTest {
         assertTrue(first.report().shouldAttempt("gbuffers_damagedblock"),
                 "damaged-block BLOCK adapter was not eligible");
 
-        ConformanceReport.ProgramReport sky = first.report().program("gbuffers_skybasic");
-        assertTrue(sky != null, "unsupported sky was not inventoried");
-        assertEquals(ConformanceReport.SupportStatus.UNSUPPORTED, sky.support(),
-                "sky support status");
-        assertTrue(!first.report().shouldAttempt("gbuffers_skybasic"),
-                "sky lane remained eligible");
+        assertTrue(first.report().shouldAttempt("gbuffers_skybasic"), "a lone sky fragment was rejected");
         verifyBaseline(first.report(), baseline, "families");
         assertNoAbsolutePaths(first.report(), fixture);
     }
@@ -96,12 +91,8 @@ final class WorldFamilyAdapterTest {
             assertTrue(!analysis.report().shouldAttempt(name),
                     "fallback family remained eligible: " + name);
         }
-        ConformanceReport.ProgramReport sky = analysis.report().program("gbuffers_skybasic");
         assertTrue(analysis.report().shouldAttempt("gbuffers_damagedblock"),
                 "unused entity attributes must not reject the host BLOCK damage shader");
-        assertTrue(sky != null, "unsupported sky was not inventoried");
-        assertEquals(ConformanceReport.SupportStatus.UNSUPPORTED, sky.support(),
-                "unsupported sky status");
         verifyBaseline(analysis.report(), baseline, "unsupported_families");
         assertNoAbsolutePaths(analysis.report(), fixture);
     }

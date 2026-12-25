@@ -2,7 +2,7 @@
   "formatVersion": 1,
   "fixtures": {
     "post_chain": {
-      "reportSha256": "2f0cd77832e741baa7de4517c471436a85f2957c3337e3ce45683067fbebced9",
+      "reportSha256": "c8edebec0d54b64d580e586372c655fcfa6de56b99670e3e64b84b4f62c74146",
       "expectedPassInventory": ["composite", "final"],
       "expectedStages": {
         "composite": ["fragment"],
@@ -12,10 +12,12 @@
       },
       "expectedDeviations": {
         "global": [],
-        "composite": ["MRT_POST_BRIDGE", "POST_TARGET_ROUTE_APPLIED"],
-        "composite1": [],
-        "deferred": ["MRT_POST_BRIDGE", "POST_TARGET_ROUTE_APPLIED"],
-        "final": []
+        "composite": ["MRT_POST_BRIDGE", "POST_TARGET_ROUTE_APPLIED",
+          "POST_VERTEX_AUTHORED_TRANSLATED", "VARYING_UNWRITTEN_ZEROED:texcoord"],
+        "composite1": ["POST_VERTEX_AUTHORED_TRANSLATED", "VARYING_UNWRITTEN_ZEROED:texcoord"],
+        "deferred": ["MRT_POST_BRIDGE", "POST_TARGET_ROUTE_APPLIED",
+          "POST_VERTEX_AUTHORED_TRANSLATED", "VARYING_UNWRITTEN_ZEROED:texcoord"],
+        "final": ["POST_VERTEX_AUTHORED_TRANSLATED", "VARYING_UNWRITTEN_ZEROED:texcoord"]
       },
       "sourceHashes": {
         "composite.fsh": "54c312b8b6aa96310e407ece8ee9b93d9e0b766d6931b1a93a4241868d51463f",
@@ -27,7 +29,7 @@
       }
     },
     "unsupported_targets": {
-      "reportSha256": "48badee8eeda679bbaa8cc6f6b24e9357d912a1a319a8a4e5d7155f2608cd6b8",
+      "reportSha256": "272a7a0b616b00849f224657af2d35e6944514e4ac4fdee9a438e010f876f590",
       "expectedPassInventory": ["composite", "final"],
       "expectedStages": {
         "composite": ["fragment"],
@@ -35,8 +37,8 @@
       },
       "expectedDeviations": {
         "global": [],
-        "composite": ["POST_TARGET_INDEX_UNSUPPORTED:16"],
-        "final": []
+        "composite": ["POST_TARGET_INDEX_UNSUPPORTED:16", "VARYING_UNWRITTEN_ZEROED:texcoord"],
+        "final": ["POST_VERTEX_AUTHORED_TRANSLATED", "VARYING_UNWRITTEN_ZEROED:texcoord"]
       },
       "sourceHashes": {
         "composite.fsh": "e3ea62033a664b4ebd1108497ffd7286afb83ff90e1bbbaa4613f94217587a67",

@@ -201,10 +201,8 @@ final class ColorwheelProgramsTest {
         PackPlan plan = PackProbe.analyze(root).plan();
         assertFalse(plan.shouldAttempt("clrwl_shadow"));
         assertTrue(plan.program("clrwl_shadow").deviations().contains("COLORWHEEL_GBUFFERS_MISSING:clrwl_shadow"));
-        // nor for one whose clrwl_gbuffers has no vertex stage, or is switched off
+        // Colorwheel reads its programs through Iris, which writes a lone fragment its vertex stage
         Files.writeString(shaders.resolve("clrwl_gbuffers.fsh"), FRAGMENT);
-        assertFalse(PackProbe.analyze(root).plan().shouldAttempt("clrwl_shadow"), "no vertex stage");
-        Files.writeString(shaders.resolve("clrwl_gbuffers.vsh"), VERTEX);
         assertTrue(PackProbe.analyze(root).plan().shouldAttempt("clrwl_shadow"));
         Files.writeString(shaders.resolve("shaders.properties"), "program.clrwl_gbuffers.enabled = false\n");
         assertFalse(PackProbe.analyze(root).plan().shouldAttempt("clrwl_shadow"), "switched off");

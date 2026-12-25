@@ -258,35 +258,6 @@ final class PostVertexBridge {
         }
     }
 
-    /** Declares the one varying a post fragment may read at location 0, the vec2 the fixed fullscreen vertex writes. */
-    static String convertPostVaryings(String source) {
-        List<PostVaryingDeclaration> declarations = postVaryingDeclarations(source);
-        List<String> referenced = referencedPostVaryings(source, declarations);
-        if (referenced.size() > 1) {
-            throw new IllegalArgumentException("post shader requires unsupported varying inputs: " + referenced);
-        }
-
-        StringBuilder converted = new StringBuilder();
-        int last = 0;
-        for (PostVaryingDeclaration declaration : declarations) {
-            converted.append(source, last, declaration.start());
-            for (String name : declaration.names()) {
-                if (!referenced.contains(name)) {
-                    continue;
-                }
-                if (!declaration.type().equals("vec2")
-                        || (declaration.qualifier() != null
-                        && !declaration.qualifier().equals("noperspective"))) {
-                    throw new IllegalArgumentException("post varying is not a fixed vec2 input: " + name);
-                }
-                converted.append("layout(location = 0) in vec2 ").append(name).append(';');
-            }
-            last = declaration.end();
-        }
-        converted.append(source, last, source.length());
-        return converted.toString();
-    }
-
     /** Gives each read fragment input the location its paired vertex output writes. */
     static String convertPostVaryings(String source, PostVaryingLayout layout) {
         return GlslInterfaceScanner.rewrite(source, false, declaration -> {
@@ -317,93 +288,6 @@ final class PostVertexBridge {
     }
 
     /**
-     * The inputs a post source declares as {@code [interpolation] in|varying type names;}. Each span includes the
-     * blank lines and indentation before it, so they go when it is replaced.
-     */
-    static List<PostVaryingDeclaration> postVaryingDeclarations(String source) {
-        GlslTree tree = GlslTree.parse(source);
-        List<PostVaryingDeclaration> declarations = new ArrayList<>();
-        for (GlslTree.External external : tree.externals()) {
-            if (!(external instanceof GlslTree.Declaration declaration) || declaration.type() == null) continue;
-            int start = GlslDeclarations.lineStartBefore(source, tree.offset(declaration.range().start()));
-            PostVaryingDeclaration varying = start < 0 ? null
-                    : postVarying(tree, declaration, start, tree.offset(declaration.range().end()));
-            if (varying != null) declarations.add(varying);
-        }
-        return declarations;
-    }
-
-    /**
-     * One input declaration; null for another declaration. An input with more than one leading
-     * interpolation qualifier, a precision qualifier, an array or an initialiser is refused.
-     */
-    private static PostVaryingDeclaration postVarying(GlslTree tree, GlslTree.Declaration declaration, int start,
-                                                      int end) {
-        List<String> qualifiers = declaration.qualifiers().stream().map(value -> keyword(tree, value)).toList();
-        int storage = !qualifiers.isEmpty() && INTERPOLATION.contains(qualifiers.get(0)) ? 1 : 0;
-        if (qualifiers.size() <= storage || !INPUT_STORAGE.contains(qualifiers.get(storage))) return null;
-        boolean plain = qualifiers.size() == storage + 1 && declaration.type().name() >= 0
-                && declaration.type().arrays().isEmpty() && declaration.declarators().stream()
-                .allMatch(value -> value.arrays().isEmpty() && value.initializer() == null);
-        if (!plain) {
-            throw new IllegalArgumentException("unsupported post varying declaration: "
-                    + tree.text(declaration.range()));
-        }
-        List<String> names = declaration.declarators().stream().map(value -> tree.text(value.name())).toList();
-        return new PostVaryingDeclaration(start, end, storage == 1 ? qualifiers.get(0) : null,
-                tree.text(declaration.type().name()), names);
-    }
-
-    static List<String> referencedPostVaryings(
-            String source,
-            List<PostVaryingDeclaration> declarations
-    ) {
-        List<String> referenced = new ArrayList<>();
-        for (PostVaryingDeclaration declaration : declarations) {
-            for (String name : declaration.names()) {
-                String withoutDeclaration = source.substring(0, declaration.start())
-                        + source.substring(declaration.end());
-                if (LegacyGlslConverter.containsIdentifier(withoutDeclaration, name)) {
-                    if (!referenced.contains(name)) {
-                        referenced.add(name);
-                    }
-                }
-            }
-        }
-        return referenced;
-    }
-
-    /** Deviations for the post varyings the fixed fullscreen vertex cannot produce. */
-    static List<String> postVaryingDeviations(String source) {
-        String input = source == null ? "" : source;
-        List<String> deviations = new ArrayList<>();
-        try {
-            List<PostVaryingDeclaration> declarations = postVaryingDeclarations(input);
-            List<String> referenced = referencedPostVaryings(input, declarations);
-            for (PostVaryingDeclaration declaration : declarations) {
-                for (String name : declaration.names()) {
-                    if (!referenced.contains(name)) {
-                        continue;
-                    }
-                    if (!declaration.type().equals("vec2")
-                            || (declaration.qualifier() != null
-                            && !declaration.qualifier().equals("noperspective"))) {
-                        deviations.add("POST_VARYING_UNSUPPORTED:" + name);
-                    }
-                }
-            }
-            if (referenced.size() > 1) {
-                for (String name : referenced) {
-                    deviations.add("POST_VARYING_UNSUPPORTED:" + name);
-                }
-            }
-        } catch (IllegalArgumentException e) {
-            deviations.add("POST_VARYING_UNSUPPORTED:declaration");
-        }
-        return deviations.stream().distinct().sorted().toList();
-    }
-
-    /**
      * Whether a fragment input is neither written by the vertex stage nor read; GL links it as dead, so it can be
      * dropped. One that is read stays an error, as in GL.
      */
@@ -419,12 +303,4 @@ final class PostVertexBridge {
     static void validatePostVersion(String source) {
         GlslVersion.requireSupported(source, "post", false);
     }
-
-    record PostVaryingDeclaration(
-            int start,
-            int end,
-            String qualifier,
-            String type,
-            List<String> names
-    ) {}
 }

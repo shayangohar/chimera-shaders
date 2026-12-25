@@ -84,7 +84,6 @@ class PostPassCoverTest {
 
     @Test
     void aStageWithoutChimerasMainIsNotFullscreen() {
-        assertEquals(true, PostPassCover.fullscreen(null));
         String clipped = "void chimeraPostMain() { gl_Position = chimeraFullscreenPosition(); "
                 + "gl_ClipDistance[0] = 1.0; }" + PostVertexBridge.MAIN_SUFFIX;
         assertEquals(false, PostPassCover.fullscreen(clipped));

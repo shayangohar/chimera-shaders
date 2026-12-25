@@ -2,7 +2,7 @@
   "formatVersion": 1,
   "fixtures": {
     "water": {
-      "reportSha256": "59d8157a88d5655bed5a27712c91de6e4b1d10616a7c67d659cc3741408bd17e",
+      "reportSha256": "01fa95dd68dbbe16c0a89281a085e1e7fd5a3f6d165682366e9a65a53aff5908",
       "expectedPassInventory": [
         "composite",
         "final"
@@ -21,8 +21,14 @@
       },
       "expectedDeviations": {
         "global": [],
-        "composite": [],
-        "final": [],
+        "composite": [
+          "POST_VERTEX_AUTHORED_TRANSLATED",
+          "VARYING_UNWRITTEN_ZEROED:texcoord"
+        ],
+        "final": [
+          "POST_VERTEX_AUTHORED_TRANSLATED",
+          "VARYING_UNWRITTEN_ZEROED:texcoord"
+        ],
         "gbuffers_water": [
           "ALPHA_TEST_DYNAMIC:gbuffers_water",
           "LIVE_UNIFORM_BRIDGE",
@@ -39,7 +45,7 @@
       }
     },
     "unsupported_water": {
-      "reportSha256": "62641136758bc51e9d0a84309feed9325da935ccb3470b55d9e1566ae5040d2a",
+      "reportSha256": "b7309b73c8bfc8964a77710c6029bcafdbcd85cc90dacb7a9f9f17d316d34e29",
       "expectedPassInventory": [
         "composite",
         "final",
@@ -70,21 +76,36 @@
         ]
       },
       "expectedDeviations": {
-        "global": [],
-        "composite": [],
-        "final": [],
+        "global": [
+          "ENTITY_ID_DEFAULTED"
+        ],
+        "composite": [
+          "POST_VERTEX_AUTHORED_TRANSLATED",
+          "VARYING_UNWRITTEN_ZEROED:texcoord"
+        ],
+        "final": [
+          "POST_VERTEX_AUTHORED_TRANSLATED",
+          "VARYING_UNWRITTEN_ZEROED:texcoord"
+        ],
         "gbuffers_entities": [
-          "ENTITY_VERTEX_BRIDGE_UNSUPPORTED",
-          "IRIS_DEFAULT_VERTEX_UNSUPPORTED"
+          "ENTITY_BATCH_ORIGIN_SPLIT",
+          "ENTITY_SCREEN_DRAW_FALLBACK",
+          "ENTITY_STATE_FIXED_TO_HOST",
+          "ENTITY_VERTEX_BRIDGE",
+          "ENTITY_VERTEX_FORMAT_EXTENDED",
+          "LIVE_UNIFORM_BRIDGE"
         ],
         "gbuffers_entities_translucent": [
-          "ENTITY_VERTEX_BRIDGE_UNSUPPORTED",
-          "IRIS_DEFAULT_VERTEX_UNSUPPORTED",
+          "ENTITY_STATE_FIXED_TO_HOST",
+          "ENTITY_VERTEX_BRIDGE",
+          "FAMILY_ADAPTER_INSTALLED",
+          "LIVE_UNIFORM_BRIDGE",
           "PROGRAM_ALIAS_RECORDED:gbuffers_entities_translucent->gbuffers_entities"
         ],
         "gbuffers_lightning": [
-          "IRIS_DEFAULT_VERTEX_UNSUPPORTED",
-          "LIGHTNING_VERTEX_BRIDGE_UNSUPPORTED",
+          "FAMILY_ADAPTER_INSTALLED",
+          "LIGHTNING_STATE_FIXED_TO_HOST",
+          "LIGHTNING_VERTEX_BRIDGE",
           "PROGRAM_ALIAS_RECORDED:gbuffers_lightning->gbuffers_entities"
         ],
         "gbuffers_water": [
@@ -94,9 +115,11 @@
           "TRANSLUCENT_VERTEX_BRIDGE"
         ],
         "text_bg": [
-          "IRIS_DEFAULT_VERTEX_UNSUPPORTED",
+          "FAMILY_ADAPTER_INSTALLED",
+          "LIVE_UNIFORM_BRIDGE",
           "PROGRAM_ALIAS_RECORDED:text_bg->gbuffers_entities",
-          "TEXT_BG_VERTEX_BRIDGE_UNSUPPORTED"
+          "TEXT_BG_STATE_FIXED_TO_HOST",
+          "TEXT_BG_VERTEX_BRIDGE"
         ]
       },
       "sourceHashes": {

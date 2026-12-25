@@ -540,7 +540,7 @@ public final class PackSource {
 
     private static PackProgram mergeVertex(PackProgram existing, Path vertexPath) {
         String vertex = readOptionalSource(vertexPath);
-        if (vertex == null || existing.vertexSource() != null) {
+        if (vertex == null || existing.vertexPath() != null) {
             return existing;
         }
         return new PackProgram(existing.name(), existing.fragmentSource(),
@@ -565,25 +565,19 @@ public final class PackSource {
                 ShaderSourcePreprocessor.prepare(
                 shadersRoot, candidate.fragmentPath(), candidate.fragmentSource(), initialMacros,
                 lockedMacros), false);
-        ShaderSourcePreprocessor.Result vertex = candidate.vertexSource() == null
-                ? new ShaderSourcePreprocessor.Result(null, List.of())
-                : normalizePreparedSource(ShaderSourcePreprocessor.prepare(
+        ShaderSourcePreprocessor.Result vertex = normalizePreparedSource(ShaderSourcePreprocessor.prepare(
                 shadersRoot, candidate.vertexPath(), candidate.vertexSource(), initialMacros,
                 lockedMacros), true);
         List<String> prepDeviations = new ArrayList<>();
         prepDeviations.addAll(fragment.deviations());
         prepDeviations.addAll(vertex.deviations());
         Map<String, PreparedShaderSource> preparedSources = new TreeMap<>();
-        if (candidate.fragmentSource() != null) {
-            preparedSources.put("fragment", new PreparedShaderSource(
-                    "fragment", relativePath(shadersRoot, candidate.fragmentPath()),
-                    fragment.source(), fragment.dependencies(), fragment.deviations()));
-        }
-        if (candidate.vertexSource() != null) {
-            preparedSources.put("vertex", new PreparedShaderSource(
-                    "vertex", relativePath(shadersRoot, candidate.vertexPath()),
-                    vertex.source(), vertex.dependencies(), vertex.deviations()));
-        }
+        preparedSources.put("fragment", new PreparedShaderSource(
+                "fragment", relativePath(shadersRoot, candidate.fragmentPath()),
+                fragment.source(), fragment.dependencies(), fragment.deviations()));
+        preparedSources.put("vertex", new PreparedShaderSource(
+                "vertex", relativePath(shadersRoot, candidate.vertexPath()),
+                vertex.source(), vertex.dependencies(), vertex.deviations()));
         prepareGeometryStages(candidate, shadersRoot, initialMacros, lockedMacros, preparedSources);
         return new PackProgram(candidate.name(), candidate.fragmentSource(), candidate.fragmentPath(),
                 candidate.vertexSource(), candidate.vertexPath(), shadersRoot,

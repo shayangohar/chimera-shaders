@@ -20,7 +20,7 @@ import java.util.regex.Pattern;
 final class LegacyShaderNormalizer {
     /** Iris's name for the legacy built-in fog distance varying. */
     static final String FOG_FRAG_COORD = "iris_FogFragCoord";
-    /** Iris's name for a fragment's gl_Color. A pack's vertex stage never writes it, so it reads zero. */
+    /** Iris's name for a fragment's gl_Color, zero behind a pack's vertex stage (PackProgram.DEFAULT_VERTEX). */
     static final String FRAGMENT_COLOR = "irs_Color";
 
     /** No vertex format carries a texture coordinate past the lightmap's. */

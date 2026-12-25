@@ -59,8 +59,8 @@ final class ShadowcompProgramTest {
         assertEquals("shadowcomp", row.family());
         assertTrue(row.deviations().contains("POST_TARGET_ROUTE_APPLIED")
                 && row.deviations().stream().anyMatch(value -> value.startsWith("POST_VERTEX_"))
-                && row.deviations().stream().noneMatch(value -> value.equals("FIXED_VERTEX_SUBSTITUTION")
-                        || value.startsWith("GEOMETRY_TARGET_ROUTE") || value.startsWith("MRT_GEOMETRY")),
+                && row.deviations().stream().noneMatch(value -> value.startsWith("GEOMETRY_TARGET_ROUTE")
+                        || value.startsWith("MRT_GEOMETRY")),
                 row.deviations().toString());
     }
 

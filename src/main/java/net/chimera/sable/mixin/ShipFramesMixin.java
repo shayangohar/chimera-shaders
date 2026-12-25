@@ -31,7 +31,7 @@ public abstract class ShipFramesMixin {
         Ships.reset();
     }
 
-    /** VulkanMod wraps a ship's section into the world's own grid, so the ship's entities came and went. */
+    /** VulkanMod looks a ship's section up in the world's own grid, which hides entities aboard at random. */
     @Inject(method = "isSectionCompiled", at = @At("HEAD"), cancellable = true)
     private void chimera$shipSection(BlockPos pos, CallbackInfoReturnable<Boolean> callback) {
         ClientSubLevel ship = Sable.HELPER.getContainingClient(pos);

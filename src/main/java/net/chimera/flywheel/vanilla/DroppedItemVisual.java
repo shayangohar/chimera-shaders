@@ -24,7 +24,6 @@ import org.joml.Vector3f;
 public final class DroppedItemVisual extends GameEntityVisual<ItemEntity> {
     /** How far apart the copies of a flat item lie, before its model's scale. */
     private static final float FLAT_STEP = 0.09375F;
-    /** How far copies stray. */
     private static final float SPREAD = 0.15F;
     /** ItemEntityRenderer's. */
     private static final float SHADOW_RADIUS = 0.15F;

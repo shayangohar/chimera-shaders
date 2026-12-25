@@ -42,9 +42,7 @@ abstract class GameEntityVisual<T extends Entity> extends AbstractVisual
     private static final Set<Entity> CLAIMED = ConcurrentHashMap.newKeySet();
     protected final T entity;
     private final Matrix4f place = new Matrix4f();
-    /** Those its instances draw with. */
     private final Set<Program> programs = EnumSet.noneOf(Program.class);
-    /** Whether {@link #update} found instances for all of the entity. */
     private boolean complete;
     private boolean claimed;
     private boolean shown;
@@ -112,13 +110,11 @@ abstract class GameEntityVisual<T extends Entity> extends AbstractVisual
         return instancerProvider().instancer(InstanceTypes.TRANSFORMED, model).createInstance();
     }
 
-    /** The light the game draws the entity in at {@code pos}. */
     protected final int lightAt(BlockPos pos) {
         return LightTexture.pack(level.getBrightness(LightLayer.BLOCK, pos),
                 level.getBrightness(LightLayer.SKY, pos));
     }
 
-    /** Whether the entity stands on a moving ship. */
     protected final boolean carried() {
         return SHIPS && ShipPlace.carries(entity);
     }

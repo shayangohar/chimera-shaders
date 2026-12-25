@@ -8,7 +8,12 @@ import org.joml.Vector3fc;
 import java.nio.ByteBuffer;
 import java.util.Arrays;
 
-/** Sorts a section's quads into Sodium's facing groups as the worker copies its mesh. */
+/**
+ * Sorts a section's quads into Sodium's facing groups as the worker copies its mesh, each from its nearest block edge
+ * to its furthest. Whatever sees a facing, camera or light, has the edges furthest along it nearest, so one order
+ * serves every view and less is shaded only to be hidden. Quads about one edge keep the mesh's order: from afar a
+ * carpet's depth equals its floor's, and the later of two equals shows.
+ */
 public final class TerrainFaces {
     public interface Source {
         void chimera$beginFaces();
@@ -22,6 +27,10 @@ public final class TerrainFaces {
     // Sodium's ModelQuadFacing order; some packs' emitter colours follow face order
     private static final byte EAST = 0, UP = 1, SOUTH = 2, WEST = 3, DOWN = 4, NORTH = 5, OTHER = 6;
     private static final int GROUPS = 7;
+    /** The block edges along a facing, nearest first; OTHER uses one. */
+    private static final int EDGES = 17;
+    /** Rounds a plane to a block edge; the cut is at 7.5 texels, so no rounding parts a surface from its cover. */
+    private static final float TO_EDGE = 17 / 32f;
     private static final int MARGIN = 3;
     /** Every group. */
     public static final int ALL = (1 << GROUPS) - 1;
@@ -32,7 +41,8 @@ public final class TerrainFaces {
      */
     private static final float TURNED = 0.2F;
     private final float[] positions = new float[12];
-    private byte[] faces = new byte[256];
+    /** Each quad's group and edge. */
+    private byte[] places = new byte[256];
     private int size;
 
     /** Whether draws skip faces turned away; that also needs a pipeline that culls back faces. */
@@ -52,14 +62,21 @@ public final class TerrainFaces {
         positions[corner * 3 + 2] = z;
         if (corner == 3) {
             fillTo(index >> 2);
-            faces[size++] = facing();
+            places[size++] = place(facing());
         }
     }
 
     // light-block quads bypass vertex()
     private void fillTo(int quad) {
-        if (quad >= faces.length) faces = Arrays.copyOf(faces, Math.max(quad + 1, 2 * faces.length));
-        while (size < quad) faces[size++] = OTHER;
+        if (quad >= places.length) places = Arrays.copyOf(places, Math.max(quad + 1, 2 * places.length));
+        while (size < quad) places[size++] = OTHER * EDGES;
+    }
+
+    private byte place(byte face) {
+        if (face == OTHER) return OTHER * EDGES;
+        float plane = positions[face % 3];
+        float along = face < WEST ? plane : EDGES - 1 - plane;
+        return (byte) (face * EDGES + EDGES - 1 - (int) (along + TO_EDGE));
     }
 
     private byte facing() {
@@ -86,20 +103,22 @@ public final class TerrainFaces {
         return OTHER;
     }
 
-    /** Copies quads grouped by facing and returns each group's exclusive end, in quads. */
+    /** Copies quads grouped by facing, nearest first, and returns each group's exclusive end, in quads. */
     public int[] copy(ByteBuffer source, ByteBuffer target, int quadBytes) {
         int quads = source.remaining() / quadBytes;
         fillTo(quads);
+        int[] starts = new int[GROUPS * EDGES];
+        for (int i = 0; i < quads; i++) starts[places[i]]++;
         int[] ends = new int[GROUPS];
-        for (int i = 0; i < quads; i++) ends[faces[i]]++;
         int offset = 0;
-        for (int i = 0; i < GROUPS; i++) {
-            int count = ends[i];
-            ends[i] = offset;
+        for (int i = 0; i < starts.length; i++) {
+            int count = starts[i];
+            starts[i] = offset;
             offset += count;
+            ends[i / EDGES] = offset;
         }
         for (int i = 0; i < quads; i++) {
-            int dest = ends[faces[i]]++;
+            int dest = starts[places[i]]++;
             target.put(target.position() + dest * quadBytes, source, source.position() + i * quadBytes, quadBytes);
         }
         return ends;

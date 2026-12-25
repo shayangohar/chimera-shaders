@@ -28,8 +28,6 @@ import net.chimera.render.shader.ChimeraEntityBridge.Family;
 import net.chimera.shaderpack.GeometryOutputPlan;
 import net.chimera.shaderpack.PackPipelines;
 import net.minecraft.world.inventory.InventoryMenu;
-import net.minecraft.core.Vec3i;
-import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix4fStack;
 import org.joml.Matrix4fc;
 
@@ -68,8 +66,8 @@ final class PackLanes {
      * @return false when the pack installed none of the lanes
      * @throws IllegalStateException when a kind's program builds in none of them
      */
-    static boolean draw(List<Family> lanes, List<DrawCall> calls, Matrix4fc view, FlywheelEngine.Frame frame,
-                        Runnable begin, Recorder recorder, Runnable end) {
+    static boolean draw(List<Family> lanes, List<DrawCall> calls, Matrix4fc view, Runnable begin, Recorder recorder,
+                        Runnable end) {
         ChimeraMainPass pass = ChimeraRenderer.getMainPass();
         if (pass == null) return false;
         RuntimeException failed = null;
@@ -94,7 +92,7 @@ final class PackLanes {
             if (!drawn.isEmpty() && !pass.inputsReady(lane, drawn.get(0).program().built().pipeline())) {
                 drawn.forEach(chosen -> rest.add(chosen.call()));
             } else if (!drawn.isEmpty()) {
-                draw(pass, lane, drawn, view, frame, begin, recorder, end);
+                draw(pass, lane, drawn, view, begin, recorder, end);
             }
             left = rest;
             if (left.isEmpty()) return true;
@@ -175,12 +173,12 @@ final class PackLanes {
         };
     }
 
-    private static void draw(ChimeraMainPass pass, Family lane, List<Chosen> draws, Matrix4fc view,
-                             FlywheelEngine.Frame frame, Runnable begin, Recorder recorder, Runnable end) {
+    private static void draw(ChimeraMainPass pass, Family lane, List<Chosen> draws, Matrix4fc view, Runnable begin,
+                             Recorder recorder, Runnable end) {
         DepthLayers layers = pass.depthLayers();
         List<Chosen> listed = draws.stream().filter(draw -> draw.depth() == null).toList();
         List<Chosen> layered = draws.stream().filter(draw -> draw.depth() != null).toList();
-        Consumer<Runnable> placed = body -> placed(pass, lane, view, frame, begin, body, end);
+        Consumer<Runnable> placed = body -> placed(pass, view, begin, body, end);
         // what has an order of its own comes first, as Flywheel draws it before order-independent parts
         if (!listed.isEmpty()) {
             inWindow(pass, listed, () -> placed.accept(() ->
@@ -213,21 +211,12 @@ final class PackLanes {
     }
 
     /** Runs {@code body}, the draws themselves, with the pack's pass open and the lane's view set. */
-    private static void placed(ChimeraMainPass pass, Family lane, Matrix4fc view, FlywheelEngine.Frame frame,
-                               Runnable begin, Runnable body, Runnable end) {
+    private static void placed(ChimeraMainPass pass, Matrix4fc view, Runnable begin, Runnable body, Runnable end) {
         Matrix4fStack modelView = RenderSystem.getModelViewStack();
         modelView.pushMatrix();
         try {
             pass.rebindMainTarget();
             if (view != null) modelView.set(view);
-            // instances are placed against the render origin; the pack's stage expects the camera at the origin,
-            // and a terrain stage's view is the camera's own, so its position is moved in the stage instead
-            if (!terrain(lane)) {
-                Vec3 camera = frame.context().camera().getPosition();
-                Vec3i origin = frame.renderOrigin();
-                modelView.translate((float) (origin.getX() - camera.x), (float) (origin.getY() - camera.y),
-                        (float) (origin.getZ() - camera.z));
-            }
             RenderSystem.applyModelViewMatrix();
             begin.run();
             try {

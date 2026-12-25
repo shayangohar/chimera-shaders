@@ -908,6 +908,29 @@ final class FlywheelDrawTest {
         }
     }
 
+    /** Iris's vertices are camera-relative, so a pack's shadow stage may keep only the rotation of its view. */
+    @Test
+    void bothPackLayoutsStandRelativeToTheCamera() {
+        HeadlessVulkan.assumeEnabled();
+        for (boolean terrain : new boolean[] {true, false}) {
+            try (Scene scene = new Scene()) {
+                scene.terrain = terrain;
+                scene.packVertex = InstancedTerrainStageTest.tangentVertex(terrain);
+                scene.packFragment = """
+                        #version 460
+                        layout(location = 0) out vec4 colour;
+                        void main() { colour = vec4(0.0, 1.0, 0.0, 1.0); }
+                        """;
+                scene.block.set(FlwUniform.CAMERA_POS, 5, 0, 0, 0);
+                scene.place(quad(1), plain().build(), null).at(2, 0, 0, WHITE);
+                scene.render();
+                String lane = terrain ? "terrain" : "entity";
+                assertColour(0x00FF00, scene.colourAt(-2.5F, 0.5F), lane + ": 3 left of the camera");
+                assertColour(CLEAR, scene.colourAt(2.5F, 0.5F), lane + ": not where the render origin has it");
+            }
+        }
+    }
+
     @Test
     void instancesLandWhereTheirPosesPutThemFromSharedBuffers() {
         HeadlessVulkan.assumeEnabled();

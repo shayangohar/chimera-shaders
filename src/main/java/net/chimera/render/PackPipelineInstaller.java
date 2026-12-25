@@ -368,6 +368,10 @@ final class PackPipelineInstaller {
             return;
         }
         ChimeraTerrainPipelines.setGeometryOverride(terrain.pipeline());
+        pipelines.terrainDepthFirst = new DepthFirstPipelines(name, terrain, pass.depthFirstQueries, pipeline -> {
+            String unattached = attachStorage(name, pipeline, terrain.imageBindings());
+            if (unattached != null) throw new IllegalStateException(unattached);
+        });
         putTerrainVariants(ChimeraEntityBridge.Family.TERRAIN, name, programPlan);
         if (report != null) {
             report.markRuntime(name,

@@ -45,6 +45,7 @@ public final class ChimeraConfig {
     private static final String FRAME_GENERATION_INTERFACE_MASK = "frameGenerationInterfaceMask";
     private static final String TERRAIN_FACE_CULLING = "terrainFaceCulling";
     private static final String SHADOW_TERRAIN_CULLING = "shadowTerrainCulling";
+    private static final String TERRAIN_DEPTH_FIRST = "terrainDepthFirst";
     private static final String FAST_CHUNK_LOADING = "fastChunkLoading";
     private static final String SHADER_CACHE_MEGABYTES = "shaderCacheMegabytes";
     private static final String FLYWHEEL_INSTANCING = "flywheelInstancing";
@@ -76,6 +77,7 @@ public final class ChimeraConfig {
     private volatile boolean frameGenerationInterfaceMask = true;
     private volatile boolean terrainFaceCulling = true;
     private volatile boolean shadowTerrainCulling = true;
+    private volatile TerrainDepthFirst terrainDepthFirst = TerrainDepthFirst.OFF;
     private volatile boolean fastChunkLoading = true;
     private volatile int shaderCacheMegabytes = 256;
     private volatile boolean flywheelInstancing = true;
@@ -131,6 +133,7 @@ public final class ChimeraConfig {
             config.terrainFaceCulling = flag(properties, TERRAIN_FACE_CULLING, config.terrainFaceCulling, file);
             config.shadowTerrainCulling =
                     flag(properties, SHADOW_TERRAIN_CULLING, config.shadowTerrainCulling, file);
+            config.terrainDepthFirst = named(properties, TERRAIN_DEPTH_FIRST, config.terrainDepthFirst, file);
             config.fastChunkLoading = flag(properties, FAST_CHUNK_LOADING, config.fastChunkLoading, file);
             config.shaderCacheMegabytes = clamped(properties, SHADER_CACHE_MEGABYTES, 0, MAX_SHADER_CACHE_MEGABYTES,
                     config.shaderCacheMegabytes, file);
@@ -315,6 +318,15 @@ public final class ChimeraConfig {
         save();
     }
 
+    public TerrainDepthFirst terrainDepthFirst() {
+        return terrainDepthFirst;
+    }
+
+    public synchronized void setTerrainDepthFirst(TerrainDepthFirst when) {
+        terrainDepthFirst = when;
+        save();
+    }
+
     /** Whether time alone, not VulkanMod's counts, limits the chunk sections a frame builds and uploads. */
     public boolean fastChunkLoading() {
         return fastChunkLoading;
@@ -445,6 +457,7 @@ public final class ChimeraConfig {
         properties.setProperty(FRAME_GENERATION_INTERFACE_MASK, Boolean.toString(frameGenerationInterfaceMask));
         properties.setProperty(TERRAIN_FACE_CULLING, Boolean.toString(terrainFaceCulling));
         properties.setProperty(SHADOW_TERRAIN_CULLING, Boolean.toString(shadowTerrainCulling));
+        properties.setProperty(TERRAIN_DEPTH_FIRST, terrainDepthFirst.name());
         properties.setProperty(FAST_CHUNK_LOADING, Boolean.toString(fastChunkLoading));
         properties.setProperty(SHADER_CACHE_MEGABYTES, Integer.toString(shaderCacheMegabytes));
         properties.setProperty(FLYWHEEL_INSTANCING, Boolean.toString(flywheelInstancing));

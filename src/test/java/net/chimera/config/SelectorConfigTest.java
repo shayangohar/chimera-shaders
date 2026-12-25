@@ -71,6 +71,15 @@ final class SelectorConfigTest {
     }
 
     @Test
+    void terrainDepthFirstStartsOffAndIsKept(@TempDir Path root) throws IOException {
+        Path file = root.resolve("chimera.properties");
+        ChimeraConfig fresh = ChimeraConfig.load(file);
+        assertEquals(TerrainDepthFirst.OFF, fresh.terrainDepthFirst());
+        fresh.setTerrainDepthFirst(TerrainDepthFirst.AUTO);
+        assertEquals(TerrainDepthFirst.AUTO, ChimeraConfig.load(file).terrainDepthFirst());
+    }
+
+    @Test
     void fastChunkLoadingStartsOnAndIsKept(@TempDir Path root) throws IOException {
         Path file = root.resolve("chimera.properties");
         ChimeraConfig fresh = ChimeraConfig.load(file);

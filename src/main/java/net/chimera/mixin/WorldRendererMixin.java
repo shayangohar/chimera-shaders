@@ -2,11 +2,13 @@
 
 package net.chimera.mixin;
 
+import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
 import com.llamalad7.mixinextras.injector.v2.WrapWithCondition;
 import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import net.chimera.render.ChimeraMainPass;
 import net.chimera.render.ChimeraRenderer;
+import net.chimera.render.DepthFirst;
 import net.chimera.render.GpuTimer;
 import net.chimera.render.PreSkyPasses;
 import net.chimera.render.ShipPasses;
@@ -21,6 +23,7 @@ import net.minecraft.client.renderer.RenderType;
 import net.minecraft.client.renderer.culling.Frustum;
 import net.vulkanmod.render.chunk.WorldRenderer;
 import net.vulkanmod.render.vertex.TerrainRenderType;
+import net.vulkanmod.vulkan.shader.GraphicsPipeline;
 import org.joml.Matrix4f;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Unique;
@@ -72,7 +75,8 @@ public abstract class WorldRendererMixin {
                     }
                     TerrainCpu.begin(type);
                     try {
-                        original.call(renderType, camX, camY, camZ, view, projection);
+                        pass.drawTerrainLayer(type,
+                                () -> original.call(renderType, camX, camY, camZ, view, projection));
                     } finally {
                         TerrainCpu.end();
                     }
@@ -131,6 +135,15 @@ public abstract class WorldRendererMixin {
             target = "Lcom/mojang/blaze3d/systems/RenderSystem;disableCull()V"), require = 1)
     private boolean chimera$keepBackFacesCulled() {
         return !ChimeraRenderer.segmentsActive();
+    }
+
+    /** The state for the layer is set by then. */
+    @ModifyExpressionValue(method = "renderSectionLayer", at = @At(value = "INVOKE",
+            target = "Lnet/vulkanmod/render/PipelineManager;getTerrainShader("
+                    + "Lnet/vulkanmod/render/vertex/TerrainRenderType;)"
+                    + "Lnet/vulkanmod/vulkan/shader/GraphicsPipeline;"), require = 1)
+    private GraphicsPipeline chimera$turnPipeline(GraphicsPipeline today) {
+        return DepthFirst.pipeline(today);
     }
 
     @Inject(method = "renderSectionLayer",

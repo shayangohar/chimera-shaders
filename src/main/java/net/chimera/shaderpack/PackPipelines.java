@@ -298,10 +298,14 @@ public final class PackPipelines {
             int[] samplerSlots,
             String convertedFragment,
             GeometryOutputPlan outputPlan,
-            ProgramImageBindingManifest imageBindings
+            ProgramImageBindingManifest imageBindings,
+            Supplier<TerrainDepth> depth
     ) implements RoutedPipeline {
         public PackTerrain { Objects.requireNonNull(imageBindings); }
     }
+
+    /** What creates the pipeline for a terrain program's depth alone, or else why it can't be drawn apart. */
+    public record TerrainDepth(Supplier<GraphicsPipeline> pipeline, String refusal) {}
 
     /** A built shadow pipeline with its sampler slots. */
     public record PackShadow(GraphicsPipeline pipeline, int[] samplerSlots, String convertedFragment,
@@ -630,7 +634,8 @@ public final class PackPipelines {
         Supplier<GraphicsPipeline> compile(ObjectMotionOutput.Stages stages, PackDescriptorLayout layout);
     }
 
-    private record Compiled(Supplier<GraphicsPipeline> pipeline, ObjectMotionOutput.Stages stages) {
+    private record Compiled(Supplier<GraphicsPipeline> pipeline, ObjectMotionOutput.Stages stages,
+                            PackDescriptorLayout layout) {
         /** On the render thread; {@code motion} when the program takes object motion, written or not. */
         GraphicsPipeline create(boolean motion, GeometryOutputPlan output) {
             GraphicsPipeline created = pipeline.get();
@@ -647,7 +652,9 @@ public final class PackPipelines {
     private static Compiled compileStages(ObjectMotionOutput.Stages plain, PackDescriptorLayout layout,
             VertexVariant variant, VertexFormat format, UniformRegistry.Stage stage, GeometryOutputPlan output,
             String pipelineName, StageCompiler compiler) {
-        if (output == null || !output.objectMotion()) return new Compiled(compiler.compile(plain, layout), plain);
+        if (output == null || !output.objectMotion()) {
+            return new Compiled(compiler.compile(plain, layout), plain, layout);
+        }
         try {
             int location = output.objectMotionLocation();
             int binding = UniformRegistry.DYNAMIC_TRANSFORMS_BINDING;
@@ -662,14 +669,14 @@ public final class PackPipelines {
             } else {
                 written = ObjectMotionOutput.add(plain.vertex(), plain.fragment(), format, location);
             }
-            Compiled compiled = new Compiled(compiler.compile(written, layout.withFieldsAfter(binding, fields)),
-                    written);
+            PackDescriptorLayout widened = layout.withFieldsAfter(binding, fields);
+            Compiled compiled = new Compiled(compiler.compile(written, widened), written, widened);
             LOGGER.debug("[chimera] object motion on for {}", pipelineName);
             return compiled;
         } catch (RuntimeException failure) {
             LOGGER.warn("[chimera] object motion off for {}: {}", pipelineName, failure.toString());
             LOGGER.debug("[chimera] object motion failure for {}", pipelineName, failure);
-            return new Compiled(compiler.compile(plain, layout), plain);
+            return new Compiled(compiler.compile(plain, layout), plain, layout);
         }
     }
 
@@ -989,8 +996,24 @@ public final class PackPipelines {
         ObjectMotionOutput.Stages plain = new ObjectMotionOutput.Stages(rebuilt.vertex(), rebuilt.fragment());
         Compiled compiled = compileStages(plain, descriptors, variant, format, stage, outputPlan, pipelineName,
                 compiler);
+        Supplier<TerrainDepth> depth = () -> compileDepth(pipelineName + "_depth", format, compiled,
+                terrain.between(), attachmentFormats, attachmentBlends);
         return () -> new PackTerrain(compiled.create(motion, outputPlan), terrain.slots(), terrain.fragment(),
-                outputPlan, terrain.imageBindings());
+                outputPlan, terrain.imageBindings(), depth);
+    }
+
+    private static TerrainDepth compileDepth(String name, VertexFormat format, Compiled compiled,
+            BetweenStages between, int[] attachmentFormats, PackBlendPlan.Mode[] attachmentBlends) {
+        String vertex = compiled.stages().vertex();
+        String fragment;
+        try {
+            fragment = TerrainDepthStage.of(vertex, compiled.stages().fragment(), between, attachmentBlends,
+                    (source, stage) -> HostPipelineLayout.packModule(name, source, stage));
+        } catch (TerrainDepthStage.Refusal refusal) {
+            return new TerrainDepth(null, refusal.getMessage());
+        }
+        return new TerrainDepth(compileRouted(name, format, compiled.layout(), vertex, BetweenStages.NONE, fragment,
+                attachmentFormats, null, null), null);
     }
 
     /** A terrain-like program's stages with the pack's descriptors bound. */

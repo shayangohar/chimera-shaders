@@ -88,6 +88,7 @@ public final class FrameGeneration {
     private static boolean failed;
     /** The game's frames through Streamline while the device is its; Streamline then takes every swapchain call. */
     private static GenerationFrames frames;
+    private static long sleptNanos;
     private static StartGuard guard;
     /** Whether Streamline has presented a frame, and a generated one, this session. */
     private static boolean presented;
@@ -343,7 +344,17 @@ public final class FrameGeneration {
 
     /** The start of the game's frame: Reflex's wait, then the simulation. */
     public static void frameStart() {
-        if (active()) frames.start();
+        if (!active()) return;
+        long before = System.nanoTime();
+        frames.start();
+        sleptNanos += System.nanoTime() - before;
+    }
+
+    /** How long Reflex has held frames back for the GPU since the last call. */
+    public static long takeSleptNanos() {
+        long slept = sleptNanos;
+        sleptNanos = 0;
+        return slept;
     }
 
     /** The game's ticks are done and its drawing starts. */

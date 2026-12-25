@@ -242,22 +242,27 @@ public final class GpuTimer {
         frameSlot = null;
     }
 
-    private static boolean start() {
-        started = true;
+    /** How many bits of the graphics queue's timestamps are valid; 0 when it writes none. */
+    static int timestampBits() {
         try (MemoryStack stack = MemoryStack.stackPush()) {
             IntBuffer count = stack.mallocInt(1);
             vkGetPhysicalDeviceQueueFamilyProperties(DeviceManager.physicalDevice, count, null);
             VkQueueFamilyProperties.Buffer families = VkQueueFamilyProperties.malloc(count.get(0), stack);
             vkGetPhysicalDeviceQueueFamilyProperties(DeviceManager.physicalDevice, count, families);
             int family = Queue.getQueueFamilies().graphicsFamily;
-            int validBits = family >= 0 && family < families.capacity() ? families.get(family).timestampValidBits() : 0;
-            if (validBits == 0) {
-                stopped = true;
-                ChimeraMod.LOGGER.warn("[chimera] GPU timer off: the graphics queue writes no timestamps");
-                return false;
-            }
-            tickMask = validBits >= Long.SIZE ? -1L : (1L << validBits) - 1;
+            return family >= 0 && family < families.capacity() ? families.get(family).timestampValidBits() : 0;
         }
+    }
+
+    private static boolean start() {
+        started = true;
+        int validBits = timestampBits();
+        if (validBits == 0) {
+            stopped = true;
+            ChimeraMod.LOGGER.warn("[chimera] GPU timer off: the graphics queue writes no timestamps");
+            return false;
+        }
+        tickMask = validBits >= Long.SIZE ? -1L : (1L << validBits) - 1;
         nanosPerTick = DeviceManager.deviceProperties.limits().timestampPeriod();
         ChimeraMod.LOGGER.info("[chimera] GPU timer on: per-pass GPU times go to debug.log every {} s",
                 REPORT_NANOS / 1_000_000_000L);

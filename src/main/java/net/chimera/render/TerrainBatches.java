@@ -33,7 +33,7 @@ public final class TerrainBatches {
         boolean chimera$empty();
     }
 
-    private static final int STRIDE = 5 * Integer.BYTES;
+    static final int STRIDE = 5 * Integer.BYTES;
     /** What a section's seven groups make at most. */
     private static final int RUNS = 4;
     /** VulkanMod draws opaque quads with one shared index buffer of this many, and never grows it. */
@@ -67,7 +67,7 @@ public final class TerrainBatches {
     }
 
     public void submit() {
-        submit(commands, null);
+        submit(commands, null, null);
     }
 
     /** Whether a draw of {@code type}, its state set up, may leave out faces turned away. */
@@ -103,6 +103,10 @@ public final class TerrainBatches {
     /** Draws an area's sections, as one batch in {@code indirect} or, where that is null, one by one. */
     public static void draw(StaticQueue<RenderSection> queue, TerrainRenderType type, IndirectBuffer indirect,
                             double x, double y, double z) {
+        if (DepthFirst.drawsAgain()) {
+            TerrainRedraw.draw(queue);
+            return;
+        }
         boolean shadow = ChimeraRenderer.shadowPassActive() || ShadowSectionQueue.active();
         int radius = shadow || ChimeraRenderer.packDisablesFrustumCulling() ? 0
                 : WorldRenderer.getInstance().getRenderDistance() * 16;
@@ -129,12 +133,12 @@ public final class TerrainBatches {
             var parameters = (Parameters) section.getDrawParameters(type);
             int mask = !faces ? TerrainFaces.ALL : shadow ? shadowFaces : TerrainFaces.mask(
                     cameraX - section.xOffset, cameraY - section.yOffset, cameraZ - section.zOffset);
-            if (BATCH.full()) drew |= submit(commands, indirect);
+            if (BATCH.full()) drew |= submit(commands, indirect, queue);
             parameters.chimera$draw(BATCH, mask);
         }
         TerrainCpu.step(Step.COMMANDS, since);
         TerrainCpu.drew(size, 0, 0);
-        return submit(commands, indirect) || drew;
+        return submit(commands, indirect, queue) || drew;
     }
 
     /** The face groups shadow draws keep from here on: {@link TerrainFaces#ALL}, but while a pack's pass draws. */
@@ -143,7 +147,7 @@ public final class TerrainBatches {
     }
 
     /** Whether there was anything to draw. */
-    private static boolean submit(ByteBuffer commands, IndirectBuffer indirect) {
+    private static boolean submit(ByteBuffer commands, IndirectBuffer indirect, StaticQueue<RenderSection> queue) {
         int count = commands.position() / STRIDE;
         if (count == 0) return false;
         if (GpuTimer.ENABLED) GpuTimer.terrainDraws(count);
@@ -154,18 +158,24 @@ public final class TerrainBatches {
             indirect.recordCopyCmd(commands.flip());
             since = TerrainCpu.step(Step.COPY, since);
             VK10.vkCmdDrawIndexedIndirect(commandBuffer, indirect.getId(), indirect.getOffset(), count, STRIDE);
+            if (DepthFirst.goesOn()) TerrainRedraw.keep(queue, count, indirect.getId(), indirect.getOffset());
             TerrainCpu.step(Step.CALLS, since);
             TerrainCpu.drew(0, count, 1);
         } else {
-            for (int at = 0; at < count * STRIDE; at += STRIDE) {
-                VK10.vkCmdDrawIndexed(commandBuffer, commands.getInt(at), 1, commands.getInt(at + 8),
-                        commands.getInt(at + 12), commands.getInt(at + 16));
-            }
+            drawEach(commandBuffer, commands, 0, count);
+            if (DepthFirst.goesOn()) TerrainRedraw.keep(queue, count, commands);
             TerrainCpu.step(Step.CALLS, since);
             TerrainCpu.drew(0, count, count);
         }
         commands.clear();
         return true;
+    }
+
+    static void drawEach(VkCommandBuffer commandBuffer, ByteBuffer commands, int start, int end) {
+        for (int at = start * STRIDE; at < end * STRIDE; at += STRIDE) {
+            VK10.vkCmdDrawIndexed(commandBuffer, commands.getInt(at), 1, commands.getInt(at + 8),
+                    commands.getInt(at + 12), commands.getInt(at + 16));
+        }
     }
 
     /** One command per run of visible groups; {@code ends} are each group's exclusive end, in quads. */

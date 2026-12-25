@@ -3,6 +3,7 @@
 package net.chimera.gui;
 
 import net.chimera.config.ChimeraConfig;
+import net.chimera.config.TerrainDepthFirst;
 import net.chimera.config.CreateShadows;
 import net.chimera.config.Upscaling;
 import net.chimera.dlss.Dlss;
@@ -137,6 +138,12 @@ final class PerformancePage {
                 config::setShadowTerrainCulling, config::shadowTerrainCulling);
         shadows.setTooltip(Component.translatable("options.chimera.shadowTerrainCulling.tooltip"));
         shadows.setImpact(PerformanceImpact.MEDIUM);
+        CyclingOption<TerrainDepthFirst> depth = new CyclingOption<>(
+                Component.translatable("options.chimera.terrainDepthFirst"), TerrainDepthFirst.values(),
+                config::setTerrainDepthFirst, config::terrainDepthFirst);
+        depth.setTranslator(next -> Component.translatable("options.chimera.terrainDepthFirst." + key(next)));
+        depth.setTooltip(Component.translatable("options.chimera.terrainDepthFirst.tooltip"));
+        depth.setImpact(PerformanceImpact.HIGH);
         // reloads the chunks, as VulkanMod's own thread setting does, to start the new builder threads
         SwitchOption loading = new SwitchOption(Component.translatable("options.chimera.fastChunkLoading"), on -> {
             if (on == config.fastChunkLoading()) return;
@@ -146,7 +153,7 @@ final class PerformancePage {
         loading.setTooltip(Component.translatable("options.chimera.fastChunkLoading.tooltip"));
         loading.setImpact(PerformanceImpact.MEDIUM);
         String title = Component.translatable("options.chimera.optimizations").getString();
-        return new OptionBlock(title, new Option<?>[]{faces, shadows, loading});
+        return new OptionBlock(title, new Option<?>[]{faces, shadows, depth, loading});
     }
 
     /** The compiled shaders kept on disk: how much they may take up, and a button that deletes them. */

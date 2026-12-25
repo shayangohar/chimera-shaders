@@ -21,6 +21,7 @@ import org.lwjgl.vulkan.VkPipelineRasterizationStateCreateInfo;
 import org.lwjgl.vulkan.VkPipelineShaderStageCreateInfo;
 import org.lwjgl.vulkan.VkPipelineVertexInputStateCreateInfo;
 import org.lwjgl.vulkan.VkPipelineViewportStateCreateInfo;
+import org.lwjgl.vulkan.VkPushConstantRange;
 import org.lwjgl.vulkan.VkRect2D;
 import org.lwjgl.vulkan.VkRenderPassBeginInfo;
 import org.lwjgl.vulkan.VkRenderPassCreateInfo;
@@ -60,6 +61,7 @@ public final class GpuDraw implements AutoCloseable {
     private long clearedLayerPass;
     private long keptLayerPass;
     private long framebuffer;
+    private int pushBytes;
 
     public GpuDraw(HeadlessVulkan.Device gpu, int width, int height) {
         this(gpu, width, height, VK_FORMAT_R8G8B8A8_UNORM);
@@ -198,6 +200,11 @@ public final class GpuDraw implements AutoCloseable {
         rasterization = extra;
     }
 
+    /** Pipelines made after this take this many bytes of push constants in their vertex stage. */
+    public void pushConstants(int bytes) {
+        pushBytes = bytes;
+    }
+
     public Pipeline pipeline(ByteBuffer vertex, ByteBuffer fragment, int stride, int[] formats, int[] offsets,
             boolean blend, int... types) {
         Pipeline pipeline = new Pipeline(vertex, fragment, stride, formats, offsets, blend, types);
@@ -220,8 +227,13 @@ public final class GpuDraw implements AutoCloseable {
                 LongBuffer handle = stack.mallocLong(1);
                 vertexShader = module(stack, vertex, handle);
                 fragmentShader = module(stack, fragment, handle);
-                ok(vkCreatePipelineLayout(device, VkPipelineLayoutCreateInfo.calloc(stack).sType$Default()
-                        .pSetLayouts(stack.longs(descriptors.setLayout())), null, handle));
+                VkPipelineLayoutCreateInfo create = VkPipelineLayoutCreateInfo.calloc(stack).sType$Default()
+                        .pSetLayouts(stack.longs(descriptors.setLayout()));
+                if (pushBytes > 0) {
+                    create.pPushConstantRanges(VkPushConstantRange.calloc(1, stack)
+                            .stageFlags(VK_SHADER_STAGE_VERTEX_BIT).size(pushBytes));
+                }
+                ok(vkCreatePipelineLayout(device, create, null, handle));
                 layout = handle.get(0);
                 VkPipelineShaderStageCreateInfo.Buffer stages = VkPipelineShaderStageCreateInfo.calloc(2, stack);
                 stages.get(0).sType$Default().stage(VK_SHADER_STAGE_VERTEX_BIT).module(vertexShader)
@@ -308,6 +320,10 @@ public final class GpuDraw implements AutoCloseable {
             for (int i = first; i < first + count; i++) {
                 vkCmdDrawIndexedIndirect(command, commands.buffer, i * 20L, 1, 20);
             }
+        }
+
+        public void push(VkCommandBuffer command, float... values) {
+            vkCmdPushConstants(command, layout, VK_SHADER_STAGE_VERTEX_BIT, 0, values);
         }
 
         private void close() {

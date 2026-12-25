@@ -61,6 +61,48 @@ final class TerrainBatchesTest {
                 faces.copy(ByteBuffer.allocate(80), ByteBuffer.allocate(80), 80));
     }
 
+    /** Whoever sees a face is on the side it faces, so the plane furthest that way is the nearest. */
+    @Test
+    void eachFacingDrawsItsNearestBlocksFirst() {
+        float[] planes = {2, 14.25f, 0, 8, 16};
+        assertArrayEquals(new int[]{4, 1, 3, 0, 2}, order(false, planes));
+        assertArrayEquals(new int[]{2, 0, 3, 1, 4}, order(true, planes));
+    }
+
+    /** Depth can't tell them apart from afar, and the later of two equals shows. */
+    @Test
+    void whatLiesOnASurfaceStillFollowsIt() {
+        float texel = 1 / 16f;
+        // an overlay in the plane, a carpet, a path under one, a slab under one, and planes a rounding short
+        float[][] pairs = {{5, 5}, {5, 5 + texel}, {5 - texel, 5 + texel}, {5.5f, 5.5f + texel},
+                {Math.nextDown(5f), 5 + texel}, {Math.nextDown(5.5f), 5.5f + texel}};
+        for (float[] pair : pairs) {
+            assertArrayEquals(new int[]{2, 3, 0, 1}, order(false, pair[0], pair[1], 9, 9));
+            assertArrayEquals(new int[]{2, 3, 0, 1}, order(true, 16 - pair[0], 16 - pair[1], 7, 7));
+        }
+    }
+
+    /** The order quads with these planes are drawn in, the same along every axis. */
+    private static int[] order(boolean reverse, float... planes) {
+        int[] first = null;
+        for (int axis = 0; axis < 3; axis++) {
+            var faces = new TerrainFaces();
+            ByteBuffer source = ByteBuffer.allocate(planes.length * 4);
+            for (int i = 0; i < planes.length; i++) {
+                quad(faces, i, axis, reverse, planes[i]);
+                source.putInt(i);
+            }
+            ByteBuffer target = ByteBuffer.allocate(source.capacity());
+            int group = reverse ? axis + 3 : axis;
+            assertEquals(planes.length, faces.copy(source.flip(), target, 4)[group]);
+            int[] order = new int[planes.length];
+            target.asIntBuffer().get(order);
+            if (first == null) first = order;
+            assertArrayEquals(first, order);
+        }
+        return first;
+    }
+
     private static void quad(TerrainFaces faces, int index, int axis, boolean reverse, float plane) {
         float[] pos = new float[3];
         pos[axis] = plane;

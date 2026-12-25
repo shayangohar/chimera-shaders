@@ -121,7 +121,7 @@ final class ShadowPassUseTest {
     @Tag("packs")
     void onlyTheseTestPacksSkipAnything() {
         Map<String, String> skips = Map.of("miniature", "translucents copy", "Pixel", "translucents copy",
-                "Bloop", "translucents copy", "Bliss", "copy", "Just", "copy");
+                "Bloop", "translucents copy", "Bliss", "copy", "Just", "copy", "RedHat", "copy");
         for (Path pack : TestPacks.extra()) {
             PackProbe.Analysis analysis = PackProbe.analyze(pack);
             ShadowPassUse use = ShadowPassUse.of(analysis.plan(), analysis.passComputes());

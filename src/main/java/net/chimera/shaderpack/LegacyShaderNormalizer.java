@@ -181,7 +181,7 @@ final class LegacyShaderNormalizer {
             return new Result(null, List.of(), false);
         }
         try {
-            GlslTree split = GlslTree.parse(GlslTokenRewriter.splitUniformDeclarators(source));
+            GlslTree split = GlslTree.parse(source);
             List<GlslLexer.Token> tokens = new ArrayList<>(split.tokens());
             int version = authoredVersion(split);
             renameLateBuiltinDefinitions(split, tokens, version);

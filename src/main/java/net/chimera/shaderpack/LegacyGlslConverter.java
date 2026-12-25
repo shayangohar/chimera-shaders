@@ -126,37 +126,6 @@ public final class LegacyGlslConverter {
                 .map(span -> new GlslDeclarations.TextEdit(span.start(), span.end(), "")).toList());
     }
 
-    /** Removes {@code precision lowp|mediump|highp float|int;} statements. */
-    static String withoutPrecisionStatements(String source) {
-        GlslTree tree = GlslTree.parse(source);
-        List<GlslDeclarations.TextEdit> removals = new ArrayList<>();
-        int previousEnd = 0;
-        for (GlslTree.External external : tree.externals()) {
-            if (!(external instanceof GlslTree.Declaration declaration) || !isPrecisionStatement(tree, declaration)) {
-                continue;
-            }
-            int start = GlslDeclarations.lineStartBefore(source, tree.offset(declaration.range().start()),
-                    previousEnd);
-            int end = GlslDeclarations.tailEnd(source, tree.offset(declaration.range().end()), TAIL_PRECISION);
-            if (start >= 0 && end >= 0) {
-                removals.add(new GlslDeclarations.TextEdit(start, end, ""));
-                previousEnd = end;
-            }
-        }
-        return GlslDeclarations.apply(source, removals);
-    }
-
-    private static boolean isPrecisionStatement(GlslTree tree, GlslTree.Declaration declaration) {
-        if (declaration.type() == null || !declaration.declarators().isEmpty()
-                || declaration.qualifiers().size() != 2) {
-            return false;
-        }
-        String type = tree.text(declaration.type().range());
-        return tree.text(declaration.qualifiers().get(0).keyword()).equals("precision")
-                && PRECISIONS.contains(tree.text(declaration.qualifiers().get(1).keyword()))
-                && (type.equals("float") || type.equals("int"));
-    }
-
     /**
      * Removes each interface declaration's one-line {@code layout(...)}, keeping interpolation and storage. With
      * {@code keepOutputs} a fragment output keeps its layout, since its location names the draw buffer it writes.

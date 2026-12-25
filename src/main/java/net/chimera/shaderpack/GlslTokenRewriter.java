@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Predicate;
+import java.util.stream.Collectors;
 
 /**
  * Rewrites for the legacy-to-Vulkan GLSL bridge. Function and declaration rewrites edit the parse tree; the
@@ -53,26 +54,6 @@ public final class GlslTokenRewriter {
             }
         }
         return result.toString();
-    }
-
-    private static final Map<String, String> SQUARE_MATRICES = Map.of("mat2x2", "mat2", "mat3x3", "mat3",
-            "mat4x4", "mat4");
-    private static final Set<String> PRECISIONS = Set.of("lowp", "mediump", "highp");
-
-    /** Spells a uniform's {@code matNxN} type {@code matN}, the spelling uniform planning knows. */
-    static String shortenSquareMatrixUniforms(String source) {
-        if (source == null || SQUARE_MATRICES.keySet().stream().noneMatch(source::contains)) return source;
-        List<GlslLexer.Token> tokens = new ArrayList<>(GlslLexer.lex(source));
-        for (int index = 0; index < tokens.size(); index++) {
-            if (!tokens.get(index).identifier("uniform")) continue;
-            int type = GlslLexer.nextSignificant(tokens, index);
-            if (type >= 0 && PRECISIONS.contains(tokens.get(type).text())) {
-                type = GlslLexer.nextSignificant(tokens, type);
-            }
-            String shorter = type < 0 ? null : SQUARE_MATRICES.get(tokens.get(type).text());
-            if (shorter != null) tokens.set(type, identifier(shorter));
-        }
-        return GlslLexer.render(tokens);
     }
 
     static String replaceIdentifiers(String source, Map<String, String> replacements) {
@@ -246,127 +227,136 @@ public final class GlslTokenRewriter {
         return tree.print(List.of(new GlslTree.Edit(new GlslTree.Range(close, close), indent(statements) + "\n")));
     }
 
+    private static final Set<String> INTERFACE_QUALIFIERS = Set.of("uniform", "attribute", "varying", "in", "out");
+
     /**
      * Splits {@code [layout(...)] [writeonly] uniform T a, b[2], c = x;} into one declaration per name, so every
-     * per-name rewriter finds each one. Interface blocks and struct-typed lists are left alone.
+     * per-name rewriter finds each one, and a stage's inputs and outputs likewise. Each has a line of its own, with
+     * no block comment before, in or after it, and its array size after the name. Interface blocks and struct-typed
+     * lists are left alone.
      */
-    public static String splitUniformDeclarators(String source) {
-        if (source == null || !source.contains("uniform") || !source.contains(",")) return source;
+    static String splitInterfaceDeclarators(String source) {
+        if (source == null) return null;
         GlslTree tree = GlslTree.parse(source);
         List<GlslTree.Edit> edits = new ArrayList<>();
+        int previousEnd = 0;
         for (GlslTree.External external : tree.externals()) {
-            if (!(external instanceof GlslTree.Declaration declaration) || declaration.declarators().size() < 2
-                    || declaration.type() == null || declaration.type().struct() != null
-                    || declaration.qualifiers().stream()
-                    .noneMatch(value -> tree.text(value.keyword()).equals("uniform"))) {
+            int previous = previousEnd;
+            previousEnd = external.range().end();
+            if (!(external instanceof GlslTree.Declaration declaration) || !interfaceVariables(tree, declaration)) {
                 continue;
             }
-            // each split declaration starts with the qualifiers and type as written
-            String prefix = tree.text(new GlslTree.Range(declaration.range().start(),
-                    declaration.type().range().end()));
-            StringBuilder split = new StringBuilder();
-            for (GlslTree.Declarator declarator : declaration.declarators()) {
-                if (split.length() > 0) split.append('\n');
-                split.append(prefix).append(' ').append(tree.text(declarator.range())).append(';');
+            int start = declaration.range().start();
+            int end = declaration.range().end();
+            if (!startsLine(tree.text(new GlslTree.Range(previous, start)), previous == 0)) {
+                edits.add(new GlslTree.Edit(new GlslTree.Range(start, start), "\n"));
             }
-            edits.add(new GlslTree.Edit(declaration.range(), split.toString()));
+            if (declaration.declarators().size() > 1 || !declaration.type().arrays().isEmpty()
+                    || !withoutComments(tree, declaration.range()).equals(tree.text(declaration.range()))) {
+                edits.add(new GlslTree.Edit(declaration.range(), onePerName(tree, declaration)));
+            }
+            if (blockCommentFollows(tree, end)) edits.add(new GlslTree.Edit(new GlslTree.Range(end, end), "\n"));
         }
         return edits.isEmpty() ? source : tree.print(edits);
     }
 
+    private static boolean interfaceVariables(GlslTree tree, GlslTree.Declaration declaration) {
+        return declaration.type() != null && declaration.type().struct() == null && declaration.qualifiers().stream()
+                .anyMatch(value -> INTERFACE_QUALIFIERS.contains(tree.text(value.keyword())));
+    }
+
+    /** Whether only spaces stand before a declaration on its line, given the text since the one before it. */
+    private static boolean startsLine(String before, boolean first) {
+        int line = before.lastIndexOf('\n');
+        return (line >= 0 || first) && before.substring(line + 1).isBlank();
+    }
+
+    /** One declaration per line for each name, each with the qualifiers and type as written. */
+    private static String onePerName(GlslTree tree, GlslTree.Declaration declaration) {
+        GlslTree.Range type = declaration.type().range();
+        List<GlslTree.Range> sizes = declaration.type().arrays();
+        int typeEnd = sizes.isEmpty() ? type.end() : sizes.get(0).start();
+        String prefix = withoutComments(tree, new GlslTree.Range(declaration.range().start(), typeEnd));
+        String size = withoutComments(tree, new GlslTree.Range(typeEnd, type.end()));
+        return declaration.declarators().stream().map(declarator -> {
+            int named = declarator.arrays().isEmpty() ? declarator.name() + 1
+                    : declarator.arrays().get(declarator.arrays().size() - 1).end();
+            return prefix + " " + withoutComments(tree, new GlslTree.Range(declarator.range().start(), named)) + size
+                    + withoutComments(tree, new GlslTree.Range(named, declarator.range().end())) + ";";
+        }).collect(Collectors.joining("\n"));
+    }
+
+    private static String withoutComments(GlslTree tree, GlslTree.Range range) {
+        return tree.tokens().subList(range.start(), range.end()).stream()
+                .map(token -> comment(token) ? " " : token.text()).collect(Collectors.joining());
+    }
+
+    private static boolean comment(GlslLexer.Token token) {
+        return !token.significant() && (token.text().startsWith("/*") || token.text().startsWith("//"));
+    }
+
+    private static boolean blockCommentFollows(GlslTree tree, int index) {
+        for (int current = index; current < tree.tokens().size(); current++) {
+            GlslLexer.Token token = tree.tokens().get(current);
+            if (token.significant() || token.text().contains("\n") && !token.text().startsWith("/*")) return false;
+            if (comment(token)) return token.text().startsWith("/*");
+        }
+        return false;
+    }
+
     /**
-     * Drops {@code const} from globals whose initializer is not a constant expression, which desktop GL drivers
-     * accept and Vulkan GLSL refuses. Every truly constant global keeps it, for the array sizes that need it.
+     * Drops {@code const} from globals whose initializer reads a variable or calls a function of the source, which
+     * desktop GL drivers accept and Vulkan GLSL refuses. Every other global keeps it, for the array sizes that need
+     * it and the settings read from lines such as {@code const int colortex0Format = RGBA16F;}.
      */
     static String relaxNonConstantGlobals(String source) {
         if (source == null || !source.contains("const")) return source;
         GlslTree tree = GlslTree.parse(source);
-        Set<String> userFunctions = userDefinedFunctions(tree, null);
-        List<ConstDeclaration> declarations = globalConstDeclarations(tree);
-        Set<String> constant = constantNames(tree.tokens(), declarations, userFunctions);
+        Set<String> variables = userDefinedFunctions(tree, null);
+        List<GlslTree.Declaration> constants = new ArrayList<>();
+        for (GlslTree.External external : tree.externals()) {
+            if (external instanceof GlslTree.InterfaceBlock block) {
+                block.instances().forEach(instance -> variables.add(tree.text(instance.name())));
+                block.members().forEach(member -> variables.addAll(names(tree, member)));
+            } else if (external instanceof GlslTree.Declaration declaration) {
+                if (constantKeyword(tree, declaration) != null) constants.add(declaration);
+                else variables.addAll(names(tree, declaration));
+            }
+        }
         List<GlslTree.Edit> edits = new ArrayList<>();
-        for (ConstDeclaration declaration : declarations) {
-            if (constant.containsAll(declaration.names())) continue;
-            edits.add(new GlslTree.Edit(new GlslTree.Range(declaration.keyword(), declaration.keyword() + 1), ""));
+        // GLSL reads top down, so a constant is judged before the ones built from it
+        for (GlslTree.Declaration declaration : constants) {
+            if (declaration.declarators().stream().noneMatch(value -> readsAny(tree, value.initializer(), variables))) {
+                continue;
+            }
+            variables.addAll(names(tree, declaration));
+            edits.add(new GlslTree.Edit(constantKeyword(tree, declaration).range(), ""));
         }
         return edits.isEmpty() ? source : tree.print(edits);
     }
 
-    /** Every file-scope {@code const} declaration in source order, with its names and initializer ranges. */
-    private static List<ConstDeclaration> globalConstDeclarations(GlslTree tree) {
-        List<ConstDeclaration> declarations = new ArrayList<>();
-        for (GlslTree.External external : tree.externals()) {
-            if (!(external instanceof GlslTree.Declaration declaration) || declaration.type() == null) continue;
-            GlslTree.Qualifier keyword = declaration.qualifiers().stream()
-                    .filter(value -> tree.text(value.keyword()).equals("const")).findFirst().orElse(null);
-            if (keyword == null || declaration.declarators().isEmpty()) continue;
-            List<String> names = new ArrayList<>();
-            List<int[]> initializers = new ArrayList<>();
-            for (GlslTree.Declarator declarator : declaration.declarators()) {
-                names.add(tree.text(declarator.name()));
-                if (declarator.initializer() != null) {
-                    initializers.add(new int[] {declarator.initializer().start(), declarator.initializer().end()});
-                }
-            }
-            declarations.add(new ConstDeclaration(keyword.keyword(), names, initializers));
-        }
-        return declarations;
+    private static List<String> names(GlslTree tree, GlslTree.Declaration declaration) {
+        return declaration.declarators().stream().map(declarator -> tree.text(declarator.name())).toList();
     }
 
-    /**
-     * The declared names that stay constant: a declaration whose initializer reads a non-constant
-     * name loses all its names, repeated until nothing changes.
-     */
-    private static Set<String> constantNames(List<GlslLexer.Token> tokens, List<ConstDeclaration> declarations,
-                                             Set<String> userFunctions) {
-        Set<String> constant = new HashSet<>();
-        declarations.forEach(declaration -> constant.addAll(declaration.names()));
-        boolean changed = true;
-        while (changed) {
-            changed = false;
-            for (ConstDeclaration declaration : declarations) {
-                if (!constant.containsAll(declaration.names())) continue;
-                for (int[] range : declaration.initializers()) {
-                    if (!isConstantExpression(tokens, range[0], range[1], constant, userFunctions)) {
-                        constant.removeAll(declaration.names());
-                        changed = true;
-                        break;
-                    }
-                }
-            }
-        }
-        return constant;
+    private static GlslTree.Qualifier constantKeyword(GlslTree tree, GlslTree.Declaration declaration) {
+        return declaration.qualifiers().stream()
+                .filter(value -> tree.text(value.keyword()).equals("const")).findFirst().orElse(null);
     }
 
-    private static final Set<String> CONSTANT_IDENTIFIERS = Set.of("true", "false");
-
-    private static boolean isConstantExpression(List<GlslLexer.Token> tokens, int start, int end,
-                                                Set<String> constant, Set<String> userFunctions) {
-        for (int index = start; index < end; index++) {
-            GlslLexer.Token token = tokens.get(index);
-            if (token.kind() != GlslLexer.Kind.IDENTIFIER) continue;
-            int before = GlslLexer.previousSignificant(tokens, index);
-            if (before >= 0 && tokens.get(before).symbol(".")) continue;
-            int after = GlslLexer.nextSignificant(tokens, index);
-            boolean call = after >= 0 && tokens.get(after).symbol("(");
-            if (after >= 0 && tokens.get(after).symbol("[")) {
-                int close = GlslLexer.matching(tokens, after, "[", "]");
-                int next = close < 0 ? -1 : GlslLexer.nextSignificant(tokens, close);
-                call = next >= 0 && tokens.get(next).symbol("(");
-            }
-            String name = token.text();
-            if (call) {
-                // constructors and built-in functions fold; a user function never does
-                if (userFunctions.contains(name)) return false;
+    /** Whether {@code range} names one of {@code variables}, field accesses aside. */
+    private static boolean readsAny(GlslTree tree, GlslTree.Range range, Set<String> variables) {
+        if (range == null) return false;
+        for (int index = range.start(); index < range.end(); index++) {
+            if (tree.tokens().get(index).kind() != GlslLexer.Kind.IDENTIFIER
+                    || !variables.contains(tree.text(index))) {
                 continue;
             }
-            if (CONSTANT_IDENTIFIERS.contains(name) || name.startsWith("gl_") || constant.contains(name)) continue;
-            return false;
+            int before = GlslLexer.previousSignificant(tree.tokens(), index);
+            if (before < 0 || !tree.tokens().get(before).symbol(".")) return true;
         }
-        return true;
+        return false;
     }
-
-    private record ConstDeclaration(int keyword, List<String> names, List<int[]> initializers) {}
 
     /** Inserts statements at the start of main's body, as Iris does with prependMainFunctionBody. */
     static String prependMainPrologue(String source, String prologue) {

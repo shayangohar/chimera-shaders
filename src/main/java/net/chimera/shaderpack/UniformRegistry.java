@@ -449,10 +449,10 @@ public final class UniformRegistry {
         return unservedIn(name, Stage.POST) ? null : resolve(name, glslType, customDescriptors);
     }
 
-    /** Whether Iris itself gives this name a value: non-host catalog names, IRIS_UNSERVED, iris_ and u_ names. */
+    /** Whether Iris itself gives this name a value: non-host catalog names, IRIS_UNSERVED and iris_ names. */
     public static boolean irisServes(String name) {
         return UNIFORM_SPECS.containsKey(name) && !HOST_ONLY.contains(name)
-                || IRIS_UNSERVED.contains(name) || name.startsWith("iris_") || name.startsWith("u_");
+                || IRIS_UNSERVED.contains(name) || name.startsWith("iris_");
     }
 
     /** Whether Iris sets a declared uniform: a name it serves, or one of the pack's custom uniforms. */

@@ -45,7 +45,8 @@ final class GlslStorageBufferParser {
             }
             Map<String, String> arguments = GlslDeclarations.layoutArguments(tree, declared.layout());
             String binding = arguments.get("binding");
-            result.add(new Block(tree.text(block.name()), instanceName, binding == null ? -1 : parseInt(binding),
+            // GL starts a block without a binding at 0
+            result.add(new Block(tree.text(block.name()), instanceName, binding == null ? 0 : parseInt(binding),
                     !arguments.containsKey("shared") && !arguments.containsKey("packed"), accessNames));
         }
         return List.copyOf(result);
@@ -121,16 +122,22 @@ final class GlslStorageBufferParser {
         }
     }
 
-    /** {@code source} with each keyed block's layout binding number replaced. */
+    /** {@code source} with each keyed block's layout binding number replaced, or added where it names none. */
     static String rewrite(String source, Map<String, Integer> bindings) {
         if (source == null || bindings == null || bindings.isEmpty()) return source;
         GlslTree tree = GlslTree.parse(source);
         List<GlslTree.Edit> edits = new ArrayList<>();
         for (Declared declared : storageBlocks(tree)) {
             Integer replacement = bindings.get(key(tree, declared.block()));
-            int number = declared.layout() == null ? -1 : bindingNumber(tree, declared.layout().range());
-            if (replacement != null && number >= 0) {
+            if (replacement == null || declared.layout() == null) continue;
+            GlslTree.Range layout = declared.layout().range();
+            int number = bindingNumber(tree, layout);
+            if (number >= 0) {
                 edits.add(new GlslTree.Edit(new GlslTree.Range(number, number + 1), Integer.toString(replacement)));
+            } else if (!GlslDeclarations.layoutArguments(tree, declared.layout()).containsKey("binding")) {
+                int arguments = GlslLexer.nextSignificant(tree.tokens(), layout.start()) + 1;
+                edits.add(new GlslTree.Edit(new GlslTree.Range(arguments, arguments),
+                        "binding = " + replacement + ", "));
             }
         }
         return edits.isEmpty() ? source : tree.print(edits);

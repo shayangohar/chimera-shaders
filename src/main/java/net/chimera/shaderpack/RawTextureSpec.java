@@ -10,9 +10,9 @@ import java.util.regex.Pattern;
  * An Iris raw texture declaration, {@code <file> <type> <internalFormat> <x> [y] [z] <pixelFormat> <pixelType>}.
  * Rows start on a 4-byte boundary, as Iris sets GL_UNPACK_ALIGNMENT 4.
  *
- * Chimera uploads formats whose pixel type already is the internal storage, and 32-bit floats into a 16-bit
- * float format, halved as glTexImage does. A three-channel format widens to four with alpha 1, since Vulkan
- * devices rarely sample three-channel images.
+ * Chimera uploads data whose pixel type already is the internal storage, and 32-bit floats into a 16-bit float
+ * format, halved as glTexImage does. A channel the file lacks reads 0, or 1 for alpha, and one the format lacks is
+ * dropped. A three-channel format widens to four with alpha 1, since Vulkan devices rarely sample three-channel images.
  */
 public record RawTextureSpec(
         String file,
@@ -70,7 +70,9 @@ public record RawTextureSpec(
         if (dimensions() == 0) return "type " + type;
         Storage storage = storage();
         if (storage == null) return "internal format " + internalFormat;
-        if (!pixelFormat.equals(storage.pixelFormat())) return "pixel format " + pixelFormat + " for " + internalFormat;
+        if (fileChannels().isEmpty() || storage.integer() != pixelFormat.endsWith("_INTEGER")) {
+            return "pixel format " + pixelFormat + " for " + internalFormat;
+        }
         if (!pixelType.equals(storage.pixelType()) && !halvesFloats()) {
             return "pixel type " + pixelType + " for " + internalFormat;
         }
@@ -81,6 +83,16 @@ public record RawTextureSpec(
     public boolean halvesFloats() {
         Storage storage = storage();
         return storage != null && storage.kind() == Kind.FLOAT && storage.bits() == 16 && pixelType.equals("FLOAT");
+    }
+
+    /** The channels of a texel in the file, in its order, as in {@code BGRA}; empty for an unknown pixel format. */
+    public String fileChannels() {
+        String channels = pixelFormat.replaceFirst("_INTEGER$", "");
+        return switch (channels) {
+            case "RED" -> "R";
+            case "RG", "RGB", "BGR", "RGBA", "BGRA" -> channels;
+            default -> "";
+        };
     }
 
     /** Bytes of one channel in the file: the storage's own, or a 32-bit float the upload halves. */
@@ -109,8 +121,7 @@ public record RawTextureSpec(
 
     /** Bytes of one tightly packed row as the file stores it, before GL's 4-byte row alignment. */
     public int rowBytes() {
-        Storage storage = storage();
-        return storage == null ? 0 : width * storage.channels() * fileChannelBytes();
+        return width * fileChannels().length() * fileChannelBytes();
     }
 
     /** Bytes from one row's start to the next in the file (GL_UNPACK_ALIGNMENT 4). */
@@ -126,17 +137,6 @@ public record RawTextureSpec(
     public enum Kind { UNORM, SNORM, FLOAT, SINT, UINT }
 
     public record Storage(int channels, int bits, Kind kind) {
-        /** The GL pixel format whose data needs no channel reorder. */
-        public String pixelFormat() {
-            String base = switch (channels) {
-                case 1 -> "RED";
-                case 2 -> "RG";
-                case 3 -> "RGB";
-                default -> "RGBA";
-            };
-            return kind == Kind.SINT || kind == Kind.UINT ? base + "_INTEGER" : base;
-        }
-
         /** The GL pixel type that already is this storage. */
         public String pixelType() {
             boolean signed = kind == Kind.SNORM || kind == Kind.SINT;

@@ -2,12 +2,9 @@
 
 package net.chimera.shaderpack;
 
-import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 
 import static org.lwjgl.vulkan.VK10.VK_FORMAT_R32G32_UINT;
 
@@ -26,8 +23,6 @@ public record GeometryOutputPlan(
         boolean objectMotion
 ) {
     public static final int OBJECT_MOTION_FORMAT = VK_FORMAT_R32G32_UINT;
-    private static final Pattern TARGET_COMMENT = Pattern.compile(
-            "(?is)/\\*\\s*(DRAWBUFFERS|RENDERTARGETS)\\s*:\\s*([^*]*?)\\*/");
 
     public GeometryOutputPlan {
         programName = programName == null ? "" : programName;
@@ -60,17 +55,7 @@ public record GeometryOutputPlan(
             String source,
             Map<Integer, Integer> formats
     ) {
-        String text = source == null ? "" : source;
-        List<List<Integer>> routes = routes(text);
-        if (routes.size() > 1 && routes.stream().allMatch(route -> route != null && !route.isEmpty())) {
-            // Iris takes the last route (CommentDirectiveParser); the source is already branch-resolved
-            List<Integer> selected = routes.get(routes.size() - 1);
-            String canonical = selected.stream().map(String::valueOf)
-                    .reduce((left, right) -> left + "," + right).orElse("0");
-            text = TARGET_COMMENT.matcher(text).replaceAll("");
-            text = "/* RENDERTARGETS: " + canonical + " */\n" + text;
-        }
-        return from(PostTargetPlan.parse(programName, text, formats));
+        return from(PostTargetPlan.parse(programName, source, formats));
     }
 
     private static GeometryOutputPlan from(PostTargetPlan.ParseResult parsed) {
@@ -82,17 +67,6 @@ public record GeometryOutputPlan(
                 && deviations.stream().noneMatch(value -> value.startsWith("GEOMETRY_"));
         return new GeometryOutputPlan(parsed.plan().programName(), parsed.plan(), deviations, executable, List.of(),
                 false);
-    }
-
-    private static List<List<Integer>> routes(String source) {
-        List<List<Integer>> result = new ArrayList<>();
-        Matcher comment = TARGET_COMMENT.matcher(source);
-        while (comment.find()) {
-            List<String> deviations = new ArrayList<>();
-            List<Integer> route = PostTargetPlan.parseCommentTargets(comment.group(1), comment.group(2), deviations);
-            result.add(deviations.isEmpty() ? route : List.of());
-        }
-        return result;
     }
 
     public List<Integer> targetSlots() {

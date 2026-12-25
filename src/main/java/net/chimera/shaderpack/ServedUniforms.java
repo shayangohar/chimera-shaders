@@ -8,6 +8,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Predicate;
+import java.util.regex.Pattern;
 
 /**
  * Serves an Iris uniform whose value a program fixes, or reads under another name, by rewriting the program's
@@ -85,7 +86,7 @@ public final class ServedUniforms {
      * Fog reads FogMode.OFF's values.
      */
     public static Compute computeSource(String source, Predicate<String> irisSets) {
-        String initialized = readInitializers(GlslTokenRewriter.splitUniformDeclarators(source), irisSets).source();
+        String initialized = readInitializers(source, irisSets).source();
         String served = serveFogOff(withoutSetInitializers(initialized, irisSets));
         LegacyShaderNormalizer.Result normalized = LegacyShaderNormalizer.normalizeCompute(served);
         if (normalized.successful()) return new Compute(normalized.source(), List.of());
@@ -121,19 +122,22 @@ public final class ServedUniforms {
     /** A source whose initialised unset uniforms became constants, and their names. */
     record Initialized(String source, List<String> names) {}
 
+    /** Types the uniform block does not carry; one that is read though Iris never sets it becomes a constant. */
+    private static final Pattern UNCARRIED_TYPE = Pattern.compile("uint|[ub]vec[234]|mat[23]|mat[234]x[234]");
+
     /**
      * Rewrites each file-scope uniform Iris never sets and the source initialises as the constant GL reads, since
-     * a uniform no glUniform call reaches keeps its initialiser. An uninitialised one reads zero through
-     * UniformRegistry.unsetDescriptor.
+     * a uniform no glUniform call reaches keeps its initialiser. An uninitialised one reads zero, through
+     * UniformRegistry.unsetDescriptor where the uniform block carries its type.
      */
     static Initialized readInitializers(String source, Predicate<String> irisSets) {
-        if (source == null || !source.contains("=")) return new Initialized(source, List.of());
+        if (source == null || !source.contains("uniform")) return new Initialized(source, List.of());
         GlslTree tree = GlslDeclarations.parseOrNull(source);
         if (tree == null) return new Initialized(source, List.of());
         Map<GlslTree.Declaration, List<GlslDeclarations.Variable>> unset = new LinkedHashMap<>();
         for (GlslDeclarations.Variable variable : GlslDeclarations.variables(tree)) {
-            if (variable.qualified("uniform") && variable.declarator().initializer() != null
-                    && !irisSets.test(variable.name())) {
+            if (variable.qualified("uniform") && !irisSets.test(variable.name())
+                    && (variable.declarator().initializer() != null || readUncarried(source, variable))) {
                 unset.computeIfAbsent(variable.declaration(), key -> new ArrayList<>()).add(variable);
             }
         }
@@ -143,8 +147,9 @@ public final class ServedUniforms {
         unset.forEach((declaration, variables) -> {
             List<String> constants = new ArrayList<>();
             for (GlslDeclarations.Variable variable : variables) {
-                constants.add("const " + tree.text(declaration.type().range()) + " "
-                        + tree.text(variable.declarator().range()) + ";");
+                String type = tree.text(declaration.type().range());
+                String zero = variable.declarator().initializer() != null ? "" : " = " + type + "(0)";
+                constants.add("const " + type + " " + tree.text(variable.declarator().range()) + zero + ";");
                 names.add(variable.name());
             }
             String rest = without(tree, declaration, variables);
@@ -152,6 +157,11 @@ public final class ServedUniforms {
             edits.add(new GlslTree.Edit(declaration.range(), String.join("\n", constants)));
         });
         return new Initialized(tree.print(edits), List.copyOf(names));
+    }
+
+    private static boolean readUncarried(String source, GlslDeclarations.Variable variable) {
+        return variable.declarator().arrays().isEmpty() && UNCARRIED_TYPE.matcher(variable.type()).matches()
+                && GlslTokenRewriter.identifierCount(source, variable.name()) > 1;
     }
 
     /** The declaration without the served declarator; empty when it declares only that. */

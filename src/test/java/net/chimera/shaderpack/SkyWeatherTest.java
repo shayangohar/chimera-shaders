@@ -102,7 +102,9 @@ final class SkyWeatherTest {
                 "legacy digit grammar changed");
         assertEquals(List.of(1, 2), PostTargetPlan.parse("composite", "/* RENDERTARGETS:1,2 */").plan().targetSlots(),
                 "integer list grammar changed");
-        for (String malformed : List.of("12,", "12,12", "12,nope", "2147483648")) {
+        assertEquals(List.of(12), PostTargetPlan.parse("composite", "/* RENDERTARGETS:12, */").plan().targetSlots(),
+                "Java's split, as Iris reads the list, ignores a comma at the end");
+        for (String malformed : List.of("12,12", "12,nope", "2147483648")) {
             String source = "/* RENDERTARGETS:12,1 */\n/* RENDERTARGETS:" + malformed + " */";
             assertTrue(!GeometryOutputPlan.parse("gbuffers_weather", source, Map.of()).executable(),
                     "normalization concealed malformed target: " + malformed);
@@ -418,6 +420,7 @@ final class SkyWeatherTest {
         assertTrue(draws, "renderSnowAndRain draws through BufferUploader.drawWithShader");
         assertEquals("6", PackEngineDefines.standard().get("MC_RENDER_STAGE_STARS"), "Iris star macro ABI");
         assertEquals("21", PackEngineDefines.standard().get("MC_RENDER_STAGE_RAIN_SNOW"), "Iris weather macro ABI");
+        assertEquals("12", PackEngineDefines.standard().get("DH_BLOCK_WATER"), "defined without Distant Horizons too");
         assertEquals("8", PackEngineDefines.standard().get("MC_RENDER_STAGE_TERRAIN_SOLID"), "Iris terrain macro ABI");
     }
 

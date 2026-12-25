@@ -87,6 +87,31 @@ final class AlphaTestReferenceTest {
         assertTrue(compiled.failures().isEmpty(), compiled.failures().toString());
     }
 
+    /** Sundial Lite declares it for every program in one shared file, and its post programs never read it. */
+    @Test
+    void aPostProgramMayDeclareItUnread(@TempDir Path root) throws IOException {
+        Path shaders = Files.createDirectory(root.resolve("shaders"));
+        Files.writeString(shaders.resolve("composite.vsh"), """
+                #version 120
+                uniform float alphaTestRef;
+                varying vec2 uv;
+                void main() { uv = gl_MultiTexCoord0.xy; gl_Position = ftransform(); }
+                """);
+        Files.writeString(shaders.resolve("composite.fsh"), """
+                #version 120
+                uniform float alphaTestRef;
+                uniform sampler2D colortex0;
+                varying vec2 uv;
+                void main() { gl_FragData[0] = texture2D(colortex0, uv); }
+                """);
+        PackProbe.Analysis analysis = PackProbe.analyze(root);
+        PackProgramPlan plan = analysis.plan().program("composite");
+        assertTrue(plan.executable() && !plan.convertedFragment().contains("alphaTestRef"),
+                plan.deviations().toString());
+        var compiled = PackCompileTest.run(root, analysis);
+        assertTrue(compiled.compiled() == 1 && compiled.failures().isEmpty(), compiled.failures().toString());
+    }
+
     /** Iris tests its terrain cutout pass at 0.1 and solid and translucent terrain not at all. */
     @Test
     void terrainLayersTakeIrisPassReferences() {

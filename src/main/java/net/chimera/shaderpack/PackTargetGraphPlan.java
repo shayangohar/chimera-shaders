@@ -416,23 +416,6 @@ public final class PackTargetGraphPlan {
                 result.add(entry.getKey());
             }
         }
-        for (String deviation : config.deviations()) {
-            if (!deviation.startsWith("POST_TARGET_FORMAT_UNSUPPORTED:")) {
-                continue;
-            }
-            int marker = deviation.indexOf("colortex") + "colortex".length();
-            int end = marker;
-            while (end < deviation.length() && Character.isDigit(deviation.charAt(end))) {
-                end++;
-            }
-            if (end > marker) {
-                try {
-                    result.add(Integer.parseInt(deviation.substring(marker, end)));
-                } catch (NumberFormatException ignored) {
-                    // the parser already reported the malformed declaration
-                }
-            }
-        }
         return result;
     }
 

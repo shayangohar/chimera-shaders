@@ -15,6 +15,7 @@ import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTimeout;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -169,8 +170,8 @@ final class PackFrontEndTest {
     }
 
     /**
-     * Iris raw declarations: words name the dimension; Chimera uploads an unconverted layout, or
-     * 32-bit floats halved into a 16-bit float format.
+     * Iris raw declarations: words name the dimension; Chimera uploads unconverted channels, or 32-bit floats
+     * halved into a 16-bit float format.
      */
     @Test
     void rawTextureSpecs() {
@@ -194,11 +195,20 @@ final class PackFrontEndTest {
                         && lut.requiredBytes() == 3_295_500L, "Pixel Perfect LUT: " + lut);
         for (String unsupported : List.of("a.dat TEXTURE_2D RGBA8 4 4 RGBA FLOAT",
                 "a.dat TEXTURE_2D RGBA32F 4 4 RGBA HALF_FLOAT",
-                "a.dat TEXTURE_2D RGBA8 4 4 BGRA UNSIGNED_BYTE", "a.dat TEXTURE_2D R32 4 4 RED UNSIGNED_INT",
+                "a.dat TEXTURE_2D RGBA8 4 4 RGBA_INTEGER UNSIGNED_BYTE", "a.dat TEXTURE_2D R8UI 4 4 RED UNSIGNED_BYTE",
+                "a.dat TEXTURE_2D RGBA8 4 4 LUMINANCE UNSIGNED_BYTE", "a.dat TEXTURE_2D R32 4 4 RED UNSIGNED_INT",
                 "a.dat TEXTURE_3D R8 4 4 RED UNSIGNED_BYTE")) {
             RawTextureSpec spec = RawTextureSpec.parse(unsupported);
             assertTrue(spec == null || spec.unsupportedReason() != null, "converted or malformed: " + unsupported);
         }
+    }
+
+    /** Exposa's cloud noise holds one channel for a two-channel format. */
+    @Test
+    void aRawTextureMayHoldOtherChannels() {
+        RawTextureSpec noise = RawTextureSpec.parse("tex/worley3D.dat TEXTURE_3D RG8 64 64 64 RED UNSIGNED_BYTE");
+        assertNull(noise.unsupportedReason());
+        assertEquals(262144, noise.requiredBytes());
     }
 
     /**
@@ -917,7 +927,7 @@ final class PackFrontEndTest {
     @Test
     void uniformDeclaratorLists() {
         // Solas declares samplers in lists; every per-name rewriter needs one declaration per name
-        String lists = GlslTokenRewriter.splitUniformDeclarators("""
+        String lists = GlslTokenRewriter.splitInterfaceDeclarators("""
                 #version 330
                 #define LIST uniform float a, b;
                 layout(binding = 3) uniform sampler3D floodfillSampler, floodfillSamplerCopy;
@@ -970,6 +980,7 @@ final class PackFrontEndTest {
                 const float fromPlain = plain;
                 float helper() { return 1.0; }
                 const float called = helper();
+                const int colortex0Format = RGBA16F;
                 float samples[char_width];
                 float shade(const float x) { const float y = x * 2.0; return y; }
                 """);
@@ -978,6 +989,7 @@ final class PackFrontEndTest {
                         && relaxed.contains("const float pi = acos(-1.0), tau")
                         && relaxed.contains("const vec3 weights")
                         && relaxed.contains("const float[2] pair")
+                        && relaxed.contains("const int colortex0Format")
                         && !relaxed.contains("const float animated")
                         && !relaxed.contains("const float derived")
                         && !relaxed.contains("const float fromPlain")

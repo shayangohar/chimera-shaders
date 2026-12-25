@@ -34,7 +34,7 @@ import static org.lwjgl.vulkan.VK10.*;
 
 /**
  * A pack raw texture, a 1D, 2D or 3D image of the file's texels as in Iris's GlTexture. Floats are halved for a
- * 16-bit float format, as glTexImage converts them, and three channels widen to four with alpha 1.
+ * 16-bit float format, as glTexImage converts them, and channels the file lacks are filled in.
  */
 final class PackRawTexture extends VulkanImage implements PackResourceOwner.LoadedTexture {
     /** Vulkan formats by kind and bits, for one, two and four channels. */
@@ -109,24 +109,29 @@ final class PackRawTexture extends VulkanImage implements PackResourceOwner.Load
     /** The file's rows without GL's 4-byte row padding, converted for upload; halving rounds to nearest even. */
     static ByteBuffer texels(byte[] bytes, RawTextureSpec spec, RawTextureSpec.Storage storage) {
         int texelBytes = storage.uploadedChannels() * storage.bits() / 8;
-        int sourceTexel = storage.channels() * spec.fileChannelBytes();
+        int channelBytes = spec.fileChannelBytes();
+        int sourceTexel = spec.fileChannels().length() * channelBytes;
+        // where each uploaded channel is in the file's texel, or -1
+        int[] from = new int[storage.uploadedChannels()];
+        for (int channel = 0; channel < from.length; channel++) {
+            from[channel] = channel < storage.channels() ? spec.fileChannels().indexOf("RGBA".charAt(channel)) : -1;
+        }
         boolean halves = spec.halvesFloats();
         ByteBuffer floats = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN);
         byte[] one = storage.one();
+        byte[] zero = new byte[one.length];
         int rows = spec.extentHeight() * spec.extentDepth();
         ByteBuffer out = MemoryUtil.memAlloc(rows * spec.width() * texelBytes).order(ByteOrder.LITTLE_ENDIAN);
         for (int row = 0; row < rows; row++) {
             int source = row * spec.rowStride();
             for (int x = 0; x < spec.width(); x++) {
                 int texel = source + x * sourceTexel;
-                if (halves) {
-                    for (int channel = 0; channel < storage.channels(); channel++) {
-                        out.putShort(Float.floatToFloat16(floats.getFloat(texel + channel * Float.BYTES)));
-                    }
-                } else {
-                    out.put(bytes, texel, sourceTexel);
+                for (int channel = 0; channel < from.length; channel++) {
+                    int at = texel + from[channel] * channelBytes;
+                    if (from[channel] < 0) out.put(channel == 3 ? one : zero);
+                    else if (halves) out.putShort(Float.floatToFloat16(floats.getFloat(at)));
+                    else out.put(bytes, at, channelBytes);
                 }
-                if (storage.channels() == 3) out.put(one);
             }
         }
         return out.flip();

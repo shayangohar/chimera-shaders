@@ -148,7 +148,7 @@ final class PackSourceEdgesTest {
                 Map.of());
         assertTrue(result.successful(), String.valueOf(result.deviations()));
         for (String kept : List.of("uniform mat4 gbufferModelView;", "uniform mat3 basis;",
-                "uniform highp mat2 turn;", "uniform mat4x3 affine;", "mat4x4 doubled(mat4x4 m)",
+                "mat2 turn;", "uniform mat4x3 affine;", "mat4x4 doubled(mat4x4 m)",
                 "// uniform mat4x4 note")) {
             assertTrue(result.source().contains(kept), kept + ":\n" + result.source());
         }
@@ -201,6 +201,20 @@ final class PackSourceEdgesTest {
         assertTrue(result.successful(), String.valueOf(result.deviations()));
         for (String kept : List.of("float kept", "float q", "float joined")) {
             assertTrue(result.source().contains(kept), kept + ":\n" + result.source());
+        }
+    }
+
+    /** Iris takes an include without quotes, and a {@code ..} above the shaders folder stays in it. */
+    @Test
+    void anIncludeNeedsNoQuotes(@TempDir Path root) throws IOException {
+        Files.createDirectories(root.resolve("lib"));
+        Files.writeString(root.resolve("lib/a.glsl"), "#include b.glsl\nfloat a;\n");
+        Files.writeString(root.resolve("lib/b.glsl"), "float b;\n");
+        for (String name : List.of("lib/a.glsl", "/lib/a.glsl", "\"lib/a.glsl\"", "../lib/a.glsl")) {
+            ShaderSourcePreprocessor.Result result = ShaderSourcePreprocessor.prepare(root, root.resolve("main.fsh"),
+                    "#version 120\n#include " + name + "\nvoid main() {}\n", Map.of());
+            assertTrue(result.successful() && result.source().contains("float a;")
+                    && result.source().contains("float b;"), name + ": " + result.deviations());
         }
     }
 

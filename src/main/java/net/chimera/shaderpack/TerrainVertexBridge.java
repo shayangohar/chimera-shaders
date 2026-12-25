@@ -26,8 +26,6 @@ final class TerrainVertexBridge {
     private static final Pattern OPAQUE_PREFIX =
             Pattern.compile("(?:sampler|isampler|usampler|u?i?image(?:1D|2D|3D|Cube)).*");
 
-    /** Stage names a terrain vertex may not mention: it runs as a plain vertex stage. */
-    private static final Set<String> OTHER_STAGES = Set.of("geometry", "tessellation", "compute");
     /** Modern interface syntax, and inputs only the extended terrain format carries. */
     private static final Set<String> EXTENDED_TERRAIN_WORDS = Set.of("in", "out", "flat", "noperspective",
             "mc_midTexCoord", "at_tangent", "gl_NormalMatrix", "gl_ModelViewMatrix", "gl_ProjectionMatrix",
@@ -255,10 +253,6 @@ final class TerrainVertexBridge {
         }
         if (!allowStorageBuffers && GlslTokenRewriter.containsIdentifier(stripped, "buffer")) {
             throw new IllegalArgumentException("storage buffer was not admitted by the program plan");
-        }
-        String stage = GlslTokenRewriter.firstIdentifier(stripped, OTHER_STAGES::contains);
-        if (stage != null) {
-            throw new IllegalArgumentException("modern terrain vertex names another stage: " + stage);
         }
         String uniform = valueUniform(tree);
         if (uniform != null) {
@@ -599,10 +593,7 @@ final class TerrainVertexBridge {
         GlslVersion.requireSupported(source, stage, true);
         String result = LegacyGlslConverter.withoutVersionLines(source);
         result = LegacyGlslConverter.withoutKnownLegacyExtensions(result);
-        result = LegacyGlslConverter.withoutPrecisionStatements(result);
-        result = LegacyGlslConverter.withoutInterfaceLayouts(result, fragment);
-        result = GlslTokenRewriter.replaceIdentifiers(result, Map.of("lowp", "", "mediump", "", "highp", ""));
-        return "#version 460\n" + GlslTokenRewriter.relaxNonConstantGlobals(result);
+        return "#version 460\n" + LegacyGlslConverter.withoutInterfaceLayouts(result, fragment);
     }
 
     static boolean hasShadowTerrainVersion(String source) {

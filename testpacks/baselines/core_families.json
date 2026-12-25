@@ -3,7 +3,7 @@
   "fixture": "core_families/families",
   "fixtures": {
     "families": {
-      "reportSha256": "d816bca37ec7aa82e372326b744648b9c3e436edc478ab1a64bd4e005f1abbc9",
+      "reportSha256": "d7da93ce4beb092feb4bc3463123bcdc5ea3b868dcca29f7438d7af1e2b2eb16",
       "sourceHashes": {
         "final.fsh": "b0f83ea952bfdf0ff9f38b1e61ae325ec9482b3f9679dc225eaa208a6e24883a",
         "gbuffers_block.fsh": "80d96b5eab7d4baeee89f8f0a4d9a268fa79bfd7466b21ea0b608bed6f4219da",
@@ -62,6 +62,7 @@
         "SKY_VERTEX_BRIDGE",
         "TEXT_BG_STATE_FIXED_TO_HOST",
         "TEXT_BG_VERTEX_BRIDGE",
+        "UNIFORM_DECLARATION_UNUSED:chimeraHostEntityId",
         "VARYING_UNWRITTEN_ZEROED:texcoord"
       ]
     },

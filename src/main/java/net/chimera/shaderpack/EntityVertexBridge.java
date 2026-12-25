@@ -763,7 +763,7 @@ public final class EntityVertexBridge {
             "gl_Vertex", "gl_Color", "gl_MultiTexCoord0", "gl_MultiTexCoord1",
             "gl_MultiTexCoord2", "gl_Normal", "gl_NormalMatrix", "gl_ModelViewMatrix",
             "gl_ModelViewProjectionMatrix", "gl_ProjectionMatrix", "gl_TextureMatrix",
-            "gl_Position", "gl_VertexID");
+            "gl_Position", "gl_PointSize", "gl_VertexID");
 
     /** Host inputs the entity vertex bridge serves, with the types a stage may declare each as. */
     private static final Map<String, Set<String>> SERVED_ATTRIBUTE_TYPES = Map.of(
@@ -782,7 +782,6 @@ public final class EntityVertexBridge {
     private static final Pattern IMAGE = Pattern.compile(
             "[iu]?image(?:1D|2D|3D|Cube|2DRect|1DArray|2DArray|CubeArray|Buffer|2DMS|2DMSArray)"
                     + "|image(?:Load|Store|Size|Samples|Atomic\\w+)");
-    private static final Set<String> OTHER_STAGES = Set.of("geometry", "tessellation", "compute");
     private static final Set<String> ATTRIBUTE_DECLARATION_TYPES = Set.of("int", "float", "vec2", "vec3", "vec4");
 
     /**
@@ -798,8 +797,7 @@ public final class EntityVertexBridge {
         String builtin = firstIdentifier(tree, name -> name.matches("gl_[A-Za-z]\\w*")
                 && !ENTITY_SERVED_BUILTINS.contains(name));
         if (builtin != null) throw new IllegalArgumentException("unsupported entity vertex builtin: " + builtin);
-        if (firstIdentifier(tree, name -> OTHER_STAGES.contains(name)
-                || storageImages.isEmpty() && IMAGE.matcher(name).matches()) != null) {
+        if (storageImages.isEmpty() && firstIdentifier(tree, name -> IMAGE.matcher(name).matches()) != null) {
             throw new IllegalArgumentException("unsupported entity vertex feature");
         }
         if (!allowStorageBuffers && firstIdentifier(tree, "buffer"::equals) != null) {

@@ -97,8 +97,8 @@ final class ShadowcompProgramTest {
     }
 
     /**
-     * A colortex format Chimera cannot make refuses the programs that write that target, never a shadowcomp or
-     * shadow-pass program, though their default {0, 1} matches colortex0 and colortex1's indices.
+     * A colortex format Chimera does not know is no fault of a shadowcomp or shadow-pass program, though their
+     * default {0, 1} matches colortex0 and colortex1's indices.
      */
     @Test
     void aColortexFormatErrorLeavesTheShadowTargetsAlone(@TempDir Path root) throws Exception {
@@ -142,7 +142,7 @@ final class ShadowcompProgramTest {
                             .noneMatch(value -> value.startsWith("POST_TARGET_FORMAT_UNSUPPORTED")),
                     program + ": " + analysis.report().program(program).deviations());
         }
-        assertFalse(analysis.plan().shouldAttempt("composite1"), "composite1 writes colortex1, which has no image");
+        assertTrue(analysis.plan().shouldAttempt("composite1"), "colortex1 keeps its own format, as in Iris");
     }
 
     private static void writeShadowcomp(Path shaders) throws Exception {

@@ -833,22 +833,6 @@ public final class PackPipelines {
         }
     }
 
-    /** Builds the extended terrain pipeline from the shared program plan. */
-    public static PackTerrain buildTerrain(
-            PackProgramPlan plan, TerrainMaterialPlan materialPlan,
-            PackAdvancedResourcePlan advancedResources, PackStorageBufferOwner storageOwner
-    ) {
-        return buildTerrainLikePlan(plan, materialPlan, advancedResources, storageOwner);
-    }
-
-    /** Builds the translucent terrain pipeline from the shared program plan. */
-    public static PackTerrain buildTranslucent(
-            PackProgramPlan plan, TerrainMaterialPlan materialPlan,
-            PackAdvancedResourcePlan advancedResources, PackStorageBufferOwner storageOwner
-    ) {
-        return buildTerrainLikePlan(plan, materialPlan, advancedResources, storageOwner);
-    }
-
     /** Whether a Colorwheel program can draw see-through parts a depth layer at a time (DepthLayers). */
     public static boolean takesDepthLayers(PackProgramPlan plan) {
         return plan.convertedVertex() != null && plan.betweenStages().present().isEmpty()
@@ -963,7 +947,8 @@ public final class PackPipelines {
                 && plan.convertedFragment() != null;
     }
 
-    private static PackTerrain buildTerrainLikePlan(
+    /** Builds the terrain or water pipeline on the pack-wide terrain format. */
+    public static PackTerrain buildTerrain(
             PackProgramPlan plan,
             TerrainMaterialPlan materialPlan,
             PackAdvancedResourcePlan advancedResources, PackStorageBufferOwner storageOwner

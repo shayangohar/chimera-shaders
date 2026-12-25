@@ -196,7 +196,7 @@ final class LegacyShaderNormalizer {
             Set<String> privateGlobals = new TreeSet<>();
             Set<String> varyings = compute ? Set.of() : renameStageBuiltins(split, tokens, vertexStage, privateGlobals);
 
-            String normalized = GlslLexer.render(tokens);
+            String normalized = withExpressions(GlslLexer.render(tokens));
             if (!varyings.isEmpty() || !privateGlobals.isEmpty()) {
                 StringBuilder declarations = new StringBuilder();
                 varyings.forEach(name -> declarations.append("varying vec4 ").append(name).append(";\n"));
@@ -333,21 +333,19 @@ final class LegacyShaderNormalizer {
         return found;
     }
 
-    /** A geometry or tessellation stage, whose legacy built-ins are only those read as an expression. */
+    /** All the legacy normalisation a geometry or tessellation stage needs; the others get it with the rest. */
     static String withExpressions(String source) {
         return source == null ? null : GlslTokenRewriter.replaceIdentifiers(source, EXPRESSIONS);
     }
 
     /**
-     * Replaces a graphics stage's built-ins Vulkan lacks: those read as an expression, its legacy varyings
-     * ({@link #renameLegacyVaryings}), and outside the vertex stage the reads of an unwritten gl_FragDepth
-     * ({@link UnwrittenFragDepth}). Returns the varyings the source now uses.
+     * Replaces a graphics stage's built-ins Vulkan lacks: its legacy varyings ({@link #renameLegacyVaryings}),
+     * and outside the vertex stage the reads of an unwritten gl_FragDepth ({@link UnwrittenFragDepth}). Returns
+     * the varyings the source now uses.
      */
     private static Set<String> renameStageBuiltins(GlslTree tree, List<GlslLexer.Token> tokens, boolean vertexStage,
                                                    Set<String> privateGlobals) {
         if (!vertexStage) UnwrittenFragDepth.readRasterDepth(tree, tokens);
-        tokens.replaceAll(token -> token.kind() == GlslLexer.Kind.IDENTIFIER && EXPRESSIONS.containsKey(token.text())
-                ? new GlslLexer.Token(GlslLexer.Kind.IDENTIFIER, EXPRESSIONS.get(token.text())) : token);
         return renameLegacyVaryings(tokens, vertexStage, privateGlobals);
     }
 

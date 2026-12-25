@@ -99,7 +99,7 @@ final class ProgramReportRules {
             addUnplannedPostDeviations(inventory, fragment, relaxed, targetResult, interfacePlan,
                     deviations);
         }
-        addVertexDeviations(inventory, packPlan, programPlan, fragment, fullscreen, deviations);
+        addVertexDeviations(inventory, packPlan, programPlan, fragment, deviations);
         addSourceDeviations(inventory, packPlan, programPlan, sources.advancedDeclarations(), samplers, relaxed,
                 modern, deviations);
         addTargetCountDeviations(name, programPlan, targetResult, targets, deviations);
@@ -176,11 +176,11 @@ final class ProgramReportRules {
 
     /** The vertex bridge the program takes, and what its installed family fixes to the host. */
     static void addVertexDeviations(PackProbe.Inventory inventory, PackPlan packPlan, PackProgramPlan programPlan,
-                                    String fragment, boolean fullscreen, Set<String> deviations) {
+                                    String fragment, Set<String> deviations) {
         String name = inventory.name;
         String vertex = inventory.preparedSources.getOrDefault("vertex", inventory.sources.get("vertex"));
         String vertexBridge = programPlan != null
-                ? plannedVertexBridge(name, programPlan, packPlan, fullscreen)
+                ? plannedVertexBridge(name, programPlan, packPlan)
                 : unplannedVertexBridge(name, vertex, fragment);
         if (vertexBridge != null) {
             deviations.add(vertexBridge);
@@ -351,10 +351,10 @@ final class ProgramReportRules {
     }
 
     /**
-     * How a planned program's vertex stage is bridged, as its report names it; null for a program with no lane. A
+     * How a planned world program's vertex stage is bridged, as its report names it; null for any other program. A
      * cloud program that runs empty reports that instead of a bridge.
      */
-    static String plannedVertexBridge(String name, PackProgramPlan plan, PackPlan packPlan, boolean fullscreen) {
+    static String plannedVertexBridge(String name, PackProgramPlan plan, PackPlan packPlan) {
         boolean converted = plan.convertedVertex() != null;
         if (packPlan != null && packPlan.cloudRunsEmpty(name)) {
             return PackProgramPlan.CLOUD_AUTHORED_NO_OUTPUT;
@@ -369,12 +369,7 @@ final class ProgramReportRules {
                 yield label == null ? null : bridge(label, converted);
             }
         };
-        if (bridge != null) {
-            return reached(bridge, converted, plan);
-        }
-        if (!converted || !fullscreen) return null;
-        return plan.deviations().contains("POST_VERTEX_AUTHORED_TRANSLATED")
-                ? "POST_VERTEX_AUTHORED_TRANSLATED" : "POST_VERTEX_ADAPTER";
+        return bridge == null ? null : reached(bridge, converted, plan);
     }
 
     /**

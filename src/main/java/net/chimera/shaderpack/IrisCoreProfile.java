@@ -69,7 +69,6 @@ final class IrisCoreProfile {
         return version != null && version.irisCore();
     }
 
-    /** The outputs Iris places by name, and the draw buffer each names. */
     private static final Pattern OUT_COLOR = Pattern.compile("outColor0*([0-7])");
 
     /**

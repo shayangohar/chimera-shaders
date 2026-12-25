@@ -293,7 +293,7 @@ final class PostVertexBridge {
      */
     static boolean unproducedAndUnread(String source, int start, int end, String name,
                                                LegacyGlslConverter.TerrainVaryingLayout layout) {
-        if (layout == null || layout.locations().containsKey(name)) {
+        if (layout.locations().containsKey(name)) {
             return false;
         }
         return !LegacyGlslConverter.containsIdentifier(source.substring(0, start)

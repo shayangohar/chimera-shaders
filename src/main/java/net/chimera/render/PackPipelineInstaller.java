@@ -355,9 +355,6 @@ final class PackPipelineInstaller {
                 report.markRuntime(name,
                         ConformanceReport.RuntimeDisposition.IDENTITY_FALLBACK,
                         "PIPELINE_BUILD_FAILED");
-                report.markRuntime(name,
-                        ConformanceReport.RuntimeDisposition.IDENTITY_FALLBACK,
-                        "TERRAIN_VERTEX_PIPELINE_BUILD_FAILED");
             }
             logBuildFallback(name, "build failed");
             return;
@@ -388,7 +385,7 @@ final class PackPipelineInstaller {
 
     /** gbuffers_water, on the host translucent terrain path. */
     void installWater(String name, PackProgramPlan programPlan) {
-        PackPipelines.PackTerrain water = PackPipelines.buildTranslucent(programPlan,
+        PackPipelines.PackTerrain water = PackPipelines.buildTerrain(programPlan,
                 terrainMaterial(), advancedResources(), storage);
         if (water == null) {
             if (report != null) {

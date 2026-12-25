@@ -3,11 +3,11 @@
 package net.chimera.config;
 
 import net.chimera.ChimeraMod;
-import net.chimera.dlss.DlssMode;
-import net.chimera.dlss.DlssSettings;
 import net.chimera.dlss.Ngx;
 import net.chimera.framegen.FrameGenerationSettings;
 import net.chimera.framegen.ReflexMode;
+import net.chimera.upscale.UpscaleMode;
+import net.chimera.upscale.UpscaleSettings;
 import net.neoforged.fml.loading.FMLPaths;
 
 import java.io.IOException;
@@ -61,13 +61,13 @@ public final class ChimeraConfig {
     private volatile int maxShadowRenderDistance = MAX_SHADOW_RENDER_DISTANCE;
     private volatile ColorSpace colorSpace = ColorSpace.SRGB;
     private volatile Upscaling upscaling = Upscaling.OFF;
-    private volatile DlssMode dlssMode = DlssSettings.DEFAULT.mode();
-    private volatile Ngx.Preset dlssModel = DlssSettings.DEFAULT.model();
-    private volatile int dlssSharpness = DlssSettings.DEFAULT.sharpness();
-    private volatile ObjectMotion dlssObjectMotion = DlssSettings.DEFAULT.objectMotion();
-    private volatile int dlssMipBias = DlssSettings.DEFAULT.mipBias();
-    private volatile boolean dlssPackTaa = DlssSettings.DEFAULT.packTaa();
-    private volatile boolean dlssFullResPost = DlssSettings.DEFAULT.fullResPost();
+    private volatile UpscaleMode dlssMode = UpscaleSettings.DEFAULT.mode();
+    private volatile Ngx.Preset dlssModel = UpscaleSettings.DEFAULT.model();
+    private volatile int dlssSharpness = UpscaleSettings.DEFAULT.sharpness();
+    private volatile ObjectMotion dlssObjectMotion = UpscaleSettings.DEFAULT.objectMotion();
+    private volatile int dlssMipBias = UpscaleSettings.DEFAULT.mipBias();
+    private volatile boolean dlssPackTaa = UpscaleSettings.DEFAULT.packTaa();
+    private volatile boolean dlssFullResPost = UpscaleSettings.DEFAULT.fullResPost();
     private volatile boolean frameGeneration = FrameGenerationSettings.DEFAULT.enabled();
     private volatile int frameGenerationMultiplier = FrameGenerationSettings.DEFAULT.multiplier();
     private volatile ReflexMode reflex = FrameGenerationSettings.DEFAULT.reflex();
@@ -115,8 +115,8 @@ public final class ChimeraConfig {
             config.dlssModel = named(properties, DLSS_MODEL, config.dlssModel, file);
             config.dlssSharpness = clamped(properties, DLSS_SHARPNESS, 0, 100, config.dlssSharpness, file);
             config.dlssObjectMotion = named(properties, DLSS_OBJECT_MOTION, config.dlssObjectMotion, file);
-            config.dlssMipBias = clamped(properties, DLSS_MIP_BIAS, -DlssSettings.MIP_BIAS_RANGE,
-                    DlssSettings.MIP_BIAS_RANGE, config.dlssMipBias, file);
+            config.dlssMipBias = clamped(properties, DLSS_MIP_BIAS, -UpscaleSettings.MIP_BIAS_RANGE,
+                    UpscaleSettings.MIP_BIAS_RANGE, config.dlssMipBias, file);
             config.dlssPackTaa = flag(properties, DLSS_PACK_TAA, config.dlssPackTaa, file);
             config.dlssFullResPost = flag(properties, DLSS_FULL_RES_POST, config.dlssFullResPost, file);
             config.frameGeneration = flag(properties, FRAME_GENERATION, config.frameGeneration, file);
@@ -203,9 +203,9 @@ public final class ChimeraConfig {
         return upscaling;
     }
 
-    /** DLSS's settings, enabled when it is the method. */
-    public DlssSettings dlss() {
-        return new DlssSettings(upscaling == Upscaling.DLSS, dlssMode, dlssModel, dlssSharpness, dlssObjectMotion,
+    /** Everything the upscaler reads; the keys named for DLSS serve every method. */
+    public UpscaleSettings upscale() {
+        return new UpscaleSettings(upscaling, dlssMode, dlssModel, dlssSharpness, dlssObjectMotion,
                 dlssMipBias, dlssPackTaa, dlssFullResPost);
     }
 
@@ -230,13 +230,13 @@ public final class ChimeraConfig {
         save();
     }
 
-    public synchronized void setDlssMode(DlssMode mode) {
-        this.dlssMode = mode == null ? DlssSettings.DEFAULT.mode() : mode;
+    public synchronized void setDlssMode(UpscaleMode mode) {
+        this.dlssMode = mode == null ? UpscaleSettings.DEFAULT.mode() : mode;
         save();
     }
 
     public synchronized void setDlssModel(Ngx.Preset model) {
-        this.dlssModel = model == null ? DlssSettings.DEFAULT.model() : model;
+        this.dlssModel = model == null ? UpscaleSettings.DEFAULT.model() : model;
         save();
     }
 
@@ -246,13 +246,13 @@ public final class ChimeraConfig {
     }
 
     public synchronized void setDlssObjectMotion(ObjectMotion motion) {
-        this.dlssObjectMotion = motion == null ? DlssSettings.DEFAULT.objectMotion() : motion;
+        this.dlssObjectMotion = motion == null ? UpscaleSettings.DEFAULT.objectMotion() : motion;
         save();
     }
 
-    /** The offset to NVIDIA's mip bias in quarter levels, held to {@link DlssSettings#MIP_BIAS_RANGE} either way. */
+    /** The offset to the mip bias in quarter levels, held to {@link UpscaleSettings#MIP_BIAS_RANGE} either way. */
     public synchronized void setDlssMipBias(int quarters) {
-        this.dlssMipBias = Math.clamp(quarters, -DlssSettings.MIP_BIAS_RANGE, DlssSettings.MIP_BIAS_RANGE);
+        this.dlssMipBias = Math.clamp(quarters, -UpscaleSettings.MIP_BIAS_RANGE, UpscaleSettings.MIP_BIAS_RANGE);
         save();
     }
 

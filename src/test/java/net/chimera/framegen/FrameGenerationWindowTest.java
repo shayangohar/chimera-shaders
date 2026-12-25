@@ -3,10 +3,12 @@
 package net.chimera.framegen;
 
 import net.chimera.dlss.DlssFeature;
-import net.chimera.dlss.DlssUpscale;
 import net.chimera.dlss.Ngx;
 import net.chimera.dlss.NgxCore;
 import net.chimera.testing.GpuImage;
+import net.chimera.upscale.UpscaleFrame;
+import net.chimera.upscale.UpscalePass;
+import net.chimera.upscale.UpscaleQuality;
 import org.joml.Matrix4f;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -212,8 +214,8 @@ class FrameGenerationWindowTest {
                 int renderWidth = window.width / 2;
                 int renderHeight = window.height / 2;
                 DlssFeature dlss = DlssFeature.create(ngx, window.gpu.begin(), renderWidth, renderHeight,
-                        window.width, window.height, Ngx.Quality.PERFORMANCE, Ngx.Preset.AUTO,
-                        DlssUpscale.FEATURE_FLAGS);
+                        window.width, window.height, UpscaleQuality.PERFORMANCE, Ngx.Preset.AUTO,
+                        DlssFeature.DISPLAY_READY);
                 try (MemoryStack stack = MemoryStack.stackPush()) {
                     window.gpu.submitAndWait(stack);
                 }
@@ -374,8 +376,8 @@ class FrameGenerationWindowTest {
                 colour.transition(stack, command, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
                         VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
                 if (dlss != null) {
-                    DlssUpscale.record(command, dlss, new DlssFeature.Frame(dlssImage(colour), dlssImage(depth),
-                            dlssImage(motion), dlssImage(shown), 0, 0, 1, 1, first),
+                    UpscalePass.record(command, dlss, new UpscaleFrame(dlssImage(colour), dlssImage(depth),
+                            dlssImage(motion), dlssImage(shown), 0, 0, 1, 1, first, 0, null),
                             VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
                 }
                 shown.transition(stack, command, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
@@ -453,8 +455,8 @@ class FrameGenerationWindowTest {
                                     .aspectMask(VK_IMAGE_ASPECT_COLOR_BIT).levelCount(1).layerCount(1)));
         }
 
-        private static DlssFeature.Image dlssImage(GpuImage image) {
-            return new DlssFeature.Image(image.view, image.image, image.format, image.width, image.height,
+        private static UpscaleFrame.Image dlssImage(GpuImage image) {
+            return new UpscaleFrame.Image(image.view, image.image, image.format, image.width, image.height,
                     image.viewAspect);
         }
 

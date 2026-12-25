@@ -4,6 +4,7 @@ package net.chimera.mixin;
 
 import net.chimera.dlss.Dlss;
 import net.chimera.framegen.FrameGeneration;
+import net.chimera.upscale.Upscaler;
 import net.vulkanmod.vulkan.Vulkan;
 import org.lwjgl.PointerBuffer;
 import org.lwjgl.system.MemoryStack;
@@ -54,7 +55,7 @@ public abstract class ChimeraDlssMixin {
     @Inject(method = "cleanUp", at = @At(value = "INVOKE",
             target = "Lnet/vulkanmod/vulkan/device/DeviceManager;destroy()V"), require = 1)
     private static void chimera$shutDownNgx(CallbackInfo info) {
-        Dlss.shutdown();
+        Upscaler.shutdown();
         FrameGeneration.shutdown();
     }
 }

@@ -8,7 +8,6 @@ import net.chimera.config.Upscaling;
 import net.chimera.dlss.Dlss;
 import net.chimera.dlss.DlssDownload;
 import net.chimera.dlss.DlssGpu;
-import net.chimera.dlss.DlssMode;
 import net.chimera.dlss.Ngx;
 import net.chimera.flywheel.FlywheelBackend;
 import net.chimera.flywheel.FlywheelMod;
@@ -20,6 +19,9 @@ import net.chimera.render.ChimeraRenderer;
 import net.chimera.render.shader.ChimeraTerrainPipelines;
 import net.chimera.render.shader.ShaderDiskCache;
 import net.chimera.shaderpack.DlssPackOverrides;
+import net.chimera.upscale.UpscaleMode;
+import net.chimera.upscale.UpscaleQuality;
+import net.chimera.upscale.Upscaler;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.Screen;
@@ -81,7 +83,7 @@ final class PerformancePage {
     static OptionPage page() {
         ChimeraConfig config = ChimeraConfig.get();
         // a library copied in by hand counts once the screen reopens
-        Dlss.findLibrary();
+        Upscaler.findLibraries();
         Component blocked = blocked();
         CyclingOption<Upscaling> method = new LockableCyclingOption<>(
                 Component.translatable("options.chimera.upscaling"), Upscaling.values(), config::setUpscaling,
@@ -106,19 +108,19 @@ final class PerformancePage {
     }
 
     private static OptionBlock dlssBlock(ChimeraConfig config, CyclingOption<Upscaling> method) {
-        CyclingOption<DlssMode> mode = new CyclingOption<>(
-                Component.translatable("options.chimera.dlss.mode"), DlssMode.values(), config::setDlssMode,
-                () -> config.dlss().mode());
+        CyclingOption<UpscaleMode> mode = new CyclingOption<>(
+                Component.translatable("options.chimera.dlss.mode"), UpscaleMode.values(), config::setDlssMode,
+                () -> config.upscale().mode());
         mode.setTranslator(PerformancePage::modeName);
         mode.setTooltip(PerformancePage::modeTooltip);
         CyclingOption<Ngx.Preset> model = new CyclingOption<>(
                 Component.translatable("options.chimera.dlss.model"), Ngx.Preset.values(), config::setDlssModel,
-                () -> config.dlss().model());
+                () -> config.upscale().model());
         model.setTranslator(next -> Component.translatable("options.chimera.dlss.model." + key(next)));
         model.setTooltip(PerformancePage::modelTooltip);
         RangeOption sharpness = new RangeOption(
                 Component.translatable("options.chimera.dlss.sharpness"), 0, 100, 5,
-                PerformancePage::sharpnessText, config::setDlssSharpness, () -> config.dlss().sharpness());
+                PerformancePage::sharpnessText, config::setDlssSharpness, () -> config.upscale().sharpness());
         sharpness.setTooltip(Component.translatable("options.chimera.dlss.sharpness.tooltip"));
         String title = Component.translatable("options.chimera.upscaling.dlss").getString();
         return new OptionBlock(title, new Option<?>[]{mode, model, sharpness});
@@ -332,7 +334,7 @@ final class PerformancePage {
     static void apply() {
         METHOD.clear();
         GENERATING.clear();
-        Dlss.configure(ChimeraConfig.get().dlss());
+        Upscaler.configure(ChimeraConfig.get().upscale());
         FrameGeneration.configure(ChimeraConfig.get().frameGeneration());
         Minecraft minecraft = Minecraft.getInstance();
         if (ChimeraConfig.get().frameGeneration().enabled() && minecraft.options.enableVsync().get()) {
@@ -379,7 +381,7 @@ final class PerformancePage {
     /** What DLSS left of the loaded pack's own TAA; none until a pack has loaded with DLSS on. */
     private static Component packState() {
         ChimeraRenderer.LoadedPack loaded = ChimeraRenderer.loadedPack();
-        if (loaded == null || !Dlss.running() || !DlssPackOverrides.enabled()) return null;
+        if (loaded == null || !Upscaler.running() || !DlssPackOverrides.enabled()) return null;
         DlssPackOverrides.Overrides dlss = loaded.options().dlss();
         String key = "options.chimera.dlss.pack." + key(dlss.state());
         return switch (dlss.state()) {
@@ -389,15 +391,15 @@ final class PerformancePage {
         };
     }
 
-    private static Component modeName(DlssMode mode) {
+    private static Component modeName(UpscaleMode mode) {
         return Component.translatable("chimera.dlss.mode." + key(mode));
     }
 
     /** Auto names the mode it picks for the window as it is now. */
-    private static Component modeTooltip(DlssMode mode) {
+    private static Component modeTooltip(UpscaleMode mode) {
         MutableComponent text = Component.translatable("options.chimera.dlss.mode." + key(mode) + ".tooltip");
-        if (mode != DlssMode.AUTO) return text;
-        Ngx.Quality now = mode.quality(Minecraft.getInstance().getWindow().getWidth(),
+        if (mode != UpscaleMode.AUTO) return text;
+        UpscaleQuality now = mode.quality(Minecraft.getInstance().getWindow().getWidth(),
                 Minecraft.getInstance().getWindow().getHeight());
         return text.append("\n\n").append(Component.translatable("options.chimera.dlss.mode.auto.now",
                 Component.translatable("chimera.dlss.mode." + key(now))).withStyle(ChatFormatting.GOLD));

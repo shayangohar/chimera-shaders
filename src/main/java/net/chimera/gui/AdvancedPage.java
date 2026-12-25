@@ -5,8 +5,8 @@ package net.chimera.gui;
 import net.chimera.config.ChimeraConfig;
 import net.chimera.config.ObjectMotion;
 import net.chimera.config.Upscaling;
-import net.chimera.dlss.DlssSettings;
 import net.chimera.framegen.FrameGeneration;
+import net.chimera.upscale.UpscaleSettings;
 import net.minecraft.network.chat.Component;
 import net.vulkanmod.config.gui.OptionBlock;
 import net.vulkanmod.config.option.CyclingOption;
@@ -30,21 +30,21 @@ final class AdvancedPage {
                 && PerformancePage.shown(config.upscaling()) == Upscaling.DLSS;
         CyclingOption<ObjectMotion> motion = new CyclingOption<>(
                 Component.translatable("options.chimera.dlss.objectMotion"), ObjectMotion.values(),
-                config::setDlssObjectMotion, () -> config.dlss().objectMotion());
+                config::setDlssObjectMotion, () -> config.upscale().objectMotion());
         motion.setTranslator(next -> Component.translatable("options.chimera.dlss.objectMotion."
                 + PerformancePage.key(next)));
         motion.setTooltip(next -> Component.translatable("options.chimera.dlss.objectMotion."
                 + PerformancePage.key(next) + ".tooltip"));
         motion.setImpact(PerformanceImpact.LOW);
         RangeOption mipBias = new RangeOption(Component.translatable("options.chimera.dlss.mipBias"),
-                -DlssSettings.MIP_BIAS_RANGE, DlssSettings.MIP_BIAS_RANGE, 1, AdvancedPage::mipBiasText,
-                config::setDlssMipBias, () -> config.dlss().mipBias());
+                -UpscaleSettings.MIP_BIAS_RANGE, UpscaleSettings.MIP_BIAS_RANGE, 1, AdvancedPage::mipBiasText,
+                config::setDlssMipBias, () -> config.upscale().mipBias());
         mipBias.setTooltip(Component.translatable("options.chimera.dlss.mipBias.tooltip"));
         SwitchOption packTaa = new SwitchOption(Component.translatable("options.chimera.dlss.packTaa"),
-                config::setDlssPackTaa, () -> config.dlss().packTaa());
+                config::setDlssPackTaa, () -> config.upscale().packTaa());
         packTaa.setTooltip(Component.translatable("options.chimera.dlss.packTaa.tooltip"));
         SwitchOption post = new SwitchOption(Component.translatable("options.chimera.dlss.fullResPost"),
-                config::setDlssFullResPost, () -> config.dlss().fullResPost());
+                config::setDlssFullResPost, () -> config.upscale().fullResPost());
         post.setTooltip(Component.translatable("options.chimera.dlss.fullResPost.tooltip"));
         post.setImpact(PerformanceImpact.MEDIUM);
         Option<?>[] options = {motion, mipBias, packTaa, post};

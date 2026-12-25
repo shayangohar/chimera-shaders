@@ -2,8 +2,8 @@
 
 package net.chimera.render;
 
-import net.chimera.dlss.Dlss;
-import net.chimera.dlss.Ngx;
+import net.chimera.upscale.Upscale;
+import net.chimera.upscale.UpscaleQuality;
 import net.vulkanmod.vulkan.texture.SamplerManager;
 import net.vulkanmod.vulkan.texture.VulkanImage;
 import org.junit.jupiter.api.AfterEach;
@@ -92,7 +92,7 @@ final class WorldMipBiasTest {
 
     @Test
     void theBiasFollowsTheJitter() {
-        Dlss.Upscale performance = new Dlss.Upscale(Ngx.Quality.PERFORMANCE, 1280, 720);
+        Upscale performance = new Upscale(UpscaleQuality.PERFORMANCE, 1280, 720);
         assertEquals(-2.0F, PackFinalUpscale.mipBias(true, performance, 2560, 0.0F));
         assertEquals(-1.5F, PackFinalUpscale.mipBias(true, performance, 2560, 0.5F), "the player's offset");
         assertEquals(0.0F, PackFinalUpscale.mipBias(false, performance, 2560, 0.5F),

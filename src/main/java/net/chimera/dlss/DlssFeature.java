@@ -2,6 +2,9 @@
 
 package net.chimera.dlss;
 
+import net.chimera.upscale.UpscaleFrame;
+import net.chimera.upscale.UpscaleInstance;
+import net.chimera.upscale.UpscaleQuality;
 import org.lwjgl.PointerBuffer;
 import org.lwjgl.system.MemoryStack;
 import org.lwjgl.vulkan.VkCommandBuffer;
@@ -15,22 +18,14 @@ import static org.lwjgl.system.MemoryUtil.memPutByte;
 import static org.lwjgl.system.MemoryUtil.memPutInt;
 
 /** One DLSS Super Resolution instance, for a fixed render and display size. */
-public final class DlssFeature implements AutoCloseable {
+public final class DlssFeature implements UpscaleInstance {
     /** NVSDK_NGX_DLSS_Feature_Flags. */
     public static final int FLAG_HDR = 1;
     public static final int FLAG_LOW_RES_MOTION_VECTORS = 1 << 1;
     public static final int FLAG_AUTO_EXPOSURE = 1 << 6;
     public static final int FLAG_ALPHA_UPSCALING = 1 << 7;
-
-    /** A Vulkan image view DLSS reads or, for the output, writes. */
-    public record Image(long view, long image, int format, int width, int height, int aspect) {}
-
-    /**
-     * One frame's inputs. The jitter is how far the content moved, in render pixels and the images' stored rows;
-     * motion vectors point from a pixel to where it was last frame, scaled to render pixels.
-     */
-    public record Frame(Image color, Image depth, Image motion, Image output, float jitterX, float jitterY,
-            float motionScaleX, float motionScaleY, boolean reset) {}
+    /** Display-ready colour (LDR), motion vectors at the render size, standard depth with far at 1. */
+    public static final int DISPLAY_READY = FLAG_LOW_RES_MOTION_VECTORS;
 
     private final Ngx ngx;
     private final NgxParameters parameters;
@@ -51,7 +46,7 @@ public final class DlssFeature implements AutoCloseable {
      * the model {@code preset} only here.
      */
     public static DlssFeature create(Ngx ngx, VkCommandBuffer command, int renderWidth, int renderHeight,
-            int displayWidth, int displayHeight, Ngx.Quality quality, Ngx.Preset preset, int flags) {
+            int displayWidth, int displayHeight, UpscaleQuality quality, Ngx.Preset preset, int flags) {
         try (MemoryStack stack = MemoryStack.stackPush()) {
             PointerBuffer out = stack.callocPointer(1);
             Ngx.check("parameter allocation", ngx.core.allocateParameters(memAddress(out)));
@@ -62,7 +57,7 @@ public final class DlssFeature implements AutoCloseable {
             parameters.setUnsigned("Height", renderHeight);
             parameters.setUnsigned("OutWidth", displayWidth);
             parameters.setUnsigned("OutHeight", displayHeight);
-            parameters.setInt("PerfQualityValue", quality.value);
+            parameters.setInt("PerfQualityValue", Ngx.perfQuality(quality));
             if (preset != Ngx.Preset.AUTO) parameters.setUnsigned(presetHint(quality), preset.value);
             parameters.setInt("DLSS.Feature.Create.Flags", flags);
             parameters.setInt("DLSS.Enable.Output.Subrects", 0);
@@ -78,7 +73,7 @@ public final class DlssFeature implements AutoCloseable {
     }
 
     /** NGX's model hint for {@code quality}'s mode (NVSDK_NGX_Parameter_DLSS_Hint_Render_Preset_*). */
-    static String presetHint(Ngx.Quality quality) {
+    static String presetHint(UpscaleQuality quality) {
         return "DLSS.Hint.Render.Preset." + switch (quality) {
             case DLAA -> "DLAA";
             case QUALITY -> "Quality";
@@ -88,11 +83,8 @@ public final class DlssFeature implements AutoCloseable {
         };
     }
 
-    /**
-     * Records DLSS into {@code command}. The inputs must be sampled images in SHADER_READ_ONLY_OPTIMAL and the
-     * output a storage image in GENERAL; DLSS leaves them as it found them.
-     */
-    public int evaluate(VkCommandBuffer command, Frame frame) {
+    @Override
+    public void evaluate(VkCommandBuffer command, UpscaleFrame frame) {
         try (MemoryStack stack = MemoryStack.stackPush()) {
             parameters.setPointer("Color", resource(stack, frame.color(), false));
             parameters.setPointer("Depth", resource(stack, frame.depth(), false));
@@ -107,12 +99,13 @@ public final class DlssFeature implements AutoCloseable {
             parameters.setUnsigned("DLSS.Render.Subrect.Dimensions.Height", renderHeight);
             parameters.setFloat("DLSS.Pre.Exposure", 1.0f);
             parameters.setFloat("DLSS.Exposure.Scale", 1.0f);
-            return ngx.core.evaluateFeature(command.address(), handle, parameters.address());
+            Ngx.check("DLSS evaluate",
+                    ngx.core.evaluateFeature(command.address(), handle, parameters.address()));
         }
     }
 
     /** NVSDK_NGX_Resource_VK for an image view: the view info, then its type and read-write flag. */
-    private static long resource(MemoryStack stack, Image image, boolean readWrite) {
+    private static long resource(MemoryStack stack, UpscaleFrame.Image image, boolean readWrite) {
         ByteBuffer resource = stack.calloc(8, 56);
         long address = memAddress(resource);
         memPutAddress(address, image.view());
@@ -127,7 +120,6 @@ public final class DlssFeature implements AutoCloseable {
         return address;
     }
 
-    /** Releases DLSS; the GPU must be done with every evaluate recorded. */
     @Override
     public void close() {
         if (handle == NULL) return;

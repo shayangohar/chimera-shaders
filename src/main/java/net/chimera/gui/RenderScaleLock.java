@@ -2,8 +2,8 @@
 
 package net.chimera.gui;
 
-import net.chimera.dlss.Dlss;
 import net.chimera.render.ChimeraRenderer;
+import net.chimera.upscale.Upscaler;
 import net.minecraft.network.chat.Component;
 import net.vulkanmod.config.option.Option;
 
@@ -23,7 +23,7 @@ public final class RenderScaleLock {
         scale.setActivationFn(() -> !packRenders());
         scale.setTranslator(value -> !packRenders()
                 ? own != null ? own.apply(value) : Component.literal(String.valueOf(value))
-                : Component.translatable(Dlss.running() ? "options.chimera.renderScale.dlss"
+                : Component.translatable(Upscaler.running() ? "options.chimera.renderScale.dlss"
                         : "options.chimera.renderScale.shaderPack"));
     }
 

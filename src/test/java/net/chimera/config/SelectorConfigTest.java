@@ -2,11 +2,11 @@
 
 package net.chimera.config;
 
-import net.chimera.dlss.DlssMode;
-import net.chimera.dlss.DlssSettings;
+import net.chimera.dlss.Ngx;
 import net.chimera.framegen.FrameGenerationSettings;
 import net.chimera.framegen.ReflexMode;
-import net.chimera.dlss.Ngx;
+import net.chimera.upscale.UpscaleMode;
+import net.chimera.upscale.UpscaleSettings;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -29,29 +29,29 @@ final class SelectorConfigTest {
         Path file = root.resolve("config").resolve("chimera.properties");
         ChimeraConfig fresh = ChimeraConfig.load(file);
         assertEquals(Upscaling.OFF, fresh.upscaling(), "no upscaling until the player picks one");
-        assertEquals(DlssSettings.DEFAULT, fresh.dlss(), "DLSS off, Auto mode and model");
+        assertEquals(UpscaleSettings.DEFAULT, fresh.upscale(), "DLSS off, Auto mode and model");
         fresh.setSelection("BSL_v10.1.8.zip", true);
         fresh.setUpscaling(Upscaling.DLSS);
-        fresh.setDlssMode(DlssMode.PERFORMANCE);
+        fresh.setDlssMode(UpscaleMode.PERFORMANCE);
         fresh.setDlssModel(Ngx.Preset.K);
         fresh.setDlssSharpness(35);
         ChimeraConfig reread = ChimeraConfig.load(file);
         assertEquals(Upscaling.DLSS, reread.upscaling(), "the method survives a reload");
-        assertEquals(new DlssSettings(true, DlssMode.PERFORMANCE, Ngx.Preset.K, 35), reread.dlss(),
+        assertEquals(new UpscaleSettings(Upscaling.DLSS, UpscaleMode.PERFORMANCE, Ngx.Preset.K, 35), reread.upscale(),
                 "DLSS's settings");
         assertEquals("BSL_v10.1.8.zip", reread.shaderPack().orElse(""), "saving upscaling keeps the selection");
         String saved = Files.readString(file, StandardCharsets.ISO_8859_1);
         assertTrue(saved.contains("upscaling=DLSS") && saved.contains("dlssMode=PERFORMANCE")
                 && saved.contains("dlssModel=K") && saved.contains("dlssSharpness=35"), saved);
         reread.setUpscaling(Upscaling.OFF);
-        assertEquals(new DlssSettings(false, DlssMode.PERFORMANCE, Ngx.Preset.K, 35),
-                ChimeraConfig.load(file).dlss(), "off keeps DLSS's settings for next time");
+        assertEquals(new UpscaleSettings(Upscaling.OFF, UpscaleMode.PERFORMANCE, Ngx.Preset.K, 35),
+                ChimeraConfig.load(file).upscale(), "off keeps DLSS's settings for next time");
 
         Files.writeString(file, "upscaling=FSR\ndlssMode=ULTRA\ndlssModel=Z\ndlssSharpness=sharp\n",
                 StandardCharsets.ISO_8859_1);
-        assertEquals(DlssSettings.DEFAULT, ChimeraConfig.load(file).dlss(), "unknown names read the defaults");
+        assertEquals(UpscaleSettings.DEFAULT, ChimeraConfig.load(file).upscale(), "unknown names read the defaults");
         Files.writeString(file, "dlssSharpness=250\n", StandardCharsets.ISO_8859_1);
-        assertEquals(100, ChimeraConfig.load(file).dlss().sharpness(), "held to the slider");
+        assertEquals(100, ChimeraConfig.load(file).upscale().sharpness(), "held to the slider");
     }
 
     @Test
@@ -157,7 +157,7 @@ final class SelectorConfigTest {
         fresh.setDlssMipBias(-3);
         fresh.setDlssPackTaa(false);
         fresh.setDlssFullResPost(true);
-        DlssSettings reread = ChimeraConfig.load(file).dlss();
+        UpscaleSettings reread = ChimeraConfig.load(file).upscale();
         assertTrue(reread.fullResPost(), "post effects at window size");
         assertEquals(ObjectMotion.ENTITIES, reread.objectMotion());
         assertEquals(-3, reread.mipBias(), "a negative offset");
@@ -166,13 +166,14 @@ final class SelectorConfigTest {
         assertTrue(saved.contains("dlssObjectMotion=ENTITIES") && saved.contains("dlssMipBias=-3")
                 && saved.contains("dlssPackTaa=false"), saved);
         fresh.setDlssMipBias(9);
-        assertEquals(DlssSettings.MIP_BIAS_RANGE, ChimeraConfig.load(file).dlss().mipBias(), "held to the slider");
+        assertEquals(UpscaleSettings.MIP_BIAS_RANGE, ChimeraConfig.load(file).upscale().mipBias(),
+                "held to the slider");
 
         Files.writeString(file, "dlssObjectMotion=SOME\ndlssMipBias=-9\ndlssPackTaa=no\n",
                 StandardCharsets.ISO_8859_1);
-        DlssSettings odd = ChimeraConfig.load(file).dlss();
+        UpscaleSettings odd = ChimeraConfig.load(file).upscale();
         assertEquals(ObjectMotion.ALL, odd.objectMotion(), "an unknown name reads the default");
-        assertEquals(-DlssSettings.MIP_BIAS_RANGE, odd.mipBias(), "held to the slider");
+        assertEquals(-UpscaleSettings.MIP_BIAS_RANGE, odd.mipBias(), "held to the slider");
         assertTrue(odd.packTaa(), "neither true nor false reads the default");
     }
 

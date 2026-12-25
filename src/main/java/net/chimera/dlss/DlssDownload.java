@@ -2,6 +2,7 @@
 
 package net.chimera.dlss;
 
+import net.chimera.upscale.Upscaler;
 import org.lwjgl.system.Platform;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -43,7 +44,7 @@ public final class DlssDownload {
     public static void start(Executor main, Runnable done) {
         if (DOWNLOAD.state() == LibraryDownload.State.DONE) return;
         DOWNLOAD.start(main, () -> {
-            Dlss.findLibrary();
+            Upscaler.findLibraries();
             done.run();
         });
     }

@@ -2,6 +2,7 @@
 
 package net.chimera.dlss;
 
+import net.chimera.upscale.UpscaleQuality;
 import org.lwjgl.PointerBuffer;
 import org.lwjgl.system.MemoryStack;
 import org.lwjgl.system.Platform;
@@ -47,14 +48,14 @@ public final class Ngx implements AutoCloseable {
     public record RenderSize(int width, int height, int minWidth, int minHeight, int maxWidth, int maxHeight) {}
 
     /** NVSDK_NGX_PerfQuality_Value. */
-    public enum Quality {
-        PERFORMANCE(0), BALANCED(1), QUALITY(2), ULTRA_PERFORMANCE(3), DLAA(5);
-
-        final int value;
-
-        Quality(int value) {
-            this.value = value;
-        }
+    static int perfQuality(UpscaleQuality quality) {
+        return switch (quality) {
+            case PERFORMANCE -> 0;
+            case BALANCED -> 1;
+            case QUALITY -> 2;
+            case ULTRA_PERFORMANCE -> 3;
+            case DLAA -> 5;
+        };
     }
 
     /** NVSDK_NGX_DLSS_Hint_Render_Preset: DLSS's model; AUTO leaves NVIDIA's pick for each mode. */
@@ -221,12 +222,12 @@ public final class Ngx implements AutoCloseable {
                 capabilities.getInt("SuperSampling.FeatureInitResult", 0));
     }
 
-    public RenderSize renderSize(int width, int height, Quality quality) {
+    public RenderSize renderSize(int width, int height, UpscaleQuality quality) {
         long callback = capabilities.getPointer("DLSSOptimalSettingsCallback");
         if (callback == NULL) throw new IllegalStateException("DLSS reports no optimal settings");
         capabilities.setUnsigned("Width", width);
         capabilities.setUnsigned("Height", height);
-        capabilities.setInt("PerfQualityValue", quality.value);
+        capabilities.setInt("PerfQualityValue", perfQuality(quality));
         // older DLSS libraries still read it
         capabilities.setInt("RTXValue", 0);
         check("optimal settings", NgxCore.POINTER_TO_INT.call(callback, capabilities.address()));

@@ -4,7 +4,6 @@ package net.chimera.render;
 
 import net.chimera.config.ChimeraConfig;
 import net.chimera.config.ShaderpackDirectory;
-import net.chimera.dlss.Dlss;
 import net.chimera.flywheel.FlywheelMod;
 import net.chimera.render.shader.ChimeraEntityBridge;
 import net.chimera.render.shader.ChimeraSkyBridge;
@@ -38,6 +37,7 @@ import net.chimera.shaderpack.TerrainMaterialPlan;
 import net.chimera.shaderpack.TerrainShadingDirectives;
 import net.chimera.shaderpack.WorldJitter;
 import net.chimera.shaderpack.options.PendingOptions;
+import net.chimera.upscale.Upscaler;
 import net.minecraft.client.Minecraft;
 import net.vulkanmod.vulkan.Renderer;
 import net.vulkanmod.vulkan.Vulkan;
@@ -590,10 +590,10 @@ final class PackSessionLifecycle {
         if (fresh) {
             PackEngineDefines.setMipmapLevel(Minecraft.getInstance().options.mipmapLevels().get());
             PackEngineDefines.setColorwheel(FlywheelMod.drawsCreate());
-            WorldJitter.setEnabled(Dlss.on());
-            DlssPackOverrides.setEnabled(Dlss.changesPackTaa());
-            ObjectMotionScope.set(Dlss.objectMotion().entities(), Dlss.objectMotion().terrain());
-            if (Dlss.on() && !Dlss.changesPackTaa()) {
+            WorldJitter.setEnabled(Upscaler.on());
+            DlssPackOverrides.setEnabled(Upscaler.changesPackTaa());
+            ObjectMotionScope.set(Upscaler.objectMotion().entities(), Upscaler.objectMotion().terrain());
+            if (Upscaler.on() && !Upscaler.changesPackTaa()) {
                 LOGGER.info("[chimera] DLSS: pack TAA left alone");
             }
         }

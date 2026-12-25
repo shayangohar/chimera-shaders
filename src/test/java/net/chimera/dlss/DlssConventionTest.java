@@ -5,6 +5,11 @@ package net.chimera.dlss;
 import net.chimera.testing.GpuImage;
 import net.chimera.testing.HeadlessVulkan;
 import net.chimera.testing.HostBuffer;
+import net.chimera.upscale.UpscaleFrame;
+import net.chimera.upscale.UpscaleJitter;
+import net.chimera.upscale.UpscalePass;
+import net.chimera.upscale.UpscaleQuality;
+import net.chimera.upscale.Upscaler;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.lwjgl.system.MemoryStack;
@@ -144,7 +149,7 @@ final class DlssConventionTest {
         Upscaler(NgxTestDevice device) {
             this.device = device;
             this.gpu = device.gpu;
-            Ngx.RenderSize size = device.ngx.renderSize(DISPLAY_WIDTH, DISPLAY_HEIGHT, Ngx.Quality.PERFORMANCE);
+            Ngx.RenderSize size = device.ngx.renderSize(DISPLAY_WIDTH, DISPLAY_HEIGHT, UpscaleQuality.PERFORMANCE);
             width = size.width();
             height = size.height();
             assertTrue(width * 2 == DISPLAY_WIDTH && height * 2 == DISPLAY_HEIGHT, "Performance renders at " + size);
@@ -180,20 +185,21 @@ final class DlssConventionTest {
             try (MemoryStack stack = MemoryStack.stackPush()) {
                 VkCommandBuffer command = gpu.begin();
                 try (DlssFeature feature = DlssFeature.create(device.ngx, command, width, height, DISPLAY_WIDTH,
-                        DISPLAY_HEIGHT, Ngx.Quality.PERFORMANCE, Ngx.Preset.AUTO, DlssUpscale.FEATURE_FLAGS)) {
+                        DISPLAY_HEIGHT, UpscaleQuality.PERFORMANCE, Ngx.Preset.AUTO, DlssFeature.DISPLAY_READY)) {
                     gpu.submitAndWait(stack);
                     int outputLayout = VK_IMAGE_LAYOUT_UNDEFINED;
-                    assertTrue(DlssJitter.phases(DISPLAY_WIDTH, width) == FRAMES, "one cycle at Performance");
+                    assertTrue(UpscaleJitter.phases(DISPLAY_WIDTH, width) == FRAMES, "one cycle at Performance");
                     for (int frame = 0; frame < FRAMES; frame++) {
-                        float[] jitter = DlssJitter.offset(frame, FRAMES);
+                        float[] jitter = UpscaleJitter.offset(frame, FRAMES);
                         double jitterX = jitter[0];
                         double jitterY = jitter[1];
                         fillColour(jitterX + panX * frame, jitterY + panY * frame);
                         command = gpu.begin();
                         upload(stack, command, frame == 0);
-                        DlssUpscale.record(command, feature, new DlssFeature.Frame(image(colour), image(depth),
+                        UpscalePass.record(command, feature, new UpscaleFrame(image(colour), image(depth),
                                 image(motion), image(output), (float) (jitterX * jitterSignX),
-                                (float) (jitterY * jitterSignY), 1, 1, frame == 0 || !history), outputLayout);
+                                (float) (jitterY * jitterSignY), 1, 1, frame == 0 || !history, 0, null),
+                                outputLayout);
                         outputLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
                         if (frame == FRAMES - 1) {
                             output.transition(stack, command, outputLayout, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
@@ -252,7 +258,7 @@ final class DlssConventionTest {
                     VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
         }
 
-        private static DlssFeature.Image image(GpuImage image) {
+        private static UpscaleFrame.Image image(GpuImage image) {
             return NgxTestDevice.image(image);
         }
 

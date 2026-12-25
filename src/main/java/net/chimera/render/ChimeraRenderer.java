@@ -6,7 +6,6 @@ import com.mojang.blaze3d.systems.RenderSystem;
 import net.chimera.ChimeraMod;
 import net.chimera.config.ChimeraConfig;
 import net.chimera.dlss.Dlss;
-import net.chimera.dlss.Ngx;
 import net.chimera.framegen.FrameGeneration;
 import net.chimera.framegen.FrameGenerationSettings;
 import net.chimera.framegen.ReflexMode;
@@ -26,6 +25,8 @@ import net.chimera.shaderpack.ShadowCullingPlan;
 import net.chimera.shaderpack.SkyDirectives;
 import net.chimera.shaderpack.StagedOptions;
 import net.chimera.shaderpack.WeatherDirectives;
+import net.chimera.upscale.Upscale;
+import net.chimera.upscale.Upscaler;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.network.chat.Component;
@@ -226,23 +227,24 @@ public final class ChimeraRenderer {
      * beside F3's left column; none where DLSS can't run.
      */
     private static List<String> dlssDebugLines(LoadedPack loaded) {
-        if (!Dlss.running()) return Dlss.unavailable() == null ? List.of("[Chimera] DLSS: off") : List.of();
-        Dlss.Upscale upscale = chimeraPass == null ? null : chimeraPass.targets.upscale();
-        String mode = "[Chimera] DLSS: " + (upscale == null ? "on" : Component.translatable("chimera.dlss.mode."
+        if (!Upscaler.running()) return Dlss.unavailable() == null ? List.of("[Chimera] DLSS: off") : List.of();
+        Upscale upscale = chimeraPass == null ? null : chimeraPass.targets.upscale();
+        String method = "[Chimera] " + Upscaler.name() + ": ";
+        String mode = method + (upscale == null ? "on" : Component.translatable("chimera.dlss.mode."
                 + upscale.quality().name().toLowerCase(Locale.ROOT)).getString() + " " + upscale.width() + "x"
                 + upscale.height())
-                + (Dlss.model() == Ngx.Preset.AUTO ? "" : ", preset " + Dlss.model());
+                + (Upscaler.variant().isEmpty() ? "" : ", " + Upscaler.variant());
         // a pack loaded before DLSS went on has no TAA status until it loads again
         String pack = packTaaNote(loaded)
                 + (chimeraPass != null && chimeraPass.session.packPostChainActive && chimeraPass.postTail.active()
                         ? ", after " + chimeraPass.postTail.stage() : "");
-        return pack.isEmpty() ? List.of(mode) : List.of(mode, "[Chimera] DLSS: " + pack.substring(2));
+        return pack.isEmpty() ? List.of(mode) : List.of(mode, method + pack.substring(2));
     }
 
     /** What the load left of the pack's TAA, or that the player keeps DLSS's hands off it. */
     private static String packTaaNote(LoadedPack loaded) {
         if (loaded == null) return "";
-        if (!Dlss.changesPackTaa()) return ", pack TAA left alone";
+        if (!Upscaler.changesPackTaa()) return ", pack TAA left alone";
         return DlssPackOverrides.enabled() ? ", " + loaded.options().dlss().status() : "";
     }
 

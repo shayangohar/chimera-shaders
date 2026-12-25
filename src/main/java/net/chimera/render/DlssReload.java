@@ -3,10 +3,10 @@
 package net.chimera.render;
 
 import net.chimera.config.ObjectMotion;
-import net.chimera.dlss.Dlss;
 import net.chimera.shaderpack.DlssPackOverrides;
 import net.chimera.shaderpack.ObjectMotionScope;
 import net.chimera.shaderpack.WorldJitter;
+import net.chimera.upscale.Upscaler;
 
 import java.util.Objects;
 import java.util.function.BooleanSupplier;
@@ -23,8 +23,8 @@ final class DlssReload {
     record Load(boolean jitter, boolean packTaa, boolean entityMotion, boolean terrainMotion) {
         /** What a pack loaded now would take. */
         static Load wanted() {
-            ObjectMotion motion = Dlss.objectMotion();
-            return new Load(Dlss.on(), Dlss.changesPackTaa(), motion.entities(), motion.terrain());
+            ObjectMotion motion = Upscaler.objectMotion();
+            return new Load(Upscaler.on(), Upscaler.changesPackTaa(), motion.entities(), motion.terrain());
         }
 
         /** What the loaded pack took. */

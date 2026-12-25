@@ -6,11 +6,11 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import net.chimera.config.ObjectMotion;
 import net.chimera.config.Upscaling;
-import net.chimera.dlss.DlssMode;
 import net.chimera.dlss.Ngx;
 import net.chimera.framegen.FrameGenerationSettings;
 import net.chimera.framegen.ReflexMode;
 import net.chimera.shaderpack.DlssPackOverrides;
+import net.chimera.upscale.UpscaleMode;
 import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
@@ -28,7 +28,7 @@ final class PerformancePageTest {
     /** The page cycles through each enum in its order. */
     @Test
     void autoComesFirst() {
-        assertEquals(DlssMode.AUTO, DlssMode.values()[0]);
+        assertEquals(UpscaleMode.AUTO, UpscaleMode.values()[0]);
         assertEquals(List.of(Ngx.Preset.AUTO, Ngx.Preset.K, Ngx.Preset.M, Ngx.Preset.L),
                 List.of(Ngx.Preset.values()));
     }
@@ -87,7 +87,7 @@ final class PerformancePageTest {
             String key = "options.chimera.upscaling." + lower(method);
             assertTrue(names.has(key) && names.has(key + ".tooltip"), key);
         }
-        for (DlssMode mode : DlssMode.values()) {
+        for (UpscaleMode mode : UpscaleMode.values()) {
             assertTrue(names.has("chimera.dlss.mode." + lower(mode)), lower(mode));
             assertTrue(names.has("options.chimera.dlss.mode." + lower(mode) + ".tooltip"), lower(mode));
         }

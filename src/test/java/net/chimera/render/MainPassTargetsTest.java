@@ -2,8 +2,8 @@
 
 package net.chimera.render;
 
-import net.chimera.dlss.Dlss;
-import net.chimera.dlss.Ngx;
+import net.chimera.upscale.Upscale;
+import net.chimera.upscale.UpscaleQuality;
 import org.junit.jupiter.api.Test;
 
 import java.util.function.BiFunction;
@@ -17,8 +17,8 @@ import static org.lwjgl.vulkan.VK10.VK_FORMAT_R8G8B8A8_UNORM;
 /** When a recreated swapchain keeps the main pass's resources, and with them the pack's history. */
 final class MainPassTargetsTest {
     private static final int FORMAT = VK_FORMAT_B8G8R8A8_UNORM;
-    private static final BiFunction<Integer, Integer, Dlss.Upscale> NO_DLSS = (width, height) -> null;
-    private static final Dlss.Upscale QUALITY = new Dlss.Upscale(Ngx.Quality.QUALITY, 1707, 907);
+    private static final BiFunction<Integer, Integer, Upscale> NO_DLSS = (width, height) -> null;
+    private static final Upscale QUALITY = new Upscale(UpscaleQuality.QUALITY, 1707, 907);
 
     /** A minimized window recreates the swapchain at 0x0; Minecraft and Iris ignore that size. */
     @Test

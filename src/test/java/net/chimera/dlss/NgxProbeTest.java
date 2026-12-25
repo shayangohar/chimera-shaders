@@ -5,6 +5,9 @@ package net.chimera.dlss;
 import net.chimera.testing.GpuImage;
 import net.chimera.testing.HeadlessVulkan;
 import net.chimera.testing.HostBuffer;
+import net.chimera.upscale.UpscaleFrame;
+import net.chimera.upscale.UpscalePass;
+import net.chimera.upscale.UpscaleQuality;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.lwjgl.system.MemoryStack;
@@ -62,10 +65,10 @@ class NgxProbeTest {
                     + "\n  instance extensions " + device.instanceExtensions
                     + "\n  device extensions " + device.deviceExtensions + "\n  " + ngx.support());
             assertTrue(ngx.support().available(), "DLSS unavailable: " + ngx.support());
-            for (Ngx.Quality quality : Ngx.Quality.values()) {
+            for (UpscaleQuality quality : UpscaleQuality.values()) {
                 System.out.println("  " + quality + " " + ngx.renderSize(DISPLAY_WIDTH, DISPLAY_HEIGHT, quality));
             }
-            Ngx.RenderSize size = ngx.renderSize(DISPLAY_WIDTH, DISPLAY_HEIGHT, Ngx.Quality.PERFORMANCE);
+            Ngx.RenderSize size = ngx.renderSize(DISPLAY_WIDTH, DISPLAY_HEIGHT, UpscaleQuality.PERFORMANCE);
             int[][] centres = upscale(device.gpu, ngx, size.width(), size.height());
             System.out.println("  quadrant centres " + Arrays.deepToString(centres));
             for (int quadrant = 0; quadrant < QUADRANTS.length; quadrant++) {
@@ -123,11 +126,11 @@ class NgxProbeTest {
                         VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
             }
             try (DlssFeature dlss = DlssFeature.create(ngx, command, width, height, DISPLAY_WIDTH, DISPLAY_HEIGHT,
-                    Ngx.Quality.PERFORMANCE, Ngx.Preset.K, DlssUpscale.FEATURE_FLAGS)) {
+                    UpscaleQuality.PERFORMANCE, Ngx.Preset.K, DlssFeature.DISPLAY_READY)) {
                 gpu.submitAndWait(stack);
                 command = gpu.begin();
-                DlssUpscale.record(command, dlss, new DlssFeature.Frame(ngx(colour), ngx(depth), ngx(motion),
-                        ngx(output), 0, 0, 1, 1, true), VK_IMAGE_LAYOUT_UNDEFINED);
+                UpscalePass.record(command, dlss, new UpscaleFrame(ngx(colour), ngx(depth), ngx(motion),
+                        ngx(output), 0, 0, 1, 1, true, 0, null), VK_IMAGE_LAYOUT_UNDEFINED);
                 output.transition(stack, command, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
                         VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
                 vkCmdCopyImageToBuffer(command, output.image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, readback.buffer,
@@ -147,7 +150,7 @@ class NgxProbeTest {
         }
     }
 
-    private static DlssFeature.Image ngx(GpuImage image) {
+    private static UpscaleFrame.Image ngx(GpuImage image) {
         return NgxTestDevice.image(image);
     }
 }

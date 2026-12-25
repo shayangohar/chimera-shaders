@@ -3,20 +3,22 @@
 package net.chimera.render;
 
 import net.chimera.ChimeraMod;
-import net.chimera.dlss.Dlss;
-import net.chimera.dlss.DlssFeature;
-import net.chimera.dlss.DlssJitter;
-import net.chimera.dlss.DlssUpscale;
-import net.chimera.dlss.Ngx;
 import net.chimera.framegen.FrameGeneration;
 import net.chimera.render.shader.ChimeraEntityBridge;
 import net.chimera.render.shader.PackUniformProvider;
 import net.chimera.shaderpack.GeometryOutputPlan;
 import net.chimera.shaderpack.WorldJitter;
+import net.chimera.upscale.Upscale;
+import net.chimera.upscale.UpscaleFrame;
+import net.chimera.upscale.UpscaleInstance;
+import net.chimera.upscale.UpscaleJitter;
+import net.chimera.upscale.UpscalePass;
+import net.chimera.upscale.Upscaler;
 import net.minecraft.client.Minecraft;
 import net.vulkanmod.vulkan.Renderer;
 import net.vulkanmod.vulkan.framebuffer.Framebuffer;
 import net.vulkanmod.vulkan.texture.VulkanImage;
+import org.joml.Matrix4f;
 import org.lwjgl.system.MemoryStack;
 import org.lwjgl.vulkan.VkClearColorValue;
 import org.lwjgl.vulkan.VkCommandBuffer;
@@ -24,20 +26,21 @@ import org.lwjgl.vulkan.VkImageSubresourceRange;
 
 import java.util.HashMap;
 import java.util.Map;
+
 import static org.lwjgl.vulkan.VK10.*;
 
 /**
- * DLSS from the pack's last world image to the window. The DLSS feature and its images are made on first use and
+ * The upscaler from the pack's last world image to the window. Its instance and images are made on first use and
  * remade when what they serve changes.
  */
 final class PackFinalUpscale {
-    /** What a DLSS feature is made for; a change remakes it. */
-    private record Use(Dlss.Upscale upscale, Ngx.Preset model, int windowWidth, int windowHeight, int format,
-                       int flags) {}
+    /** What an upscaler is made for; a change remakes it. */
+    private record Use(Upscale upscale, String variant, int windowWidth, int windowHeight, int format, boolean hdr,
+                       boolean alpha) {}
 
     private final ChimeraMainPass pass;
-    private DlssFeature feature;
-    private Use featureUse;
+    private UpscaleInstance instance;
+    private Use instanceUse;
     private VulkanImage motion;
     /** Things' own motion this frame, depth-tagged (CameraMotion). */
     private VulkanImage objectMotion;
@@ -51,9 +54,11 @@ final class PackFinalUpscale {
     private final DlssJitterGate jitterGate = new DlssJitterGate();
     /** World frames begun this session. */
     private long worldFrame;
+    /** When the last upscale was recorded. */
+    private long upscaledAt;
     /** The world frame whose motion the motion image holds. */
     private long motionFrame = -1;
-    /** This frame's jitter in render pixels, which the world's draws took; zero when DLSS won't upscale it. */
+    /** This frame's jitter in render pixels, which the world's draws took; zero when it isn't upscaled. */
     private float jitterX;
     private float jitterY;
     private final DlssReload reload = new DlssReload();
@@ -70,41 +75,41 @@ final class PackFinalUpscale {
         DlssReload.Load loaded = DlssReload.Load.loaded();
         if (this.reload.check(wanted, loaded,
                 () -> ChimeraRenderer.reloadPack() != ChimeraRenderer.PackRequestResult.NOT_READY)) {
-            ChimeraMod.LOGGER.info("[chimera] DLSS: reloading the pack{}",
+            ChimeraMod.LOGGER.info("[chimera] {}: reloading the pack{}", Upscaler.name(),
                     wanted.jitter() == loaded.jitter() ? " for new settings" : "");
         }
-        Dlss.Upscale upscale = pass.targets.upscale();
+        Upscale upscale = pass.targets.upscale();
         Framebuffer window = pass.targets.compositeFramebuffer;
         // the loaded pack's world programs shift only when the load took the jitter; without the motion pass DLSS
         // starts afresh each frame, and a jittered frame alone would shake
         boolean motion = !this.cameraMotionBuilt || this.cameraMotion != null;
-        boolean jitters = this.jitterGate.beginFrame(upscale != null && window != null && Dlss.on()
+        boolean jitters = this.jitterGate.beginFrame(upscale != null && window != null && Upscaler.on()
                 && WorldJitter.enabled() && motion);
-        float[] offset = jitters ? DlssJitter.offset(this.worldFrame,
-                DlssJitter.phases(window.getWidth(), upscale.width())) : new float[2];
+        float[] offset = jitters ? UpscaleJitter.offset(this.worldFrame,
+                UpscaleJitter.phases(window.getWidth(), upscale.width())) : new float[2];
         this.jitterX = offset[0];
         this.jitterY = offset[1];
-        float[] clip = jitters ? DlssJitter.clipUnits(offset, upscale.width(), upscale.height()) : new float[2];
+        float[] clip = jitters ? UpscaleJitter.clipUnits(offset, upscale.width(), upscale.height()) : new float[2];
         PackUniformProvider.setClipJitter(clip[0], clip[1]);
-        WorldMipBias.set(mipBias(jitters, upscale, window == null ? 0 : window.getWidth(), Dlss.mipBiasOffset()));
+        WorldMipBias.set(mipBias(jitters, upscale, window == null ? 0 : window.getWidth(), Upscaler.mipBiasOffset()));
     }
 
     /**
      * The world's texture LOD bias this frame: NVIDIA's with the player's {@code offset} for a jittered frame DLSS
      * upscales, else none, since finer levels alias in a single frame and only the jittered history resolves them.
      */
-    static float mipBias(boolean jitters, Dlss.Upscale upscale, int windowWidth, float offset) {
+    static float mipBias(boolean jitters, Upscale upscale, int windowWidth, float offset) {
         return jitters ? WorldMipBias.of(upscale.width(), windowWidth) + offset : 0.0F;
     }
 
     /** Whether DLSS upscales {@code source} this frame. */
     boolean runs(VulkanImage source) {
-        return runs(pass.targets.upscale(), Dlss.on(), pass.targets.compositeFramebuffer != null, source.width,
+        return runs(pass.targets.upscale(), Upscaler.on(), pass.targets.compositeFramebuffer != null, source.width,
                 source.height);
     }
 
     /** Whether DLSS takes a {@code width} x {@code height} image: it runs, and the targets were sized for that. */
-    static boolean runs(Dlss.Upscale upscale, boolean dlssOn, boolean window, int width, int height) {
+    static boolean runs(Upscale upscale, boolean dlssOn, boolean window, int width, int height) {
         return upscale != null && dlssOn && window && width == upscale.width() && height == upscale.height();
     }
 
@@ -113,20 +118,18 @@ final class PackFinalUpscale {
      * run or fails. A run ends the open render pass.
      */
     VulkanImage upscale(VkCommandBuffer command, VulkanImage source) {
-        return upscale(command, source, DlssUpscale.FEATURE_FLAGS, VK_FORMAT_R8G8B8A8_UNORM);
+        return upscale(command, source, false, false, VK_FORMAT_R8G8B8A8_UNORM);
     }
 
     /**
-     * {@code source}, a pack target in the middle of its post chain, upscaled in its own format where DLSS can
-     * write that: HDR with DLSS's own exposure for a float target, its alpha kept.
+     * {@code source}, a pack target in the middle of its post chain, upscaled in its own format where a compute can
+     * write that: HDR for a float target, its alpha kept where the upscaler takes one.
      */
     VulkanImage upscaleTarget(VkCommandBuffer command, VulkanImage source) {
         boolean hdr = floatFormat(source.format);
-        int flags = DlssUpscale.FEATURE_FLAGS | DlssFeature.FLAG_ALPHA_UPSCALING
-                | (hdr ? DlssFeature.FLAG_HDR | DlssFeature.FLAG_AUTO_EXPOSURE : 0);
         int format = PackPassComputes.storageSupported(source.format) ? source.format
                 : hdr ? VK_FORMAT_R16G16B16A16_SFLOAT : VK_FORMAT_R8G8B8A8_UNORM;
-        return upscale(command, source, flags, format);
+        return upscale(command, source, hdr, true, format);
     }
 
     static boolean floatFormat(int format) {
@@ -137,15 +140,16 @@ final class PackFinalUpscale {
         };
     }
 
-    private VulkanImage upscale(VkCommandBuffer command, VulkanImage source, int flags, int outputFormat) {
+    private VulkanImage upscale(VkCommandBuffer command, VulkanImage source, boolean hdr, boolean alpha,
+            int outputFormat) {
         if (!runs(source)) return source;
         Framebuffer window = pass.targets.compositeFramebuffer;
         Renderer.getInstance().endRenderPass(command);
         try (MemoryStack stack = MemoryStack.stackPush()) {
-            Use use = new Use(pass.targets.upscale(), Dlss.model(), window.getWidth(), window.getHeight(),
-                    source.format, flags);
-            boolean newInstance = !use.equals(this.featureUse);
-            DlssFeature dlss = feature(use);
+            Use use = new Use(pass.targets.upscale(), Upscaler.variant(), window.getWidth(), window.getHeight(),
+                    source.format, hdr, alpha);
+            boolean newInstance = !use.equals(this.instanceUse);
+            UpscaleInstance upscaler = instance(use);
             prepareImages(stack, command, source.width, source.height, window.getWidth(), window.getHeight(),
                     outputFormat);
             source.transitionImageLayout(stack, command, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
@@ -155,24 +159,35 @@ final class PackFinalUpscale {
                 camera.record(stack, command, depth, this.objectMotion, this.motion);
                 this.motionFrame = this.worldFrame;
             }
-            DlssFeature.Image colour = colour(source);
-            DlssFeature.Image depthView = new DlssFeature.Image(depth.getSampledImageView(), depth.getId(),
+            UpscaleFrame.Image colour = colour(source);
+            UpscaleFrame.Image depthView = new UpscaleFrame.Image(depth.getSampledImageView(), depth.getId(),
                     depth.format, depth.width, depth.height, VK_IMAGE_ASPECT_DEPTH_BIT);
             int outputLayout = this.output.getCurrentLayout();
-            // the record leaves the output sampled, even when DLSS fails
+            // the record leaves the output sampled, even when the upscaler fails
             this.output.setCurrentLayout(VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
             boolean restart = history.restarts(this.worldFrame, newInstance, PackUniformProvider.cameraHistoryEpoch(),
                     !Minecraft.getInstance().options.getCameraType().isFirstPerson(), PackUniformProvider.cameraStep(),
                     camera != null);
-            // DLSS takes the jitter as the content's shift, and the motion as it stands (DlssConventionTest)
-            DlssUpscale.record(command, dlss, new DlssFeature.Frame(colour, depthView, colour(this.motion),
-                    colour(this.output), this.jitterX, this.jitterY, 1, 1, restart), outputLayout);
+            // the jitter goes as the content's shift, and the motion as it stands (DlssConventionTest)
+            UpscalePass.record(command, upscaler, new UpscaleFrame(colour, depthView, colour(this.motion),
+                    colour(this.output), this.jitterX, this.jitterY, 1, 1, restart, Upscaler.sharpness(), view()),
+                    outputLayout);
             this.jitterGate.upscaled();
-            return sharpened(stack, command, this.output);
+            return upscaler.sharpens() ? this.output : sharpened(stack, command, this.output);
         } catch (RuntimeException failure) {
-            Dlss.fail("the upscale", failure);
+            Upscaler.fail("the upscale", failure);
             return source;
         }
+    }
+
+    /** The world's camera, and the time since the last upscale. */
+    private UpscaleFrame.View view() {
+        long now = System.nanoTime();
+        float millis = (now - this.upscaledAt) / 1.0e6F;
+        this.upscaledAt = now;
+        Matrix4f projection = PackUniformProvider.cameraPair().projection();
+        return new UpscaleFrame.View(FrameGenerationCamera.near(projection), FrameGenerationCamera.far(projection),
+                FrameGenerationCamera.fieldOfView(projection), millis);
     }
 
     /**
@@ -208,7 +223,7 @@ final class PackFinalUpscale {
 
     /** {@code upscaled} sharpened, or as it is; a failure stops sharpening, never DLSS. */
     private VulkanImage sharpened(MemoryStack stack, VkCommandBuffer command, VulkanImage upscaled) {
-        float strength = DlssSharpen.strength(Dlss.sharpness());
+        float strength = DlssSharpen.strength(Upscaler.sharpness());
         if (strength <= 0.0F) return upscaled;
         String qualifier = DlssSharpen.qualifier(upscaled.format);
         if (qualifier == null) return upscaled;
@@ -237,13 +252,12 @@ final class PackFinalUpscale {
         }
     }
 
-    private DlssFeature feature(Use use) {
-        if (use.equals(this.featureUse)) return this.feature;
-        releaseFeature();
-        this.feature = Dlss.createFeature(use.upscale(), use.model(), use.windowWidth(), use.windowHeight(),
-                use.flags());
-        this.featureUse = use;
-        return this.feature;
+    private UpscaleInstance instance(Use use) {
+        if (use.equals(this.instanceUse)) return this.instance;
+        releaseInstance();
+        this.instance = Upscaler.create(use.upscale(), use.windowWidth(), use.windowHeight(), use.hdr(), use.alpha());
+        this.instanceUse = use;
+        return this.instance;
     }
 
     /** The camera motion pass, built once; null when it fails to build, which leaves the motion zero. */
@@ -255,10 +269,10 @@ final class PackFinalUpscale {
         return this.cameraMotion;
     }
 
-    private void releaseFeature() {
-        DlssFeature released = this.feature;
-        this.feature = null;
-        this.featureUse = null;
+    private void releaseInstance() {
+        UpscaleInstance released = this.instance;
+        this.instance = null;
+        this.instanceUse = null;
         if (released != null) HandleRetirement.retire(released::close);
     }
 
@@ -297,13 +311,13 @@ final class PackFinalUpscale {
 
     /** Sizes and zeroes things' own motion before the world draws, outside any render pass, so no old tag stands. */
     void beginLevel(VkCommandBuffer command, int width, int height) {
-        if (!Dlss.on() && !ChimeraEntityBridge.drawsMotion() && !FrameGeneration.usesMotion()) return;
+        if (!Upscaler.on() && !ChimeraEntityBridge.drawsMotion() && !FrameGeneration.usesMotion()) return;
         try (MemoryStack stack = MemoryStack.stackPush()) {
             sizeObjectMotion(width, height);
             clear(stack, command, this.objectMotion);
         } catch (RuntimeException failure) {
             // the pack loads again without what wanted the target, and so without it
-            Dlss.fail("the object motion target", failure);
+            Upscaler.fail("the object motion target", failure);
             if (FrameGeneration.usesMotion()) FrameGeneration.inputsFailed(failure);
         }
     }
@@ -334,14 +348,14 @@ final class PackFinalUpscale {
         image.transitionImageLayout(stack, command, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
     }
 
-    private static DlssFeature.Image colour(VulkanImage image) {
-        return new DlssFeature.Image(image.getImageView(), image.getId(), image.format, image.width, image.height,
+    private static UpscaleFrame.Image colour(VulkanImage image) {
+        return new UpscaleFrame.Image(image.getImageView(), image.getId(), image.format, image.width, image.height,
                 VK_IMAGE_ASPECT_COLOR_BIT);
     }
 
-    /** Releases DLSS and frees the images once no frame uses them; the next upscale remakes them. */
+    /** Releases the upscaler and frees the images once no frame uses them; the next upscale remakes them. */
     void cleanUp() {
-        releaseFeature();
+        releaseInstance();
         if (this.output != null) this.output.free();
         if (this.motion != null) this.motion.free();
         if (this.sharpened != null) this.sharpened.free();

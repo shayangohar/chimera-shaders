@@ -3,12 +3,10 @@
 package net.chimera.render;
 
 import net.chimera.render.vertex.TerrainBounds;
-import org.lwjgl.BufferUtils;
+import org.lwjgl.system.MemoryUtil;
 
 import java.nio.ByteBuffer;
-import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.List;
 
 /**
  * A frame's opaque terrain, set out for {@link HiddenTest}: every section with something to draw, and its draws in
@@ -22,27 +20,36 @@ final class HiddenLists {
     /** The cutout layer's, all drawn after it. */
     static final int CUTOUT = 2;
     private static final int LISTS = 3;
-    /** The box from the camera, low and high, then where the waiting draws start in their lists, and how many. */
-    static final int SECTION_BYTES = 10 * Integer.BYTES;
+    /** A section as hidden_terrain/test.comp reads it. */
+    static final int SECTION_BYTES = 8 * Integer.BYTES;
+    private static final int EARLY = 1 << 31;
 
     private final TerrainBatches[] lists = new TerrainBatches[LISTS];
     /** Per list, where each area's draws start. */
     private final int[][] starts = new int[LISTS][64];
-    private final List<Object> owners = new ArrayList<>();
     private int areas;
-    private ByteBuffer sections = BufferUtils.createByteBuffer(1024 * SECTION_BYTES);
-    private boolean[] first = new boolean[1024];
-    private int[] quads = new int[1024];
+    private int sections;
+    /** Per section, who is told what the test finds. */
+    private Object[] owners = new Object[0];
+    private long records;
 
     HiddenLists() {
         Arrays.setAll(lists, list -> TerrainBatches.ofSections(512));
     }
 
-    void clear() {
+    /** Starts over, with section records written from {@code records} on, where {@code room} of them fit. */
+    void begin(long records, int room) {
+        release();
         for (TerrainBatches list : lists) list.clear();
         areas = 0;
-        owners.clear();
-        sections.clear();
+        this.records = records;
+        if (owners.length < room) owners = new Object[room + room / 2];
+    }
+
+    /** Lets go of the sections. */
+    void release() {
+        Arrays.fill(owners, 0, sections, null);
+        sections = 0;
     }
 
     /** Starts the next area; the sections added until another starts are its. */
@@ -55,49 +62,43 @@ final class HiddenLists {
     }
 
     /**
-     * Adds a section by its opaque draws, and its {@code cutout} ones unless null, with its corner from the camera.
-     * {@code owner} is told what the test finds. {@code early}: it draws before the test.
+     * Adds a section by its corner in the level, its opaque draws, and its {@code cutout} ones unless null.
+     * {@code early}: it draws before the test.
      */
     void section(Object owner, boolean early, TerrainBatches.Parameters opaque, TerrainBatches.Parameters cutout,
-                 int mask, float x, float y, float z) {
-        for (int list = 0; list < LISTS; list++) {
-            if (lists[list].full()) lists[list] = lists[list].grown();
-        }
-        int before = lists[FIRST].count();
-        int rest = lists[REST].count();
-        int cut = lists[CUTOUT].count();
-        opaque.chimera$draw(lists[early ? FIRST : REST], mask);
-        if (cutout != null) cutout.chimera$draw(lists[CUTOUT], mask);
-        int waiting = lists[REST].count() - rest;
-        int cutouts = lists[CUTOUT].count() - cut;
-        int drawn = lists[FIRST].quads(before) + lists[REST].quads(rest) + lists[CUTOUT].quads(cut);
-        if (drawn == 0) return;
-        if (sections.remaining() < SECTION_BYTES) {
-            sections = BufferUtils.createByteBuffer(2 * sections.capacity()).put(sections.flip());
-        }
-        if (owners.size() == first.length) {
-            first = Arrays.copyOf(first, 2 * first.length);
-            quads = Arrays.copyOf(quads, 2 * quads.length);
-        }
-        first[owners.size()] = early;
-        quads[owners.size()] = drawn;
-        owners.add(owner);
-        long bounds = TerrainBounds.known(bounds(opaque, cutout));
-        for (int side = 0; side < 2; side++) {
-            sections.putFloat(x + edge(bounds, side, 0)).putFloat(y + edge(bounds, side, 1))
-                    .putFloat(z + edge(bounds, side, 2));
-        }
-        sections.putInt(rest).putInt(waiting).putInt(cut).putInt(cutouts);
+                 int mask, int x, int y, int z) {
+        int into = early ? FIRST : REST;
+        TerrainBatches draws = roomIn(into);
+        TerrainBatches cuts = roomIn(CUTOUT);
+        int first = draws.count();
+        int firstCut = cuts.count();
+        opaque.chimera$draw(draws, mask);
+        if (cutout != null) cutout.chimera$draw(cuts, mask);
+        int counts = draws.count() - first | cuts.count() - firstCut << 16;
+        if (counts == 0) return;
+        long bounds = bounds(opaque, cutout);
+        long at = records + (long) sections * SECTION_BYTES;
+        owners[sections++] = owner;
+        MemoryUtil.memPutInt(at, x);
+        MemoryUtil.memPutInt(at + 4, y);
+        MemoryUtil.memPutInt(at + 8, z);
+        MemoryUtil.memPutInt(at + 12, (int) bounds);
+        MemoryUtil.memPutInt(at + 16, (int) (bounds >>> 32));
+        MemoryUtil.memPutInt(at + 20, first);
+        MemoryUtil.memPutInt(at + 24, firstCut);
+        MemoryUtil.memPutInt(at + 28, early ? counts | EARLY : counts);
+    }
+
+    private TerrainBatches roomIn(int list) {
+        if (lists[list].full()) lists[list] = lists[list].grown();
+        return lists[list];
     }
 
     private static long bounds(TerrainBatches.Parameters opaque, TerrainBatches.Parameters cutout) {
-        if (cutout == null || cutout.chimera$empty()) return opaque.chimera$bounds();
-        return opaque.chimera$empty() ? cutout.chimera$bounds()
-                : TerrainBounds.union(opaque.chimera$bounds(), cutout.chimera$bounds());
-    }
-
-    private static float edge(long bounds, int side, int axis) {
-        return side == 0 ? TerrainBounds.low(bounds, axis) : TerrainBounds.high(bounds, axis);
+        long bounds = TerrainBounds.known(opaque.chimera$bounds());
+        if (cutout == null || cutout.chimera$empty()) return bounds;
+        long cut = TerrainBounds.known(cutout.chimera$bounds());
+        return opaque.chimera$empty() ? cut : TerrainBounds.union(bounds, cut);
     }
 
     int areas() {
@@ -105,26 +106,11 @@ final class HiddenLists {
     }
 
     int sections() {
-        return owners.size();
+        return sections;
     }
 
     Object owner(int section) {
-        return owners.get(section);
-    }
-
-    /** Whether the section draws before the test. */
-    boolean first(int section) {
-        return first[section];
-    }
-
-    /** What the section draws in both layers. */
-    int quads(int section) {
-        return quads[section];
-    }
-
-    /** The section records, from the buffer's start to its position. */
-    ByteBuffer records() {
-        return sections;
+        return owners[section];
     }
 
     /** The draws of {@code list}, from the buffer's start to its position. */

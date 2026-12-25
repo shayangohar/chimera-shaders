@@ -5,7 +5,6 @@ package net.chimera.render;
 import net.chimera.render.shader.ChimeraShaderLoader;
 import net.vulkanmod.vulkan.Renderer;
 import net.vulkanmod.vulkan.memory.Buffer;
-import net.vulkanmod.vulkan.memory.MemoryManager;
 import net.vulkanmod.vulkan.memory.MemoryTypes;
 import net.vulkanmod.vulkan.texture.VulkanImage;
 import org.joml.Matrix4fc;
@@ -21,73 +20,59 @@ import static org.lwjgl.vulkan.VK10.*;
 
 /**
  * Tests one view's sections against the depth its first draws left: a depth pyramid answers for each one's box in a
- * few reads. The waiting draws get their instance counts from the test, and the CPU reads its answers once the
- * frame's slot comes round again, so nothing waits.
+ * few reads. The waiting draws get their instance counts from the test, and the CPU reads which sections it saw once
+ * the frame's slot comes round again, so nothing waits.
  */
 final class HiddenTest implements AutoCloseable {
     static final int LEVELS = 4;
     static final int TILE = 8;
     private static final int PYRAMID_VALUES = 4 * 4 * Integer.BYTES;
-    static final int TEST_VALUES = PYRAMID_VALUES + 64 + 8 * Float.BYTES;
+    static final int TEST_VALUES = PYRAMID_VALUES + 64 + 4 * 4 * Integer.BYTES;
     private static final int GROUP = 64;
     private static final int COMMAND_BYTES = 5 * Integer.BYTES;
+    /** What was found starts with four counts, then lists the sections seen. */
+    static final int FOUND_COUNTS = 4 * Integer.BYTES;
     /** How far a program may move a vertex from its place, in blocks. */
     static final float MARGIN = 0.25F;
     /** For a view's jitter and the raster's rounding. */
     private static final float SLACK_PIXELS = 2;
-    /** Four steps of a depth near 1, where far terrain lies. */
-    private static final float SLACK_DEPTH = 4 * 0x1p-24F;
-    private static final int CACHED = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT
-            | VK_MEMORY_PROPERTY_HOST_CACHED_BIT;
+    /** Sixteen steps of a depth near 1, where far terrain lies: more than rounding takes, five blocks at 512. */
+    private static final float SLACK_DEPTH = 16 * 0x1p-24F;
 
-    /** What the tests of a report's frames found, in sections, and the quads of those nothing showed of. */
+    /** What the tests since the last report found, in sections. */
     static final class Counts {
         int frames;
-        long hidden;
         long tested;
-        long first;
         long recovered;
         long skipped;
-
-        private void add(boolean early, boolean seen) {
-            tested++;
-            if (early) first++;
-            else if (seen) recovered++;
-            else skipped++;
-        }
+        /** The quads of sections nothing showed of, drawn or not. */
+        long hidden;
     }
 
-    /** A storage buffer for the GPU alone, or one the CPU reads. */
+    /** A storage buffer for the GPU alone, or one the CPU reads, in cached memory where the device has some. */
     private static final class Storage extends Buffer {
-        private final boolean read;
-
         Storage(int size, boolean read) {
             super(VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, read ? MemoryTypes.HOST_MEM : MemoryTypes.GPU_MEM);
-            this.read = read;
-            MemoryManager memory = MemoryManager.getInstance();
-            if (read) {
-                memory.createBuffer(this, size, usage, CACHED);
-                data = memory.Map(allocation);
-            } else {
-                memory.createBuffer(this, size, usage, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
-            }
+            createBuffer(size);
         }
 
         int word(int index) {
-            assert read;
             return MemoryUtil.memGetInt(data.get(0) + (long) index * Integer.BYTES);
+        }
+
+        void clearCounts() {
+            MemoryUtil.memSet(data.get(0), 0, FOUND_COUNTS);
         }
     }
 
-    /** One frame slot's buffers, and the sections its last test covered. */
+    /** One frame slot's lists and buffers. */
     private static final class Slot {
+        final HiddenLists lists = new HiddenLists();
         final GrownBuffer sections = new GrownBuffer(false);
         final GrownBuffer commands = new GrownBuffer(false);
-        Storage seen;
-        HiddenSection[] tested = new HiddenSection[0];
-        boolean[] first = new boolean[0];
-        int[] quads = new int[0];
-        int count;
+        Storage found;
+        /** Whether the slot's last frame tested its lists. */
+        boolean tested;
     }
 
     private final ComputeKernel pyramid;
@@ -122,68 +107,60 @@ final class HiddenTest implements AutoCloseable {
      */
     int collect(HiddenHistory history) {
         Slot slot = slot();
-        if (slot.count == 0) return -1;
-        int hidden = 0;
+        if (!slot.tested) return -1;
+        slot.tested = false;
+        int sections = slot.lists.sections();
+        int seen = Math.min(slot.found.word(0), sections);
         int frame = history.next();
-        for (int i = 0; i < slot.count; i++) {
-            boolean seen = slot.seen.word(i) != 0;
-            if (seen) slot.tested[i].chimera$setLastSeen(frame);
-            else hidden += slot.quads[i];
-            slot.tested[i] = null;
-            counts.add(slot.first[i], seen);
+        for (int i = 0; i < seen; i++) {
+            ((HiddenSection) slot.lists.owner(slot.found.word(4 + i))).chimera$setLastSeen(frame);
         }
+        slot.lists.release();
+        int hidden = slot.found.word(3) / 6;
         counts.frames++;
+        counts.tested += sections;
+        counts.recovered += slot.found.word(1);
+        counts.skipped += slot.found.word(2);
         counts.hidden += hidden;
-        slot.count = 0;
         return hidden;
     }
 
-    /** Hands the frame's lists to the GPU. */
-    void upload(HiddenLists lists) {
+    /** The frame's lists, empty, with room for {@code sections}. */
+    HiddenLists lists(int sections) {
         Slot slot = slot();
-        int sections = lists.sections();
-        if (slot.seen == null || slot.seen.getBufferSize() < sections * Integer.BYTES) {
-            if (slot.seen != null) slot.seen.freeBuffer();
-            slot.seen = new Storage(Math.max(1024, 2 * sections) * Integer.BYTES, true);
+        slot.sections.ensure((long) Math.max(1024, sections) * HiddenLists.SECTION_BYTES);
+        int bytes = FOUND_COUNTS + Math.max(1024, sections) * Integer.BYTES;
+        if (slot.found == null || slot.found.getBufferSize() < bytes) {
+            if (slot.found != null) slot.found.freeBuffer();
+            slot.found = null;
+            slot.found = new Storage(bytes + bytes / 2, true);
         }
-        if (slot.tested.length < sections) {
-            slot.tested = new HiddenSection[2 * sections];
-            slot.first = new boolean[2 * sections];
-            slot.quads = new int[2 * sections];
-        }
-        for (int i = 0; i < sections; i++) {
-            slot.tested[i] = (HiddenSection) lists.owner(i);
-            slot.first[i] = lists.first(i);
-            slot.quads[i] = lists.quads(i);
+        slot.found.clearCounts();
+        slot.lists.begin(slot.sections.address(), sections);
+        return slot.lists;
+    }
+
+    /** Hands the filled lists to the GPU, with what testing them against a depth of this size takes. */
+    void upload(int width, int height) {
+        Slot slot = slot();
+        int[] squares = squares(width, height);
+        int last = LEVELS - 1;
+        int bytes = (squares[2 * LEVELS + last] + squares[last] * squares[LEVELS + last]) * Float.BYTES;
+        if (farthest == null || farthest.getBufferSize() < bytes) {
+            if (farthest != null) farthest.freeBuffer();
+            farthest = null;
+            farthest = new Storage(bytes, false);
         }
         int commands = 0;
         for (int list = 0; list < base.length; list++) {
             base[list] = commands;
-            commands += lists.count(list);
+            commands += slot.lists.count(list);
         }
         slot.commands.ensure(Math.max(1L, commands) * COMMAND_BYTES);
         for (int list = 0; list < base.length; list++) {
-            copy(lists.draws(list), slot.commands.address() + (long) base[list] * COMMAND_BYTES);
-        }
-        slot.sections.ensure(Math.max(1L, sections) * HiddenLists.SECTION_BYTES);
-        writeSections(lists.records(), sections, base[HiddenLists.REST], base[HiddenLists.CUTOUT],
-                slot.sections.address());
-    }
-
-    private static void copy(ByteBuffer from, long to) {
-        MemoryUtil.memCopy(MemoryUtil.memAddress0(from), to, from.position());
-    }
-
-    /** The records with their draws counted from the start of the one command buffer. */
-    static void writeSections(ByteBuffer records, int count, int rest, int cutout, long to) {
-        for (int at = 0; at < count * HiddenLists.SECTION_BYTES; at += HiddenLists.SECTION_BYTES) {
-            for (int box = 0; box < 24; box += Long.BYTES) {
-                MemoryUtil.memPutLong(to + at + box, records.getLong(at + box));
-            }
-            MemoryUtil.memPutInt(to + at + 24, records.getInt(at + 24) + rest);
-            MemoryUtil.memPutInt(to + at + 28, records.getInt(at + 28));
-            MemoryUtil.memPutInt(to + at + 32, records.getInt(at + 32) + cutout);
-            MemoryUtil.memPutInt(to + at + 36, records.getInt(at + 36));
+            ByteBuffer draws = slot.lists.draws(list);
+            MemoryUtil.memCopy(MemoryUtil.memAddress0(draws),
+                    slot.commands.address() + (long) base[list] * COMMAND_BYTES, draws.position());
         }
     }
 
@@ -195,20 +172,16 @@ final class HiddenTest implements AutoCloseable {
     }
 
     /**
-     * Tests the uploaded sections against {@code depth}, an attachment that only the view's first draws have
-     * reached, and gives it back as one. {@code clip} takes positions from the camera to the clip space they were
-     * drawn in, and {@code glRows} says that its rows run bottom-up. Outside any render pass.
+     * Tests the uploaded sections against {@code depth}, of the size they were uploaded for and an attachment only the
+     * view's first draws have reached, and gives it back as one. {@code clip} takes positions round the eye to the
+     * clip space they were drawn in, and {@code glRows} says that its rows run bottom-up. Outside any render pass.
      */
-    void record(VkCommandBuffer commands, int sections, Matrix4fc clip, VulkanImage depth, boolean glRows) {
+    void record(VkCommandBuffer commands, Matrix4fc clip, double eyeX, double eyeY, double eyeZ, VulkanImage depth,
+                boolean glRows) {
         Slot slot = slot();
+        int sections = slot.lists.sections();
         try (MemoryStack stack = MemoryStack.stackPush()) {
             int[] squares = squares(depth.width, depth.height);
-            int last = LEVELS - 1;
-            int bytes = (squares[2 * LEVELS + last] + squares[last] * squares[LEVELS + last]) * Float.BYTES;
-            if (farthest == null || farthest.getBufferSize() < bytes) {
-                if (farthest != null) farthest.freeBuffer();
-                farthest = new Storage(bytes, false);
-            }
             int depthTests = VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT;
             VulkanImage.transitionLayout(stack, commands, depth, depth.getCurrentLayout(),
                     VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, depthTests, VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT,
@@ -227,9 +200,12 @@ final class HiddenTest implements AutoCloseable {
             test.writeBuffer(frame, 0, slot.sections.buffer().getId(), VK_WHOLE_SIZE);
             test.writeBuffer(frame, 1, farthest.getId(), VK_WHOLE_SIZE);
             test.writeBuffer(frame, 2, slot.commands.buffer().getId(), VK_WHOLE_SIZE);
-            test.writeBuffer(frame, 3, slot.seen.getId(), VK_WHOLE_SIZE);
-            test.bind(commands, stack, frame,
-                    values -> writeTest(values, squares, depth.width, depth.height, clip, glRows, sections));
+            test.writeBuffer(frame, 3, slot.found.getId(), VK_WHOLE_SIZE);
+            test.bind(commands, stack, frame, values -> {
+                writePyramid(values, squares, depth.width, depth.height);
+                writeView(values, clip, eyeX, eyeY, eyeZ, depth.width, depth.height, glRows);
+                writeLists(values, sections, base[HiddenLists.REST], base[HiddenLists.CUTOUT]);
+            });
             vkCmdDispatch(commands, groups(sections, GROUP), 1, 1);
             // and before the next frame's pyramid takes this one's place
             barrier(stack, commands, VK_PIPELINE_STAGE_DRAW_INDIRECT_BIT | VK_PIPELINE_STAGE_HOST_BIT
@@ -241,7 +217,7 @@ final class HiddenTest implements AutoCloseable {
                     depthTests, VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT
                             | VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT);
         }
-        slot.count = sections;
+        slot.tested = true;
     }
 
     /** Every level's width in squares, then every height, then where each starts in the buffer. */
@@ -263,15 +239,25 @@ final class HiddenTest implements AutoCloseable {
         values.putInt(3 * 16, width).putInt(3 * 16 + 4, height);
     }
 
-    static void writeTest(ByteBuffer values, int[] squares, int width, int height, Matrix4fc clip, boolean glRows,
-                          int sections) {
-        writePyramid(values, squares, width, height);
+    static void writeView(ByteBuffer values, Matrix4fc clip, double eyeX, double eyeY, double eyeZ, int width,
+                          int height, boolean glRows) {
         clip.get(PYRAMID_VALUES, values);
         int at = PYRAMID_VALUES + 64;
         values.putFloat(at, width / 2F).putFloat(at + 4, (glRows ? 1 : -1) * height / 2F);
         values.putFloat(at + 8, width / 2F).putFloat(at + 12, height / 2F);
-        values.putInt(at + 16, sections).putFloat(at + 20, MARGIN);
-        values.putFloat(at + 24, SLACK_PIXELS).putFloat(at + 28, SLACK_DEPTH);
+        double x = Math.floor(eyeX);
+        double y = Math.floor(eyeY);
+        double z = Math.floor(eyeZ);
+        values.putInt(at + 16, (int) x).putInt(at + 20, (int) y).putInt(at + 24, (int) z);
+        values.putFloat(at + 32, (float) (eyeX - x)).putFloat(at + 36, (float) (eyeY - y));
+        values.putFloat(at + 40, (float) (eyeZ - z)).putFloat(at + 44, MARGIN);
+        values.putFloat(at + 48, SLACK_PIXELS).putFloat(at + 52, SLACK_DEPTH);
+    }
+
+    /** How many sections there are, and where the two lists that wait for the test start in the commands. */
+    static void writeLists(ByteBuffer values, int sections, int rest, int cutout) {
+        int at = PYRAMID_VALUES + 64;
+        values.putInt(at + 28, sections).putInt(at + 56, rest).putInt(at + 60, cutout);
     }
 
     private static int groups(int count, int size) {
@@ -301,8 +287,8 @@ final class HiddenTest implements AutoCloseable {
     void release() {
         for (Slot slot : slots) {
             if (slot == null) continue;
-            slot.count = 0;
-            Arrays.fill(slot.tested, null);
+            slot.tested = false;
+            slot.lists.release();
         }
     }
 
@@ -315,7 +301,7 @@ final class HiddenTest implements AutoCloseable {
             if (slot == null) continue;
             slot.sections.free();
             slot.commands.free();
-            if (slot.seen != null) slot.seen.freeBuffer();
+            if (slot.found != null) slot.found.freeBuffer();
         }
         if (farthest != null) farthest.freeBuffer();
         slots = new Slot[0];

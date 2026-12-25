@@ -84,13 +84,6 @@ public final class TerrainBatches {
         return commands.position() / STRIDE;
     }
 
-    /** The quads of the draws from {@code first} on. */
-    int quads(int first) {
-        int indices = 0;
-        for (int at = first * STRIDE; at < commands.position(); at += STRIDE) indices += commands.getInt(at);
-        return indices / 6;
-    }
-
     /** The same draws with twice the room. */
     TerrainBatches grown() {
         return new TerrainBatches(BufferUtils.createByteBuffer(2 * commands.capacity()).put(commands.flip()));

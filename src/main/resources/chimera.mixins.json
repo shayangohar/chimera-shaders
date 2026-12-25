@@ -54,6 +54,7 @@
     "ChimeraSectionGridAccessor",
     "ChimeraHiddenTerrainMixin",
     "ChimeraRenderSectionMixin",
+    "ChimeraResumedVariantsMixin",
     "WorldRendererLevelMixin",
     "ChimeraLiquidRendererMixin",
     "ChimeraItemBlockRenderTypesMixin",

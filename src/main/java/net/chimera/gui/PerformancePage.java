@@ -144,8 +144,12 @@ final class PerformancePage {
         depth.setTranslator(next -> Component.translatable("options.chimera.terrainDepthFirst." + key(next)));
         depth.setTooltip(Component.translatable("options.chimera.terrainDepthFirst.tooltip"));
         depth.setImpact(PerformanceImpact.HIGH);
-        SwitchOption hidden = new SwitchOption(Component.translatable("options.chimera.hiddenTerrainCulling"),
-                config::setHiddenTerrainCulling, config::hiddenTerrainCulling);
+        // turned on, it reloads the chunks to measure them
+        SwitchOption hidden = new SwitchOption(Component.translatable("options.chimera.hiddenTerrainCulling"), on -> {
+            if (on == config.hiddenTerrainCulling()) return;
+            config.setHiddenTerrainCulling(on);
+            if (on) ChimeraTerrainPipelines.rebuildLiveLevel("hidden terrain culling turned on");
+        }, config::hiddenTerrainCulling);
         hidden.setTooltip(Component.translatable("options.chimera.hiddenTerrainCulling.tooltip"));
         hidden.setImpact(PerformanceImpact.MEDIUM);
         // reloads the chunks, as VulkanMod's own thread setting does, to start the new builder threads

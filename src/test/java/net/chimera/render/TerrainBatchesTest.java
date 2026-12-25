@@ -82,7 +82,7 @@ final class TerrainBatchesTest {
                 assertEquals(source.slice(order[i] * bytes, bytes), target.slice(i * bytes, bytes));
             }
         }
-        faces.clear();
+        faces.clear(false);
         assertArrayEquals(new int[]{0, 0, 0, 0, 0, 0, 1},
                 faces.copy(ByteBuffer.allocate(80), ByteBuffer.allocate(80), 80));
     }

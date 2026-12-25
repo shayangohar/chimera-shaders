@@ -1,19 +1,22 @@
 #version 460
-// which sections' boxes some drawn pixel lets through, told to the CPU and to their draws; whatever can't be told
+// which sections' boxes some drawn pixel lets through, told to their draws and to the CPU; whatever can't be told
 // counts as seen (HiddenTest)
 layout(local_size_x = 64) in;
 
 const int LEVELS = 4;
 const int TILE = 8;
-const uint COMMAND = 5u; // VkDrawIndexedIndirectCommand, its instance count second
+const uint COMMAND = 5u; // VkDrawIndexedIndirectCommand: its indices first, its instances second
+const uint EARLY = 1u << 31;
 
 struct Section {
-    float low[3]; // from the camera
-    float high[3];
-    uint firstDraw; // of those that wait for the test
-    uint draws;
+    int x; // its corner in the level
+    int y;
+    int z;
+    uint low; // TerrainBounds
+    uint high;
+    uint first; // of its opaque draws, in their list
     uint firstCutout;
-    uint cutouts;
+    uint counts; // of opaque draws, of cutout ones above them, and whether it drew before the test
 };
 
 layout(std430, binding = 0) readonly buffer Sections {
@@ -24,11 +27,15 @@ layout(std430, binding = 1) readonly buffer Pyramid {
     float farthest[];
 };
 
-layout(std430, binding = 2) writeonly buffer Commands {
+layout(std430, binding = 2) buffer Commands {
     uint commands[];
 };
 
-layout(std430, binding = 3) writeonly buffer Seen {
+layout(std430, binding = 3) buffer Found {
+    uint seenCount;
+    uint recovered; // seen, but not drawn before the test
+    uint skipped; // neither
+    uint hiddenIndices; // of every section not seen, drawn or not
     uint seen[];
 };
 
@@ -37,12 +44,16 @@ layout(std140, binding = 4) uniform Values {
     ivec4 heights;
     ivec4 starts;
     ivec4 size;
-    mat4 clip;
+    mat4 clip; // from positions round the eye
     vec4 pixels; // scale and offset from clip space
+    ivec3 eyeBlock;
     uint count;
+    vec3 eyePart;
     float margin; // that each box grows by, in blocks
     float slackPixels;
     float slackDepth;
+    uint restStart; // of the lists in the commands
+    uint cutoutStart;
 };
 
 /** Whether some depth under the pixels from low to high is as far as near, or farther. */
@@ -84,14 +95,34 @@ bool visible(vec3 low, vec3 high) {
     return reaches(ivec2(max(least, vec2(0.0))), ivec2(min(most, edge - 1.0)), near - slackDepth);
 }
 
+vec3 reach(uint packed) {
+    return vec3(uvec3(packed, packed >> 10, packed >> 20) & 511u) / 8.0 - 16.0;
+}
+
+/** Shows or leaves out draws; returns the indices of those from start on. */
+uint show(uint start, uint draws, bool waiting, uint shown) {
+    uint indices = 0u;
+    for (uint i = start; i < start + draws; i++) {
+        if (waiting) commands[i * COMMAND + 1u] = shown;
+        if (shown == 0u) indices += commands[i * COMMAND];
+    }
+    return indices;
+}
+
 void main() {
     uint index = gl_GlobalInvocationID.x;
     if (index >= count) return;
     Section section = sections[index];
-    vec3 low = vec3(section.low[0], section.low[1], section.low[2]);
-    vec3 high = vec3(section.high[0], section.high[1], section.high[2]);
-    uint shown = visible(low - margin, high + margin) ? 1u : 0u;
-    seen[index] = shown;
-    for (uint i = 0u; i < section.draws; i++) commands[(section.firstDraw + i) * COMMAND + 1u] = shown;
-    for (uint i = 0u; i < section.cutouts; i++) commands[(section.firstCutout + i) * COMMAND + 1u] = shown;
+    vec3 corner = vec3(ivec3(section.x, section.y, section.z) - eyeBlock) - eyePart;
+    uint shown = visible(corner + reach(section.low) - margin, corner + reach(section.high) + margin) ? 1u : 0u;
+    bool early = (section.counts & EARLY) != 0u;
+    uint indices = show((early ? 0u : restStart) + section.first, section.counts & 0xFFFFu, !early, shown)
+            + show(cutoutStart + section.firstCutout, section.counts >> 16 & 0x7FFFu, true, shown);
+    if (shown != 0u) {
+        seen[atomicAdd(seenCount, 1u)] = index;
+        if (!early) atomicAdd(recovered, 1u);
+    } else {
+        atomicAdd(hiddenIndices, indices);
+        if (!early) atomicAdd(skipped, 1u);
+    }
 }

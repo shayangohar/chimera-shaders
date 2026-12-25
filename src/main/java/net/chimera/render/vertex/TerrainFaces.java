@@ -44,29 +44,32 @@ public final class TerrainFaces {
      */
     private static final float TURNED = 0.2F;
     private final float[] positions = new float[12];
-    private final float[] low = new float[3];
-    private final float[] high = new float[3];
     /** Each quad's group and edge. */
     private byte[] places = new byte[256];
     private int size;
-    /** Whether some quads were written without {@link #vertex}, so where they stand is not known. */
+    /** Whether {@link #bounds} is wanted. */
+    private boolean bounded;
+    /** Whether some quads were written without {@link #vertex}, or nowhere, so where they stand is not known. */
     private boolean unseen;
+    private float lowX, lowY, lowZ, highX, highY, highZ;
 
     /** Whether draws skip faces turned away; that also needs a pipeline that culls back faces. */
     public static boolean enabled() {
         return ChimeraConfig.get().terrainFaceCulling();
     }
 
-    public void clear() {
+    /** Starts a mesh, and measures what it reaches if {@code bounded}. */
+    public void clear(boolean bounded) {
         size = 0;
+        this.bounded = bounded;
         unseen = false;
-        Arrays.fill(low, Float.MAX_VALUE);
-        Arrays.fill(high, -Float.MAX_VALUE);
+        lowX = lowY = lowZ = Float.MAX_VALUE;
+        highX = highY = highZ = -Float.MAX_VALUE;
     }
 
     /** What the quads {@link #copy} copied reach. */
     public long bounds() {
-        return unseen || low[0] > high[0] ? TerrainBounds.NONE : TerrainBounds.pack(low, high);
+        return unseen || !bounded ? TerrainBounds.NONE : TerrainBounds.pack(lowX, lowY, lowZ, highX, highY, highZ);
     }
 
     /** Block and fluid writers pass section-local positions in winding order. */
@@ -75,14 +78,22 @@ public final class TerrainFaces {
         positions[corner * 3] = x;
         positions[corner * 3 + 1] = y;
         positions[corner * 3 + 2] = z;
-        for (int axis = 0; axis < 3; axis++) {
-            low[axis] = Math.min(low[axis], positions[corner * 3 + axis]);
-            high[axis] = Math.max(high[axis], positions[corner * 3 + axis]);
-        }
+        if (bounded) reach(x, y, z);
         if (corner == 3) {
             fillTo(index >> 2);
             places[size++] = place(facing());
         }
+    }
+
+    private void reach(float x, float y, float z) {
+        if (x < lowX) lowX = x;
+        if (x > highX) highX = x;
+        if (y < lowY) lowY = y;
+        if (y > highY) highY = y;
+        if (z < lowZ) lowZ = z;
+        if (z > highZ) highZ = z;
+        // no comparison above catches a NaN
+        if (Float.isNaN(x + y + z)) unseen = true;
     }
 
     // light-block quads bypass vertex()

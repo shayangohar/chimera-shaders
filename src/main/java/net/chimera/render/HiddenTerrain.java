@@ -5,9 +5,11 @@ package net.chimera.render;
 import net.chimera.ChimeraMod;
 import net.chimera.config.ChimeraConfig;
 import net.chimera.render.vertex.TerrainFaces;
+import net.chimera.shaderpack.PackDevice;
 import net.minecraft.client.CameraType;
 import net.minecraft.client.Minecraft;
 import net.minecraft.world.entity.Entity;
+import net.vulkanmod.Initializer;
 import net.vulkanmod.render.PipelineManager;
 import net.vulkanmod.render.chunk.ChunkArea;
 import net.vulkanmod.render.chunk.RenderSection;
@@ -41,14 +43,13 @@ import static org.lwjgl.vulkan.VK10.VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU;
  * out for this frame's depth alone, and only where {@link HiddenWorth} finds that it pays. Render thread only.
  */
 public final class HiddenTerrain {
-    private static final HiddenLists LISTS = new HiddenLists();
     private static final List<ChunkArea> AREAS = new ArrayList<>();
     private static final HiddenHistory HISTORY = new HiddenHistory();
     private static final HiddenWorth WORTH = new HiddenWorth();
     private static HiddenTest test;
     private static boolean failed;
-    /** Whether the opaque layers being drawn are in {@link #LISTS}. */
-    private static boolean listed;
+    /** The frame's opaque layers while they draw; null when they draw as ever. */
+    private static HiddenLists lists;
     /** Whether the frame has drawn a view; another in the same frame, such as a mirror's, draws as ever. */
     private static boolean viewed;
     // the layer drawing from them; null for none
@@ -61,20 +62,24 @@ public final class HiddenTerrain {
     private static double lastZ;
     private static int lastEntity;
     private static CameraType lastType;
-    // for the GPU timer: the render thread's time in both layers, tested or not
-    private static long layerSince;
-    private static long cpuNanos;
-    private static int cpuFrames;
+    private static long readNanos;
 
     private HiddenTerrain() {}
 
     /** Reads what the frame slot's last tests found, whose fence has passed. */
     static void beginFrame() {
         viewed = false;
+        layer = null;
+        lists = null;
+        // else they would keep a level alive that has gone
+        AREAS.clear();
+        ResumedVariants.beginFrame(ChimeraConfig.get().hiddenTerrainCulling() && !failed);
         if (test == null) return;
         // what was seen before a rest says nothing of now
         if (!WORTH.worth()) HISTORY.forget();
+        long since = TerrainCpu.now();
         int hidden = test.collect(HISTORY);
+        readNanos += TerrainCpu.now() - since;
         if (hidden < 0) return;
         WORTH.found(hidden, DeviceManager.deviceProperties.deviceType() == VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU
                 ? HiddenWorth.INTEGRATED : HiddenWorth.DISCRETE);
@@ -84,27 +89,18 @@ public final class HiddenTerrain {
     public static void open(GraphicsPipeline program, TerrainRenderType type, StaticQueue<ChunkArea> areas,
                             double x, double y, double z) {
         layer = null;
-        layerSince = 0;
         if (ChimeraRenderer.shadowPassActive() || ShadowSectionQueue.active()
                 || type != TerrainLayers.OPAQUE && type != TerrainRenderType.CUTOUT || !TerrainLayers.drawn(type)) {
             return;
         }
-        if (GpuTimer.ENABLED) {
-            layerSince = System.nanoTime();
-            if (type == TerrainLayers.OPAQUE) cpuFrames++;
-        }
         if (type == TerrainLayers.OPAQUE) {
-            listed = !viewed && serves(program) && ready() && tests(x, y, z);
+            lists = !viewed && serves(program) && ready() && tests(x, y, z) ? list(areas, x, y, z) : null;
             viewed = true;
-            if (listed) list(areas, x, y, z);
-        } else if (!serves(program)) {
-            return;
         }
-        if (listed) {
-            layer = type;
-            pipeline = program;
-            nextArea = 0;
-        }
+        if (lists == null || !serves(program)) return;
+        layer = type;
+        pipeline = program;
+        nextArea = 0;
     }
 
     private static boolean tests(double x, double y, double z) {
@@ -139,10 +135,16 @@ public final class HiddenTerrain {
     private static boolean serves(GraphicsPipeline program) {
         return ChimeraConfig.get().hiddenTerrainCulling() && !failed
                 && program == PipelineManager.getTerrainDirectShader(null)
-                && DeviceManager.device.isDrawIndirectSupported()
+                && drawsIndirect()
                 && VRenderSystem.depthTest && VRenderSystem.depthMask && VRenderSystem.depthFun == GL_LEQUAL
                 && !PipelineState.blendInfo.enabled && !ChimeraRenderer.packDisablesFrustumCulling()
-                && drawsToMainDepth() && fillsTarget();
+                && drawsToMainDepth() && fillsTarget() && ResumedVariants.settled();
+    }
+
+    /** As VulkanMod decides it, and that a draw read from a buffer may carry its section's place, as terrain's do. */
+    private static boolean drawsIndirect() {
+        return Initializer.CONFIG.indirectDraw && DeviceManager.supportsFastIndirectDraw()
+                && PackDevice.current().features().contains("drawIndirectFirstInstance");
     }
 
     /** The viewport VulkanMod sets on entering the main pass again, which the test takes boxes to pixels by. */
@@ -164,40 +166,61 @@ public final class HiddenTerrain {
         try {
             test = new HiddenTest();
         } catch (RuntimeException failure) {
-            failed = true;
-            ChimeraMod.LOGGER.warn("[chimera] hidden terrain culling off", failure);
+            fail(failure);
         }
         return test != null;
     }
 
-    private static void list(StaticQueue<ChunkArea> areas, double x, double y, double z) {
-        LISTS.clear();
-        AREAS.clear();
-        boolean cutout = TerrainLayers.drawn(TerrainRenderType.CUTOUT);
-        boolean faces = TerrainBatches.cullsFaces(TerrainLayers.OPAQUE);
-        int radius = WorldRenderer.getInstance().getRenderDistance() * 16;
-        int cameraX = (int) Math.floor(x);
-        int cameraY = (int) Math.floor(y);
-        int cameraZ = (int) Math.floor(z);
-        for (int i = 0; i < areas.size(); i++) {
-            ChunkArea area = areas.get(i);
-            StaticQueue<RenderSection> sections = area.sectionQueue;
-            LISTS.area();
-            AREAS.add(area);
-            for (int j = 0; j < sections.size(); j++) {
-                RenderSection section = sections.get(j);
-                if (!TerrainBatches.withinDistance(x - section.xOffset, y - section.yOffset, z - section.zOffset,
-                        radius)) continue;
-                int mask = faces ? TerrainFaces.mask(cameraX - section.xOffset, cameraY - section.yOffset,
-                        cameraZ - section.zOffset) : -1;
-                LISTS.section(section, !WORTH.worth() || HISTORY.lately(((HiddenSection) section).chimera$lastSeen()),
-                        (TerrainBatches.Parameters) section.getDrawParameters(TerrainLayers.OPAQUE),
-                        cutout ? (TerrainBatches.Parameters) section.getDrawParameters(TerrainRenderType.CUTOUT) : null,
-                        mask, (float) (section.xOffset - x), (float) (section.yOffset - y),
-                        (float) (section.zOffset - z));
+    private static void fail(RuntimeException failure) {
+        failed = true;
+        ChimeraMod.LOGGER.warn("[chimera] hidden terrain culling off", failure);
+    }
+
+    /** Lists the frame's opaque layers and hands them to the test; null leaves them to {@link TerrainBatches}. */
+    private static HiddenLists list(StaticQueue<ChunkArea> areas, double x, double y, double z) {
+        long since = TerrainCpu.now();
+        int sections = 0;
+        for (int i = 0; i < areas.size(); i++) sections += areas.get(i).sectionQueue.size();
+        try {
+            HiddenLists lists = test.lists(sections);
+            boolean cutout = TerrainLayers.drawn(TerrainRenderType.CUTOUT);
+            int radius = WorldRenderer.getInstance().getRenderDistance() * 16;
+            for (int i = 0; i < areas.size(); i++) {
+                ChunkArea area = areas.get(i);
+                AREAS.add(area);
+                lists.area();
+                list(lists, area.sectionQueue, cutout, radius, x, y, z);
             }
+            VulkanImage depth = Renderer.getInstance().getMainPass().getDepthAttachment();
+            test.upload(depth.width, depth.height);
+            TerrainCpu.step(TerrainCpu.Step.COMMANDS, since);
+            return lists;
+        } catch (RuntimeException failure) {
+            fail(failure);
+            return null;
         }
-        test.upload(LISTS);
+    }
+
+    private static void list(HiddenLists lists, StaticQueue<RenderSection> sections, boolean cutout, int radius,
+                             double x, double y, double z) {
+        boolean faces = TerrainBatches.cullsFaces(TerrainLayers.OPAQUE);
+        boolean worth = WORTH.worth();
+        int eyeX = (int) Math.floor(x);
+        int eyeY = (int) Math.floor(y);
+        int eyeZ = (int) Math.floor(z);
+        int size = sections.size();
+        for (int i = 0; i < size; i++) {
+            RenderSection section = sections.get(i);
+            if (!TerrainBatches.withinDistance(x - section.xOffset, y - section.yOffset, z - section.zOffset,
+                    radius)) continue;
+            int mask = faces ? TerrainFaces.mask(eyeX - section.xOffset, eyeY - section.yOffset,
+                    eyeZ - section.zOffset) : TerrainFaces.ALL;
+            lists.section(section, !worth || HISTORY.lately(((HiddenSection) section).chimera$lastSeen()),
+                    (TerrainBatches.Parameters) section.getDrawParameters(TerrainLayers.OPAQUE),
+                    cutout ? (TerrainBatches.Parameters) section.getDrawParameters(TerrainRenderType.CUTOUT) : null,
+                    mask, section.xOffset, section.yOffset, section.zOffset);
+        }
+        TerrainCpu.drew(size, 0, 0);
     }
 
     /** Draws an area's part of the open layer, whose buffers are bound; false leaves it to {@link TerrainBatches}. */
@@ -211,21 +234,19 @@ public final class HiddenTerrain {
     }
 
     private static void draw(int list, int area) {
-        int count = LISTS.count(list, area);
+        int count = lists.count(list, area);
         if (count == 0) return;
         if (GpuTimer.ENABLED) GpuTimer.terrainDraws(count);
+        TerrainCpu.drew(0, count, 1);
         Renderer.recordRasterWrite();
-        test.draw(Renderer.getCommandBuffer(), list, LISTS.start(list, area), count);
+        test.draw(Renderer.getCommandBuffer(), list, lists.start(list, area), count);
     }
 
     /** Closes the layer, its state still set: the first one tests the sections and draws the rest of them. */
     public static void close(double x, double y, double z) {
         TerrainRenderType type = layer;
         layer = null;
-        if (type == TerrainRenderType.CUTOUT) listed = false;
-        if (type == TerrainLayers.OPAQUE && LISTS.sections() > 0) testAndDrawRest(type, x, y, z);
-        if (layerSince != 0) cpuNanos += System.nanoTime() - layerSince;
-        layerSince = 0;
+        if (type == TerrainLayers.OPAQUE && lists.sections() > 0) testAndDrawRest(type, x, y, z);
     }
 
     private static void testAndDrawRest(TerrainRenderType type, double x, double y, double z) {
@@ -236,39 +257,34 @@ public final class HiddenTerrain {
         Matrix4f clip = new Matrix4f().set(VRenderSystem.getMVP().buffer);
         VkCommandBuffer commands = Renderer.getCommandBuffer();
         renderer.endRenderPass();
-        test.record(commands, LISTS.sections(), clip, depth, glRows);
+        test.record(commands, clip, x, y, z, depth, glRows);
         main.rebindMainTarget();
         renderer.bindGraphicsPipeline(pipeline);
         for (int area = 0; area < AREAS.size(); area++) {
-            if (LISTS.count(HiddenLists.REST, area) == 0) continue;
+            if (lists.count(HiddenLists.REST, area) == 0) continue;
             AREAS.get(area).getDrawBuffers().bindBuffers(commands, pipeline, type, x, y, z);
             draw(HiddenLists.REST, area);
         }
     }
 
-    /**
-     * For the GPU timer, since the last call: the render thread's time in the opaque layers, culled or not, and what
-     * the frames tested found, on average.
-     */
+    /** For the GPU timer: what the frames tested since the last call found, on average. */
     static String report() {
-        if (cpuFrames == 0) return "";
-        String line = String.format(Locale.ROOT, "%n  opaque terrain: CPU %.3f ms", cpuNanos / 1e6 / cpuFrames);
         HiddenTest.Counts counts = test == null ? null : test.takeCounts();
-        if (counts != null && counts.frames > 0) {
-            line += String.format(Locale.ROOT, "; hidden terrain tested in %d of %d frames: %d sections, %d drawn "
-                    + "first, %d recovered, %d skipped, %d quads hidden", counts.frames, cpuFrames,
-                    counts.tested / counts.frames, counts.first / counts.frames, counts.recovered / counts.frames,
-                    counts.skipped / counts.frames, counts.hidden / counts.frames);
-        }
-        cpuNanos = 0;
-        cpuFrames = 0;
+        if (counts == null || counts.frames == 0) return "";
+        int frames = counts.frames;
+        String line = String.format(Locale.ROOT, "%n  hidden terrain, in the %d frames tested: %d sections, %d drawn "
+                + "first, %d recovered, %d skipped; %d quads hidden; results read in %.3f ms", frames,
+                counts.tested / frames, (counts.tested - counts.recovered - counts.skipped) / frames,
+                counts.recovered / frames, counts.skipped / frames, counts.hidden / frames,
+                readNanos / 1e6 / frames);
+        readNanos = 0;
         return line;
     }
 
     /** Lets go of the level's sections. */
     static void release() {
-        listed = false;
-        LISTS.clear();
+        layer = null;
+        lists = null;
         AREAS.clear();
         forget();
     }

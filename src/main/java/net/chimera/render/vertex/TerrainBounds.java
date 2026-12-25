@@ -3,60 +3,60 @@
 package net.chimera.render.vertex;
 
 /**
- * What a section's quads reach from its corner, packed in a long: six counts of sixteenths of a block, rounded
- * outward. {@link #NONE} is for a mesh whose vertices were not all seen.
+ * What a section's quads reach from its corner, packed in a long as hidden_terrain/test.comp reads it: the least x, y
+ * and z in the low word and the most in the high one, in eighths of a block above -16, rounded outward.
  */
 public final class TerrainBounds {
+    /** Not known: a mesh built without them, with no quads, or with some that could be anywhere. */
     public static final long NONE = 0;
-    private static final int BITS = 10;
-    private static final int MASK = (1 << BITS) - 1;
-    private static final int PER_BLOCK = 16;
-    /** The vertex format reaches from 12 blocks below a section to 4 above it. */
+    /** A field and a spare bit above it, for {@link #union}. */
+    private static final int SPACING = 10;
+    private static final int MOST = (1 << SPACING - 1) - 1;
+    private static final int PER_BLOCK = 8;
     private static final int BELOW = 16;
-    private static final long WHOLE = pack(new float[]{-BELOW, -BELOW, -BELOW}, new float[]{2 * BELOW, 2 * BELOW,
-            2 * BELOW});
+    /** Where the vertex format begins and ends; a position outside it wraps round. */
+    private static final float FORMAT_LOW = -12;
+    private static final float FORMAT_HIGH = 20;
+    /** All that a vertex can reach, wrapped or not. */
+    private static final long WHOLE = words(-BELOW, -BELOW, -BELOW, 2 * BELOW, 2 * BELOW, 2 * BELOW);
+    private static final long LOW_WORD = 0xFFFFFFFFL;
+    private static final long SPARE = 0x20080200L << 32 | 0x20080200L;
 
     private TerrainBounds() {}
 
-    /** The least and most positions on each axis. */
-    public static long pack(float[] low, float[] high) {
-        long packed = 0;
-        for (int axis = 0; axis < 3; axis++) {
-            int least = (int) Math.floor((low[axis] + BELOW) * PER_BLOCK);
-            int most = (int) Math.ceil((high[axis] + BELOW) * PER_BLOCK);
-            packed |= (long) Math.clamp(least, 0, MASK) << axis * BITS;
-            packed |= (long) Math.clamp(most, 0, MASK) << (axis + 3) * BITS;
-        }
-        return packed;
+    static long pack(float lowX, float lowY, float lowZ, float highX, float highY, float highZ) {
+        // the first comparison fails for a mesh without vertices
+        boolean inside = lowX <= highX && lowX >= FORMAT_LOW && lowY >= FORMAT_LOW && lowZ >= FORMAT_LOW
+                && highX < FORMAT_HIGH && highY < FORMAT_HIGH && highZ < FORMAT_HIGH;
+        return inside ? words(lowX, lowY, lowZ, highX, highY, highZ) : NONE;
     }
 
-    /** Both together, where one of them has quads to draw; unknown when either is. */
+    private static long words(float lowX, float lowY, float lowZ, float highX, float highY, float highZ) {
+        long low = down(lowX) | down(lowY) << SPACING | down(lowZ) << 2 * SPACING;
+        long high = up(highX) | up(highY) << SPACING | up(highZ) << 2 * SPACING;
+        return high << 32 | low;
+    }
+
+    private static long down(float at) {
+        return Math.clamp((long) Math.floor((at + BELOW) * PER_BLOCK), 0, MOST);
+    }
+
+    private static long up(float at) {
+        return Math.clamp((long) Math.ceil((at + BELOW) * PER_BLOCK), 0, MOST);
+    }
+
+    /** What two meshes reach together, neither of them {@link #NONE}. */
     public static long union(long a, long b) {
-        if (a == NONE || b == NONE) return NONE;
-        long packed = 0;
-        for (int field = 0; field < 6; field++) {
-            int shift = field * BITS;
-            long one = a >> shift & MASK;
-            long two = b >> shift & MASK;
-            packed |= (field < 3 ? Math.min(one, two) : Math.max(one, two)) << shift;
-        }
-        return packed;
+        // each field's spare bit stays where a's is no less than b's, and then covers the field
+        long least = (a | SPARE) - b & SPARE;
+        long larger = least - (least >>> SPACING - 1);
+        long low = b & larger | a & ~larger;
+        long high = a & larger | b & ~larger;
+        return low & LOW_WORD | high & ~LOW_WORD;
     }
 
-    /** All a vertex can reach, in place of unknown bounds. */
+    /** The bounds, or for unknown ones all that a vertex can reach. */
     public static long known(long bounds) {
         return bounds == NONE ? WHOLE : bounds;
-    }
-
-    public static float low(long bounds, int axis) {
-        return at(bounds, axis);
-    }
-
-    public static float high(long bounds, int axis) {
-        return at(bounds, axis + 3);
-    }
-
-    private static float at(long bounds, int field) {
-        return (bounds >> field * BITS & MASK) / (float) PER_BLOCK - BELOW;
     }
 }

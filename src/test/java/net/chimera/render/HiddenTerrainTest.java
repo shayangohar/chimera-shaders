@@ -4,12 +4,14 @@ package net.chimera.render;
 
 import net.chimera.render.shader.GlslCompiler;
 import net.chimera.render.vertex.TerrainBounds;
+import net.chimera.render.vertex.TerrainFaces;
 import net.chimera.testing.GpuCompute;
 import net.chimera.testing.GpuDraw;
 import net.chimera.testing.HeadlessVulkan;
 import net.chimera.testing.HostBuffer;
 import org.joml.Matrix4f;
 import org.junit.jupiter.api.Test;
+import org.lwjgl.BufferUtils;
 import org.lwjgl.system.MemoryStack;
 import org.lwjgl.system.MemoryUtil;
 import org.lwjgl.util.shaderc.Shaderc;
@@ -17,6 +19,7 @@ import org.lwjgl.vulkan.VkCommandBuffer;
 import org.lwjgl.vulkan.VkMemoryBarrier;
 
 import java.nio.ByteBuffer;
+import java.nio.IntBuffer;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -72,9 +75,18 @@ final class HiddenTerrainTest {
         }
     }
 
+    /** Lists of up to {@code room} sections, with the records where the test can read them. */
+    private static HiddenLists lists(int room) {
+        HiddenLists lists = new HiddenLists();
+        lists.begin(MemoryUtil.memAddress(BufferUtils.createByteBuffer(room * HiddenLists.SECTION_BYTES)), room);
+        return lists;
+    }
+
     @Test
     void sectionsKeepTheirOrderInEachList() {
+        IntBuffer records = BufferUtils.createIntBuffer(4 * HiddenLists.SECTION_BYTES / 4);
         HiddenLists lists = new HiddenLists();
+        lists.begin(MemoryUtil.memAddress(records), 4);
         lists.area();
         lists.section("a", true, new Draws(2, 0, 0), new Draws(1, 100, 0), -1, 1, 2, 3);
         lists.section("empty", false, new Draws(0, 0, 0), new Draws(0, 0, 0), -1, 0, 0, 0);
@@ -83,8 +95,6 @@ final class HiddenTerrainTest {
         lists.section("c", false, new Draws(4, 20, 0), new Draws(5, 104, 0), -1, 7, 8, 9);
         assertEquals(3, lists.sections());
         assertEquals("c", lists.owner(2));
-        assertTrue(lists.first(0));
-        assertFalse(lists.first(1));
         assertEquals(1, lists.count(HiddenLists.FIRST, 0));
         assertEquals(0, lists.count(HiddenLists.FIRST, 1));
         assertEquals(1, lists.count(HiddenLists.REST, 1));
@@ -92,15 +102,17 @@ final class HiddenTerrainTest {
         assertEquals(1, lists.count(HiddenLists.CUTOUT, 1));
         assertEquals(8, lists.draws(HiddenLists.REST).getInt(12));
         assertEquals(20, lists.draws(HiddenLists.REST).getInt(20 + 12));
-        int c = 2 * HiddenLists.SECTION_BYTES;
-        assertEquals(7 - 16, lists.records().getFloat(c), "unknown bounds take all a vertex can reach");
-        assertArrayEquals(new int[]{1, 1, 1, 1}, new int[]{lists.records().getInt(c + 24),
-                lists.records().getInt(c + 28), lists.records().getInt(c + 32), lists.records().getInt(c + 36)});
+        int[] a = new int[8];
+        int[] c = new int[8];
+        records.get(0, a).get(16, c);
+        long whole = TerrainBounds.known(TerrainBounds.NONE);
+        assertArrayEquals(new int[]{1, 2, 3, (int) whole, (int) (whole >>> 32), 0, 0, 1 << 31 | 1 << 16 | 1}, a);
+        assertArrayEquals(new int[]{7, 8, 9, (int) whole, (int) (whole >>> 32), 1, 1, 1 << 16 | 1}, c);
     }
 
     @Test
     void listsGrowPastAnArea() {
-        HiddenLists lists = new HiddenLists();
+        HiddenLists lists = lists(5000);
         for (int i = 0; i < 5000; i++) {
             if (i % 40 == 0) lists.area();
             lists.section(i, i % 3 == 0, new Draws(1, i * 4, 0), null, -1, i, 0, 0);
@@ -108,15 +120,15 @@ final class HiddenTerrainTest {
         assertEquals(5000, lists.sections());
         assertEquals(5000, lists.count(HiddenLists.FIRST) + lists.count(HiddenLists.REST));
         assertEquals(4999, lists.owner(4999));
-        assertEquals(4999 - 16, lists.records().getFloat(4999 * HiddenLists.SECTION_BYTES));
-        lists.clear();
-        assertEquals(0, lists.sections() + lists.areas() + lists.count(HiddenLists.REST));
+        assertEquals(4999 * 4, lists.draws(HiddenLists.REST).getInt((lists.count(HiddenLists.REST) - 1) * 20 + 12));
+        lists.release();
+        assertEquals(0, lists.sections());
     }
 
     /** What a frame that is only looked at draws before its test: all of the opaque layer, as today writes it. */
     @Test
     void aFrameThatLeavesNothingOutKeepsTodaysOrder() {
-        HiddenLists lists = new HiddenLists();
+        HiddenLists lists = lists(300);
         TerrainBatches today = TerrainBatches.ofSections(512);
         lists.area();
         for (int i = 0; i < 300; i++) {
@@ -146,9 +158,11 @@ final class HiddenTerrainTest {
 
     /** Sections of random quads round a camera, their corners and draws. */
     private static final class Scene implements AutoCloseable {
+        static final double[] EYE = {1000.3, 64.7, -2000.1};
         final HostBuffer vertices;
         final HostBuffer indices;
-        final float[][] corners = new float[SECTIONS][];
+        /** From the block the eye is in. */
+        final int[][] corners = new int[SECTIONS][];
         final Draws[][] draws = new Draws[SECTIONS][];
 
         Scene(HeadlessVulkan.Device gpu, Random random) {
@@ -161,26 +175,26 @@ final class HiddenTerrainTest {
             int next = 0;
             for (int section = 0; section < SECTIONS; section++) {
                 // all round the camera, one with the camera inside, and thinner far off
-                float[] corner = section == 0 ? new float[]{-8, -8, -8} : new float[]{
+                int[] corner = section == 0 ? new int[]{-8, -8, -8} : new int[]{
                         (random.nextInt(24) - 12) * 16 - 5, (random.nextInt(8) - 4) * 16 - 3,
                         (random.nextInt(24) - 12) * 16 - 9};
                 corners[section] = corner;
                 draws[section] = new Draws[2];
                 for (int layer = 0; layer < 2; layer++) {
                     int count = random.nextInt(7) * 2;
-                    float[] low = {99, 99, 99};
-                    float[] high = {-99, -99, -99};
+                    TerrainFaces reach = new TerrainFaces();
+                    reach.clear(true);
+                    int start = next;
                     for (int quad = 0; quad < count; quad += 2) {
-                        next = quad(random, corner, low, high, section, next);
+                        next = quad(random, corner, reach, start, section, next);
                     }
-                    draws[section][layer] = new Draws(count, next - count * 4, count == 0 ? 0
-                            : TerrainBounds.pack(low, high));
+                    draws[section][layer] = new Draws(count, start, reach.bounds());
                 }
             }
         }
 
         /** Both sides of a quad across the section, coloured by it. */
-        private int quad(Random random, float[] corner, float[] low, float[] high, int section, int next) {
+        private int quad(Random random, int[] corner, TerrainFaces reach, int start, int section, int next) {
             int axis = random.nextInt(3);
             float plane = random.nextFloat() * 16;
             float size = 6 + random.nextFloat() * 10;
@@ -191,10 +205,10 @@ final class HiddenTerrainTest {
                     place[axis] = plane;
                     place[(axis + 1) % 3] = at == 1 || at == 2 ? size : 0;
                     place[(axis + 2) % 3] = at >= 2 ? size : 0;
+                    reach.vertex(next - start, place[0], place[1], place[2]);
                     for (int each = 0; each < 3; each++) {
-                        low[each] = Math.min(low[each], place[each]);
-                        high[each] = Math.max(high[each], place[each]);
-                        vertices.mapped.putFloat(next * VERTEX + each * 4, corner[each] + place[each]);
+                        double relative = corner[each] - (EYE[each] - Math.floor(EYE[each])) + place[each];
+                        vertices.mapped.putFloat(next * VERTEX + each * 4, (float) relative);
                     }
                     vertices.mapped.putInt(next * VERTEX + 12, section + 1);
                     next++;
@@ -203,12 +217,14 @@ final class HiddenTerrainTest {
             return next;
         }
 
-        HiddenLists lists(boolean[] seen) {
+        HiddenLists lists(boolean[] early, HostBuffer records) {
             HiddenLists lists = new HiddenLists();
+            lists.begin(MemoryUtil.memAddress(records.mapped), SECTIONS);
             lists.area();
             for (int i = 0; i < SECTIONS; i++) {
-                float[] corner = corners[i];
-                lists.section(i, seen[i], draws[i][0], draws[i][1], -1, corner[0], corner[1], corner[2]);
+                int[] corner = corners[i];
+                lists.section(i, early[i], draws[i][0], draws[i][1], -1, (int) Math.floor(EYE[0]) + corner[0],
+                        (int) Math.floor(EYE[1]) + corner[1], (int) Math.floor(EYE[2]) + corner[2]);
             }
             return lists;
         }
@@ -235,14 +251,18 @@ final class HiddenTerrainTest {
                         .translate(random.nextFloat() * 6 - 3, random.nextFloat() * 6 - 3, random.nextFloat() * 6 - 3);
                 boolean[] all = new boolean[SECTIONS];
                 Arrays.fill(all, true);
-                int[] today = renderer.draw(scene, scene.lists(all), clip, glRows, false);
-                boolean[] seen = renderer.seen(scene.lists(all));
+                int[] today = renderer.draw(scene, all, clip, glRows, false);
+                boolean[] seen = renderer.seen();
                 boolean[] visible = new boolean[SECTIONS];
                 for (int id : today) if (id != 0) visible[id - 1] = true;
+                int quads = 0;
                 for (int i = 0; i < SECTIONS; i++) {
                     assertTrue(seen[i] || !visible[i], "section " + i + " shows, but the test missed it");
-                    if (!seen[i]) skipped++;
+                    if (seen[i]) continue;
+                    skipped++;
+                    quads += scene.draws[i][0].quads + scene.draws[i][1].quads;
                 }
+                assertEquals(quads * 6, renderer.found.mapped.getInt(12), "the indices of what is hidden");
                 boolean[] wrong = new boolean[SECTIONS];
                 boolean[] mixed = new boolean[SECTIONS];
                 for (int i = 0; i < SECTIONS; i++) {
@@ -250,7 +270,7 @@ final class HiddenTerrainTest {
                     mixed[i] = random.nextBoolean();
                 }
                 for (boolean[] known : List.of(all, seen, wrong, mixed, new boolean[SECTIONS])) {
-                    assertArrayEquals(today, renderer.draw(scene, scene.lists(known), clip, glRows, true));
+                    assertArrayEquals(today, renderer.draw(scene, known, clip, glRows, true));
                 }
             }
             assertTrue(skipped > 12 * SECTIONS / 10, "only " + skipped + " skipped");
@@ -278,10 +298,9 @@ final class HiddenTerrainTest {
                 if (frame > 40) assertArrayEquals(settled, first, "frame " + frame);
                 Matrix4f jittered = new Matrix4f().translation((frame % 8 - 3.5f) / 4 / SIZE,
                         (frame * 3 % 8 - 3.5f) / 4 / SIZE, 0).mul(still);
-                HiddenLists lists = scene.lists(first);
                 // the box test knows nothing of the jitter
-                renderer.draw(scene, lists, jittered, still, false, true);
-                boolean[] seen = renderer.seen(lists);
+                renderer.draw(scene, first, jittered, still, false, true);
+                boolean[] seen = renderer.seen();
                 int now = history.next();
                 for (int i = 0; i < SECTIONS; i++) {
                     if (seen[i]) lastSeen[i] = now;
@@ -306,7 +325,8 @@ final class HiddenTerrainTest {
         private final HostBuffer view;
         private final HostBuffer commands;
         private final HostBuffer sections;
-        private final HostBuffer seen;
+        private final HostBuffer found;
+        private HiddenLists lists;
         private final HostBuffer pyramidValues;
         private final HostBuffer testValues;
 
@@ -337,7 +357,7 @@ final class HiddenTerrainTest {
             view = own(new HostBuffer(gpu, 64, uniform));
             commands = own(new HostBuffer(gpu, ROOM, storage | VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT));
             sections = own(new HostBuffer(gpu, ROOM, storage));
-            seen = own(new HostBuffer(gpu, ROOM, storage));
+            found = own(new HostBuffer(gpu, ROOM, storage));
             HostBuffer farthest = own(new HostBuffer(gpu, ROOM, storage));
             pyramidValues = own(new HostBuffer(gpu, 64, uniform));
             testValues = own(new HostBuffer(gpu, HiddenTest.TEST_VALUES, uniform));
@@ -353,7 +373,7 @@ final class HiddenTerrainTest {
             test.writeBuffer(0, sections);
             test.writeBuffer(1, farthest);
             test.writeBuffer(2, commands);
-            test.writeBuffer(3, seen);
+            test.writeBuffer(3, found);
             test.writeBuffer(4, testValues);
         }
 
@@ -374,11 +394,12 @@ final class HiddenTerrainTest {
         }
 
         /** Each pixel's section, counted from 1. Every draw before the test, unless it's {@code split}. */
-        int[] draw(Scene scene, HiddenLists lists, Matrix4f clip, boolean glRows, boolean split) {
-            return draw(scene, lists, clip, clip, glRows, split);
+        int[] draw(Scene scene, boolean[] early, Matrix4f clip, boolean glRows, boolean split) {
+            return draw(scene, early, clip, clip, glRows, split);
         }
 
-        int[] draw(Scene scene, HiddenLists lists, Matrix4f drawn, Matrix4f clip, boolean glRows, boolean split) {
+        int[] draw(Scene scene, boolean[] early, Matrix4f drawn, Matrix4f clip, boolean glRows, boolean split) {
+            lists = scene.lists(early, sections);
             // the target draws rows top-down, so bottom-up ones take a mirrored view
             new Matrix4f().scaling(1, glRows ? -1 : 1, 1).mul(drawn).get(0, view.mapped);
             int rest = lists.count(HiddenLists.FIRST);
@@ -389,11 +410,12 @@ final class HiddenTerrainTest {
                 commands.mapped.put(lists.draws(list).duplicate().flip());
             }
             commands.mapped.clear();
-            HiddenTest.writeSections(lists.records(), lists.sections(), rest, cutout,
-                    MemoryUtil.memAddress(sections.mapped));
+            MemoryUtil.memSet(MemoryUtil.memAddress(found.mapped), 0, HiddenTest.FOUND_COUNTS);
             int[] squares = HiddenTest.squares(SIZE, SIZE);
             HiddenTest.writePyramid(pyramidValues.mapped, squares, SIZE, SIZE);
-            HiddenTest.writeTest(testValues.mapped, squares, SIZE, SIZE, clip, glRows, lists.sections());
+            HiddenTest.writePyramid(testValues.mapped, squares, SIZE, SIZE);
+            HiddenTest.writeView(testValues.mapped, clip, Scene.EYE[0], Scene.EYE[1], Scene.EYE[2], SIZE, SIZE, glRows);
+            HiddenTest.writeLists(testValues.mapped, lists.sections(), rest, cutout);
             try (MemoryStack stack = MemoryStack.stackPush();
                  HostBuffer pixels = new HostBuffer(gpu, SIZE * SIZE * 4, VK_BUFFER_USAGE_TRANSFER_DST_BIT)) {
                 VkCommandBuffer command = gpu.begin();
@@ -424,9 +446,14 @@ final class HiddenTerrainTest {
         }
 
         /** What the last test saw of each of the scene's sections; those with no draws were not tested. */
-        boolean[] seen(HiddenLists lists) {
+        boolean[] seen() {
             boolean[] result = new boolean[SECTIONS];
-            for (int i = 0; i < lists.sections(); i++) result[(int) lists.owner(i)] = seen.mapped.getInt(i * 4) != 0;
+            int count = found.mapped.getInt(0);
+            for (int i = 0; i < count; i++) {
+                int section = (int) lists.owner(found.mapped.getInt(HiddenTest.FOUND_COUNTS + i * 4));
+                assertFalse(result[section], "told twice");
+                result[section] = true;
+            }
             return result;
         }
 

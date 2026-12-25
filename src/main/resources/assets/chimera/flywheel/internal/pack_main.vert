@@ -29,7 +29,8 @@ void main() {
     flw_vertexColor = flw_fragColor;
     flw_vertexLight = flw_fragLight;
 
-    Position = flw_vertexPos.xyz;
+    // camera-relative, as Iris's vertices are: a pack may keep only the rotation of its view
+    Position = flw_vertexPos.xyz - flw_cameraPos;
     Color = flw_vertexColor;
     #ifdef _FLW_CRUMBLING
     // the pack's stage samples the breaking texture where the material's would be

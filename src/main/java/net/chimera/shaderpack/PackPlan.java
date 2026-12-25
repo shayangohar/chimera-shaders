@@ -72,27 +72,12 @@ public record PackPlan(
         PackProgramPlan program = program(name);
         return program != null && program.executable() && resolution.shouldAttempt(name)
                 && resources.programAllowed(name)
-                && !writesUnsupportedFormat(program)
                 && !advancedResources.declaresUnplannedResource(name)
                 && advancedResources.imagesServable(name)
                 && (!advancedResources.bufferDependentPrograms().contains(name)
                 || advancedResources.storageBufferProgramSupported(name))
                 && (!advancedResources.customImageFeaturePrograms().contains(name)
                 || advancedResources.capabilityPossible());
-    }
-
-    /**
-     * Whether the program writes a colortex target whose declared format has no Vulkan image here, so the target
-     * keeps a default format its output does not fit. Programs writing shadowcolor targets never count.
-     */
-    private boolean writesUnsupportedFormat(PackProgramPlan program) {
-        PostTargetPlan targets = program.targetPlan() != null ? program.targetPlan()
-                : program.geometryOutputPlan() != null ? program.geometryOutputPlan().targetPlan() : null;
-        if (targets == null || config == null || targets.shadowTargets()) return false;
-        return config.deviations().stream()
-                .filter(deviation -> deviation.startsWith("POST_TARGET_FORMAT_UNSUPPORTED:"))
-                .map(PackProbe::targetIndex)
-                .anyMatch(target -> target != null && targets.targetSlots().contains(target));
     }
 
     public String selectedDimension() {

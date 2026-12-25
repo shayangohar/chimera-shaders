@@ -102,7 +102,9 @@ final class SkyWeatherTest {
                 "legacy digit grammar changed");
         assertEquals(List.of(1, 2), PostTargetPlan.parse("composite", "/* RENDERTARGETS:1,2 */").plan().targetSlots(),
                 "integer list grammar changed");
-        for (String malformed : List.of("12,", "12,12", "12,nope", "2147483648")) {
+        assertEquals(List.of(12), PostTargetPlan.parse("composite", "/* RENDERTARGETS:12, */").plan().targetSlots(),
+                "Java's split, as Iris reads the list, ignores a comma at the end");
+        for (String malformed : List.of("12,12", "12,nope", "2147483648")) {
             String source = "/* RENDERTARGETS:12,1 */\n/* RENDERTARGETS:" + malformed + " */";
             assertTrue(!GeometryOutputPlan.parse("gbuffers_weather", source, Map.of()).executable(),
                     "normalization concealed malformed target: " + malformed);

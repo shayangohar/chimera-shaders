@@ -27,8 +27,6 @@ public final class PostTargetPlan {
             "(?is)/\\*\\s*(DRAWBUFFERS|RENDERTARGETS)\\s*:\\s*([^*]*?)\\*/");
     /** The route Iris gives a shadow-pass source with no target directive: shadowcolor0 and shadowcolor1. */
     private static final String SHADOW_DEFAULT_TARGETS = "/* DRAWBUFFERS:01 */";
-    private static final Pattern DIRECTIVE_WORD = Pattern.compile(
-            "(?i)\\b(?:DRAWBUFFERS|RENDERTARGETS)\\b");
     private static final Pattern FRAG_DATA = Pattern.compile(
             "gl_FragData\\s*\\[\\s*(\\d+)\\s*\\]");
     /** 16-bit types included: some packs' NVIDIA paths write them, and GlslVendorExtensions widens them. */
@@ -187,27 +185,23 @@ public final class PostTargetPlan {
     }
 
     /**
-     * The routes the target comments declare, as Iris reads them. A malformed directive, or a directive word no
-     * directive parses from, declares no route.
+     * The routes the target comments declare. Only the last counts, so only its faults do, as in Iris; the words
+     * anywhere else mean nothing.
      */
     private static List<List<Integer>> parseDirectives(String text, List<String> deviations) {
         List<List<Integer>> directives = new ArrayList<>();
-        boolean directiveSeen = false;
-
+        List<String> faults = new ArrayList<>();
         Matcher comment = TARGET_COMMENT.matcher(text);
         while (comment.find()) {
-            List<Integer> parsed = parseCommentTargets(comment.group(1), comment.group(2), deviations);
+            faults.clear();
+            List<Integer> parsed = parseCommentTargets(comment.group(1), comment.group(2), faults);
             if (parsed.isEmpty() && !emptyDrawBuffers(comment.group(1), comment.group(2))) {
-                deviations.add("POST_TARGET_DIRECTIVE_MALFORMED");
+                faults.add("POST_TARGET_DIRECTIVE_MALFORMED");
             } else {
                 directives.add(parsed);
             }
-            directiveSeen = true;
         }
-
-        if (DIRECTIVE_WORD.matcher(text).find() && !directiveSeen) {
-            deviations.add("POST_TARGET_DIRECTIVE_MALFORMED");
-        }
+        deviations.addAll(faults);
         return directives;
     }
 
@@ -360,7 +354,8 @@ public final class PostTargetPlan {
             }
             return parseDigits(trimmed.replaceAll("\\s+", ""), deviations);
         }
-        for (String token : trimmed.split(",", -1)) {
+        // as Iris's split, which ignores a comma at the end
+        for (String token : trimmed.split(",")) {
             String value = token.trim();
             if (!value.matches("\\d+")) {
                 deviations.add("POST_TARGET_DIRECTIVE_MALFORMED");

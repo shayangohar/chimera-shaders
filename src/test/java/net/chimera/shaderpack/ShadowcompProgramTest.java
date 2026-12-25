@@ -142,7 +142,7 @@ final class ShadowcompProgramTest {
                             .noneMatch(value -> value.startsWith("POST_TARGET_FORMAT_UNSUPPORTED")),
                     program + ": " + analysis.report().program(program).deviations());
         }
-        assertFalse(analysis.plan().shouldAttempt("composite1"), "composite1 writes colortex1, which has no image");
+        assertTrue(analysis.plan().shouldAttempt("composite1"), "colortex1 keeps its own format, as in Iris");
     }
 
     private static void writeShadowcomp(Path shaders) throws Exception {

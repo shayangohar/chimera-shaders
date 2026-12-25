@@ -74,10 +74,8 @@ public final class PackPipelines {
         return prepare(plan, resources, UniformRegistry.Stage.SHADOW, plan.convertedVertex());
     }
 
-    static PreparedPipeline preparePost(PackProgramPlan plan, String fixedVertex,
-            PackAdvancedResourcePlan resources) {
-        return prepare(plan, resources, UniformRegistry.Stage.POST,
-                plan.convertedVertex() == null ? fixedVertex : plan.convertedVertex());
+    static PreparedPipeline preparePost(PackProgramPlan plan, PackAdvancedResourcePlan resources) {
+        return prepare(plan, resources, UniformRegistry.Stage.POST, plan.convertedVertex());
     }
 
     /** Binds the sources and descriptors without a native pipeline, so headless tests check the runtime's contract. */
@@ -799,7 +797,6 @@ public final class PackPipelines {
     /** Builds a post pipeline with the session's resource and advanced-resource contracts. */
     public static PackPost buildPost(
             PackProgramPlan plan,
-            String fixedVertexSource,
             PackResourcePlan resources,
             PackAdvancedResourcePlan advancedResources, PackStorageBufferOwner storageOwner
     ) {
@@ -820,7 +817,7 @@ public final class PackPipelines {
             PackResourcePlan frame = resources == null ? PackResourcePlan.empty() : resources;
             List<String> frameInputs = samplerNames.stream().map(name -> frame.frameResource(plan.name(), name))
                     .filter(Objects::nonNull).toList();
-            PreparedPipeline prepared = preparePost(plan, fixedVertexSource, advancedResources);
+            PreparedPipeline prepared = preparePost(plan, advancedResources);
             String vertexSource = prepared.vertex();
             String fragmentSource = prepared.fragment();
             PackDescriptorLayout layout = prepareLayout(prepared, plan.name(), advancedResources);
@@ -834,22 +831,6 @@ public final class PackPipelines {
             handleBuildFailure(plan.name(), e);
             return null;
         }
-    }
-
-    /** Builds the extended terrain pipeline from the shared program plan. */
-    public static PackTerrain buildTerrain(
-            PackProgramPlan plan, String fixedVertexSource, TerrainMaterialPlan materialPlan,
-            PackAdvancedResourcePlan advancedResources, PackStorageBufferOwner storageOwner
-    ) {
-        return buildTerrainLikePlan(plan, fixedVertexSource, materialPlan, advancedResources, storageOwner);
-    }
-
-    /** Builds the translucent terrain pipeline from the shared program plan. */
-    public static PackTerrain buildTranslucent(
-            PackProgramPlan plan, String fixedVertexSource, TerrainMaterialPlan materialPlan,
-            PackAdvancedResourcePlan advancedResources, PackStorageBufferOwner storageOwner
-    ) {
-        return buildTerrainLikePlan(plan, fixedVertexSource, materialPlan, advancedResources, storageOwner);
     }
 
     /** Whether a Colorwheel program can draw see-through parts a depth layer at a time (DepthLayers). */
@@ -873,7 +854,7 @@ public final class PackPipelines {
             PackAdvancedResourcePlan advancedResources, PackStorageBufferOwner storageOwner) {
         if (!buildsTerrain(plan)) throw new IllegalStateException("no terrain program to build around");
         String name = "pack_" + plan.name() + "_instanced";
-        Supplier<PackTerrain> compiled = variantStep(name, () -> compileTerrainLikePlan(plan, null, variant.format(),
+        Supplier<PackTerrain> compiled = variantStep(name, () -> compileTerrainLikePlan(plan, variant.format(),
                 advancedResources, storageOwner, variant));
         return () -> variantStep(name, compiled);
     }
@@ -884,7 +865,7 @@ public final class PackPipelines {
             TerrainMaterialPlan materialPlan,
             PackAdvancedResourcePlan advancedResources, PackStorageBufferOwner storageOwner
     ) {
-        if (!buildsShadow(plan)) return null;
+        if (!buildsTerrain(plan)) return null;
         try {
             return compileShadow(plan, ChimeraVertexFormats.terrainFormat(materialPlan), advancedResources,
                     storageOwner, null).get();
@@ -901,15 +882,11 @@ public final class PackPipelines {
      */
     public static Supplier<PackShadow> compileShadowVariant(PackProgramPlan plan, VertexVariant variant,
             PackAdvancedResourcePlan advancedResources, PackStorageBufferOwner storageOwner) {
-        if (!buildsShadow(plan)) throw new IllegalStateException("no shadow program to build around");
+        if (!buildsTerrain(plan)) throw new IllegalStateException("no shadow program to build around");
         String name = "pack_" + plan.name() + "_instanced";
         Supplier<PackShadow> compiled = variantStep(name, () -> compileShadow(plan, variant.format(),
                 advancedResources, storageOwner, variant));
         return () -> variantStep(name, compiled);
-    }
-
-    private static boolean buildsShadow(PackProgramPlan plan) {
-        return buildsTerrain(plan) && plan.convertedVertex() != null;
     }
 
     private static Supplier<PackShadow> compileShadow(
@@ -966,18 +943,19 @@ public final class PackPipelines {
     }
 
     private static boolean buildsTerrain(PackProgramPlan plan) {
-        return plan != null && plan.executable() && plan.convertedFragment() != null;
+        return plan != null && plan.executable() && plan.convertedVertex() != null
+                && plan.convertedFragment() != null;
     }
 
-    private static PackTerrain buildTerrainLikePlan(
+    /** Builds the terrain or water pipeline on the pack-wide terrain format. */
+    public static PackTerrain buildTerrain(
             PackProgramPlan plan,
-            String fixedVertexSource,
             TerrainMaterialPlan materialPlan,
             PackAdvancedResourcePlan advancedResources, PackStorageBufferOwner storageOwner
     ) {
         if (!buildsTerrain(plan)) return null;
         try {
-            return compileTerrainLikePlan(plan, fixedVertexSource, ChimeraVertexFormats.terrainFormat(materialPlan),
+            return compileTerrainLikePlan(plan, ChimeraVertexFormats.terrainFormat(materialPlan),
                     advancedResources, storageOwner, null).get();
         } catch (Exception e) {
             handleBuildFailure(plan.name(), e);
@@ -986,12 +964,12 @@ public final class PackPipelines {
     }
 
     private static Supplier<PackTerrain> compileTerrainLikePlan(
-            PackProgramPlan plan, String fixedVertexSource, VertexFormat format,
+            PackProgramPlan plan, VertexFormat format,
             PackAdvancedResourcePlan advancedResources, PackStorageBufferOwner storageOwner, VertexVariant variant
     ) {
         UniformRegistry.Stage stage = FamilyAdapterRegistry.laneProgram(plan.name()).equals("gbuffers_water")
                 ? UniformRegistry.Stage.TRANSLUCENT : UniformRegistry.Stage.GEOMETRY;
-        BoundTerrain terrain = bindTerrain(plan, stage, fixedVertexSource, advancedResources, storageOwner);
+        BoundTerrain terrain = bindTerrain(plan, stage, advancedResources, storageOwner);
         String pipelineName = "pack_" + plan.name() + (variant == null ? "" : "_instanced");
         boolean motion = variant == null ? takesTerrainMotion(plan, stage, terrain.vertex(), pipelineName)
                 : !variant.depthOnly() && takesInstanceMotion(plan, stage, pipelineName);
@@ -1023,7 +1001,7 @@ public final class PackPipelines {
 
     /** @throws IllegalStateException when the pack's image declarations do not bind */
     private static BoundTerrain bindTerrain(PackProgramPlan plan, UniformRegistry.Stage stage,
-                                            String fixedVertexSource, PackAdvancedResourcePlan advancedResources,
+                                            PackAdvancedResourcePlan advancedResources,
                                             PackStorageBufferOwner storageOwner) {
         UniformRegistry.ProgramInterface interfacePlan = plan.interfacePlan().effective(stage);
         int[] slots = interleaveLightmap(interfacePlan.samplers().stream()
@@ -1038,10 +1016,8 @@ public final class PackPipelines {
         if (fragment == null) {
             throw new IllegalStateException("advanced terrain image declaration rejected");
         }
-        String vertex = plan.convertedVertex() == null
-                ? fixedVertexSource : plan.convertedVertex();
-        vertex = PackDescriptorContracts.bindPackShader(vertex, plan.name(), advancedResources, layout,
-                interfacePlan, stage, VK_SHADER_STAGE_VERTEX_BIT);
+        String vertex = PackDescriptorContracts.bindPackShader(plan.convertedVertex(), plan.name(),
+                advancedResources, layout, interfacePlan, stage, VK_SHADER_STAGE_VERTEX_BIT);
         if (vertex == null) {
             throw new IllegalStateException("advanced terrain vertex image declaration rejected");
         }
@@ -1060,10 +1036,7 @@ public final class PackPipelines {
         return DeviceManager.deviceProperties.limits().maxColorAttachments();
     }
 
-    /**
-     * Puts registry slot 2, the lightmap, at sampler index 1 after the atlas, where the fixed terrain vertex reads
-     * it ({@code layout(binding = 4)}); anywhere else block and sky light never reach the terrain.
-     */
+    /** The declared registry slots behind the atlas and the lightmap, which every terrain program binds first. */
     static int[] interleaveLightmap(int[] slots) {
         int[] withoutLightmap = Arrays.stream(slots)
                 .filter(slot -> slot != 2)

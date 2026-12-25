@@ -540,7 +540,7 @@ public final class PackSource {
 
     private static PackProgram mergeVertex(PackProgram existing, Path vertexPath) {
         String vertex = readOptionalSource(vertexPath);
-        if (vertex == null || existing.vertexSource() != null) {
+        if (vertex == null || existing.vertexPath() != null) {
             return existing;
         }
         return new PackProgram(existing.name(), existing.fragmentSource(),
@@ -565,25 +565,19 @@ public final class PackSource {
                 ShaderSourcePreprocessor.prepare(
                 shadersRoot, candidate.fragmentPath(), candidate.fragmentSource(), initialMacros,
                 lockedMacros), false);
-        ShaderSourcePreprocessor.Result vertex = candidate.vertexSource() == null
-                ? new ShaderSourcePreprocessor.Result(null, List.of())
-                : normalizePreparedSource(ShaderSourcePreprocessor.prepare(
+        ShaderSourcePreprocessor.Result vertex = normalizePreparedSource(ShaderSourcePreprocessor.prepare(
                 shadersRoot, candidate.vertexPath(), candidate.vertexSource(), initialMacros,
                 lockedMacros), true);
         List<String> prepDeviations = new ArrayList<>();
         prepDeviations.addAll(fragment.deviations());
         prepDeviations.addAll(vertex.deviations());
         Map<String, PreparedShaderSource> preparedSources = new TreeMap<>();
-        if (candidate.fragmentSource() != null) {
-            preparedSources.put("fragment", new PreparedShaderSource(
-                    "fragment", relativePath(shadersRoot, candidate.fragmentPath()),
-                    fragment.source(), fragment.dependencies(), fragment.deviations()));
-        }
-        if (candidate.vertexSource() != null) {
-            preparedSources.put("vertex", new PreparedShaderSource(
-                    "vertex", relativePath(shadersRoot, candidate.vertexPath()),
-                    vertex.source(), vertex.dependencies(), vertex.deviations()));
-        }
+        preparedSources.put("fragment", new PreparedShaderSource(
+                "fragment", relativePath(shadersRoot, candidate.fragmentPath()),
+                fragment.source(), fragment.dependencies(), fragment.deviations()));
+        preparedSources.put("vertex", new PreparedShaderSource(
+                "vertex", relativePath(shadersRoot, candidate.vertexPath()),
+                vertex.source(), vertex.dependencies(), vertex.deviations()));
         prepareGeometryStages(candidate, shadersRoot, initialMacros, lockedMacros, preparedSources);
         return new PackProgram(candidate.name(), candidate.fragmentSource(), candidate.fragmentPath(),
                 candidate.vertexSource(), candidate.vertexPath(), shadersRoot,
@@ -591,8 +585,8 @@ public final class PackSource {
     }
 
     /**
-     * Preprocesses each geometry and tessellation stage file beside the fragment stage, with the same macros. These
-     * stages skip legacy normalisation, since GL gives them no compatibility varyings.
+     * Preprocesses each geometry and tessellation stage file beside the fragment stage, with the same macros. GL
+     * gives these stages no compatibility varyings, so they skip the rest of the legacy normalisation.
      */
     private static void prepareGeometryStages(PackProgram candidate, Path shadersRoot,
                                               Map<String, String> initialMacros, Set<String> lockedMacros,
@@ -603,7 +597,8 @@ public final class PackSource {
             ShaderSourcePreprocessor.Result prepared = ShaderSourcePreprocessor.prepare(
                     shadersRoot, path, source, initialMacros, lockedMacros);
             preparedSources.put(stage, new PreparedShaderSource(stage, relativePath(shadersRoot, path),
-                    prepared.source(), prepared.dependencies(), prepared.deviations()));
+                    LegacyShaderNormalizer.withExpressions(prepared.source()), prepared.dependencies(),
+                    prepared.deviations()));
         });
     }
 
@@ -614,7 +609,8 @@ public final class PackSource {
         if (prepared == null || !prepared.successful()) {
             return prepared;
         }
-        LegacyShaderNormalizer.Result normalized = LegacyShaderNormalizer.normalize(prepared.source(), vertexStage);
+        LegacyShaderNormalizer.Result normalized = LegacyShaderNormalizer.normalize(vertexStage ? prepared.source()
+                : IrisCoreProfile.withOutColorLocations(prepared.source()), vertexStage);
         List<String> deviations = new ArrayList<>(prepared.deviations());
         deviations.addAll(normalized.deviations());
         return new ShaderSourcePreprocessor.Result(

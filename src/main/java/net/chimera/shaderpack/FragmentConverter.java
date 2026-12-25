@@ -94,16 +94,16 @@ public final class FragmentConverter {
         }
     }
 
+    /** Converts a post fragment on its own, numbering the varyings it reads. */
     public static String convertPostFragment(
             String source,
             Path sourceFile,
             UniformRegistry.ProgramInterface interfacePlan,
             PostTargetPlan targetPlan
     ) {
-        return FragmentConversionRequest.of(source, sourceFile, false, null)
-                .withInterfacePlan(interfacePlan)
-                .withTargetPlan(targetPlan)
-                .convert();
+        GlslInterfaceScanner.StageInterface inputs = GlslInterfaceScanner.scan(source, false);
+        return convertPostFragment(source, sourceFile, interfacePlan, targetPlan, inputs.readInputLocations(),
+                inputs.readInputTypes());
     }
 
     /** Converts a post fragment that reads its varyings at the paired fullscreen vertex stage's locations. */
@@ -115,12 +115,10 @@ public final class FragmentConverter {
             Map<String, Integer> varyingLocations,
             Map<String, String> varyingTypes
     ) {
-        PostVertexBridge.PostVaryingLayout layout = varyingLocations == null
-                ? null : new PostVertexBridge.PostVaryingLayout(varyingLocations, varyingTypes);
         return FragmentConversionRequest.of(source, sourceFile, false, null)
                 .withInterfacePlan(interfacePlan)
                 .withTargetPlan(targetPlan)
-                .withPostVaryingLayout(layout)
+                .withPostVaryingLayout(new PostVertexBridge.PostVaryingLayout(varyingLocations, varyingTypes))
                 .convert();
     }
 

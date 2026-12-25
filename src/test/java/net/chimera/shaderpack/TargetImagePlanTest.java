@@ -47,7 +47,7 @@ final class TargetImagePlanTest {
         assertTrue(fragment.contains("layout(r32ui, binding = " + layout.imageBase()
                 + ") uniform uimage2D colorimg9;"), fragment);
         assertEquals(Map.of(9, Set.of(IrisColorFormats.of("r32ui").vkFormat())), advanced.targetImageFormats());
-        ProgramImageBindingManifest.Entry entry = PackPipelines.preparePost(plan.program("prepare"), "", advanced)
+        ProgramImageBindingManifest.Entry entry = PackPipelines.preparePost(plan.program("prepare"), advanced)
                 .imageBindings().entries().stream().filter(value -> value.sourceSymbol().equals("colorimg9"))
                 .findFirst().orElseThrow();
         assertEquals(List.of(ProgramImageBindingManifest.Kind.TARGET_IMAGE, "colortex9", 3),

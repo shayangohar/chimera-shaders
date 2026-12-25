@@ -459,7 +459,7 @@ final class PackSourceEdgesTest {
         assertTrue(converted != null, "GLSL 130 post conversion failed");
         assertTrue(converted.contains("layout(location = 0) out vec4 chimeraFragColor0"),
                 "GLSL 130 output declaration is missing");
-        assertTrue(converted.contains("layout(location = 0) in vec2 texCoord"),
+        assertTrue(converted.contains("layout(location = 0) noperspective in vec2 texCoord"),
                 "GLSL 130 input varying bridge is missing");
         assertTrue(converted.contains("texture(colortex0"),
                 "texture2D conversion is missing");
@@ -512,27 +512,8 @@ final class PackSourceEdgesTest {
                 "converter retained pack metadata declarations");
         assertTrue(converted.contains("const float shadowDistance = 192.0;"),
                 "converter did not keep the program's own shadow constant");
-        assertTrue(converted.contains("layout(location = 0) in vec2 texCoord"),
-                "fixed fullscreen varying was not accepted");
-
-        String unsupported = """
-                #version 120
-                varying vec3 sunVec, upVec;
-                void main() {
-                    gl_FragColor = vec4(dot(sunVec, upVec));
-                }
-                """;
-        PostTargetPlan unsupportedTarget = PostTargetPlan.parse("final", unsupported).plan();
-        UniformRegistry.ProgramInterface unsupportedPlan = InterfacePlanner.planPreparedPost(unsupported);
-        assertTrue(FragmentConverter.convertPostFragment(
-                        unsupported, shaders.resolve("final.fsh"), unsupportedPlan, unsupportedTarget) == null,
-                "unsupported fullscreen varying was converted");
-        assertTrue(PostVertexBridge.postVaryingDeviations(unsupported).contains(
-                        "POST_VARYING_UNSUPPORTED:sunVec"),
-                "unsupported varying deviation is missing");
-        assertTrue(PostVertexBridge.postVaryingDeviations(unsupported).contains(
-                        "POST_VARYING_UNSUPPORTED:upVec"),
-                "second unsupported varying deviation is missing");
+        assertTrue(converted.contains("layout(location = 0) noperspective in vec2 texCoord"),
+                "fullscreen varying was not placed");
     }
 
     private static int count(String source, String needle) {
@@ -559,7 +540,7 @@ final class PackSourceEdgesTest {
     @Test
     void tokenBoundaries() {
         String source = "// texture2D(gl_FragColor)\n"
-                + "const char *name = \"texture2D gl_FragColor\";\n"
+                + "const char name = \"texture2D gl_FragColor\";\n"
                 + "vec4 value = texture2D(colortex0, texture2D(colortex0, uv).xy);\n";
         String rewritten = GlslTokenRewriter.rewriteTextureCalls(source);
         assertTrue(rewritten.contains("texture(colortex0, texture(colortex0, uv).xy)"),

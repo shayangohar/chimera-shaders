@@ -190,7 +190,6 @@ public final class PackPlanBuilder {
         private UniformRegistry.ProgramInterfacePlan interfacePlan;
         private List<String> unboundShadowSamplers = List.of();
         private final Map<String, GlslInterfaceScanner.StageInterface> stageInterfaces = new TreeMap<>();
-        private boolean pairedPostVertex;
         private GlslInterfaceScanner.ProgramMatch stageMatch;
         private boolean executable;
         private String convertedFragment;
@@ -272,7 +271,7 @@ public final class PackPlanBuilder {
             addAlphaTestDeviation();
             PackBlendPlan blendPlan = blendPlan();
             return new PackProgramPlan(program, stages, interfacePlan, stageInterfaces,
-                    varyingLocations(), targetPlan, convertedFragment, convertedVertex,
+                    stageMatch.locations(), targetPlan, convertedFragment, convertedVertex,
                     vertexLayout, deviations, executable,
                     familyAdapter, terrainMaterial, geometryOutputPlan, alphaTestPlan, blendPlan, shadowAttachments(),
                     new BetweenStages(convertedTessellation == null ? null : convertedTessellation.control(),
@@ -397,8 +396,7 @@ public final class PackPlanBuilder {
                 vertex = FamilyAdapterRegistry.isGlintFamily(name)
                         ? IrisCoreProfile.prepareGlintVertex(vertex, vertexFile())
                         : lineLayout()
-                        ? IrisCoreProfile.prepareLineVertex(vertex, vertexFile(),
-                        directiveProgram.equals("gbuffers_line"))
+                        ? IrisCoreProfile.prepareLineVertex(vertex, vertexFile(), ownLine())
                         : IrisCoreProfile.prepareHostLayoutSource(vertex, vertexFile());
                 fragment = IrisCoreProfile.prepareHostLayoutSource(fragment, fragmentFile());
                 if (!FamilyAdapterRegistry.readsEntityIdsPerVertex(name)) {
@@ -464,7 +462,7 @@ public final class PackPlanBuilder {
                 if (irisTests) fragment = alphaTestPlan.injectDrawTest(fragment, name.equals("gbuffers_entities"));
                 if (FamilyAdapterRegistry.isEntityLike(name) && !name.equals("gbuffers_damagedblock")) {
                     fragment = EntityOverlayColor.inject(fragment);
-                    vertex = EntityOverlayColor.withoutUnreadVertexDeclaration(vertex);
+                    vertex = EntityOverlayColor.injectVertex(vertex);
                 }
             } else if (irisTests && (!FamilyAdapterRegistry.isCloudFamily(name)
                     || !AuthoredOutput.producesNothing(vertex, fragment))) {
@@ -502,7 +500,13 @@ public final class PackPlanBuilder {
 
         /** The Iris patch that compiles this program (IrisCoreProfile.patchFor). */
         private IrisCoreProfile.Patch irisPatch() {
-            return IrisCoreProfile.patchFor(name, stage, lineLayout() && directiveProgram.equals("gbuffers_line"));
+            return IrisCoreProfile.patchFor(name, stage, ownLine());
+        }
+
+        /** Whether the pack widens the line itself, in a gbuffers_line vertex stage it ships. */
+        private boolean ownLine() {
+            return lineLayout() && directiveProgram.equals("gbuffers_line")
+                    && !PackProgram.DEFAULT_VERTEX.equals(program.vertexSource());
         }
 
         /**
@@ -555,9 +559,7 @@ public final class PackPlanBuilder {
                 stageInterfaces.put("fragment", GlslInterfaceScanner.scan(fragment, false));
             }
             chain.add(stageInterfaces.get("fragment"));
-            pairedPostVertex = stage == UniformRegistry.Stage.POST && vertex != null;
-            boolean reconcileStages = vertex != null && (stage != UniformRegistry.Stage.POST || pairedPostVertex);
-            stageMatch = !reconcileStages
+            stageMatch = vertex == null
                     ? new GlslInterfaceScanner.ProgramMatch(Map.of(), List.of())
                     : GlslInterfaceScanner.match(chain);
         }
@@ -579,12 +581,6 @@ public final class PackPlanBuilder {
                     || vertex != null && !InterfacePlanner.isSamplerUnused(vertex, sampler)
                     || runningBetweenStages().values().stream()
                             .anyMatch(source -> !InterfacePlanner.isSamplerUnused(source, sampler));
-        }
-
-        private Map<String, Integer> varyingLocations() {
-            GlslInterfaceScanner.StageInterface fragmentInterface = stageInterfaces.get("fragment");
-            return stage != UniformRegistry.Stage.POST || pairedPostVertex ? stageMatch.locations()
-                    : fragmentInterface == null ? Map.of() : fragmentInterface.readInputLocations();
         }
 
         private void collectPlanningDeviations() {
@@ -615,7 +611,7 @@ public final class PackPlanBuilder {
             admitted &= interfaceAdmitted();
             admitted &= targetsAdmitted();
             admitted &= storageAdmitted();
-            admitted &= vertexAdmitted();
+            admitted &= hostLayoutVertexAdmitted();
             return admitted;
         }
 
@@ -691,7 +687,6 @@ public final class PackPlanBuilder {
         private boolean interfaceAdmitted() {
             return FamilyAdapterRegistry.isExecutableFamily(name)
                     && fragment != null
-                    && (!needsVertex() || vertex != null)
                     && stages.values().stream().allMatch(PackPlanBuilder::preparedSuccessfully)
                     && interfacePlan.executable()
                     && unboundShadowSamplers.isEmpty()
@@ -699,17 +694,6 @@ public final class PackPlanBuilder {
                     && stageMatch.executable()
                     && (targetPlan == null || targetPlan.executable())
                     && (geometryOutputPlan == null || geometryOutputPlan.executable());
-        }
-
-        /** The families that draw only through their own vertex stage. */
-        private boolean needsVertex() {
-            return FamilyAdapterRegistry.isEntityLike(name)
-                    || FamilyAdapterRegistry.isShadowEntityFamily(name)
-                    || FamilyAdapterRegistry.isParticleLike(name)
-                    || FamilyAdapterRegistry.isWeatherFamily(name)
-                    || hostLayoutLane != null
-                    || FamilyAdapterRegistry.isSkyFamily(name)
-                    || FamilyAdapterRegistry.isCloudFamily(name);
         }
 
         /** A world draw samples its own outputs through snapshots; shadow outputs are the pack shadowcolor targets. */
@@ -755,47 +739,12 @@ public final class PackPlanBuilder {
             return true;
         }
 
-        /** The vertex stage each family needs: MRT pairs, family bridges, and host layout lanes. */
-        private boolean vertexAdmitted() {
-            boolean admitted = mrtPairAdmitted();
-            if (vertex == null) {
-                if (FamilyAdapterRegistry.isEntityLike(name) || FamilyAdapterRegistry.isShadowEntityFamily(name)) {
-                    deviations.add(VertexBridgeDeviations.unsupported(name));
-                }
-                if (FamilyAdapterRegistry.isParticleLike(name)) {
-                    deviations.add("PARTICLE_VERTEX_BRIDGE_UNSUPPORTED");
-                }
-                if (FamilyAdapterRegistry.isWeatherFamily(name)) {
-                    deviations.add("WEATHER_VERTEX_BRIDGE_UNSUPPORTED");
-                }
-            }
-            admitted &= hostLayoutVertexAdmitted();
-            return admitted;
-        }
-
-        /** MRT geometry outside the entity, particle and weather families needs its vertex stage. */
-        private boolean mrtPairAdmitted() {
-            if (geometryOutputPlan != null && geometryOutputPlan.requiresMrt() && vertex == null
-                    && !FamilyAdapterRegistry.isEntityLike(name)
-                    && !FamilyAdapterRegistry.isParticleLike(name)
-                    && !FamilyAdapterRegistry.isWeatherFamily(name)) {
-                // MRT geometry needs a vertex and fragment pair; a fragment-only program draws a single target
-                deviations.add("MRT_NOT_SUPPORTED");
-                return false;
-            }
-            return true;
-        }
-
-        /** A host layout lane needs a vertex stage that its preparation did not fail on. */
+        /** Whether a host layout lane's vertex stage took its preparation; any other lane's has none. */
         private boolean hostLayoutVertexAdmitted() {
-            if (hostLayoutLane != null && (vertex == null || hostLayoutFailure != null)) {
-                deviations.add(hostLayoutLane + "_VERTEX_BRIDGE_UNSUPPORTED");
-                if (hostLayoutFailure != null) {
-                    deviations.add(hostLayoutLane + "_VERTEX_CONVERSION_FAILED:" + hostLayoutFailure);
-                }
-                return false;
-            }
-            return true;
+            if (hostLayoutFailure == null) return true;
+            deviations.add(hostLayoutLane + "_VERTEX_BRIDGE_UNSUPPORTED");
+            deviations.add(hostLayoutLane + "_VERTEX_CONVERSION_FAILED:" + hostLayoutFailure);
+            return false;
         }
 
         /**
@@ -987,30 +936,17 @@ public final class PackPlanBuilder {
         }
 
         private void convertPost() {
-            if (pairedPostVertex) {
-                PostVertexBridge.PostVertexConversion postVertex = PostVertexBridge.convertPostVertex(
-                        vertex, stageInterfaces.get("vertex"), stageInterfaces.get("fragment"), stageMatch,
-                        interfacePlan.project("vertex", UniformRegistry.Stage.POST));
-                deviations.addAll(postVertex.deviations());
-                if (postVertex.source() == null) {
-                    deviations.add("POST_CONVERTER_UNSUPPORTED");
-                    executable = false;
-                } else {
-                    convertedVertex = postVertex.source();
-                }
-            }
-            if (executable) {
-                PostVertexBridge.PostVaryingLayout postLayout = !pairedPostVertex ? null
-                        : new PostVertexBridge.PostVaryingLayout(
-                        stageMatch.locations(), stageInterfaces.get("fragment").readInputTypes());
+            PostVertexBridge.PostVertexConversion postVertex = PostVertexBridge.convertPostVertex(
+                    vertex, stageInterfaces.get("vertex"), stageInterfaces.get("fragment"), stageMatch,
+                    interfacePlan.project("vertex", UniformRegistry.Stage.POST));
+            deviations.addAll(postVertex.deviations());
+            convertedVertex = postVertex.source();
+            if (convertedVertex != null) {
                 convertedFragment = FragmentConverter.convertPostFragment(
                         fragment, fragmentFile(), interfacePlan.project("fragment", UniformRegistry.Stage.POST),
-                        targetPlan,
-                        postLayout == null ? null : postLayout.locations(),
-                        postLayout == null ? null : postLayout.types());
+                        targetPlan, stageMatch.locations(), stageInterfaces.get("fragment").readInputTypes());
             }
             if (convertedFragment == null) {
-                if (!pairedPostVertex) deviations.addAll(PostVertexBridge.postVaryingDeviations(fragment));
                 deviations.add("POST_CONVERTER_UNSUPPORTED");
                 executable = false;
             }
@@ -1063,9 +999,7 @@ public final class PackPlanBuilder {
                 return;
             }
             convertedFragment = storage.rewrite(convertedFragment);
-            if (convertedVertex != null) {
-                convertedVertex = storage.rewrite(convertedVertex);
-            }
+            convertedVertex = storage.rewrite(convertedVertex);
             boolean geometryRewritten = true;
             if (convertedGeometry != null) {
                 convertedGeometry = storage.rewrite(convertedGeometry);
@@ -1078,8 +1012,7 @@ public final class PackPlanBuilder {
                 convertedTessellation = TessellationStageBridge.paired(control, evaluation,
                         convertedTessellation.outputLayout());
             }
-            if (convertedFragment == null || (program.vertexSource() != null && convertedVertex == null)
-                    || !geometryRewritten) {
+            if (convertedFragment == null || convertedVertex == null || !geometryRewritten) {
                 deviations.add("STORAGE_BUFFER_REWRITE_FAILED:" + name);
                 executable = false;
             }
@@ -1099,11 +1032,10 @@ public final class PackPlanBuilder {
             if (!name.equals("gbuffers_terrain") && !name.equals("gbuffers_water")) {
                 return;
             }
-            if (executable && vertex != null) {
+            if (executable) {
                 String applied = alphaTestPlan.appliedDeviation(name);
                 if (!applied.isBlank()) deviations.add(applied);
-            } else if ((vertex == null || name.equals("gbuffers_water"))
-                    && alphaTestPlan.configured() && alphaTestPlan.active()) {
+            } else if (name.equals("gbuffers_water") && alphaTestPlan.configured() && alphaTestPlan.active()) {
                 deviations.add("ALPHA_TEST_PLANNED_NOT_INSTALLED:" + name);
             }
         }

@@ -86,12 +86,11 @@ public final class PostPassCover {
     }
 
     /**
-     * Whether a post vertex stage draws the whole quad: Chimera's own, or one whose main sets gl_Position only to
+     * Whether a post vertex stage draws the whole quad: its main sets gl_Position only to
      * chimeraFullscreenPosition(), at its top level, before any return.
      */
     static boolean fullscreen(String vertex) {
-        if (vertex == null) return true;
-        if (!vertex.endsWith(PostVertexBridge.MAIN_SUFFIX)) return false;
+        if (vertex == null || !vertex.endsWith(PostVertexBridge.MAIN_SUFFIX)) return false;
         String own = vertex.substring(0, vertex.length() - PostVertexBridge.MAIN_SUFFIX.length());
         if (CLIPPING_VERTEX.stream().anyMatch(name -> GlslTokenRewriter.containsIdentifier(own, name))) return false;
         List<GlslLexer.Token> tokens = significant(own);

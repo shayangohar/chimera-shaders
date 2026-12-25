@@ -101,10 +101,7 @@ final class CoreFamilyAdapterTest {
 
         ConformanceReport.ProgramReport sky = first.report().program("gbuffers_skybasic");
         assertTrue(sky != null, "sky family was not inventoried");
-        assertEquals(ConformanceReport.SupportStatus.UNSUPPORTED, sky.support(),
-                "fragment-only sky support status");
-        assertTrue(!first.report().shouldAttempt("gbuffers_skybasic"),
-                "fragment-only sky family remained eligible");
+        assertTrue(first.report().shouldAttempt("gbuffers_skybasic"), "a lone sky fragment was rejected");
         verifyBaseline(first.report(), baseline, "families");
         if (TestPacks.printBaselines()) {
             printBaseline("families", first.report());
@@ -217,20 +214,13 @@ final class CoreFamilyAdapterTest {
         PackProgramPlan finalPlan = analysis.plan().program("final");
         assertTrue(finalPlan != null && finalPlan.executable(),
                 "unsupported fixture identity final was not executable");
-        for (String name : List.of("gbuffers_skybasic", "gbuffers_entities_glowing")) {
-            ConformanceReport.ProgramReport program = analysis.report().program(name);
-            assertTrue(program != null, "unsupported family was not inventoried: " + name);
-            assertEquals(ConformanceReport.SupportStatus.UNSUPPORTED, program.support(),
-                    "unsupported family status: " + name);
-            assertTrue(!analysis.report().shouldAttempt(name),
-                    "unsupported family remained eligible: " + name);
-        }
-        // Iris draws entities_glowing under no key of its own, and a skybasic with no vertex stage with
-        // its default vertex (ProgramSet.readProgramSource), which the sky lane lacks; each row names why
-        assertTrue(analysis.report().program("gbuffers_entities_glowing").deviations()
-                .contains("IRIS_FALLBACK_SOURCE_ONLY"), "glowing reason");
-        assertTrue(analysis.report().program("gbuffers_skybasic").deviations()
-                .contains("IRIS_DEFAULT_VERTEX_UNSUPPORTED"), "skybasic reason");
+        // Iris draws entities_glowing under no key of its own
+        ConformanceReport.ProgramReport glowing = analysis.report().program("gbuffers_entities_glowing");
+        assertTrue(glowing != null, "unsupported family was not inventoried");
+        assertEquals(ConformanceReport.SupportStatus.UNSUPPORTED, glowing.support(), "glowing status");
+        assertTrue(!analysis.report().shouldAttempt("gbuffers_entities_glowing"),
+                "unsupported family remained eligible");
+        assertTrue(glowing.deviations().contains("IRIS_FALLBACK_SOURCE_ONLY"), "glowing reason");
         verifyBaseline(analysis.report(), baseline, "unsupported_families");
         if (TestPacks.printBaselines()) {
             printBaseline("unsupported_families", analysis.report());

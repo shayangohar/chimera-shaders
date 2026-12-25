@@ -8,7 +8,6 @@ import com.google.gson.reflect.TypeToken;
 import com.mojang.blaze3d.vertex.DefaultVertexFormat;
 import com.mojang.blaze3d.vertex.VertexFormat;
 import net.chimera.flywheel.InstancedStages;
-import net.chimera.render.shader.ChimeraShaderLoader;
 import net.chimera.render.shader.ChimeraTerrainPipelines;
 import net.chimera.render.shader.GlslCompiler;
 import net.chimera.render.shader.MrtPipelineContext;
@@ -210,10 +209,6 @@ final class PackCompileTest {
         private final boolean separateAo;
         private final List<String> failures;
         private final ConvertedOutputSnapshot snapshot;
-        private final String fixedPostVertex = ChimeraShaderLoader.loadSource(
-                "chimera_composite/chimera_composite.vsh");
-        private final String fixedTerrainVertex = ChimeraShaderLoader.loadSource(
-                "chimera_terrain/chimera_terrain.vsh");
 
         ProgramCompiler(Path pack, PackPlan plan, List<String> failures, ConvertedOutputSnapshot snapshot) {
             this.pack = pack;
@@ -238,7 +233,7 @@ final class PackCompileTest {
         /** Compiles the program's prepared stages and input variants; false when a stage or variant fails. */
         boolean compiles(PackProgramPlan program) {
             UniformRegistry.Stage stage = FamilyAdapterRegistry.stageFor(program.name());
-            String vertex = pairedVertex(program, stage);
+            String vertex = PackPipelines.familyVertex(program);
             PackPipelines.PreparedPipeline prepared;
             try {
                 prepared = PackPipelines.prepare(program, resources, stage, vertex);
@@ -252,8 +247,7 @@ final class PackCompileTest {
                 failures.add(program.name() + " preparation: " + failure);
                 return false;
             }
-            String vertexError = program.convertedVertex() == null ? null
-                    : check(program.name() + ".vsh", prepared.vertex(), true);
+            String vertexError = check(program.name() + ".vsh", prepared.vertex(), true);
             String fragmentError = check(program.name() + ".fsh", prepared.fragment(), false);
             boolean betweenCompiles = prepared.between().present().stream()
                     .map(between -> checkBetween(program.name(), between)).toList().stream().allMatch(ok -> ok);
@@ -284,19 +278,6 @@ final class PackCompileTest {
             return error == null;
         }
 
-        /**
-         * The vertex the runtime draws the program with, or Chimera's fixed vertex for a post or terrain program
-         * without one; else null, as the runtime builds no pipeline for other programs without a vertex stage.
-         */
-        private String pairedVertex(PackProgramPlan program, UniformRegistry.Stage stage) {
-            if (program.convertedVertex() != null) return PackPipelines.familyVertex(program);
-            if (stage == UniformRegistry.Stage.POST) return fixedPostVertex;
-            if (stage == UniformRegistry.Stage.GEOMETRY || stage == UniformRegistry.Stage.TRANSLUCENT) {
-                return fixedTerrainVertex;
-            }
-            return null;
-        }
-
         /** Compiles the host-layout input variants the runtime builds for the family; false when one fails. */
         private boolean compileInputVariants(PackProgramPlan program, UniformRegistry.Stage stage) {
             String name = program.name();
@@ -316,7 +297,7 @@ final class PackCompileTest {
                 // falling blocks and moving pistons on the block layout, Iris's MOVING_BLOCK
                 ok &= compileLayoutVariant(program, stage, "moving-block input variant", DefaultVertexFormat.BLOCK);
             }
-            ok &= compileInstancedVariants(program, stage, vertex);
+            ok &= compileInstancedVariants(program, stage);
             if (FamilyAdapterRegistry.isGlintFamily(name)) {
                 // first-person glint: the same program under the hand projection
                 ok &= compileVariant(program, stage, "hand glint variant", EntityVertexBridge.handGlintVertex(vertex));
@@ -331,24 +312,22 @@ final class PackCompileTest {
         }
 
         /** The builds the Flywheel backend draws instances with. */
-        private boolean compileInstancedVariants(PackProgramPlan program, UniformRegistry.Stage stage,
-                                                 String vertex) {
+        private boolean compileInstancedVariants(PackProgramPlan program, UniformRegistry.Stage stage) {
             String name = program.name();
             boolean ok = true;
             if (INSTANCED_LANES.contains(name)) {
                 ok &= compileInstanced(program, stage, vertexOnly(InstancedStages::around));
             }
-            // a terrain program on Chimera's fixed stage has none to rebuild, and its instances take gbuffers_block
-            if (INSTANCED_TERRAIN_LANES.contains(name) && vertex != null) {
+            if (INSTANCED_TERRAIN_LANES.contains(name)) {
                 ok &= compileInstanced(program, stage, vertexOnly(InstancedStages::aroundTerrain));
             }
-            if (SHIP_PROGRAMS.contains(name) && vertex != null) ok &= compileOnShips(program, stage);
+            if (SHIP_PROGRAMS.contains(name)) ok &= compileOnShips(program, stage);
             if (SEE_THROUGH_LANES.contains(name) && PackPipelines.takesDepthLayers(program)) {
                 ok &= compileInstanced(program, stage, (bound, fragment, firstBinding) ->
                         InstancedStages.layersOf(bound, firstBinding));
             }
             // a Colorwheel program has Flywheel's fragment shaders in front of its own fragment stage too
-            if (ColorwheelProgram.isColorwheel(name) && vertex != null) {
+            if (ColorwheelProgram.isColorwheel(name)) {
                 ok &= compileInstanced(program, stage, (bound, fragment, firstBinding) ->
                         InstancedStages.aroundColorwheel(bound, PackPipelines.variantInput(fragment), firstBinding));
             }

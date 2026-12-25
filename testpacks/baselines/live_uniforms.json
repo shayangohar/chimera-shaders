@@ -1,7 +1,7 @@
 {
   "fixtures": {
     "live_uniforms": {
-      "reportSha256": "87073cfb5a4ca9eccc9162b4172b278454aba8a6d0b4277b5988c5a80e4cbb0f",
+      "reportSha256": "7c5a08a20958c294af1961d27cf2d1b34682a55316a85f410442a8ed773d87b0",
       "sourceHashes": {
         "composite.fsh": "c307e9b3f3576832132ae6829f30959eaa6ff1f896f33f35d957b1ea8d57c9fe",
         "final.fsh": "5cb9494a788a703d7b8dfd8db593b8387def022fe3b0acd726270d748689b097",
@@ -41,34 +41,71 @@
         "global": [],
         "composite": [
           "DEPTH_INPUT_FIXED_TO_HDR",
-          "LIVE_UNIFORM_BRIDGE"
+          "LIVE_UNIFORM_BRIDGE",
+          "POST_VERTEX_AUTHORED_TRANSLATED",
+          "VARYING_UNWRITTEN_ZEROED:texcoord"
         ],
-        "final": [],
+        "final": [
+          "POST_VERTEX_AUTHORED_TRANSLATED",
+          "VARYING_UNWRITTEN_ZEROED:texcoord"
+        ],
         "gbuffers_block": [
-          "BLOCK_VERTEX_BRIDGE_UNSUPPORTED",
-          "IRIS_DEFAULT_VERTEX_UNSUPPORTED",
-          "PROGRAM_ALIAS_RECORDED:gbuffers_block->gbuffers_terrain"
+          "BLOCK_ENTITY_ID_DEFAULTED",
+          "BLOCK_VERTEX_BRIDGE",
+          "ENTITY_STATE_FIXED_TO_HOST",
+          "ENTITY_VERTEX_FORMAT_EXTENDED",
+          "FAMILY_ADAPTER_INSTALLED",
+          "LIVE_UNIFORM_BRIDGE",
+          "PROGRAM_ALIAS_RECORDED:gbuffers_block->gbuffers_terrain",
+          "VARYING_UNWRITTEN_ZEROED:color",
+          "VARYING_UNWRITTEN_ZEROED:texcoord"
         ],
         "gbuffers_block_translucent": [
-          "BLOCK_VERTEX_BRIDGE_UNSUPPORTED",
-          "IRIS_DEFAULT_VERTEX_UNSUPPORTED",
-          "PROGRAM_ALIAS_RECORDED:gbuffers_block_translucent->gbuffers_terrain"
+          "BLOCK_TRANSLUCENT_INSTALLED",
+          "BLOCK_VERTEX_BRIDGE",
+          "ENTITY_STATE_FIXED_TO_HOST",
+          "ENTITY_VERTEX_FORMAT_EXTENDED",
+          "FAMILY_ADAPTER_INSTALLED",
+          "LIVE_UNIFORM_BRIDGE",
+          "PROGRAM_ALIAS_RECORDED:gbuffers_block_translucent->gbuffers_terrain",
+          "VARYING_UNWRITTEN_ZEROED:color",
+          "VARYING_UNWRITTEN_ZEROED:texcoord"
         ],
         "gbuffers_damagedblock": [
-          "BLOCK_VERTEX_BRIDGE_UNSUPPORTED",
-          "IRIS_DEFAULT_VERTEX_UNSUPPORTED",
-          "PROGRAM_ALIAS_RECORDED:gbuffers_damagedblock->gbuffers_terrain"
+          "BLOCK_VERTEX_BRIDGE",
+          "DAMAGED_BLOCK_INSTALLED",
+          "ENTITY_VERTEX_FORMAT_EXTENDED",
+          "LIVE_UNIFORM_BRIDGE",
+          "PROGRAM_ALIAS_RECORDED:gbuffers_damagedblock->gbuffers_terrain",
+          "VARYING_UNWRITTEN_ZEROED:color",
+          "VARYING_UNWRITTEN_ZEROED:texcoord"
         ],
-        "gbuffers_terrain": [],
+        "gbuffers_terrain": [
+          "ALPHA_TEST_DYNAMIC:gbuffers_terrain",
+          "LIVE_UNIFORM_BRIDGE",
+          "MODERN_GLSL_TRANSLATED",
+          "MODERN_TERRAIN_VERTEX_BRIDGE",
+          "TERRAIN_NORMAL_AUTHORITATIVE",
+          "TERRAIN_TANGENT_DERIVED_FALLBACK",
+          "VARYING_UNWRITTEN_ZEROED:color",
+          "VARYING_UNWRITTEN_ZEROED:texcoord"
+        ],
         "gbuffers_water": [
-          "FIXED_VERTEX_SUBSTITUTION",
+          "ALPHA_TEST_DYNAMIC:gbuffers_water",
+          "LIVE_UNIFORM_BRIDGE",
+          "MODERN_GLSL_TRANSLATED",
+          "MODERN_WATER_VERTEX_BRIDGE",
           "PROGRAM_ALIAS_RECORDED:gbuffers_water->gbuffers_terrain",
-          "TRANSLUCENT_STATE_FIXED_TO_HOST"
+          "TERRAIN_NORMAL_AUTHORITATIVE",
+          "TERRAIN_TANGENT_DERIVED_FALLBACK",
+          "TRANSLUCENT_STATE_FIXED_TO_HOST",
+          "VARYING_UNWRITTEN_ZEROED:color",
+          "VARYING_UNWRITTEN_ZEROED:texcoord"
         ]
       }
     },
     "unsupported_uniform": {
-      "reportSha256": "dc40831419f4e7e7306ab394d8f708739ca47a04f1e0a5cc21c0d48a5d7116d3",
+      "reportSha256": "0a4aec01d0377ebbd0c7cde4c947be915d49dacb01ecb80fca1b8ee33bc20135",
       "sourceHashes": {
         "composite.fsh": "398fcc335a0ed8520929824c9696fa04202a2573500a634ad1f0f7c5635e6b38",
         "final.fsh": "5cb9494a788a703d7b8dfd8db593b8387def022fe3b0acd726270d748689b097",
@@ -107,29 +144,65 @@
         "global": [],
         "composite": [
           "SAMPLER_DECLARATION_UNUSED:unknownTexture",
-          "UNIFORM_TYPE_UNSUPPORTED:unsupportedToggle"
+          "UNIFORM_TYPE_UNSUPPORTED:unsupportedToggle",
+          "VARYING_UNWRITTEN_ZEROED:texcoord"
         ],
-        "final": [],
+        "final": [
+          "POST_VERTEX_AUTHORED_TRANSLATED",
+          "VARYING_UNWRITTEN_ZEROED:texcoord"
+        ],
         "gbuffers_block": [
-          "BLOCK_VERTEX_BRIDGE_UNSUPPORTED",
-          "IRIS_DEFAULT_VERTEX_UNSUPPORTED",
-          "PROGRAM_ALIAS_RECORDED:gbuffers_block->gbuffers_terrain"
+          "BLOCK_ENTITY_ID_DEFAULTED",
+          "BLOCK_VERTEX_BRIDGE",
+          "ENTITY_STATE_FIXED_TO_HOST",
+          "ENTITY_VERTEX_FORMAT_EXTENDED",
+          "FAMILY_ADAPTER_INSTALLED",
+          "LIVE_UNIFORM_BRIDGE",
+          "PROGRAM_ALIAS_RECORDED:gbuffers_block->gbuffers_terrain",
+          "VARYING_UNWRITTEN_ZEROED:color",
+          "VARYING_UNWRITTEN_ZEROED:texcoord"
         ],
         "gbuffers_block_translucent": [
-          "BLOCK_VERTEX_BRIDGE_UNSUPPORTED",
-          "IRIS_DEFAULT_VERTEX_UNSUPPORTED",
-          "PROGRAM_ALIAS_RECORDED:gbuffers_block_translucent->gbuffers_terrain"
+          "BLOCK_TRANSLUCENT_INSTALLED",
+          "BLOCK_VERTEX_BRIDGE",
+          "ENTITY_STATE_FIXED_TO_HOST",
+          "ENTITY_VERTEX_FORMAT_EXTENDED",
+          "FAMILY_ADAPTER_INSTALLED",
+          "LIVE_UNIFORM_BRIDGE",
+          "PROGRAM_ALIAS_RECORDED:gbuffers_block_translucent->gbuffers_terrain",
+          "VARYING_UNWRITTEN_ZEROED:color",
+          "VARYING_UNWRITTEN_ZEROED:texcoord"
         ],
         "gbuffers_damagedblock": [
-          "BLOCK_VERTEX_BRIDGE_UNSUPPORTED",
-          "IRIS_DEFAULT_VERTEX_UNSUPPORTED",
-          "PROGRAM_ALIAS_RECORDED:gbuffers_damagedblock->gbuffers_terrain"
+          "BLOCK_VERTEX_BRIDGE",
+          "DAMAGED_BLOCK_INSTALLED",
+          "ENTITY_VERTEX_FORMAT_EXTENDED",
+          "LIVE_UNIFORM_BRIDGE",
+          "PROGRAM_ALIAS_RECORDED:gbuffers_damagedblock->gbuffers_terrain",
+          "VARYING_UNWRITTEN_ZEROED:color",
+          "VARYING_UNWRITTEN_ZEROED:texcoord"
         ],
-        "gbuffers_terrain": [],
+        "gbuffers_terrain": [
+          "ALPHA_TEST_DYNAMIC:gbuffers_terrain",
+          "LIVE_UNIFORM_BRIDGE",
+          "MODERN_GLSL_TRANSLATED",
+          "MODERN_TERRAIN_VERTEX_BRIDGE",
+          "TERRAIN_NORMAL_AUTHORITATIVE",
+          "TERRAIN_TANGENT_DERIVED_FALLBACK",
+          "VARYING_UNWRITTEN_ZEROED:color",
+          "VARYING_UNWRITTEN_ZEROED:texcoord"
+        ],
         "gbuffers_water": [
-          "FIXED_VERTEX_SUBSTITUTION",
+          "ALPHA_TEST_DYNAMIC:gbuffers_water",
+          "LIVE_UNIFORM_BRIDGE",
+          "MODERN_GLSL_TRANSLATED",
+          "MODERN_WATER_VERTEX_BRIDGE",
           "PROGRAM_ALIAS_RECORDED:gbuffers_water->gbuffers_terrain",
-          "TRANSLUCENT_STATE_FIXED_TO_HOST"
+          "TERRAIN_NORMAL_AUTHORITATIVE",
+          "TERRAIN_TANGENT_DERIVED_FALLBACK",
+          "TRANSLUCENT_STATE_FIXED_TO_HOST",
+          "VARYING_UNWRITTEN_ZEROED:color",
+          "VARYING_UNWRITTEN_ZEROED:texcoord"
         ]
       }
     }

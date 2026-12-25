@@ -110,19 +110,24 @@ public final class GlslTokenRewriter {
         return GlslLexer.render(tokens);
     }
 
+    private static final Map<String, String> TEXTURE_CALLS = Map.ofEntries(
+            Map.entry("texture2D", "texture"), Map.entry("texture3D", "texture"),
+            Map.entry("texture2DLod", "textureLod"), Map.entry("texture3DLod", "textureLod"),
+            Map.entry("texture2DProj", "textureProj"), Map.entry("texture3DProj", "textureProj"),
+            Map.entry("texture2DGrad", "textureGrad"), Map.entry("texture2DGradARB", "textureGrad"),
+            Map.entry("texture3DGrad", "textureGrad"), Map.entry("textureSize2D", "textureSize"),
+            Map.entry("texelFetch2D", "texelFetch"), Map.entry("texelFetch3D", "texelFetch"));
+
     public static String rewriteTextureCalls(String source) {
-        List<GlslLexer.Token> tokens = new ArrayList<>(GlslLexer.lex(source));
+        GlslTree tree = GlslTree.parse(source);
+        List<GlslLexer.Token> tokens = new ArrayList<>(tree.tokens());
+        // a program's own function of one of these names would call itself once renamed
+        Set<String> userDefined = userDefinedFunctions(tree, TEXTURE_CALLS.keySet());
         for (int index = 0; index < tokens.size(); index++) {
             GlslLexer.Token token = tokens.get(index);
-            String replacement = switch (token.text()) {
-                case "texture2DLod", "texture3DLod" -> "textureLod";
-                case "texture2D", "texture3D" -> "texture";
-                case "texture2DProj" -> "textureProj";
-                case "texture2DGradARB" -> "textureGrad";
-                case "texelFetch2D", "texelFetch3D" -> "texelFetch";
-                default -> null;
-            };
-            if (token.kind() != GlslLexer.Kind.IDENTIFIER || replacement == null) {
+            String replacement = TEXTURE_CALLS.get(token.text());
+            if (token.kind() != GlslLexer.Kind.IDENTIFIER || replacement == null
+                    || userDefined.contains(token.text())) {
                 continue;
             }
             int open = GlslLexer.nextSignificant(tokens, index);

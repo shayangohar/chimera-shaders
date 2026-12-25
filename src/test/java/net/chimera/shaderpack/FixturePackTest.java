@@ -115,7 +115,7 @@ final class FixturePackTest {
     private static void verifySimplex(Path pack, Path baselinePath) throws IOException {
         ConformanceReport report = probe(pack);
         verifyRequiredPrograms(report, "simplex");
-        assertEquals(ConformanceReport.SupportStatus.SUPPORTED,
+        assertEquals(ConformanceReport.SupportStatus.SUPPORTED_WITH_DEVIATION,
                 report.program("gbuffers_terrain").support(), "simplex terrain support");
         assertEquals(ConformanceReport.SupportStatus.SUPPORTED_WITH_DEVIATION,
                 report.program("composite").support(), "simplex composite support");
@@ -124,8 +124,6 @@ final class FixturePackTest {
         for (String name : List.of("composite", "final")) {
             assertTrue(report.shouldAttempt(name), "simplex authored post pair was rejected: " + name);
             assertEquals(List.of(0), report.program(name).targets(), "simplex post target route: " + name);
-            assertTrue(!report.program(name).deviations().contains("FIXED_VERTEX_SUBSTITUTION"),
-                    "simplex authored post vertex was replaced: " + name);
         }
         verifyBaseline(report, baselinePath);
     }
@@ -148,8 +146,11 @@ final class FixturePackTest {
         }
         assertEquals(List.of("SHADOW_SETTING_LOGGED_ONLY:shadowMapResolution"),
                 report.deviations(), label + " deviations");
-        assertEquals(List.of(), report.program("gbuffers_terrain").deviations(),
-                label + " terrain deviations");
+        // the terrain fragment ships alone, behind Iris's default vertex stage
+        assertEquals(List.of("ALPHA_TEST_DYNAMIC:gbuffers_terrain", "LIVE_UNIFORM_BRIDGE", "MODERN_GLSL_TRANSLATED",
+                        "MODERN_TERRAIN_VERTEX_BRIDGE", "TERRAIN_NORMAL_AUTHORITATIVE",
+                        "TERRAIN_TANGENT_DERIVED_FALLBACK"),
+                report.program("gbuffers_terrain").deviations(), label + " terrain deviations");
         assertStable(report, label);
     }
 
@@ -158,11 +159,9 @@ final class FixturePackTest {
         ConformanceReport.ProgramReport terrain = report.program("gbuffers_terrain");
         ConformanceReport.ProgramReport numbered = report.program("composite1");
         ConformanceReport.ProgramReport compute = report.program("setup");
-        assertEquals(ConformanceReport.SupportStatus.IDENTITY_FALLBACK,
-                terrain.support(), "unsupported MRT terrain support");
-        assertTrue(terrain.deviations().contains("MRT_NOT_SUPPORTED"),
-                "unsupported MRT deviation");
-        assertEquals(ConformanceReport.SupportStatus.SUPPORTED,
+        assertEquals(ConformanceReport.SupportStatus.SUPPORTED_WITH_DEVIATION,
+                terrain.support(), "a lone MRT terrain fragment runs behind Iris's default vertex stage");
+        assertEquals(ConformanceReport.SupportStatus.SUPPORTED_WITH_DEVIATION,
                 numbered.support(), "numbered post pass support");
         // setup.csh is a setup compute, which Iris runs once the pipeline is made (PassComputePlan.isSetup)
         assertEquals(ConformanceReport.SupportStatus.SUPPORTED_WITH_DEVIATION,
@@ -171,7 +170,7 @@ final class FixturePackTest {
                 && !compute.deviations().contains("UNSUPPORTED_PACK_STAGE"), "setup compute deviation");
         // customImage0 is no key Iris reads (images are image.<name>), so Iris and Chimera ignore it;
         // the required COMPUTE_SHADERS is a feature Chimera provides
-        assertTrue(!report.shouldAttempt("gbuffers_terrain"), "MRT terrain must not execute");
+        assertTrue(report.shouldAttempt("gbuffers_terrain"), "MRT terrain must execute");
         assertTrue(report.shouldAttempt("composite1"), "numbered post pass must execute");
         assertEquals(List.of(), report.deviations(), "unsupported deviations");
         assertStable(report, "unsupported");
@@ -264,8 +263,8 @@ final class FixturePackTest {
                         "wetness", "worldTime"), composite.uniforms(),
                 "live composite declarations");
         assertEquals(List.of(
-                        "DEPTH_INPUT_FIXED_TO_HDR",
-                        "LIVE_UNIFORM_BRIDGE"), composite.deviations(),
+                        "DEPTH_INPUT_FIXED_TO_HDR", "LIVE_UNIFORM_BRIDGE",
+                        "POST_VERTEX_AUTHORED_TRANSLATED", "VARYING_UNWRITTEN_ZEROED:texcoord"), composite.deviations(),
                 "live composite deviations");
         assertEquals(List.of(), report.deviations(), "live global deviations");
 
@@ -298,6 +297,8 @@ final class FixturePackTest {
                 .orElseThrow(() -> new AssertionError("live composite source is missing"));
         String converted = FragmentConverter.FragmentConversionRequest
                 .of(compositeProgram.fragmentSource(), compositeProgram.fragmentPath(), false, null)
+                .withPostVaryingLayout(new PostVertexBridge.PostVaryingLayout(Map.of("texcoord", 0),
+                        Map.of("texcoord", "vec2")))
                 .withInterfacePlan(interfacePlan)
                 .convert();
         assertTrue(converted != null, "live composite conversion failed");
@@ -415,21 +416,14 @@ final class FixturePackTest {
                 "numbered composite targets");
         assertEquals(List.of(0), report.program("final").targets(),
                 "final target");
-        assertEquals(List.of("MRT_POST_BRIDGE", "POST_TARGET_ROUTE_APPLIED"),
-                report.program("deferred").deviations(), "deferred deviations");
-        assertEquals(List.of("MRT_POST_BRIDGE", "POST_TARGET_ROUTE_APPLIED"),
-                report.program("composite").deviations(), "composite deviations");
-        assertEquals(List.of(),
-                report.program("composite1").deviations(), "numbered composite deviations");
-        assertEquals(List.of(), report.program("final").deviations(), "final deviations");
-        assertEquals(ConformanceReport.SupportStatus.SUPPORTED_WITH_DEVIATION,
-                report.program("deferred").support(), "deferred support");
-        assertEquals(ConformanceReport.SupportStatus.SUPPORTED_WITH_DEVIATION,
-                report.program("composite").support(), "composite support");
-        assertEquals(ConformanceReport.SupportStatus.SUPPORTED,
-                report.program("composite1").support(), "numbered composite support");
-        assertEquals(ConformanceReport.SupportStatus.SUPPORTED,
-                report.program("final").support(), "final support");
+        for (String name : List.of("deferred", "composite")) {
+            assertEquals(List.of("MRT_POST_BRIDGE", "POST_TARGET_ROUTE_APPLIED", "POST_VERTEX_AUTHORED_TRANSLATED",
+                    "VARYING_UNWRITTEN_ZEROED:texcoord"), report.program(name).deviations(), name + " deviations");
+        }
+        for (String name : List.of("composite1", "final")) {
+            assertEquals(List.of("POST_VERTEX_AUTHORED_TRANSLATED", "VARYING_UNWRITTEN_ZEROED:texcoord"),
+                    report.program(name).deviations(), name + " deviations");
+        }
 
         PackSource.LoadResult loaded = PackSource.loadResult(pack);
         List<String> loadedNames = loaded.programs().stream().map(PackProgram::name)
@@ -522,8 +516,7 @@ final class FixturePackTest {
                 "unsupported target deviation is missing");
         assertTrue(!report.shouldAttempt("composite"),
                 "unsupported target must not execute");
-        assertEquals(ConformanceReport.SupportStatus.SUPPORTED,
-                report.program("final").support(), "unsupported fixture final probe");
+        assertTrue(report.shouldAttempt("final"), "unsupported fixture final probe");
         verifyFixtureBaseline(report, baselinePath, "unsupported_targets");
     }
 
@@ -644,12 +637,7 @@ final class FixturePackTest {
         assertTrue(!report.shouldAttempt("gbuffers_water"),
                 "unsupported water must not execute");
 
-        ConformanceReport.ProgramReport entities = report.program("gbuffers_entities");
-        assertTrue(entities != null, "unsupported entity family was not inventoried");
-        assertEquals(ConformanceReport.SupportStatus.UNSUPPORTED,
-                entities.support(), "entity family support");
-        assertTrue(!report.shouldAttempt("gbuffers_entities"),
-                "entity family must not execute");
+        assertTrue(report.shouldAttempt("gbuffers_entities"), "a lone entity fragment was rejected");
         assertPostPassThrough(pack, "unsupported water");
 
         UniformRegistry.ProgramInterface interfacePlan = InterfacePlanner.plan(

@@ -187,12 +187,6 @@ public final class LegacyGlslConverter {
         return GlslDeclarations.apply(source, removals);
     }
 
-    /** The fixed Chimera terrain vertex's output locations, which a geometry fragment reads by name. */
-    private static final Map<String, Integer> GEOMETRY_VARYING_LOCATIONS = Map.of(
-            "color", 0,
-            "texcoord", 1,
-            "lightSpacePos", 5
-    );
     private LegacyGlslConverter() {}
 
     /** The varyings a converted terrain vertex writes and its fragment reads, with their locations. */
@@ -348,9 +342,7 @@ public final class LegacyGlslConverter {
     ) {
         src = expandModernVaryingLists(src);
         if (!geometryStage) {
-            return postVaryingLayout == null
-                    ? PostVertexBridge.convertPostVaryings(src)
-                    : PostVertexBridge.convertPostVaryings(src, postVaryingLayout);
+            return PostVertexBridge.convertPostVaryings(src, postVaryingLayout);
         }
         if (ENTITY_VARYING_STAGES.contains(stage)) {
             return EntityVertexBridge.replaceEntityVaryings(src, terrainLayout, "in", false);
@@ -366,7 +358,7 @@ public final class LegacyGlslConverter {
             UniformRegistry.Stage.ENTITY, UniformRegistry.Stage.BLOCK, UniformRegistry.Stage.HAND,
             UniformRegistry.Stage.PARTICLE, UniformRegistry.Stage.SKY, UniformRegistry.Stage.CLOUD);
 
-    /** Gives a modern geometry fragment's inputs the terrain layout's locations, or the fixed vertex's. */
+    /** Gives a modern geometry fragment's inputs the terrain layout's locations. */
     private static String convertModernGeometryVaryings(String src, TerrainVaryingLayout terrainLayout) {
         List<GlslDeclarations.TextEdit> edits = new ArrayList<>();
         for (TerrainDeclarations.Declaration input
@@ -376,20 +368,14 @@ public final class LegacyGlslConverter {
                 edits.add(new GlslDeclarations.TextEdit(input.start(), input.end(), ""));
                 continue;
             }
-            int location = terrainLayout == null
-                    ? GEOMETRY_VARYING_LOCATIONS.getOrDefault(name, -1)
-                    : terrainLayout.location(name);
-            if (location < 0) {
-                throw new IllegalArgumentException("modern geometry varying has no fixed slot: " + name);
-            }
             String interpolation = input.interpolation() == null ? "" : input.interpolation() + " ";
-            edits.add(new GlslDeclarations.TextEdit(input.start(), input.end(), "layout(location = " + location
-                    + ") " + interpolation + "in " + input.type() + " " + name + ";"));
+            edits.add(new GlslDeclarations.TextEdit(input.start(), input.end(), "layout(location = "
+                    + terrainLayout.location(name) + ") " + interpolation + "in " + input.type() + " " + name + ";"));
         }
         return GlslDeclarations.apply(src, edits);
     }
 
-    /** Gives a legacy geometry fragment's varyings the terrain layout's locations, or the fixed vertex's. */
+    /** Gives a legacy geometry fragment's varyings the terrain layout's locations. */
     private static String convertLegacyGeometryVaryings(String src, TerrainVaryingLayout terrainLayout) {
         // a legacy varying of any type the vertex layout sized, such as a mat3
         GlslTree tree = GlslTree.parse(src);
@@ -411,20 +397,8 @@ public final class LegacyGlslConverter {
                 last = varying.end();
                 continue;
             }
-            int location;
-            if (terrainLayout != null) {
-                location = terrainLayout.location(name);
-            } else {
-                Integer slot = GEOMETRY_VARYING_LOCATIONS.get(name);
-                if (slot == null) {
-                    throw new IllegalArgumentException(
-                            "geometry varying '" + name + "' has no fixed-vertex slot (expected one of "
-                                    + GEOMETRY_VARYING_LOCATIONS.keySet() + ")");
-                }
-                location = slot;
-            }
             out.append(src, last, varying.start());
-            out.append("layout(location = ").append(location).append(") "
+            out.append("layout(location = ").append(terrainLayout.location(name)).append(") "
                     + "in ").append(type).append(' ').append(name).append(';');
             last = varying.end();
         }

@@ -5,7 +5,6 @@ package net.chimera.render;
 import com.mojang.blaze3d.vertex.DefaultVertexFormat;
 import com.mojang.blaze3d.vertex.VertexFormat;
 import net.chimera.render.shader.ChimeraEntityBridge;
-import net.chimera.render.shader.ChimeraShaderLoader;
 import net.chimera.render.shader.ChimeraTerrainPipelines;
 import net.chimera.render.shader.HostLayoutLane;
 import net.chimera.render.vertex.ChimeraVertexFormats;
@@ -70,7 +69,6 @@ final class PackPipelineInstaller {
 
     /** Builds every program the plan admits, those that bind pack images first, then by name. */
     void installPrograms() {
-        String fixedVertex = ChimeraShaderLoader.loadSource("chimera_composite/chimera_composite.vsh");
         List<PackProgram> pipelinePrograms = new ArrayList<>(programs);
         if (plan != null) {
             pipelinePrograms.sort(Comparator
@@ -91,7 +89,7 @@ final class PackPipelineInstaller {
                 markFamilyPipelineFallback(name, refusal);
                 continue;
             }
-            installProgram(program, programPlan, fixedVertex);
+            installProgram(name, programPlan);
         }
         lendColorwheelLanes(pipelines.laneVariants);
         LaneVariants seeThrough = pipelines.laneVariants.get(ChimeraEntityBridge.Family.COLORWHEEL_TRANSLUCENT);
@@ -171,8 +169,7 @@ final class PackPipelineInstaller {
     }
 
     /** Installs one admitted program's pipelines through its family's installer. */
-    void installProgram(PackProgram program, PackProgramPlan programPlan, String fixedVertex) {
-        String name = program.name();
+    void installProgram(String name, PackProgramPlan programPlan) {
         if (ColorwheelProgram.isColorwheel(name)) {
             installColorwheel(name, programPlan);
         } else if (FamilyAdapterRegistry.isShadowTerrain(name)) {
@@ -180,9 +177,9 @@ final class PackPipelineInstaller {
         } else if (FamilyAdapterRegistry.isShadowEntityFamily(name)) {
             installShadowEntities(name, programPlan);
         } else if (PostTargetPlan.isFullscreenProgramName(name)) {
-            installPost(name, programPlan, fixedVertex);
+            installPost(name, programPlan);
         } else if (name.equals("gbuffers_terrain")) {
-            installTerrain(program, name, programPlan);
+            installTerrain(name, programPlan);
         } else if (name.equals("gbuffers_water")) {
             installWater(name, programPlan);
         } else if (name.equals("gbuffers_skybasic") || name.equals("gbuffers_skytextured")) {
@@ -316,8 +313,8 @@ final class PackPipelineInstaller {
     }
 
     /** A fullscreen program: a post stage, or a shadowcomp pass over the shadowcolor targets. */
-    void installPost(String name, PackProgramPlan programPlan, String fixedVertex) {
-        PackPipelines.PackPost post = PackPipelines.buildPost(programPlan, fixedVertex,
+    void installPost(String name, PackProgramPlan programPlan) {
+        PackPipelines.PackPost post = PackPipelines.buildPost(programPlan,
                 plan == null ? PackResourcePlan.empty() : plan.resources(), advancedResources(), storage);
         if (post == null) {
             if (report != null) {
@@ -350,20 +347,14 @@ final class PackPipelineInstaller {
     }
 
     /** gbuffers_terrain, which replaces Chimera's terrain pipeline for solid and cutout layers. */
-    void installTerrain(PackProgram program, String name, PackProgramPlan programPlan) {
+    void installTerrain(String name, PackProgramPlan programPlan) {
         PackPipelines.PackTerrain terrain = PackPipelines.buildTerrain(programPlan,
-                ChimeraShaderLoader.loadSource("chimera_terrain/chimera_terrain.vsh"),
                 terrainMaterial(), advancedResources(), storage);
         if (terrain == null) {
             if (report != null) {
                 report.markRuntime(name,
                         ConformanceReport.RuntimeDisposition.IDENTITY_FALLBACK,
                         "PIPELINE_BUILD_FAILED");
-                if (program.vertexSource() != null) {
-                    report.markRuntime(name,
-                            ConformanceReport.RuntimeDisposition.IDENTITY_FALLBACK,
-                            "TERRAIN_VERTEX_PIPELINE_BUILD_FAILED");
-                }
             }
             logBuildFallback(name, "build failed");
             return;
@@ -394,8 +385,7 @@ final class PackPipelineInstaller {
 
     /** gbuffers_water, on the host translucent terrain path. */
     void installWater(String name, PackProgramPlan programPlan) {
-        PackPipelines.PackTerrain water = PackPipelines.buildTranslucent(programPlan,
-                ChimeraShaderLoader.loadSource("chimera_terrain/chimera_terrain.vsh"),
+        PackPipelines.PackTerrain water = PackPipelines.buildTerrain(programPlan,
                 terrainMaterial(), advancedResources(), storage);
         if (water == null) {
             if (report != null) {
@@ -606,12 +596,8 @@ final class PackPipelineInstaller {
                 "pack_" + name + "_instanced", variant, advanced, storage));
     }
 
-    /**
-     * {@code name}'s terrain or water program as other vertex stages draw it, for {@code lane}; a program on
-     * Chimera's fixed terrain stage has no stage to rebuild, so instances take gbuffers_block.
-     */
+    /** {@code name}'s terrain or water program as other vertex stages draw it, for {@code lane}. */
     private void putTerrainVariants(ChimeraEntityBridge.Family lane, String name, PackProgramPlan programPlan) {
-        if (programPlan.convertedVertex() == null) return;
         PackAdvancedResourcePlan advanced = advancedResources();
         LaneVariants.Compiler compiler =
                 variant -> PackPipelines.compileTerrainVariant(programPlan, variant, advanced, storage);

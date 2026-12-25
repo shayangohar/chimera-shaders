@@ -293,15 +293,14 @@ record PackResolutionPlan(
     }
 
     /**
-     * Colorwheel runs its programs only for a pack whose clrwl_gbuffers runs, both stages shipped and enabled;
-     * otherwise it uses Iris's.
+     * Colorwheel runs its programs only for a pack that ships clrwl_gbuffers and leaves it enabled; otherwise it
+     * uses Iris's.
      */
     private static boolean colorwheelRuns(String name, Map<String, PackProgram> shipped, PackSettingsPlan settings,
                                           String folder) {
         if (!ColorwheelProgram.isColorwheel(name)) return true;
         String gbuffers = ColorwheelProgram.GBUFFERS.programName();
-        PackProgram program = shipped.get(gbuffers);
-        return program != null && program.vertexSource() != null && settings.enabled(folder, gbuffers);
+        return shipped.containsKey(gbuffers) && settings.enabled(folder, gbuffers);
     }
 
     private static String relative(Path root, Path path) {

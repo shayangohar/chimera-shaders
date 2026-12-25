@@ -99,7 +99,7 @@ final class ProgramReportRules {
             addUnplannedPostDeviations(inventory, fragment, relaxed, targetResult, interfacePlan,
                     deviations);
         }
-        addVertexDeviations(inventory, packPlan, programPlan, fragment, fullscreen, deviations);
+        addVertexDeviations(inventory, packPlan, programPlan, fragment, deviations);
         addSourceDeviations(inventory, packPlan, programPlan, sources.advancedDeclarations(), samplers, relaxed,
                 modern, deviations);
         addTargetCountDeviations(name, programPlan, targetResult, targets, deviations);
@@ -170,20 +170,18 @@ final class ProgramReportRules {
         String converted = FragmentConverter.convertPostFragment(
                 fragment, sourcePath, interfacePlan, targetResult.plan());
         if (converted == null) {
-            deviations.addAll(PostVertexBridge.postVaryingDeviations(fragment));
             deviations.add("POST_CONVERTER_UNSUPPORTED");
         }
     }
 
     /** The vertex bridge the program takes, and what its installed family fixes to the host. */
     static void addVertexDeviations(PackProbe.Inventory inventory, PackPlan packPlan, PackProgramPlan programPlan,
-                                    String fragment, boolean fullscreen, Set<String> deviations) {
+                                    String fragment, Set<String> deviations) {
         String name = inventory.name;
-        boolean hasVertex = inventory.stages.contains("vertex");
         String vertex = inventory.preparedSources.getOrDefault("vertex", inventory.sources.get("vertex"));
         String vertexBridge = programPlan != null
-                ? plannedVertexBridge(name, hasVertex, programPlan, packPlan, fullscreen)
-                : unplannedVertexBridge(name, hasVertex, vertex, fragment);
+                ? plannedVertexBridge(name, programPlan, packPlan)
+                : unplannedVertexBridge(name, vertex, fragment);
         if (vertexBridge != null) {
             deviations.add(vertexBridge);
         }
@@ -266,7 +264,7 @@ final class ProgramReportRules {
     static boolean validatedConversion(PackProbe.Inventory inventory, PackProgramPlan programPlan, PackPlan packPlan) {
         if (packPlan != null && packPlan.cloudRunsEmpty(inventory.name)) return true;
         return programPlan != null && programPlan.executable() && programPlan.convertedFragment() != null
-                && (!inventory.stages.contains("vertex") || programPlan.convertedVertex() != null)
+                && programPlan.convertedVertex() != null
                 && (!inventory.stages.contains("geometry") || programPlan.convertedGeometry() != null);
     }
 
@@ -330,15 +328,8 @@ final class ProgramReportRules {
 
     /** Whether a program of this name and these stages is one Chimera could execute at all. */
     static boolean executableName(String name, PackProbe.Inventory inventory, boolean postName) {
-        boolean needsVertex = FamilyAdapterRegistry.isEntityLike(name)
-                || FamilyAdapterRegistry.isParticleLike(name)
-                || FamilyAdapterRegistry.isWeatherFamily(name)
-                || FamilyAdapterRegistry.isHostLayoutFamily(name)
-                || FamilyAdapterRegistry.isSkyFamily(name)
-                || FamilyAdapterRegistry.isCloudFamily(name);
         return FamilyAdapterRegistry.isExecutableFamily(name)
-                && (postName || inventory.stages.contains("fragment"))
-                && (!needsVertex || inventory.stages.contains("vertex"));
+                && (postName || inventory.stages.contains("fragment"));
     }
 
     /** Whether the plan lets the program run; an authored-empty cloud program runs, drawing nothing. */
@@ -360,35 +351,25 @@ final class ProgramReportRules {
     }
 
     /**
-     * How a planned program's vertex stage is bridged, as its report names it; null when it has none. A cloud
-     * program that runs empty reports that instead of a bridge.
+     * How a planned world program's vertex stage is bridged, as its report names it; null for any other program. A
+     * cloud program that runs empty reports that instead of a bridge.
      */
-    static String plannedVertexBridge(
-            String name, boolean hasVertex, PackProgramPlan plan, PackPlan packPlan, boolean fullscreen) {
+    static String plannedVertexBridge(String name, PackProgramPlan plan, PackPlan packPlan) {
         boolean converted = plan.convertedVertex() != null;
-        if (hasVertex) {
-            if (packPlan != null && packPlan.cloudRunsEmpty(name)) {
-                return PackProgramPlan.CLOUD_AUTHORED_NO_OUTPUT;
-            }
-            boolean modern = plan.terrainMaterial().modern();
-            String bridge = switch (FamilyAdapterRegistry.laneProgram(name)) {
-                case "gbuffers_terrain" -> modern ? bridge("MODERN_TERRAIN", converted)
-                        : converted ? "LEGACY_TERRAIN_VERTEX_BRIDGE" : "TERRAIN_VERTEX_BRIDGE_UNSUPPORTED";
-                case "gbuffers_water" -> bridge(modern ? "MODERN_WATER" : "TRANSLUCENT", converted);
-                default -> {
-                    String label = vertexBridgeLabel(name);
-                    yield label == null ? null : bridge(label, converted);
-                }
-            };
-            if (bridge != null) {
-                return reached(bridge, converted, plan);
-            }
-            if (converted && fullscreen) {
-                return plan.deviations().contains("POST_VERTEX_AUTHORED_TRANSLATED")
-                        ? "POST_VERTEX_AUTHORED_TRANSLATED" : "POST_VERTEX_ADAPTER";
-            }
+        if (packPlan != null && packPlan.cloudRunsEmpty(name)) {
+            return PackProgramPlan.CLOUD_AUTHORED_NO_OUTPUT;
         }
-        return unbridgedVertex(name, hasVertex);
+        boolean modern = plan.terrainMaterial().modern();
+        String bridge = switch (FamilyAdapterRegistry.laneProgram(name)) {
+            case "gbuffers_terrain" -> modern ? bridge("MODERN_TERRAIN", converted)
+                    : converted ? "LEGACY_TERRAIN_VERTEX_BRIDGE" : "TERRAIN_VERTEX_BRIDGE_UNSUPPORTED";
+            case "gbuffers_water" -> bridge(modern ? "MODERN_WATER" : "TRANSLUCENT", converted);
+            default -> {
+                String label = vertexBridgeLabel(name);
+                yield label == null ? null : bridge(label, converted);
+            }
+        };
+        return bridge == null ? null : reached(bridge, converted, plan);
     }
 
     /**
@@ -402,31 +383,26 @@ final class ProgramReportRules {
     }
 
     /** The bridge a program without a plan would get, judged from its authored sources alone. */
-    static String unplannedVertexBridge(String name, boolean hasVertex, String vertex, String fragment) {
-        if (hasVertex) {
-            if (FamilyAdapterRegistry.isCloudFamily(name) && AuthoredOutput.producesNothing(vertex, fragment)) {
-                return PackProgramPlan.CLOUD_AUTHORED_NO_OUTPUT;
-            }
-            String bridge = switch (FamilyAdapterRegistry.laneProgram(name)) {
-                case "gbuffers_terrain" -> TerrainVertexBridge.supportsTerrainVertex(vertex, fragment)
-                        ? "LEGACY_TERRAIN_VERTEX_BRIDGE" : "TERRAIN_VERTEX_BRIDGE_UNSUPPORTED";
-                case "gbuffers_water" -> TerrainVertexBridge.supportsModernTerrain(vertex, fragment)
-                        ? "MODERN_WATER_VERTEX_BRIDGE"
-                        : TerrainVertexBridge.supportsTerrainVertex(vertex, fragment)
-                        ? "TRANSLUCENT_VERTEX_BRIDGE" : "MODERN_WATER_VERTEX_BRIDGE_UNSUPPORTED";
-                case "shadow" -> bridge("SHADOW", TerrainVertexBridge.supportsModernShadow(vertex, fragment)
-                        || TerrainVertexBridge.supportsShadowVertex(vertex, fragment));
-                case "gbuffers_entities" -> bridge("ENTITY", EntityVertexBridge.supportsEntityVertex(vertex, fragment));
-                case "gbuffers_block", "gbuffers_block_translucent" ->
-                        bridge("BLOCK", EntityVertexBridge.supportsEntityVertex(vertex, fragment));
-                case "gbuffers_hand" -> bridge("HAND", EntityVertexBridge.supportsHandVertex(vertex, fragment));
-                default -> unplannedLaneBridge(name, vertex, fragment);
-            };
-            if (bridge != null) {
-                return bridge;
-            }
+    static String unplannedVertexBridge(String name, String vertex, String fragment) {
+        if (vertex == null) return null;
+        if (FamilyAdapterRegistry.isCloudFamily(name) && AuthoredOutput.producesNothing(vertex, fragment)) {
+            return PackProgramPlan.CLOUD_AUTHORED_NO_OUTPUT;
         }
-        return unbridgedVertex(name, hasVertex);
+        return switch (FamilyAdapterRegistry.laneProgram(name)) {
+            case "gbuffers_terrain" -> TerrainVertexBridge.supportsTerrainVertex(vertex, fragment)
+                    ? "LEGACY_TERRAIN_VERTEX_BRIDGE" : "TERRAIN_VERTEX_BRIDGE_UNSUPPORTED";
+            case "gbuffers_water" -> TerrainVertexBridge.supportsModernTerrain(vertex, fragment)
+                    ? "MODERN_WATER_VERTEX_BRIDGE"
+                    : TerrainVertexBridge.supportsTerrainVertex(vertex, fragment)
+                    ? "TRANSLUCENT_VERTEX_BRIDGE" : "MODERN_WATER_VERTEX_BRIDGE_UNSUPPORTED";
+            case "shadow" -> bridge("SHADOW", TerrainVertexBridge.supportsModernShadow(vertex, fragment)
+                    || TerrainVertexBridge.supportsShadowVertex(vertex, fragment));
+            case "gbuffers_entities" -> bridge("ENTITY", EntityVertexBridge.supportsEntityVertex(vertex, fragment));
+            case "gbuffers_block", "gbuffers_block_translucent" ->
+                    bridge("BLOCK", EntityVertexBridge.supportsEntityVertex(vertex, fragment));
+            case "gbuffers_hand" -> bridge("HAND", EntityVertexBridge.supportsHandVertex(vertex, fragment));
+            default -> unplannedLaneBridge(name, vertex, fragment);
+        };
     }
 
     /** The authored bridge of a particle, weather, sky or cloud program without a plan; null for others. */
@@ -465,14 +441,6 @@ final class ProgramReportRules {
 
     static String bridge(String label, boolean converted) {
         return label + (converted ? "_VERTEX_BRIDGE" : "_VERTEX_BRIDGE_UNSUPPORTED");
-    }
-
-    /** A vertex stage no bridge serves: shadow programs fail, the rest draw on the fixed host vertex. */
-    static String unbridgedVertex(String name, boolean hasVertex) {
-        if (name.equals("gbuffers_water")) return "FIXED_VERTEX_SUBSTITUTION";
-        if (FamilyAdapterRegistry.isShadowTerrain(name)) return "SHADOW_VERTEX_BRIDGE_UNSUPPORTED";
-        if (FamilyAdapterRegistry.isShadowEntityFamily(name)) return "SHADOW_ENTITY_VERTEX_BRIDGE_UNSUPPORTED";
-        return hasVertex ? "FIXED_VERTEX_SUBSTITUTION" : null;
     }
 
     /** What an executable plan of each family records about the host state its draws keep. */
@@ -616,18 +584,14 @@ final class ProgramReportRules {
 
     /** Records why a world program runs in no lane; {@code skip} is set for a post or fragmentless one. */
     static void addUnlanedDeviation(PackProbe.Inventory inventory, boolean skip, Set<String> deviations) {
-        String unlaned = skip ? null : unlanedProgram(inventory.name, inventory);
+        String unlaned = skip ? null : unlanedProgram(inventory.name);
         if (unlaned != null) deviations.add(unlaned);
     }
 
-    /**
-     * Why a world program with a fragment stage runs in no lane, or null when it has one. In a lane that needs an
-     * authored vertex stage, a program without one is reported too; Iris draws it with a default vertex stage.
-     */
-    static String unlanedProgram(String name, PackProbe.Inventory inventory) {
+    /** Why a world program with a fragment stage runs in no lane, or null when it has one. */
+    static String unlanedProgram(String name) {
         boolean unread = ColorwheelProgram.isColorwheel(name) && !PackEngineDefines.colorwheel();
-        if (unread || !FamilyAdapterRegistry.isExecutableFamily(name)) return laneReason(name);
-        return executableName(name, inventory, false) ? null : "IRIS_DEFAULT_VERTEX_UNSUPPORTED";
+        return unread || !FamilyAdapterRegistry.isExecutableFamily(name) ? laneReason(name) : null;
     }
 
     /** Why Chimera runs a world program in no lane; begin programs run in Iris's composite renderer, not here. */
@@ -668,7 +632,7 @@ final class ProgramReportRules {
             "PACK_RAW_TEXTURE_UNSUPPORTED:", "PACK_RAW_TEXTURE_SIZE_MISMATCH:", "PACK_TEXTURE_PATH_UNSAFE:",
             "PACK_TEXTURE_LOAD_FAILED:", "PACK_RESOURCE_SLOT_LIMIT:", "STANDARD_RESOURCE_UNAVAILABLE:",
             "GBUFFER_TARGET_FEEDBACK:", "PROGRAM_", "SOURCE_INCLUDE_",
-            "TRANSLATION_UNSUPPORTED:", "STORAGE_BUFFER_", "POST_VARYING_UNSUPPORTED:",
+            "TRANSLATION_UNSUPPORTED:", "STORAGE_BUFFER_",
             "LEGACY_FOG_FIELD_UNSUPPORTED:", "SOURCE_NORMALIZATION_FAILED:",
             "PREPROCESSOR_", "ADVANCED_IMAGE_UNSERVED:");
 

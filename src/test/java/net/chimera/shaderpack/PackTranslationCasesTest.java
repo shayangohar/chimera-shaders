@@ -50,21 +50,21 @@ final class PackTranslationCasesTest {
                 """, GlslScopedReferences.replace(members, Map.of("lightDir", "u.lightDir")));
     }
 
-    /** RedHat writes gl_FrontColor and gl_TexCoord[0]; Vulkan has no such built-in varyings. */
+    /** RedHat writes gl_FrontColor and gl_TexCoord[0], which Vulkan lacks; Iris reads the colour in no fragment. */
     @Test
     void legacyColourAndTexCoordVaryingsBecomeOrdinaryOnes() {
         String vertex = LegacyShaderNormalizer.normalize("""
                 #version 120
                 void main() { gl_FrontColor = gl_Color; gl_TexCoord[0] = gl_MultiTexCoord0; }
                 """, true).source();
-        assertTrue(vertex.contains("varying vec4 chimera_FrontColor;"), vertex);
+        assertTrue(vertex.contains("\nvec4 chimera_FrontColor;"), vertex);
         assertTrue(vertex.contains("chimera_FrontColor = gl_Color") && vertex.contains("chimera_TexCoord0 ="),
                 vertex);
         String fragment = LegacyShaderNormalizer.normalize("""
                 #version 120
                 void main() { gl_FragColor = gl_Color * gl_TexCoord[0]; }
                 """, false).source();
-        assertTrue(fragment.contains("chimera_FrontColor * chimera_TexCoord0"), fragment);
+        assertTrue(fragment.contains("irs_Color * chimera_TexCoord0"), fragment);
     }
 
     /**

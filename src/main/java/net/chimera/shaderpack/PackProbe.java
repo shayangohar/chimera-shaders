@@ -216,9 +216,7 @@ public final class PackProbe {
                 globalDeviations.addAll(entityIds.deviations());
             }
             if (loaded.programs().stream().anyMatch(program ->
-                    FamilyAdapterRegistry.isWorldEntityFamily(program.name())
-                            && program.vertexSource() != null
-                            && program.fragmentSource() != null)) {
+                    FamilyAdapterRegistry.isWorldEntityFamily(program.name()))) {
                 globalDeviations.add(entityIds.present()
                         ? "ENTITY_ID_MAP_APPLIED" : "ENTITY_ID_DEFAULTED");
             }
@@ -379,10 +377,8 @@ public final class PackProbe {
         inventory.variantFolder = program.variantFolder();
         addSource(inventory, "fragment", program.fragmentPath(), program.fragmentSource(),
                 program.preparedFragmentSource(), shadersDir);
-        if (program.vertexSource() != null) {
-            addSource(inventory, "vertex", program.vertexPath(), program.vertexSource(),
-                    program.preparedVertexSource(), shadersDir);
-        }
+        addSource(inventory, "vertex", program.vertexPath(), program.vertexSource(),
+                program.preparedVertexSource(), shadersDir);
         program.preparedSources().forEach((stage, prepared) -> {
             if (prepared.source() != null) inventory.preparedSources.putIfAbsent(stage, prepared.source());
         });
@@ -517,9 +513,7 @@ public final class PackProbe {
             List<String> deviations
     ) {
         Inventory shadow = inventories.get("shadow");
-        boolean executablePair = shadow != null
-                && shadow.stages.contains("vertex") && shadow.stages.contains("fragment");
-        if (!executablePair) {
+        if (shadow == null || !shadow.stages.contains("fragment")) {
             for (String key : shadowSettings.rawValues().keySet()) {
                 deviations.add("SHADOW_SETTING_LOGGED_ONLY:" + key);
             }

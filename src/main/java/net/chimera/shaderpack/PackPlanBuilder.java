@@ -463,7 +463,7 @@ public final class PackPlanBuilder {
                 if (irisTests) fragment = alphaTestPlan.injectDrawTest(fragment, name.equals("gbuffers_entities"));
                 if (FamilyAdapterRegistry.isEntityLike(name) && !name.equals("gbuffers_damagedblock")) {
                     fragment = EntityOverlayColor.inject(fragment);
-                    vertex = EntityOverlayColor.withoutUnreadVertexDeclaration(vertex);
+                    vertex = EntityOverlayColor.injectVertex(vertex);
                 }
             } else if (irisTests && (!FamilyAdapterRegistry.isCloudFamily(name)
                     || !AuthoredOutput.producesNothing(vertex, fragment))) {

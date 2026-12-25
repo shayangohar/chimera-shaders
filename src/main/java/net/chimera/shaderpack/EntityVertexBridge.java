@@ -690,6 +690,7 @@ public final class EntityVertexBridge {
                 .replace("layout(location = 8) in vec4 ChimeraPackedTangent;",
                         "layout(location = " + names.indexOf("Tangent") + ") in vec4 ChimeraPackedTangent;");
         String adapted = converted.replace(contract, preamble);
+        if (!names.contains("UV1")) adapted = EntityOverlayColor.withoutOverlay(adapted);
         return host == DefaultVertexFormat.BLOCK ? movingBlockEntity(adapted) : adapted;
     }
 

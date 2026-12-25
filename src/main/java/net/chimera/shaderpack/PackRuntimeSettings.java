@@ -97,7 +97,7 @@ public final class PackRuntimeSettings {
         Map<String, ParsedValue> parsed = new TreeMap<>();
         Set<String> rejected = new TreeSet<>();
         // Iris logs a value it cannot parse, or that names something it does not know, and declares nothing, so
-        // shaders read that name as zero; its dependents are still refused
+        // shaders read that name as zero
         Set<String> dropped = new TreeSet<>();
         // a declared value sets the width of every reference to it; any other name is a host input
         PackExpression.Widths widths = name -> {
@@ -106,10 +106,13 @@ public final class PackRuntimeSettings {
         };
         for (Declaration declaration : byName.values()) {
             Compiled compiled = compile(declaration, constants, widths, byName.keySet());
-            if (compiled.refusal() != null) {
-                result.add(compiled.refusal());
+            String refusal = compiled.refusal();
+            if (refusal != null) {
+                result.add(refusal);
                 rejected.add(declaration.name());
-                if (irisDrops(compiled.refusal())) dropped.add(declaration.name());
+                if (refusal.startsWith(PackExpression.SYNTAX + ":") || refusal.startsWith(UNKNOWN_NAME)) {
+                    dropped.add(declaration.name());
+                }
             } else {
                 parsed.put(declaration.name(), new ParsedValue(declaration, compiled.program()));
             }
@@ -121,6 +124,7 @@ public final class PackRuntimeSettings {
         for (String name : parsed.keySet()) {
             resolve(name, parsed, rejected, visiting, resolved, order, result);
         }
+        dropDependents(parsed, dropped);
         Set<String> refusedToShaders = new TreeSet<>(rejected);
         refusedToShaders.removeAll(dropped);
         return new PackRuntimeSettings(orderedValues(order, parsed, rejected),
@@ -140,10 +144,15 @@ public final class PackRuntimeSettings {
         return byName;
     }
 
-    /** Whether Iris drops the refused value too; a name Iris serves and Chimera does not is Chimera's own gap. */
-    private static boolean irisDrops(String refusal) {
-        return refusal.startsWith(PackExpression.SYNTAX + ":") || refusal.startsWith(UNKNOWN_NAME)
-                && !UniformRegistry.irisServes(refusal.substring(refusal.lastIndexOf(':') + 1));
+    /** Adds every value built on a dropped one, which Iris drops too. */
+    private static void dropDependents(Map<String, ParsedValue> parsed, Set<String> dropped) {
+        boolean grew = true;
+        while (grew) {
+            List<String> dependents = parsed.values().stream()
+                    .filter(value -> value.program().dependencies().stream().anyMatch(dropped::contains))
+                    .map(value -> value.declaration().name()).toList();
+            grew = dropped.addAll(dependents);
+        }
     }
 
     /** One declaration's compiled program, or the deviation that refuses it. */

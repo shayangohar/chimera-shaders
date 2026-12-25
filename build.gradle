@@ -81,7 +81,15 @@ dependencies {
     testImplementation "org.lwjgl:lwjgl-glfw:3.3.3"
     testRuntimeOnly "org.lwjgl:lwjgl-glfw:3.3.3:$lwjglNatives"
 
-    // Flywheel's API and library classes; Create bundles the mod, Chimera only compiles against it
+    // the whole mod goes in the jar, under the name Create bundles it by, so the game loads one copy of the two
+    jarJar('dev.engine-room.flywheel:flywheel-neoforge-1.21.1') {
+        transitive = false
+        version {
+            strictly '[1.0.6,2.0)'
+            prefer project.flywheel_version
+        }
+    }
+    // its API and library classes
     compileOnly("dev.engine-room.flywheel:flywheel-neoforge-api-1.21.1:${project.flywheel_version}") {
         transitive = false
     }

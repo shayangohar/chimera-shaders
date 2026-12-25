@@ -3,6 +3,7 @@
 package net.chimera.render;
 
 import net.chimera.config.ChimeraConfig;
+import net.chimera.flywheel.FlywheelMod;
 import net.chimera.render.shader.ChimeraTerrainPipelines;
 import net.chimera.render.shader.InstancedPasses;
 import net.chimera.render.shader.PackGeometryContext;
@@ -455,7 +456,7 @@ final class PackShadowPass {
                 PackGeometryContext.close();
             }
             // no pass is open, so Flywheel's instances are culled here for this map and the view
-            int createDistance = ChimeraConfig.get().createShadowDistance();
+            int createDistance = FlywheelMod.drawsCreate() ? ChimeraConfig.get().createShadowDistance() : 0;
             InstancedPasses.cullInstances(shadowCullingFrustum((plan, renderDistance, shadowChunks) ->
                     plan.instances(renderDistance, shadowChunks, createDistance)));
             try {

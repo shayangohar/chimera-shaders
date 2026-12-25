@@ -17,6 +17,7 @@ Parts of the Flywheel backend, in src/main/java/net/chimera/flywheel and
 src/main/resources/assets/chimera/flywheel, are adapted from Flywheel and from
 Vanillin, which is developed with it (https://github.com/Engine-Room/Flywheel,
 MIT), and were modified for Chimera in 2026; each such file says so at its top.
+Chimera's jar also carries Flywheel itself, unmodified, in META-INF/jarjar.
 Their licence:
 
 Copyright (c) 2021-2024 Jozufozu

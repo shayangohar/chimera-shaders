@@ -81,8 +81,8 @@ public final class FlywheelBackend {
     static void demote(RuntimeException cause) {
         if (demoted) return;
         demoted = true;
-        ChimeraMod.LOGGER.error("[chimera] Flywheel instancing stopped after a failed draw. Create draws without"
-                + " it until the switch is turned off and on again", cause);
+        ChimeraMod.LOGGER.error("[chimera] Flywheel instancing stopped after a failed draw. Everything draws"
+                + " without it until the switch is turned off and on again", cause);
         reloadLevel(true);
     }
 

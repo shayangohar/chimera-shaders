@@ -7,6 +7,7 @@ import net.chimera.config.ObjectMotion;
 import net.chimera.config.Upscaling;
 import net.chimera.dlss.Dlss;
 import net.chimera.framegen.FrameGeneration;
+import net.chimera.fsr.Fsr;
 import net.vulkanmod.vulkan.Renderer;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -30,17 +31,26 @@ public final class Upscaler {
 
     /** Whether a method upscales the world. */
     public static boolean running() {
-        return Dlss.running();
+        return Dlss.running() || Fsr.running();
     }
 
     /** The running method's name, for the player. */
     public static String name() {
-        return "DLSS";
+        return Fsr.running() ? "FSR" : "DLSS";
     }
 
     /** Why {@code method} can't run on this machine, for the player, or null when it can. */
     public static String unavailable(Upscaling method) {
-        return method == Upscaling.DLSS ? Dlss.unavailable() : null;
+        return switch (method) {
+            case OFF -> null;
+            case DLSS -> Dlss.unavailable();
+            case FSR -> Fsr.unavailable();
+        };
+    }
+
+    /** Whether {@code method} failed this session, which keeps it off until restart. */
+    public static boolean failed(Upscaling method) {
+        return method == Upscaling.DLSS && Dlss.failed() || method == Upscaling.FSR && Fsr.failed();
     }
 
     /** The player's settings, or null before the render code first asks for an upscaler. */
@@ -51,23 +61,35 @@ public final class Upscaler {
     /** How the world is upscaled to a {@code width} x {@code height} window, or null when it isn't. */
     public static Upscale upscale(int width, int height) {
         start();
-        return Dlss.upscale(width, height);
+        return Fsr.running() ? Fsr.upscale(width, height) : Dlss.upscale(width, height);
     }
 
-    /** What the method runs as besides its quality, such as DLSS's model; a change needs a new instance. */
+    /** What the method runs as besides its quality, DLSS's model or FSR's version; a change needs a new instance. */
     public static String variant() {
-        return Dlss.variant();
+        return Fsr.running() ? Fsr.variant() : Dlss.variant();
+    }
+
+    /** Whether the running method takes colour in {@code format}. */
+    public static boolean reads(int format) {
+        return !Fsr.running() || Fsr.reads(format);
+    }
+
+    /** Whether the running method upscales alpha too; FSR leaves it at 1. */
+    public static boolean keepsAlpha() {
+        return !Fsr.running();
     }
 
     /** An instance for {@code upscale}, of HDR colour or not, whose {@code alpha} the pack may still read. */
     public static UpscaleInstance create(Upscale upscale, int windowWidth, int windowHeight, boolean hdr,
             boolean alpha) {
-        return Dlss.create(upscale, windowWidth, windowHeight, hdr, alpha);
+        return Fsr.running() ? Fsr.create(upscale, windowWidth, windowHeight, hdr)
+                : Dlss.create(upscale, windowWidth, windowHeight, hdr, alpha);
     }
 
-    /** Turns the method off until restart after {@code step} failed. */
+    /** Turns the running method off until restart after {@code step} failed. */
     public static void fail(String step, RuntimeException failure) {
         Dlss.fail(step, failure);
+        Fsr.fail(step, failure);
     }
 
     /** Takes the settings page's settings; a change to what the method runs on rebuilds the targets. */
@@ -83,7 +105,8 @@ public final class Upscaler {
 
     /** Takes a library added since the last look, downloaded or copied. */
     public static void findLibraries() {
-        if (!Dlss.findLibrary() || settings == null) return;
+        boolean found = Dlss.findLibrary() | Fsr.findLibrary();
+        if (!found || settings == null) return;
         boolean was = running();
         follow();
         if (running() != was) Renderer.scheduleSwapChainUpdate();
@@ -117,19 +140,21 @@ public final class Upscaler {
     /** Ends every method at VulkanMod's teardown, once each instance is released. */
     public static void shutdown() {
         Dlss.shutdown();
+        Fsr.shutdown();
     }
 
     /** Reads the saved settings and follows them, or says why the method stays off. */
     private static void start() {
         if (settings != null) return;
         settings = ChimeraConfig.get().upscale();
+        follow();
         String why = unavailable(settings.method());
         if (why != null) LOGGER.warn("[chimera] {} off: {}", settings.method(), why);
-        follow();
     }
 
     /** Runs the method the settings pick, where this machine and session allow, and no other. */
     private static void follow() {
         Dlss.follow(settings);
+        Fsr.follow(settings);
     }
 }

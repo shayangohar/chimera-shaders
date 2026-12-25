@@ -47,7 +47,7 @@ final class SelectorConfigTest {
         assertEquals(new UpscaleSettings(Upscaling.OFF, UpscaleMode.PERFORMANCE, Ngx.Preset.K, 35),
                 ChimeraConfig.load(file).upscale(), "off keeps DLSS's settings for next time");
 
-        Files.writeString(file, "upscaling=FSR\ndlssMode=ULTRA\ndlssModel=Z\ndlssSharpness=sharp\n",
+        Files.writeString(file, "upscaling=XESS\ndlssMode=ULTRA\ndlssModel=Z\ndlssSharpness=sharp\n",
                 StandardCharsets.ISO_8859_1);
         assertEquals(UpscaleSettings.DEFAULT, ChimeraConfig.load(file).upscale(), "unknown names read the defaults");
         Files.writeString(file, "dlssSharpness=250\n", StandardCharsets.ISO_8859_1);

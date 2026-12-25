@@ -5,6 +5,7 @@ package net.chimera.render;
 import com.mojang.blaze3d.systems.RenderSystem;
 import net.chimera.ChimeraMod;
 import net.chimera.config.ChimeraConfig;
+import net.chimera.config.Upscaling;
 import net.chimera.dlss.Dlss;
 import net.chimera.framegen.FrameGeneration;
 import net.chimera.framegen.FrameGenerationSettings;
@@ -223,14 +224,18 @@ public final class ChimeraRenderer {
     }
 
     /**
-     * DLSS's mode and render size, then what the load left of the pack's TAA and the pass DLSS follows, kept short
-     * beside F3's left column; none where DLSS can't run.
+     * The upscaler's mode and render size, then what the load left of the pack's TAA and the pass it follows, kept
+     * short beside F3's left column; none where DLSS can't run and FSR isn't picked.
      */
     private static List<String> dlssDebugLines(LoadedPack loaded) {
-        if (!Upscaler.running()) return Dlss.unavailable() == null ? List.of("[Chimera] DLSS: off") : List.of();
+        if (!Upscaler.running()) {
+            if (ChimeraConfig.get().upscaling() == Upscaling.FSR) return List.of("[Chimera] FSR: off");
+            return Dlss.unavailable() == null ? List.of("[Chimera] DLSS: off") : List.of();
+        }
         Upscale upscale = chimeraPass == null ? null : chimeraPass.targets.upscale();
         String method = "[Chimera] " + Upscaler.name() + ": ";
-        String mode = method + (upscale == null ? "on" : Component.translatable("chimera.dlss.mode."
+        String mode = method + (upscale == null ? "on" : Component.translatable("chimera."
+                + Upscaler.name().toLowerCase(Locale.ROOT) + ".mode."
                 + upscale.quality().name().toLowerCase(Locale.ROOT)).getString() + " " + upscale.width() + "x"
                 + upscale.height())
                 + (Upscaler.variant().isEmpty() ? "" : ", " + Upscaler.variant());

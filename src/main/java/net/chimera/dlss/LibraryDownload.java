@@ -16,6 +16,7 @@ import java.nio.file.FileSystemException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.security.DigestInputStream;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.time.Duration;
@@ -24,7 +25,7 @@ import java.util.concurrent.Executor;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.LongConsumer;
 
-/** A download of NVIDIA's libraries on the player's click: its state for the settings page, and what each shares. */
+/** A download of a vendor's libraries on the player's click: its state for the settings page, and what each shares. */
 public final class LibraryDownload {
     private static final Logger LOGGER = LoggerFactory.getLogger("chimera");
     /** How long a download may go without a byte. */
@@ -149,7 +150,7 @@ public final class LibraryDownload {
             }
             if (total != size) throw new IOException("only " + total + " of " + size + " bytes");
             String got = HexFormat.of().formatHex(digest.digest());
-            if (!got.equals(sha256)) throw new IOException("not NVIDIA's file");
+            if (!got.equals(sha256)) throw new IOException("the file is not the expected one");
             Files.move(part, target, StandardCopyOption.ATOMIC_MOVE);
         } finally {
             try {
@@ -160,7 +161,17 @@ public final class LibraryDownload {
         }
     }
 
-    public static MessageDigest sha256() {
+    /** The file's SHA-256 in hex, or null when it can't be read. */
+    public static String sha256(Path file) {
+        try (DigestInputStream in = new DigestInputStream(Files.newInputStream(file), sha256())) {
+            in.transferTo(OutputStream.nullOutputStream());
+            return HexFormat.of().formatHex(in.getMessageDigest().digest());
+        } catch (IOException unreadable) {
+            return null;
+        }
+    }
+
+    private static MessageDigest sha256() {
         try {
             return MessageDigest.getInstance("SHA-256");
         } catch (NoSuchAlgorithmException missing) {

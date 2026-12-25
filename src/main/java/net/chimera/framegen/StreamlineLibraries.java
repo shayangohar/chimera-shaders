@@ -5,13 +5,9 @@ package net.chimera.framegen;
 import net.chimera.dlss.LibraryDownload;
 
 import java.io.IOException;
-import java.io.InputStream;
-import java.io.OutputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.BasicFileAttributes;
-import java.security.DigestInputStream;
-import java.util.HexFormat;
 import java.util.List;
 
 /**
@@ -80,19 +76,11 @@ public final class StreamlineLibraries {
 
     private static boolean hashesMatch(Path folder) {
         for (Library library : ALL) {
-            if (library.exact() && !library.sha256().equals(sha256(folder.resolve(library.name())))) return false;
+            if (library.exact()
+                    && !library.sha256().equals(LibraryDownload.sha256(folder.resolve(library.name())))) {
+                return false;
+            }
         }
         return true;
-    }
-
-    /** The file's SHA-256 in hex, or null when it can't be read. */
-    static String sha256(Path file) {
-        try (InputStream in = new DigestInputStream(Files.newInputStream(file), LibraryDownload.sha256())) {
-            DigestInputStream hashed = (DigestInputStream) in;
-            hashed.transferTo(OutputStream.nullOutputStream());
-            return HexFormat.of().formatHex(hashed.getMessageDigest().digest());
-        } catch (IOException unreadable) {
-            return null;
-        }
     }
 }

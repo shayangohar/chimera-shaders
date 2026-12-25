@@ -41,6 +41,8 @@ public record DlssSplitPlan(String stage, int colour, List<String> tail, Set<Int
             Map.entry("DrDestens", "float historyWeight"));
     private static final Pattern FIXED_FETCH = Pattern.compile(
             "texelFetch\\s*\\(\\s*(\\w+)\\s*,\\s*ivec2\\s*\\(\\s*-?\\d+\\s*(?:,\\s*-?\\d+\\s*)?\\)");
+    /** One to three components with alpha among them; a read of all four needn't use it. */
+    private static final Pattern ALPHA_PICK = Pattern.compile("\\s*\\.\\s*(?=\\w*[awq])[rgbaxyzwstpq]{1,3}\\b");
 
     public DlssSplitPlan {
         tail = List.copyOf(tail);
@@ -158,6 +160,39 @@ public record DlssSplitPlan(String stage, int colour, List<String> tail, Set<Int
             if (headRead.contains(target) && kept.test(target)) carried.add(target);
         }
         return carried;
+    }
+
+    /** The first pass of the tail that picks the alpha out of the upscaled colour, or null. */
+    public String alphaReader(List<PackProgramPlan> programs, PackResourcePlan resources) {
+        for (PackProgramPlan program : programs) {
+            String source = tail.contains(program.name()) ? program.program().executableFragmentSource() : null;
+            if (source == null) continue;
+            for (PackResourceBinding binding : resources.bindings(program.name())) {
+                Integer target = PackResourcePlan.targetIndex(binding.resourceKey());
+                if (target != null && target == colour && picksAlpha(source, binding.sampler())) return program.name();
+            }
+        }
+        return null;
+    }
+
+    static boolean picksAlpha(String source, String sampler) {
+        Matcher call = Pattern.compile("\\btex\\w*\\s*\\(\\s*" + sampler + "\\b").matcher(source);
+        while (call.find()) {
+            int end = callEnd(source, call.start());
+            if (ALPHA_PICK.matcher(source).region(end, source.length()).lookingAt()) return true;
+        }
+        return false;
+    }
+
+    /** Past the bracket that closes the call at {@code start}. */
+    private static int callEnd(String source, int start) {
+        int open = 0;
+        for (int at = source.indexOf('(', start); at < source.length(); at++) {
+            char next = source.charAt(at);
+            if (next == '(') open++;
+            if (next == ')' && --open == 0) return at + 1;
+        }
+        return source.length();
     }
 
     private static Set<Integer> written(List<TargetStep> steps) {

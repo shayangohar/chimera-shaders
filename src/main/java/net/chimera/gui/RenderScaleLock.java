@@ -23,8 +23,8 @@ public final class RenderScaleLock {
         scale.setActivationFn(() -> !packRenders());
         scale.setTranslator(value -> !packRenders()
                 ? own != null ? own.apply(value) : Component.literal(String.valueOf(value))
-                : Component.translatable(Upscaler.running() ? "options.chimera.renderScale.dlss"
-                        : "options.chimera.renderScale.shaderPack"));
+                : Upscaler.running() ? Component.translatable("options.chimera.renderScale.dlss", Upscaler.name())
+                : Component.translatable("options.chimera.renderScale.shaderPack"));
     }
 
     private static boolean packRenders() {

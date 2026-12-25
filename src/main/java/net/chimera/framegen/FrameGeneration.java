@@ -114,7 +114,7 @@ public final class FrameGeneration {
             LOGGER.warn("[chimera] Streamline not started: {}", blocked);
             return;
         }
-        guard = new StartGuard(folder);
+        guard = new StartGuard(folder.resolve("frame-generation.starting"));
         if (!guard.begin()) {
             // the player may turn it on again; that start then has no mark against it
             ChimeraConfig.get().setFrameGeneration(false);

@@ -19,18 +19,19 @@ import static org.junit.jupiter.api.Assumptions.assumeTrue;
 class FrameGenerationTest {
     @Test
     void aStartThatDiedBeforeItsFirstPresentIsNotRepeated(@TempDir Path folder) {
-        assertTrue(new StartGuard(folder).begin(), "a first start goes ahead");
-        assertTrue(Files.exists(folder.resolve(StartGuard.MARK)));
-        assertFalse(new StartGuard(folder).begin(), "the mark is still there: the last start crashed");
-        assertFalse(Files.exists(folder.resolve(StartGuard.MARK)), "a start that stood down leaves no mark");
-        assertTrue(new StartGuard(folder).begin(), "having stood down once, the next start tries again");
+        Path mark = folder.resolve("starting");
+        assertTrue(new StartGuard(mark).begin(), "a first start goes ahead");
+        assertTrue(Files.exists(mark));
+        assertFalse(new StartGuard(mark).begin(), "the mark is still there: the last start crashed");
+        assertFalse(Files.exists(mark), "a start that stood down leaves no mark");
+        assertTrue(new StartGuard(mark).begin(), "having stood down once, the next start tries again");
     }
 
     /** The mark is there only where a crash would be Streamline's, so a crash in a menu turns nothing off. */
     @Test
     void theMarkIsHeldOnlyThroughStreamlinesOwnStretches(@TempDir Path folder) {
-        Path mark = folder.resolve(StartGuard.MARK);
-        StartGuard guard = new StartGuard(folder);
+        Path mark = folder.resolve("starting");
+        StartGuard guard = new StartGuard(mark);
         assertTrue(guard.begin());
         // the first present went through
         guard.follow(false);
@@ -43,7 +44,7 @@ class FrameGenerationTest {
         // one showed
         guard.follow(false);
         assertFalse(Files.exists(mark));
-        assertTrue(new StartGuard(folder).begin(), "the session after a clean one goes ahead");
+        assertTrue(new StartGuard(folder.resolve("starting")).begin(), "the session after a clean one goes ahead");
     }
 
     @Test

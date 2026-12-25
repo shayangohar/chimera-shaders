@@ -75,7 +75,7 @@ final class PackFinalUpscale {
         DlssReload.Load loaded = DlssReload.Load.loaded();
         if (this.reload.check(wanted, loaded,
                 () -> ChimeraRenderer.reloadPack() != ChimeraRenderer.PackRequestResult.NOT_READY)) {
-            ChimeraMod.LOGGER.info("[chimera] {}: reloading the pack{}", Upscaler.name(),
+            ChimeraMod.LOGGER.info("[chimera] upscaling: reloading the pack{}",
                     wanted.jitter() == loaded.jitter() ? " for new settings" : "");
         }
         Upscale upscale = pass.targets.upscale();
@@ -102,10 +102,10 @@ final class PackFinalUpscale {
         return jitters ? WorldMipBias.of(upscale.width(), windowWidth) + offset : 0.0F;
     }
 
-    /** Whether DLSS upscales {@code source} this frame. */
+    /** Whether {@code source} is upscaled this frame. */
     boolean runs(VulkanImage source) {
-        return runs(pass.targets.upscale(), Upscaler.on(), pass.targets.compositeFramebuffer != null, source.width,
-                source.height);
+        return Upscaler.reads(source.format) && runs(pass.targets.upscale(), Upscaler.on(),
+                pass.targets.compositeFramebuffer != null, source.width, source.height);
     }
 
     /** Whether DLSS takes a {@code width} x {@code height} image: it runs, and the targets were sized for that. */

@@ -2,6 +2,7 @@
 
 package net.chimera.shaderpack;
 
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.google.gson.GsonBuilder;
@@ -43,8 +44,13 @@ final class DlssSplitPlanCorpusTest {
                     analysis.passComputes().computes().stream().map(PassComputePlan.PassCompute::pass)
                             .filter(pass -> !PassComputePlan.isSetup(pass) && !PassComputePlan.isShadowcomp(pass))
                             .forEach(computes::add);
-                    found.put(pack.getFileName().toString(), describe(DlssSplitPlan.of(family, plan.activePrograms(),
-                            graph, plan.resources(), computes)));
+                    DlssSplitPlan split = DlssSplitPlan.of(family, plan.activePrograms(), graph, plan.resources(),
+                            computes);
+                    found.put(pack.getFileName().toString(), describe(split));
+                    // FSR upscales no alpha, so a pass that reads it would keep FSR after final
+                    if (split.splits()) {
+                        assertNull(split.alphaReader(plan.activePrograms(), plan.resources()), pack + " reads alpha");
+                    }
                 }
             }
         } finally {

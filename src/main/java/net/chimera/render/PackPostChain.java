@@ -851,7 +851,7 @@ final class PackPostChain {
         Framebuffer window = pass.targets.compositeFramebuffer;
         DlssSplitPlan plan = DlssSplitPlan.of(pass.packSource.options().dlss().family(), programs, full,
                 pass.packPlan.resources(), computePasses());
-        String why = plan.refusal();
+        String why = plan.splits() ? colourRefusal(plan, programs, full) : plan.refusal();
         if (why == null) {
             List<PackProgramPlan> tail = programs.stream().filter(program -> plan.tail().contains(program.name()))
                     .toList();
@@ -869,14 +869,22 @@ final class PackPostChain {
         }
         if (why != null) {
             pass.postTail.cleanUp();
-            LOGGER.debug("[chimera] DLSS after final: {}", why);
+            LOGGER.debug("[chimera] {} after final: {}", Upscaler.name(), why);
             if (pass.conformanceReport != null) pass.conformanceReport.addDeviation("DLSS_AFTER_FINAL:" + why);
             return programs;
         }
-        LOGGER.debug("[chimera] DLSS after {}: tail {}, seeds {} {}, carries {}", plan.stage(), plan.tail(),
-                plan.seeds(), plan.depthSeeds(), plan.carried());
+        LOGGER.debug("[chimera] {} after {}: tail {}, seeds {} {}, carries {}", Upscaler.name(), plan.stage(),
+                plan.tail(), plan.seeds(), plan.depthSeeds(), plan.carried());
         if (pass.conformanceReport != null) pass.conformanceReport.addDeviation("DLSS_SPLIT:" + plan.stage());
         return programs.stream().filter(program -> !plan.tail().contains(program.name())).toList();
+    }
+
+    /** Why the running upscaler can't take the colour at the split, or null. */
+    private String colourRefusal(DlssSplitPlan plan, List<PackProgramPlan> programs, PackTargetGraphPlan full) {
+        String colour = "colortex" + plan.colour();
+        if (!Upscaler.reads(full.target(plan.colour()).format())) return Upscaler.name() + " can't read " + colour;
+        String reader = Upscaler.keepsAlpha() ? null : plan.alphaReader(programs, pass.packPlan.resources());
+        return reader == null ? null : reader + " reads " + colour + "'s alpha, which " + Upscaler.name() + " drops";
     }
 
     /** DLSS upscales, the pack's TAA takes DLSS's changes, and the player wants the effects after it at full size. */

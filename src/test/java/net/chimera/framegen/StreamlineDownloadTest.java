@@ -140,7 +140,7 @@ class StreamlineDownloadTest {
         try {
             IOException refused = assertThrows(IOException.class, () -> StreamlineDownload.fetch(
                     uri(server, "/archive"), archive.library(), folder, received -> { }));
-            assertEquals("not NVIDIA's file", refused.getMessage());
+            assertEquals("the file is not the expected one", refused.getMessage());
             assertFalse(Files.exists(folder.resolve(NAME)));
             assertFalse(Files.exists(folder.resolve(NAME + ".download")));
         } finally {

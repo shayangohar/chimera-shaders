@@ -8,6 +8,8 @@ import java.util.List;
 import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** What the passes after the split read from before it, and what they hand back for the next frame. */
 final class DlssSplitPlanTest {
@@ -34,5 +36,17 @@ final class DlssSplitPlanTest {
                 "2 and 6 read before written; 7 written first; 4 drawn by the world; 9 cleared each frame");
         assertEquals(Set.of(2, 6, 9), DlssSplitPlan.carried(Set.of(9), target -> true, head, tail, Set.of(4)),
                 "a world read of a kept target comes back too");
+    }
+
+    /** FSR upscales no alpha, so it stays after final where a pass picks the colour's. */
+    @Test
+    void aReadOfTheAlphaAloneIsFound() {
+        assertTrue(DlssSplitPlan.picksAlpha("float coc = texture(colortex0, uv + vec2(max(x, 0.0), 0.0)).a;",
+                "colortex0"));
+        assertTrue(DlssSplitPlan.picksAlpha("x = texelFetch( colortex0 , ivec2(p), 0 ) .ga;", "colortex0"));
+        assertFalse(DlssSplitPlan.picksAlpha("vec3 c = texture(colortex0, uv).rgb;", "colortex0"));
+        assertFalse(DlssSplitPlan.picksAlpha("vec4 c = texture(colortex0, uv); d = texture(colortex0, uv).rgba;",
+                "colortex0"), "all four may only pass through");
+        assertFalse(DlssSplitPlan.picksAlpha("float a = texture(colortex01, uv).a;", "colortex0"), "another sampler");
     }
 }

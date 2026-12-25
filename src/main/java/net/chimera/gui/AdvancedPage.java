@@ -19,15 +19,17 @@ import net.vulkanmod.config.option.SwitchOption;
 import java.util.Locale;
 import java.util.function.Supplier;
 
-/** Chimera's Advanced page: DLSS and Frame Generation settings few players need, open while they run. */
+/** Chimera's Advanced page: upscaling and Frame Generation settings few players need, open while they run. */
 final class AdvancedPage {
     private AdvancedPage() {}
 
     /** Built on each open and rebuild. */
     static OptionPage page() {
         ChimeraConfig config = ChimeraConfig.get();
-        Supplier<Boolean> dlss = () -> PerformancePage.blocked() == null
-                && PerformancePage.shown(config.upscaling()) == Upscaling.DLSS;
+        Supplier<Boolean> upscales = () -> {
+            Upscaling method = PerformancePage.shown(config.upscaling());
+            return method != Upscaling.OFF && PerformancePage.blocked(method) == null;
+        };
         CyclingOption<ObjectMotion> motion = new CyclingOption<>(
                 Component.translatable("options.chimera.dlss.objectMotion"), ObjectMotion.values(),
                 config::setDlssObjectMotion, () -> config.upscale().objectMotion());
@@ -48,15 +50,15 @@ final class AdvancedPage {
         post.setTooltip(Component.translatable("options.chimera.dlss.fullResPost.tooltip"));
         post.setImpact(PerformanceImpact.MEDIUM);
         Option<?>[] options = {motion, mipBias, packTaa, post};
-        for (Option<?> option : options) option.setActivationFn(dlss);
+        for (Option<?> option : options) option.setActivationFn(upscales);
         // Frame Generation reads the same motion
-        motion.setActivationFn(() -> dlss.get() || PerformancePage.generating());
+        motion.setActivationFn(() -> upscales.get() || PerformancePage.generating());
         SwitchOption interfaceMask = new SwitchOption(
                 Component.translatable("options.chimera.frameGeneration.interfaceMask"),
                 config::setFrameGenerationInterfaceMask, config::frameGenerationInterfaceMask);
         interfaceMask.setTooltip(Component.translatable("options.chimera.frameGeneration.interfaceMask.tooltip"));
         interfaceMask.setActivationFn(() -> FrameGeneration.unavailable() == null);
-        String title = Component.translatable("options.chimera.upscaling.dlss").getString();
+        String title = Component.translatable("options.chimera.upscaling").getString();
         String generation = Component.translatable("options.chimera.frameGeneration").getString();
         String name = Component.translatable("options.chimera.page.advanced").getString();
         return new OptionPage(name, new OptionBlock[]{new OptionBlock(title, options),

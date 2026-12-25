@@ -305,7 +305,7 @@ public final class ChimeraConfig {
         save();
     }
 
-    /** Whether the shadow pass leaves out terrain that shades only what lies past the last terrain in view. */
+    /** Whether the shadow pass leaves out terrain that shades nothing in view, and faces turned from the light. */
     public boolean shadowTerrainCulling() {
         return shadowTerrainCulling;
     }

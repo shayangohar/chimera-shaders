@@ -15,6 +15,7 @@ import org.joml.Vector3i;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -95,8 +96,9 @@ final class ShadowSectionQueueTest {
             assertEquals(chests, ShadowSectionQueue.blockEntitySections());
             assertEquals(count + "/" + casting, ShadowSectionQueue.sectionCounts());
             int drawn = kept.values().stream().mapToInt(List::size).sum();
-            assertEquals(new ShadowSectionQueue.Tally(drawn, drawn, 0, 0),
-                    ShadowSectionQueue.tally(culling, TerrainFaces.ALL, x, y, z));
+            int all = (int) Arrays.stream(grid).filter(section -> !section.isCompletelyEmpty()).count();
+            assertEquals(new ShadowSectionQueue.Tally(all, drawn, 0, 0),
+                    ShadowSectionQueue.tally(ShadowCullingFrustum.none(), TerrainFaces.ALL, x, y, z));
         }
         ShadowSectionQueue.release();
     }

@@ -15,7 +15,7 @@ import java.util.List;
 
 /**
  * The chunk sections the shadow pass draws, chosen from the light's view, since VulkanMod's queues are
- * culled from the camera. Shadow draws keep every face.
+ * culled from the camera.
  */
 public final class ShadowSectionQueue {
     private static final int SECTIONS_PER_AREA = 512;

@@ -26,8 +26,8 @@ public final class TerrainFaces {
     /** Every group. */
     public static final int ALL = (1 << GROUPS) - 1;
     /**
-     * How far, as a cosine, a face must turn from the light to be left out. A pack's bent shadow map can turn a
-     * block's face back by 0.06 at most, and a vertex swaying 0.05 of a block by 0.15.
+     * How far, as a cosine, a face must turn from the light to be left out. The bend of a pack's shadow map turns a
+     * block's face back by 0.11 at most. A crop that sways far in the rain can turn further, and lose some shadow.
      */
     private static final float TURNED = 0.2F;
     private final float[] positions = new float[12];

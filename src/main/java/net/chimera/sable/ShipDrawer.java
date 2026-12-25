@@ -104,6 +104,11 @@ final class ShipDrawer implements ShipPasses.Drawer {
         }
     }
 
+    @Override
+    public boolean anyShip() {
+        return Ships.any();
+    }
+
     /** Whether there is something in sight to draw, or, while Sable draws, a pipeline to ask the driver for. */
     private boolean due(TerrainRenderType layer, ShipLane lane, ShadowCullingFrustum culling, Vector3dc camera) {
         if (madeFor != Ships.program(ShipLane.TERRAIN)) {

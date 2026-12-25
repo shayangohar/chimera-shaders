@@ -225,13 +225,13 @@ final class PackShadowPass {
         VRenderSystem.applyModelViewMatrix(this.shadowMap.getLightView());
         VRenderSystem.calculateMVP();
         beginShadowSections(frame.cameraX(), frame.cameraY(), frame.cameraZ(), packShadow);
-        Vector3f light = packShadow && pass.session.shadowCuts.faces() ? this.shadowMap.lightDirection() : null;
+        Vector3f light = packShadow && pass.session.shadowCuts.faces() && ChimeraConfig.get().shadowTerrainCulling()
+                ? this.shadowMap.lightDirection() : null;
         int faces = light == null ? TerrainFaces.ALL : TerrainFaces.towards(light);
         TerrainBatches.drawShadowFaces(faces);
         if (packShadow && ShadowSectionQueue.active() && TerrainCpu.wantsShadowTally()) {
-            TerrainCpu.tallyShadow(ShadowSectionQueue.tally(shadowCullingFrustum(ShadowCullingPlan::terrain),
-                    TerrainFaces.enabled() ? faces : TerrainFaces.ALL, frame.cameraX(), frame.cameraY(),
-                    frame.cameraZ()));
+            TerrainCpu.tallyShadow(ShadowSectionQueue.tally(shadowCullingFrustum(ShadowCullingPlan::terrain), faces,
+                    frame.cameraX(), frame.cameraY(), frame.cameraZ()));
         }
         // Iris tests cutout shadows at alpha 0.1 (SodiumPrograms.getAlphaTest); solid blocks share VulkanMod's
         // cutout_mipped layer and pass it, and without it foliage would cast whole squares
@@ -414,9 +414,9 @@ final class PackShadowPass {
     }
 
     /**
-     * Chooses the shadow sections with Iris's terrain shadow frustum. Its view ends at the last terrain drawn, as
-     * past that only air is left to shade. Only the host's shadow is bounded by the light volume, since a pack's
-     * shadow vertex stage may scale depth past the ortho's planes.
+     * Chooses the shadow sections with Iris's terrain shadow frustum. Its view ends at the last terrain drawn, as no
+     * ground past that is left to shade, unless ships fly there. Only the host's shadow is bounded by the light
+     * volume, since a pack's shadow vertex stage may scale depth past the ortho's planes.
      */
     void beginShadowSections(double cameraX, double cameraY, double cameraZ, boolean pack) {
         WorldRenderer world = WorldRenderer.getInstance();
@@ -425,7 +425,8 @@ final class PackShadowPass {
         Matrix4f lightVolume = pack ? null
                 : new Matrix4f(this.shadowMap.getPackLightProjection()).mul(this.shadowMap.getLightView());
         var level = WorldRenderer.getLevel();
-        boolean endsView = pack && pass.session.shadowCuts.sections() && ChimeraConfig.get().shadowTerrainCulling();
+        boolean endsView = pack && pass.session.shadowCuts.sections() && ChimeraConfig.get().shadowTerrainCulling()
+                && !ShipPasses.anyShip();
         ShadowCullingFrustum.Extent ground = !endsView ? null : TerrainBatches.extent(
                 cameraY - level.getMinBuildHeight(), level.getMaxBuildHeight() - cameraY);
         ShadowSectionQueue.begin(grid.sections, ((ChimeraSectionGridAccessor) grid).chimera$width(),

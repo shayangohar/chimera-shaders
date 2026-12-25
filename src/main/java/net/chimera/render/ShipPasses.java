@@ -16,6 +16,9 @@ public final class ShipPasses {
         /** @param culling what the shadow pass sees; null in the view */
         void draw(TerrainRenderType layer, ShadowCullingFrustum culling, RenderType type, double cameraX,
                   double cameraY, double cameraZ, Matrix4f view, Matrix4f projection);
+
+        /** Whether the level has any ship, whoever draws it. */
+        boolean anyShip();
     }
 
     /** Draws a block entity with {@code poses} at {@code origin}, in the coordinates its level keeps it at. */
@@ -49,6 +52,11 @@ public final class ShipPasses {
         if (drawer == null) return;
         drawer.draw(layer, shadow ? ShadowSectionQueue.culling() : null, type, cameraX, cameraY, cameraZ, view,
                 projection);
+    }
+
+    /** Whether ships may show, which go past the world's own terrain. */
+    static boolean anyShip() {
+        return drawer != null && drawer.anyShip();
     }
 
     static void castBlockEntities(ShadowCullingFrustum culling, double cameraX, double cameraY, double cameraZ,

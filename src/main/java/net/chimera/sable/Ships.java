@@ -186,6 +186,11 @@ public final class Ships {
                 .filter(ship -> !ship.isRemoved()).toList();
     }
 
+    static boolean any() {
+        ClientLevel level = Minecraft.getInstance().level;
+        return level != null && !in(level).isEmpty();
+    }
+
     /** Leaves the ships to Sable when it fails, since Sable crashes the game with what it throws. */
     static void build(ShipRenderData data, Camera camera) {
         Vec3 position = camera.getPosition();

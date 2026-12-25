@@ -38,7 +38,7 @@
   "options.chimera.page.performance": "Performance",
   "options.chimera.optimizations": "Optimizations",
   "options.chimera.shadowTerrainCulling": "Shadow Terrain Culling",
-  "options.chimera.shadowTerrainCulling.tooltip": "Skips terrain whose shadow falls beyond the terrain you can see. Shader packs that need all of it ignore this.",
+  "options.chimera.shadowTerrainCulling.tooltip": "Skips terrain that shades nothing in view, and faces turned away from the light. Shader packs that need all of it ignore this.",
   "options.chimera.terrainFaceCulling": "Terrain Face Culling",
   "options.chimera.terrainFaceCulling.tooltip": "Skips terrain faces that point away from you. Without shaders, needs VulkanMod's Back-Face Culling.",
   "options.chimera.fastChunkLoading": "Fast Chunk Loading",

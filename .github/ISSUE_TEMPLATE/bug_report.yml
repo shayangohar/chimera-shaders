@@ -1,0 +1,58 @@
+name: Bug report
+description: Something looks wrong, crashes or won't load
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What you saw, what you expected, and how to make it happen again.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Chimera version
+      placeholder: 0.2.0
+    validations:
+      required: true
+  - type: input
+    id: pack
+    attributes:
+      label: Shader pack and version
+      description: Write "none" if it also happens without a pack.
+      placeholder: Complementary Reimagined r5.8.1
+    validations:
+      required: true
+  - type: textarea
+    id: options
+    attributes:
+      label: Pack options you changed
+      description: Leave this empty if you use the defaults.
+  - type: input
+    id: gpu
+    attributes:
+      label: GPU and driver version
+      placeholder: RTX 3060, 610.74
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: |
+        Drag these files in from your Minecraft folder:
+        - `logs/latest.log` and `logs/debug.log`
+        - anything in `chimera/reports`
+
+        Logs can include your Minecraft name and your computer's user name.
+  - type: textarea
+    id: screenshots
+    attributes:
+      label: Screenshots
+      description: If you can, add the same scene under Iris.
+  - type: textarea
+    id: capture
+    attributes:
+      label: RenderDoc capture
+      description: Only for rendering bugs. A link to a [RenderDoc](https://renderdoc.org/) capture helps a ton.

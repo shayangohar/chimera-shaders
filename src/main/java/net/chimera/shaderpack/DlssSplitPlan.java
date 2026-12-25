@@ -175,19 +175,23 @@ public record DlssSplitPlan(String stage, int colour, List<String> tail, Set<Int
         return null;
     }
 
+    /** Whether {@code source} picks the alpha of a call on {@code sampler}, there or from the variable it fills. */
     static boolean picksAlpha(String source, String sampler) {
-        Matcher call = Pattern.compile("\\btex\\w*\\s*\\(\\s*" + sampler + "\\b").matcher(source);
+        Matcher call = Pattern.compile("(?:(\\w+)\\s*=\\s*)?\\b\\w+\\s*(\\()\\s*" + sampler + "\\b").matcher(source);
         while (call.find()) {
-            int end = callEnd(source, call.start());
-            if (ALPHA_PICK.matcher(source).region(end, source.length()).lookingAt()) return true;
+            Matcher pick = ALPHA_PICK.matcher(source);
+            if (pick.region(callEnd(source, call.start(2)), source.length()).lookingAt()) return true;
+            if (call.group(1) != null && Pattern.compile("\\b" + call.group(1) + ALPHA_PICK).matcher(source).find()) {
+                return true;
+            }
         }
         return false;
     }
 
-    /** Past the bracket that closes the call at {@code start}. */
+    /** Past the bracket that closes the one at {@code start}. */
     private static int callEnd(String source, int start) {
         int open = 0;
-        for (int at = source.indexOf('(', start); at < source.length(); at++) {
+        for (int at = start; at < source.length(); at++) {
             char next = source.charAt(at);
             if (next == '(') open++;
             if (next == ')' && --open == 0) return at + 1;

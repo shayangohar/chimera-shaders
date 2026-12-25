@@ -44,7 +44,11 @@ final class DlssSplitPlanTest {
         assertTrue(DlssSplitPlan.picksAlpha("float coc = texture(colortex0, uv + vec2(max(x, 0.0), 0.0)).a;",
                 "colortex0"));
         assertTrue(DlssSplitPlan.picksAlpha("x = texelFetch( colortex0 , ivec2(p), 0 ) .ga;", "colortex0"));
+        assertTrue(DlssSplitPlan.picksAlpha("vec4 c = texture(colortex0, uv); float coc = c.w;", "colortex0"));
+        assertTrue(DlssSplitPlan.picksAlpha("float coc = bicubic(colortex0, uv).a;", "colortex0"));
         assertFalse(DlssSplitPlan.picksAlpha("vec3 c = texture(colortex0, uv).rgb;", "colortex0"));
+        assertFalse(DlssSplitPlan.picksAlpha("vec4 c = texture(colortex0, uv); o = c.rgb; vec4 cc; x = cc.a;",
+                "colortex0"), "another variable's");
         assertFalse(DlssSplitPlan.picksAlpha("vec4 c = texture(colortex0, uv); d = texture(colortex0, uv).rgba;",
                 "colortex0"), "all four may only pass through");
         assertFalse(DlssSplitPlan.picksAlpha("float a = texture(colortex01, uv).a;", "colortex0"), "another sampler");

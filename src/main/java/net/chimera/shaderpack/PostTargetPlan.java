@@ -185,8 +185,9 @@ public final class PostTargetPlan {
     }
 
     /**
-     * The routes the target comments declare. Only the last counts, so only its faults do, as in Iris; the words
-     * anywhere else mean nothing.
+     * The routes the target comments declare. Only the last counts, as in Iris, so only its faults do. Iris also
+     * finds no route when its last {@code DRAWBUFFERS:} stands outside such a comment, and wants the word in
+     * capitals.
      */
     private static List<List<Integer>> parseDirectives(String text, List<String> deviations) {
         List<List<Integer>> directives = new ArrayList<>();

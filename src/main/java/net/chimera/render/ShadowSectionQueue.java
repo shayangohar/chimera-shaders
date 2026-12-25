@@ -69,7 +69,10 @@ public final class ShadowSectionQueue {
      */
     static boolean begin(SectionGrid grid, int areaCount, Matrix4fc lightVolume,
                          ShadowCullingFrustum culling, double cameraX, double cameraY, double cameraZ) {
-        return INSTANCE.fill(grid, areaCount, lightVolume, culling, cameraX, cameraY, cameraZ);
+        long since = TerrainCpu.now();
+        boolean filled = INSTANCE.fill(grid, areaCount, lightVolume, culling, cameraX, cameraY, cameraZ);
+        TerrainCpu.choseSections(since);
+        return filled;
     }
 
     static void end() {

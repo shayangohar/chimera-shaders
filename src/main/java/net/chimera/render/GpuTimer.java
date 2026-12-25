@@ -5,7 +5,6 @@ package net.chimera.render;
 import net.chimera.ChimeraMod;
 import net.vulkanmod.render.PipelineManager;
 import net.vulkanmod.render.chunk.WorldRenderer;
-import net.vulkanmod.render.vertex.TerrainRenderType;
 import net.vulkanmod.vulkan.Renderer;
 import net.vulkanmod.vulkan.Synchronization;
 import net.vulkanmod.vulkan.Vulkan;
@@ -51,9 +50,6 @@ public final class GpuTimer {
         final String[] paths = new String[QUERIES];
         final boolean[] opens = new boolean[QUERIES];
         final int[] draws = new int[QUERIES];
-        /** The CPU time the main view's opaque terrain took to record. */
-        long terrainNanos;
-        long terrainStart;
         int count;
         boolean complete;
 
@@ -108,7 +104,6 @@ public final class GpuTimer {
             Slot slot = slot(Renderer.getCurrentFrame());
             if (slot.complete) read(slot);
             vkCmdResetQueryPool(commands, slot.pool, 0, QUERIES);
-            slot.terrainNanos = 0;
             slot.count = 0;
             slot.complete = false;
             OPEN.reset();
@@ -117,12 +112,22 @@ public final class GpuTimer {
             write(GpuPassStack.ROOT, true);
             if (now - windowStart >= REPORT_NANOS && TIMINGS.frames() > 0) {
                 ChimeraMod.LOGGER.debug(TIMINGS.report(heading, (now - windowStart) / 1e9, frameStarts)
-                        + PACING.report());
+                        + TerrainCpu.report(frameStarts) + PACING.report());
                 startWindow(now, packPlan, swapChain);
             }
         } catch (RuntimeException failure) {
             stop(failure);
         }
+    }
+
+    /** Times a frame the host's own main pass draws, as with shaders off. */
+    public static void beginHostFrame(VkCommandBuffer commands) {
+        if (ENABLED && !(Renderer.getInstance().getMainPass() instanceof ChimeraMainPass)) beginFrame(commands, null);
+    }
+
+    /** Ends a frame {@link #beginHostFrame} began; Chimera's own pass has ended its frames by then. */
+    public static void endHostFrame(VkCommandBuffer commands) {
+        if (ENABLED && !(Renderer.getInstance().getMainPass() instanceof ChimeraMainPass)) endFrame(commands);
     }
 
     /** One frame's render-thread waits from VulkanMod's frame diagnostics, just before they clear. */
@@ -182,19 +187,6 @@ public final class GpuTimer {
     public static void terrainDraws(int count) {
         if (frameCommands == null || Renderer.getCommandBuffer() != frameCommands) return;
         frameSlot.draws[frameSlot.count - 1] += count;
-    }
-
-    /** Starts measuring a main-view opaque layer inside its attachment window; false for any other. */
-    public static boolean beginOpaque(TerrainRenderType type) {
-        if (frameCommands == null || Renderer.getCommandBuffer() != frameCommands
-                || (type != TerrainLayers.OPAQUE && type != TerrainRenderType.CUTOUT)
-                || ChimeraRenderer.shadowPassActive() || ShadowSectionQueue.active()) return false;
-        frameSlot.terrainStart = System.nanoTime();
-        return true;
-    }
-
-    public static void endOpaque() {
-        frameSlot.terrainNanos += System.nanoTime() - frameSlot.terrainStart;
     }
 
     /** Closes the innermost pass named {@code name} and any inside it. */
@@ -280,9 +272,11 @@ public final class GpuTimer {
         windowWidth = swapChain.getWidth();
         windowHeight = swapChain.getHeight();
         heading = DeviceManager.device.deviceName + ", driver " + DeviceManager.device.driverVersion + ", "
-                + (pack == null ? "no pack" : pack.path().getFileName()) + ", " + windowWidth + "x" + windowHeight
+                + (pack == null || packPlan == null ? "no pack" : pack.path().getFileName()) + ", "
+                + windowWidth + "x" + windowHeight
                 + ", terrain " + PipelineManager.TERRAIN_VERTEX_FORMAT.getVertexSize() + " B";
         TIMINGS.reset();
+        TerrainCpu.reset();
         PACING.reset();
     }
 
@@ -310,7 +304,6 @@ public final class GpuTimer {
         if (result == VK_NOT_READY) return;
         if (result != VK_SUCCESS) throw new IllegalStateException("vkGetQueryPoolResults returned " + result);
         TIMINGS.addFrame(TICKS, slot.paths, slot.opens, slot.draws, slot.count, nanosPerTick, tickMask);
-        TIMINGS.addTerrain(slot.terrainNanos);
     }
 
     private static void write(String path, boolean opens) {

@@ -3,6 +3,7 @@
 package net.chimera.mixin;
 
 import net.chimera.render.GpuTimer;
+import net.chimera.render.TerrainCpu;
 import net.vulkanmod.render.optimization.ChunkFrameDiagnostics;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
@@ -33,6 +34,11 @@ public abstract class ChimeraFrameWaitsMixin {
     private static int readyRebuilds;
     @Shadow
     private static int delayedRebuilds;
+
+    @Inject(method = "recordGraphUpdate", at = @At("HEAD"), require = 1)
+    private static void chimera$graphWalk(long nanos, CallbackInfo info) {
+        if (GpuTimer.ENABLED) TerrainCpu.walkedGraph(nanos);
+    }
 
     @Inject(method = "endFrame", at = @At("HEAD"), require = 1)
     private static void chimera$frameWaits(float frameMs, CallbackInfo info) {

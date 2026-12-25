@@ -2,6 +2,7 @@
 
 package net.chimera.render;
 
+import net.chimera.render.TerrainCpu.Step;
 import net.chimera.render.vertex.TerrainFaces;
 import net.vulkanmod.render.chunk.RenderSection;
 import net.vulkanmod.render.chunk.WorldRenderer;
@@ -83,6 +84,7 @@ public final class TerrainBatches {
         int cameraZ = (int) Math.floor(z);
         boolean reverse = type == TerrainRenderType.TRANSLUCENT;
         int size = queue.size();
+        long since = TerrainCpu.now();
         for (int i = 0; i < size; i++) {
             RenderSection section = queue.get(reverse ? size - 1 - i : i);
             if (radius > 0 && !withinDistance(x - section.xOffset, y - section.yOffset, z - section.zOffset,
@@ -92,6 +94,8 @@ public final class TerrainBatches {
                     cameraZ - section.zOffset) : -1;
             parameters.chimera$draw(BATCH, mask);
         }
+        TerrainCpu.step(Step.COMMANDS, since);
+        TerrainCpu.drew(size, 0, 0);
         submit(commands, indirect);
         return true;
     }
@@ -102,15 +106,21 @@ public final class TerrainBatches {
         if (GpuTimer.ENABLED) GpuTimer.terrainDraws(count);
         VkCommandBuffer commandBuffer = Renderer.getCommandBuffer();
         Renderer.recordRasterWrite();
+        long since = TerrainCpu.now();
         if (indirect != null) {
             indirect.recordCopyCmd(commands.flip());
+            since = TerrainCpu.step(Step.COPY, since);
             VK10.vkCmdDrawIndexedIndirect(commandBuffer, indirect.getId(), indirect.getOffset(), count, STRIDE);
+            TerrainCpu.step(Step.CALLS, since);
+            TerrainCpu.drew(0, count, 1);
             return;
         }
         for (int at = 0; at < count * STRIDE; at += STRIDE) {
             VK10.vkCmdDrawIndexed(commandBuffer, commands.getInt(at), 1, commands.getInt(at + 8),
                     commands.getInt(at + 12), commands.getInt(at + 16));
         }
+        TerrainCpu.step(Step.CALLS, since);
+        TerrainCpu.drew(0, count, count);
     }
 
     /** One command per run of visible groups; {@code ends} are each group's exclusive end, in quads. */

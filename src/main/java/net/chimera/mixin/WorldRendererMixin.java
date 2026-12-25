@@ -10,6 +10,7 @@ import net.chimera.render.ChimeraRenderer;
 import net.chimera.render.GpuTimer;
 import net.chimera.render.PreSkyPasses;
 import net.chimera.render.ShipPasses;
+import net.chimera.render.TerrainCpu;
 import net.chimera.render.TerrainLayers;
 import net.chimera.render.shader.FamilyBufferSource;
 import net.chimera.render.shader.InstancedPasses;
@@ -22,6 +23,7 @@ import net.vulkanmod.render.chunk.WorldRenderer;
 import net.vulkanmod.render.vertex.TerrainRenderType;
 import org.joml.Matrix4f;
 import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
@@ -41,7 +43,7 @@ public abstract class WorldRendererMixin {
         TerrainVertexUniforms.update(camX, camY, camZ);
         TerrainRenderType type = ChimeraRenderer.segmentsActive() ? TerrainRenderType.get(renderType) : null;
         if (type == null) {
-            original.call(renderType, camX, camY, camZ, view, projection);
+            chimera$hostLayer(renderType, camX, camY, camZ, view, projection, original);
             return;
         }
         var previous = PackUniformProvider.setRenderingPhase(TerrainLayers.phase(type));
@@ -68,11 +70,11 @@ public abstract class WorldRendererMixin {
                     if (!ChimeraRenderer.shadowPassActive()) {
                         PackUniformProvider.updateDrawAlphaReference(TerrainLayers.irisAlphaReference(type));
                     }
-                    boolean measure = GpuTimer.ENABLED && GpuTimer.beginOpaque(type);
+                    TerrainCpu.begin(type);
                     try {
                         original.call(renderType, camX, camY, camZ, view, projection);
                     } finally {
-                        if (measure) GpuTimer.endOpaque();
+                        TerrainCpu.end();
                     }
                 } finally {
                     pass.endTerrainLayerWindow(type);
@@ -88,6 +90,25 @@ public abstract class WorldRendererMixin {
             }
         } finally {
             PackUniformProvider.setRenderingPhase(previous);
+        }
+    }
+
+    /** A layer the host draws alone, timed where the GPU timer runs. */
+    @Unique
+    private static void chimera$hostLayer(RenderType renderType, double camX, double camY, double camZ,
+                                          Matrix4f view, Matrix4f projection, Operation<Void> original) {
+        TerrainRenderType type = GpuTimer.ENABLED ? TerrainRenderType.get(renderType) : null;
+        if (type == null) {
+            original.call(renderType, camX, camY, camZ, view, projection);
+            return;
+        }
+        GpuTimer.push("terrain", type.name());
+        TerrainCpu.begin(type);
+        try {
+            original.call(renderType, camX, camY, camZ, view, projection);
+        } finally {
+            TerrainCpu.end();
+            GpuTimer.pop("terrain", type.name());
         }
     }
 

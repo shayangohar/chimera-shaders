@@ -10,6 +10,8 @@ import com.mojang.blaze3d.vertex.DefaultVertexFormat;
 import net.chimera.render.ChimeraRenderer;
 import net.chimera.render.GpuTimer;
 import net.chimera.render.TerrainBatches;
+import net.chimera.render.TerrainCpu;
+import net.chimera.render.TerrainCpu.Step;
 import net.chimera.render.vertex.TerrainFaces;
 import net.vulkanmod.render.PipelineManager;
 import net.vulkanmod.render.chunk.RenderSection;
@@ -28,6 +30,8 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
+import java.nio.ByteBuffer;
+
 /**
  * Keeps VulkanMod's section buffers on the live terrain format: DrawBuffers reads stride and bias once at
  * class load, but Chimera changes the format per pack. TerrainBatches culls main-view sections and
@@ -38,6 +42,8 @@ public abstract class ChimeraDrawBuffersMixin {
     @Unique private double chimera$camX;
     @Unique private double chimera$camY;
     @Unique private double chimera$camZ;
+    /** When the host's own loop began, for the GPU timer. */
+    @Unique private long chimera$since;
 
     @Inject(method = "stageUpload", at = @At(value = "INVOKE",
             target = "Lnet/vulkanmod/render/chunk/build/UploadBuffer;getVertexBuffer()Ljava/nio/ByteBuffer;"))
@@ -59,11 +65,30 @@ public abstract class ChimeraDrawBuffersMixin {
     private void chimera$indirectTerrain(IndirectBuffer indirect, StaticQueue<RenderSection> queue,
                                          TerrainRenderType type, CallbackInfo ci) {
         if (TerrainBatches.tryDraw(queue, type, indirect, chimera$camX, chimera$camY, chimera$camZ)) ci.cancel();
+        else chimera$since = TerrainCpu.now();
     }
 
     @Inject(method = "buildDrawBatchesDirect", at = @At("HEAD"), cancellable = true)
     private void chimera$directTerrain(StaticQueue<RenderSection> queue, TerrainRenderType type, CallbackInfo ci) {
         if (TerrainBatches.tryDraw(queue, type, null, chimera$camX, chimera$camY, chimera$camZ)) ci.cancel();
+        else chimera$since = TerrainCpu.now();
+    }
+
+    // the host's loop draws as it goes, so its commands count as calls
+    @Inject(method = "buildDrawBatchesDirect", at = @At("RETURN"))
+    private void chimera$directDrawn(StaticQueue<RenderSection> queue, TerrainRenderType type, CallbackInfo ci) {
+        TerrainCpu.step(Step.CALLS, chimera$since);
+        TerrainCpu.drew(queue.size(), 0, 0);
+    }
+
+    @WrapOperation(method = "buildDrawBatchesIndirect", at = @At(value = "INVOKE",
+            target = "Lnet/vulkanmod/vulkan/memory/IndirectBuffer;recordCopyCmd(Ljava/nio/ByteBuffer;)V"), require = 1)
+    private void chimera$copyCommands(IndirectBuffer indirect, ByteBuffer commands, Operation<Void> original,
+                                      @Local(argsOnly = true) StaticQueue<RenderSection> queue) {
+        TerrainCpu.drew(queue.size(), 0, 0);
+        long since = TerrainCpu.step(Step.COMMANDS, chimera$since);
+        original.call(indirect, commands);
+        chimera$since = TerrainCpu.step(Step.COPY, since);
     }
 
     @ModifyExpressionValue(method = {"stageUpload", "initialVertexBufferElementCount",
@@ -87,6 +112,7 @@ public abstract class ChimeraDrawBuffersMixin {
                                 Operation<Void> original) {
         original.call(cmd, count, instances, first, vertex, base);
         if (GpuTimer.ENABLED && count > 0 && instances > 0) GpuTimer.terrainDraws(1);
+        TerrainCpu.drew(0, 1, 1);
         if (count > 0 && instances > 0 && ChimeraRenderer.getMainPass() != null)
             ChimeraRenderer.getMainPass().recordShadowDraw();
     }
@@ -97,6 +123,8 @@ public abstract class ChimeraDrawBuffersMixin {
     private void chimera$indirect(VkCommandBuffer cmd, long buffer, long offset, int count, int stride,
                                   Operation<Void> original) {
         original.call(cmd, buffer, offset, count, stride);
+        TerrainCpu.step(Step.CALLS, chimera$since);
+        TerrainCpu.drew(0, count, 1);
         if (GpuTimer.ENABLED && count > 0) GpuTimer.terrainDraws(count);
         if (count > 0 && ChimeraRenderer.getMainPass() != null)
             ChimeraRenderer.getMainPass().recordShadowDraw();

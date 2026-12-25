@@ -63,17 +63,6 @@ final class GpuTimingsTest {
         assertFalse(timings.report("test", 1.0, 0).contains("world"));
     }
 
-    @Test
-    void opaqueTerrainReportsItsMeanCpuTimeOnlyOnceMeasured() {
-        var times = new GpuTimings();
-        times.addTerrain(500_000);
-        times.addTerrain(100_000);
-        String report = times.report("trial", 1, 2);
-        assertTrue(report.contains("opaque terrain: CPU 0.300 ms"), report);
-        times.reset();
-        assertFalse(times.report("trial", 1, 0).contains("opaque terrain"));
-    }
-
     private static void assertRow(String report, String row) {
         assertTrue(report.lines().anyMatch(line -> line.equals(row)), row + "\n" + report);
     }

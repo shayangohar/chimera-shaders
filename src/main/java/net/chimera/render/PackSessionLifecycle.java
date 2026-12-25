@@ -32,6 +32,7 @@ import net.chimera.shaderpack.ParticleDirectives;
 import net.chimera.shaderpack.PostTargetPlan;
 import net.chimera.shaderpack.SelectorNamespace;
 import net.chimera.shaderpack.ShadowPassUse;
+import net.chimera.shaderpack.ShadowTerrainCuts;
 import net.chimera.shaderpack.StagedOptions;
 import net.chimera.shaderpack.TerrainMaterialPlan;
 import net.chimera.shaderpack.TerrainShadingDirectives;
@@ -661,6 +662,10 @@ final class PackSessionLifecycle {
                 shadowUse.replacesEntityShadows(), shadowUse.enabled(), shadowUse.readers(), shadowUse.writers(),
                 shadowUse.drawsTranslucent(), shadowUse.copiesOpaqueDepth(),
                 shadowUse.deviations().isEmpty() ? "" : " " + shadowUse.deviations());
+        ShadowTerrainCuts cuts = ShadowTerrainCuts.of(pass.packPlan, pass.session.passComputes);
+        pass.session.shadowCuts = cuts;
+        LOGGER.debug("[chimera] shadow terrain may skip faces turned away: {}; sections out of view's reach: {}",
+                cuts.faces() ? "yes" : "no, " + cuts.facesOff(), cuts.sections() ? "yes" : "no, " + cuts.sectionsOff());
         ChimeraTerrainPipelines.setMaterialPlan(pass.packPlan.terrainMaterial());
         TerrainShadingDirectives shading = pass.packPlan.terrainShading();
         LOGGER.debug("[chimera] pack terrain shading: oldLighting={}, separateAo={}, voxelizeLightBlocks={}{}",

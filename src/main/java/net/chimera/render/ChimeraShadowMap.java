@@ -19,6 +19,7 @@ import net.vulkanmod.vulkan.texture.VTextureSelector;
 import net.vulkanmod.vulkan.texture.VulkanImage;
 import net.vulkanmod.vulkan.util.MappedBuffer;
 import org.joml.Matrix4f;
+import org.joml.Vector3f;
 import org.lwjgl.system.MemoryStack;
 import org.lwjgl.vulkan.VkClearDepthStencilValue;
 import org.lwjgl.vulkan.VkCommandBuffer;
@@ -664,6 +665,12 @@ public class ChimeraShadowMap {
     /** The light projection with GL's [-1,1] clip depth, for converted pack shadow programs. */
     public Matrix4f getPackLightProjection() {
         return this.packLightProjection;
+    }
+
+    /** Towards the light this frame's casters are drawn from; null for a perspective map, whose rays spread. */
+    Vector3f lightDirection() {
+        if (this.settings.fieldOfView() != null) return null;
+        return new Vector3f(this.lightView.m02(), this.lightView.m12(), this.lightView.m22()).normalize();
     }
 
     public Matrix4f getLightView() {

@@ -5,6 +5,7 @@ package net.chimera.render;
 import net.chimera.shaderpack.PassComputePlan;
 import net.chimera.shaderpack.ShadowCullingPlan;
 import net.chimera.shaderpack.ShadowPassUse;
+import net.chimera.shaderpack.ShadowTerrainCuts;
 
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -41,6 +42,7 @@ final class PackSessionState {
     ShadowCullingPlan shadowCulling;
     /** Who observes the pack's shadow pass, and so whether it draws (Iris's ShadowRenderer rule). */
     ShadowPassUse shadowUse = ShadowPassUse.ALWAYS;
+    ShadowTerrainCuts shadowCuts = ShadowTerrainCuts.NONE;
     boolean shadowSegmentObserved;
     /** A shadow resource fallback is warned about once per session. */
     boolean shadowTransitionFallbackLogged;

@@ -35,6 +35,8 @@ public final class TerrainBatches {
     // a full area would overflow LWJGL's default stack
     private static final int AREA_BYTES = 512 * RUNS * STRIDE;
     private static final TerrainBatches BATCH = new TerrainBatches(BufferUtils.createByteBuffer(AREA_BYTES));
+    /** The face groups the shadow pass draws, the same for every section under one light. */
+    private static int shadowFaces = TerrainFaces.ALL;
     private final ByteBuffer commands;
 
     TerrainBatches(ByteBuffer commands) {
@@ -72,8 +74,12 @@ public final class TerrainBatches {
     /** Returns false to leave the original draw to VulkanMod. */
     public static boolean tryDraw(StaticQueue<RenderSection> queue, TerrainRenderType type, IndirectBuffer indirect,
                                   double x, double y, double z) {
-        if (ChimeraRenderer.shadowPassActive() || ShadowSectionQueue.active()) return false;
         boolean faces = cullsFaces(type);
+        if (ChimeraRenderer.shadowPassActive() || ShadowSectionQueue.active()) {
+            if (!faces || shadowFaces == TerrainFaces.ALL) return false;
+            drawShadow(queue, type, indirect);
+            return true;
+        }
         int radius = ChimeraRenderer.packDisablesFrustumCulling() ? 0
                 : WorldRenderer.getInstance().getRenderDistance() * 16;
         if (!faces && radius <= 0) return false;
@@ -98,6 +104,22 @@ public final class TerrainBatches {
         TerrainCpu.drew(size, 0, 0);
         submit(commands, indirect);
         return true;
+    }
+
+    static void drawShadowFaces(int mask) {
+        shadowFaces = mask;
+    }
+
+    private static void drawShadow(StaticQueue<RenderSection> queue, TerrainRenderType type, IndirectBuffer indirect) {
+        ByteBuffer commands = BATCH.commands.clear();
+        int size = queue.size();
+        long since = TerrainCpu.now();
+        for (int i = 0; i < size; i++) {
+            ((Parameters) queue.get(i).getDrawParameters(type)).chimera$draw(BATCH, shadowFaces);
+        }
+        TerrainCpu.step(Step.COMMANDS, since);
+        TerrainCpu.drew(size, 0, 0);
+        submit(commands, indirect);
     }
 
     private static void submit(ByteBuffer commands, IndirectBuffer indirect) {

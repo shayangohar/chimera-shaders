@@ -3,6 +3,7 @@
 package net.chimera.render.vertex;
 
 import net.chimera.config.ChimeraConfig;
+import org.joml.Vector3fc;
 
 import java.nio.ByteBuffer;
 import java.util.Arrays;
@@ -22,6 +23,13 @@ public final class TerrainFaces {
     private static final byte EAST = 0, UP = 1, SOUTH = 2, WEST = 3, DOWN = 4, NORTH = 5, OTHER = 6;
     private static final int GROUPS = 7;
     private static final int MARGIN = 3;
+    /** Every group. */
+    public static final int ALL = (1 << GROUPS) - 1;
+    /**
+     * How far, as a cosine, a face must turn from the light to be left out. A pack's bent shadow map can turn a
+     * block's face back by 0.06 at most, and a vertex swaying 0.05 of a block by 0.15.
+     */
+    private static final float TURNED = 0.2F;
     private final float[] positions = new float[12];
     private byte[] faces = new byte[256];
     private int size;
@@ -94,6 +102,18 @@ public final class TerrainFaces {
             target.put(target.position() + dest * quadBytes, source, source.position() + i * quadBytes, quadBytes);
         }
         return ends;
+    }
+
+    /** The groups a far light may reach; {@code light} points at it, and has length 1. */
+    public static int towards(Vector3fc light) {
+        int mask = 1 << OTHER;
+        if (light.x() > -TURNED) mask |= 1 << EAST;
+        if (light.y() > -TURNED) mask |= 1 << UP;
+        if (light.z() > -TURNED) mask |= 1 << SOUTH;
+        if (light.x() < TURNED) mask |= 1 << WEST;
+        if (light.y() < TURNED) mask |= 1 << DOWN;
+        if (light.z() < TURNED) mask |= 1 << NORTH;
+        return mask;
     }
 
     /** The groups visible from the camera's block, relative to the section's origin. */

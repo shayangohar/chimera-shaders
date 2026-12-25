@@ -3,6 +3,7 @@
 package net.chimera.render;
 
 import net.chimera.render.vertex.TerrainFaces;
+import org.joml.Vector3f;
 import org.junit.jupiter.api.Test;
 
 import java.nio.ByteBuffer;
@@ -34,6 +35,15 @@ final class TerrainBatchesTest {
         assertEquals(0b1000111, TerrainFaces.mask(19, 19, 19));
         assertEquals(0b1111000, TerrainFaces.mask(-3, -3, -3));
         assertEquals(0b1010101, TerrainFaces.mask(19, -3, 19));
+    }
+
+    @Test
+    void onlyFacesClearlyTurnedFromTheLightAreLeftOut() {
+        assertEquals(0b1100111, TerrainFaces.towards(new Vector3f(0.5f, 0.7f, 0.1f).normalize()));
+        assertEquals(0b1111100, TerrainFaces.towards(new Vector3f(-0.9f, -0.4f, 0.17f).normalize()));
+        // overhead, every side lies edge on to the light
+        assertEquals(0b1101111, TerrainFaces.towards(new Vector3f(0, 1, 0)));
+        assertEquals(0b1111111, TerrainFaces.towards(new Vector3f(0.19f, 0.19f, 0.19f)));
     }
 
     @Test

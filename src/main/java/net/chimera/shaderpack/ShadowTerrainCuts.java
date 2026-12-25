@@ -1,0 +1,62 @@
+// SPDX-License-Identifier: LGPL-3.0-only
+
+package net.chimera.shaderpack;
+
+import java.util.List;
+
+/**
+ * What the shadow pass may leave out of its terrain, though Iris draws it, without changing what the frame shows.
+ * A cut needs shadow programs that do nothing but draw into the map, and the reason it is off is null when it is on.
+ *
+ * @param facesOff    why quads turned away from the light, which the pipelines cull, are still sent
+ * @param sectionsOff why sections whose shadow falls on nothing in view are still drawn
+ */
+public record ShadowTerrainCuts(String facesOff, String sectionsOff) {
+    public static final ShadowTerrainCuts NONE = new ShadowTerrainCuts("no pack", "no pack");
+
+    public boolean faces() {
+        return facesOff == null;
+    }
+
+    public boolean sections() {
+        return sectionsOff == null;
+    }
+
+    public static ShadowTerrainCuts of(PackPlan plan, PassComputePlan computes) {
+        if (plan == null) return NONE;
+        // a pack that turns the camera's culling off, or keeps a zone from it, reads terrain some other way
+        ShadowCullingPlan.State culling = plan.shadowCulling().state();
+        String all = culling == ShadowCullingPlan.State.SAFE_ZONE || culling == ShadowCullingPlan.State.DISTANCE
+                ? "shadow.culling is " + culling : null;
+        String opaque = drawn(plan, "shadow_cutout") ? "shadow_cutout" : "shadow";
+        String faces = all != null ? all : beyondTheMap(plan, opaque);
+        String sections = faces;
+        if (sections == null && drawn(plan, "shadow_water")) sections = beyondTheMap(plan, "shadow_water");
+        if (sections == null && runsShadowcomp(plan, computes)) sections = "shadowcomp reads the whole map";
+        return new ShadowTerrainCuts(faces, sections);
+    }
+
+    private static boolean drawn(PackPlan plan, String program) {
+        return plan.activePrograms().stream().anyMatch(active -> active.name().equals(program))
+                && !plan.isProgramDisabled(program) && plan.shouldAttempt(program);
+    }
+
+    /** What {@code program} does besides drawing its quads into the shadow map, or null. */
+    private static String beyondTheMap(PackPlan plan, String program) {
+        PackAdvancedResourcePlan advanced = plan.advancedResources();
+        if (!advanced.graphicsImages(program).isEmpty()) return program + " stores to images";
+        if (!advanced.storageBuffers(program).isEmpty()) return program + " binds storage buffers";
+        List<BetweenStages.Stage> between = plan.activePrograms().stream()
+                .filter(active -> active.name().equals(program))
+                .flatMap(active -> active.betweenStages().present().stream()).toList();
+        return between.isEmpty() ? null : program + " has a " + between.getFirst().name() + " stage";
+    }
+
+    private static boolean runsShadowcomp(PackPlan plan, PassComputePlan computes) {
+        return plan.activePrograms().stream().map(PackProgramPlan::name)
+                .anyMatch(name -> PassComputePlan.isShadowcomp(name) && drawn(plan, name))
+                || computes != null && computes.computes().stream()
+                .anyMatch(compute -> PassComputePlan.isShadowcomp(compute.pass()) && compute.supported()
+                        && !plan.isProgramDisabled(compute.pass()));
+    }
+}

@@ -10,6 +10,7 @@ import net.chimera.render.shader.ChimeraTerrainPipelines;
 import net.chimera.render.shader.InstancedPasses;
 import net.chimera.render.shader.PackGeometryContext;
 import net.chimera.render.shader.PackUniformProvider;
+import net.chimera.render.vertex.TerrainFaces;
 import net.chimera.shaderpack.PackPlan;
 import net.chimera.shaderpack.ProgramImageBindingManifest;
 import net.chimera.shaderpack.ShadowCasterDirectives;
@@ -25,6 +26,7 @@ import net.vulkanmod.vulkan.VRenderSystem;
 import net.vulkanmod.vulkan.shader.GraphicsPipeline;
 import net.vulkanmod.vulkan.texture.VulkanImage;
 import org.joml.Matrix4f;
+import org.joml.Vector3f;
 import org.lwjgl.system.MemoryStack;
 import org.lwjgl.vulkan.VkCommandBuffer;
 import org.slf4j.Logger;
@@ -223,6 +225,8 @@ final class PackShadowPass {
         VRenderSystem.applyModelViewMatrix(this.shadowMap.getLightView());
         VRenderSystem.calculateMVP();
         beginShadowSections(frame.cameraX(), frame.cameraY(), frame.cameraZ(), packShadow);
+        Vector3f light = packShadow && pass.session.shadowCuts.faces() ? this.shadowMap.lightDirection() : null;
+        TerrainBatches.drawShadowFaces(light == null ? TerrainFaces.ALL : TerrainFaces.towards(light));
         // Iris tests cutout shadows at alpha 0.1 (SodiumPrograms.getAlphaTest); solid blocks share VulkanMod's
         // cutout_mipped layer and pass it, and without it foliage would cast whole squares
         if (packShadow) {
@@ -281,6 +285,7 @@ final class PackShadowPass {
             ProgramImageBindingTransaction<ChimeraTextureBindingState.Snapshot> shadowBindings) {
         this.shadowMap.closePassReads();
         ShadowSectionQueue.end();
+        TerrainBatches.drawShadowFaces(TerrainFaces.ALL);
         if (Renderer.getInstance().getBoundRenderPass() != null) {
             Renderer.getInstance().endRenderPass(frame.cmd());
         }

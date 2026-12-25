@@ -46,7 +46,6 @@
     "ChimeraLightTextureMixin",
     "ChimeraDrawParametersMixin",
     "ChimeraTerrainFacesMixin",
-    "ChimeraSortedIndicesMixin",
     "ChimeraRenderedBufferAccessor",
     "ChimeraUploadBufferMixin",
     "ChimeraSectionScheduleMixin",

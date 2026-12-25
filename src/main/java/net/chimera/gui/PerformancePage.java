@@ -375,10 +375,16 @@ final class PerformancePage {
 
     private static Component methodTooltip(Upscaling method) {
         MutableComponent text = Component.translatable("options.chimera.upscaling." + key(method) + ".tooltip");
-        Component blocked = blocked(method);
-        Component state = blocked != null ? blocked : method == ChimeraConfig.get().upscaling() ? packState() : null;
+        Component state = methodState(method);
         if (state != null) text.append("\n\n").append(state.copy().withStyle(ChatFormatting.GOLD));
         return text;
+    }
+
+    private static Component methodState(Upscaling method) {
+        Component blocked = blocked(method);
+        if (blocked != null) return blocked;
+        if (method == Upscaling.OFF) return Fsr.turnedOff() == null ? null : Component.literal(Fsr.turnedOff());
+        return method == ChimeraConfig.get().upscaling() ? packState() : null;
     }
 
     /** What the upscaler left of the loaded pack's own TAA; none until a pack has loaded with it on. */

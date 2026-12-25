@@ -20,22 +20,18 @@ import static org.lwjgl.system.MemoryUtil.memAddress;
 import static org.lwjgl.system.MemoryUtil.memUTF8;
 import static org.lwjgl.system.libffi.LibFFI.ffi_type_pointer;
 
-/** AMD's FSR API (ffx_api.h) on one Vulkan device: five functions over structs that name their type. */
+/** AMD's FSR API (ffx_api.h) on one Vulkan device: four functions over structs that name their type. */
 final class FsrApi {
     /** Struct types: ffx_api.h, ffx_api_vk.h and ffx_upscale.h. */
     private static final long GET_VERSIONS = 0x4;
     private static final long OVERRIDE_VERSION = 0x5;
-    private static final long GLOBAL_DEBUG = 0x7;
     private static final long BACKEND_VK = 0x01000003;
     static final long UPSCALE = 0x00010000;
-    /** FFX_API_CONFIGURE_GLOBALDEBUG_LEVEL_WARNINGS. */
-    private static final int WARNINGS = 2;
     /** VkDeviceContext: the device, the physical device and vkGetDeviceProcAddr. */
     private static final int DEVICE_BYTES = 24;
     static final int BACKEND_BYTES = 40;
     static final int OVERRIDE_BYTES = 24;
     static final int VERSIONS_BYTES = 56;
-    static final int DEBUG_BYTES = 40;
     /** More than the library's three and a driver's one. */
     private static final int MOST_VERSIONS = 16;
 
@@ -54,23 +50,12 @@ final class FsrApi {
         this.device = device;
     }
 
-    /** Loads AMD's libraries from {@code folder}, once their hashes are AMD's, for {@code device}. */
+    /** Loads AMD's libraries from {@code folder} for {@code device}. */
     static FsrApi load(Path folder, VkDevice device) throws IOException {
-        FsrLibraries.verify(folder);
         try {
-            FsrApi api = new FsrApi(apiCreateLibrary(folder.resolve(FsrLibraries.LOADER).toString()), device);
-            api.logMessages();
-            return api;
+            return new FsrApi(apiCreateLibrary(folder.resolve(FsrLibraries.LOADER).toString()), device);
         } catch (UnsatisfiedLinkError failure) {
             throw new IOException("the loader doesn't load: " + failure.getMessage(), failure);
-        }
-    }
-
-    private void logMessages() {
-        try (MemoryStack stack = MemoryStack.stackPush()) {
-            check("the message callback", CALL.call(function("ffxConfigure"), NULL,
-                    new FsrStruct(stack.ncalloc(8, 1, DEBUG_BYTES), DEBUG_BYTES, GLOBAL_DEBUG, NULL).word(UPSCALE)
-                            .pointer(FsrLog.INSTANCE.address()).number(WARNINGS).address()));
         }
     }
 

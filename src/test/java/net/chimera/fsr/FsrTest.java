@@ -19,7 +19,6 @@ import java.util.List;
 import java.util.concurrent.atomic.AtomicLong;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
-import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -30,6 +29,9 @@ import static org.lwjgl.vulkan.VK10.VK_FORMAT_R16G16B16A16_UNORM;
 
 /** FSR's render sizes, the version it runs, and AMD's libraries in chimera/fsr. */
 final class FsrTest {
+    /** The SHA-256 of "abc". */
+    private static final String ABC = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
+
     /** The ratios of AMD's quality modes, cut to whole pixels. */
     @Test
     void eachQualityHasAmdsRatio() {
@@ -55,24 +57,23 @@ final class FsrTest {
         assertFalse(Fsr.reads(VK_FORMAT_R16G16B16A16_UNORM));
     }
 
-    /** Sizes find the files at each look; before they load, their hashes must be AMD's too. */
+    /** A damaged file counts as missing, so the page offers the download again. */
     @Test
-    void onlyAmdsLibrariesLoad(@TempDir Path folder) throws IOException {
-        assertFalse(FsrLibraries.present(folder));
-        for (FsrLibraries.Library library : FsrLibraries.ALL) {
-            Files.write(folder.resolve(library.name()), new byte[(int) library.size()]);
-        }
-        assertTrue(FsrLibraries.present(folder), "both at their sizes");
-        assertThrows(IOException.class, () -> FsrLibraries.verify(folder), "not AMD's bytes");
-        Files.write(folder.resolve(FsrLibraries.LOADER), new byte[1]);
-        assertFalse(FsrLibraries.present(folder), "one cut short");
+    void onlyUnalteredLibrariesAreFound(@TempDir Path folder) throws IOException {
+        List<FsrLibraries.Library> libraries = List.of(new FsrLibraries.Library("one.dll", 3, ABC),
+                new FsrLibraries.Library("two.dll", 3, ABC));
+        Files.writeString(folder.resolve("one.dll"), "abc");
+        assertFalse(FsrLibraries.present(folder, libraries), "one missing");
+        Files.writeString(folder.resolve("two.dll"), "abd");
+        assertFalse(FsrLibraries.present(folder, libraries), "one altered at the same size");
+        Files.writeString(folder.resolve("two.dll"), "abc");
+        assertTrue(FsrLibraries.present(folder, libraries));
     }
 
     /** Both files come from one folder, one after the other, and the second's bytes count on from the first's. */
     @Test
     void theDownloadFetchesBothOrFails(@TempDir Path folder) throws Exception {
         byte[] body = "abc".getBytes(StandardCharsets.US_ASCII);
-        String hash = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
         HttpServer server = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
         server.createContext("/signedbin/", exchange -> {
             exchange.sendResponseHeaders(200, body.length);
@@ -84,13 +85,13 @@ final class FsrTest {
         try {
             String source = "http://127.0.0.1:" + server.getAddress().getPort() + "/signedbin/";
             AtomicLong progress = new AtomicLong();
-            FsrLibraries.fetch(source, List.of(new FsrLibraries.Library("one.dll", 3, hash),
-                    new FsrLibraries.Library("two.dll", 3, hash)), folder, progress::set);
+            FsrLibraries.fetch(source, List.of(new FsrLibraries.Library("one.dll", 3, ABC),
+                    new FsrLibraries.Library("two.dll", 3, ABC)), folder, progress::set);
             assertArrayEquals(body, Files.readAllBytes(folder.resolve("one.dll")));
             assertArrayEquals(body, Files.readAllBytes(folder.resolve("two.dll")));
             assertEquals(6, progress.get());
             assertThrows(IOException.class, () -> FsrLibraries.fetch(source, List.of(
-                    new FsrLibraries.Library("three.dll", 3, hash.replace('b', 'c'))), folder, size -> { }));
+                    new FsrLibraries.Library("three.dll", 3, ABC.replace('b', 'c'))), folder, size -> { }));
             assertFalse(Files.exists(folder.resolve("three.dll")), "another file's bytes are dropped");
         } finally {
             server.stop(0);
@@ -105,7 +106,6 @@ final class FsrTest {
             Files.copy(signed.resolve(library.name()), folder.resolve(library.name()),
                     StandardCopyOption.REPLACE_EXISTING);
         }
-        assertTrue(FsrLibraries.present(folder));
-        assertDoesNotThrow(() -> FsrLibraries.verify(folder));
+        assertTrue(FsrLibraries.present(folder, FsrLibraries.ALL));
     }
 }

@@ -31,7 +31,6 @@ final class FsrStructTest {
         assertEquals(amd.size("ffxCreateBackendVKDesc"), FsrApi.BACKEND_BYTES);
         assertEquals(amd.size("ffxOverrideVersion"), FsrApi.OVERRIDE_BYTES);
         assertEquals(amd.size("ffxQueryDescGetVersions"), FsrApi.VERSIONS_BYTES);
-        assertEquals(amd.size("ffxConfigureDescGlobalDebug"), FsrApi.DEBUG_BYTES);
     }
 
     @Test
@@ -96,6 +95,33 @@ final class FsrStructTest {
         for (int field = 0; field < fields.length; field++) {
             assertEquals(expected[field + 1], memGetInt(at + amd.offset(DISPATCH, name + "." + fields[field])),
                     name + "." + fields[field]);
+        }
+    }
+
+    /** The offsets AMD's headers give, for a build without them. */
+    @Test
+    void aFramesLastFieldsKeepTheirPlaces() {
+        UpscaleFrame.Image image = image(1, VK_FORMAT_R8G8B8A8_UNORM, 16);
+        UpscaleFrame frame = new UpscaleFrame(image, image, image, image(14, VK_FORMAT_R8G8B8A8_UNORM, 16), 0.1F,
+                0.2F, 0.3F, 0.4F, true, 0.5F, new UpscaleFrame.View(0.6F, 0.7F, 0.8F, 0.9F));
+        try (MemoryStack stack = MemoryStack.stackPush()) {
+            long at = new FsrContext(null, 16, 9, 32, 18).dispatch(stack.ncalloc(8, 1, FsrContext.DISPATCH_BYTES), 99,
+                    frame);
+            assertEquals(14, memGetLong(at + 312), "output");
+            assertEquals(0.1F, memGetFloat(at + 360), "jitterOffset");
+            assertEquals(0.5F, memGetFloat(at + 396), "sharpness");
+            assertEquals(1, memGetByte(at + 408), "reset");
+            assertEquals(0.8F, memGetFloat(at + 420), "cameraFovAngleVertical");
+        }
+    }
+
+    /** A colour FSR has no name for fails the upscale, which turns it off, instead of being misread. */
+    @Test
+    void anUnnamedFormatIsRefused() {
+        try (MemoryStack stack = MemoryStack.stackPush()) {
+            FsrStruct struct = new FsrStruct(stack.ncalloc(8, 1, 64), 64, 1, 0);
+            assertThrows(IllegalArgumentException.class,
+                    () -> struct.resource(image(1, VK_FORMAT_R16G16B16A16_UNORM, 16), FsrStruct.COMPUTE_READ));
         }
     }
 

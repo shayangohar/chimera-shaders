@@ -71,7 +71,7 @@
   "options.chimera.fsr.library.downloading": "Downloading %s%%",
   "options.chimera.fsr.library.retry": "Retry",
   "options.chimera.fsr.library.failed": "Download failed: %s.\nOr put amd_fidelityfx_loader_vk.dll and amd_fidelityfx_upscaler_vk.dll from AMD's FSR SDK 2.4.0 on GitHub in %s and reopen this screen.",
-  "options.chimera.fsr.library.terms": "Downloads amd_fidelityfx_loader_vk.dll and amd_fidelityfx_upscaler_vk.dll (36 MB) from AMD's GitHub. They are free to use under the MIT licence and come without a warranty.",
+  "options.chimera.fsr.library.terms": "Downloads amd_fidelityfx_loader_vk.dll and amd_fidelityfx_upscaler_vk.dll (36 MB) from AMD's GitHub. AMD's licence page lists both under the MIT licence: free to use, without a warranty.",
   "options.chimera.fsr.library.accept": "Download",
   "options.chimera.fsr.library.read": "Read Licence",
   "options.chimera.frameGeneration": "Frame Generation",

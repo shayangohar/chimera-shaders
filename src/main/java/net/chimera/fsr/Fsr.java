@@ -2,6 +2,7 @@
 
 package net.chimera.fsr;
 
+import net.chimera.config.ChimeraConfig;
 import net.chimera.config.Upscaling;
 import net.chimera.framegen.StartGuard;
 import net.chimera.upscale.Upscale;
@@ -33,9 +34,11 @@ public final class Fsr {
 
     private static FsrApi api;
     private static FsrApi.Version version;
-    /** Keeps FSR off for one session after AMD's library took the game down as it started. */
+    /** Turns the setting off after AMD's library took the game down as it started. */
     private static StartGuard guard;
-    /** Whether AMD's libraries were in place at the last look. */
+    /** For the player, once the start guard has turned the setting off this session. */
+    private static String turnedOff;
+    /** Whether AMD's libraries, whole and unaltered, were in place at the last look. */
     private static boolean found;
     private static boolean running;
     /** Whether FSR failed this session, which keeps it off until restart. */
@@ -64,14 +67,15 @@ public final class Fsr {
     /** Takes the libraries once they're in chimera/fsr, downloaded or copied; true when they were just found. */
     public static boolean findLibrary() {
         if (found || Platform.get() != Platform.WINDOWS) return false;
-        found = FsrLibraries.present(folder());
+        found = FsrLibraries.present(folder(), FsrLibraries.ALL);
         return found;
     }
 
     /** Runs FSR where the settings pick it and this machine and session allow; loads AMD's libraries once. */
     public static void follow(UpscaleSettings settings) {
         boolean was = running;
-        findLibrary();
+        // hashing the libraries can wait until FSR is wanted
+        if (settings.method() == Upscaling.FSR) findLibrary();
         running = settings.method() == Upscaling.FSR && !failed && found && (api != null || start());
         if (running()) {
             LOGGER.info("[chimera] FSR on: {}, version {}", settings.mode(), version.name());
@@ -88,6 +92,11 @@ public final class Fsr {
     /** Whether FSR failed this session, which keeps it off until restart. */
     public static boolean failed() {
         return failed;
+    }
+
+    /** That the start guard turned the setting off this session, for the player; else null. */
+    public static String turnedOff() {
+        return turnedOff;
     }
 
     /** How FSR upscales a {@code width} x {@code height} window, or null when it doesn't. */
@@ -145,14 +154,17 @@ public final class Fsr {
         api = null;
     }
 
-    /** Loads AMD's libraries; false, with FSR off until restart, when they don't load or hold no FSR 3. */
+    /** Loads AMD's libraries; false, with FSR off, when they don't load, hold no FSR 3 or crashed the last start. */
     private static boolean start() {
         guard = new StartGuard(folder().resolve("fsr.starting"));
         if (!guard.begin()) {
-            LOGGER.warn("[chimera] FSR off this session: the game stopped last time as FSR started");
-            failed = true;
+            // the player may pick it again; that start then has no mark against it
+            ChimeraConfig.get().setUpscaling(Upscaling.OFF);
+            turnedOff = "Turned off: the game closed unexpectedly while FSR started.";
+            LOGGER.warn("[chimera] FSR turned off: the game closed while it started");
             return false;
         }
+        turnedOff = null;
         try {
             FsrApi loaded = FsrApi.load(folder(), Vulkan.getVkDevice());
             List<FsrApi.Version> versions = loaded.versions();

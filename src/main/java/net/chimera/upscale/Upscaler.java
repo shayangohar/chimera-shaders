@@ -156,5 +156,7 @@ public final class Upscaler {
     private static void follow() {
         Dlss.follow(settings);
         Fsr.follow(settings);
+        // FSR turns the setting off where its last start crashed
+        settings = ChimeraConfig.get().upscale();
     }
 }

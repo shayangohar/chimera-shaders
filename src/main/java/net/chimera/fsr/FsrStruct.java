@@ -75,8 +75,10 @@ final class FsrStruct {
             pointer(NULL);
             for (int empty = 0; empty < 9; empty++) number(0);
         } else {
+            int format = format(image.format());
+            if (format == 0) throw new IllegalArgumentException("FSR can't read Vulkan format " + image.format());
             int usage = (state == UNORDERED_ACCESS ? USAGE_STORAGE : 0) | depthUsage(image.format());
-            pointer(image.image()).number(TEXTURE_2D).number(format(image.format())).number(image.width())
+            pointer(image.image()).number(TEXTURE_2D).number(format).number(image.width())
                     .number(image.height()).number(1).number(1).number(0).number(usage).number(state);
         }
         at = align(8);

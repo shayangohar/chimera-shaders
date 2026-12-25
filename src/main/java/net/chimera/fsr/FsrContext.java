@@ -32,7 +32,7 @@ public final class FsrContext implements UpscaleInstance {
     private final int renderHeight;
     private final int displayWidth;
     private final int displayHeight;
-    /** The structs the context was made from, which AMD reads until it is destroyed. */
+    /** The structs the context was made from, which ffx_api.h asks to outlive it. */
     private long descriptions;
     private long context;
 

@@ -69,24 +69,9 @@ public final class FsrLibraries {
         }
     }
 
-    /** Whether {@code folder} holds both at their sizes; {@link #verify} reads them whole. */
-    static boolean present(Path folder) {
-        for (Library library : ALL) {
-            try {
-                if (Files.size(folder.resolve(library.name())) != library.size()) return false;
-            } catch (IOException missing) {
-                return false;
-            }
-        }
-        return true;
-    }
-
-    /** Throws unless both files in {@code folder} are AMD's. */
-    static void verify(Path folder) throws IOException {
-        for (Library library : ALL) {
-            if (!library.sha256().equals(LibraryDownload.sha256(folder.resolve(library.name())))) {
-                throw new IOException(library.name() + " is not AMD's " + VERSION + " file");
-            }
-        }
+    /** Whether {@code folder} holds every one of {@code libraries}, byte for byte. */
+    static boolean present(Path folder, List<Library> libraries) {
+        return libraries.stream().allMatch(library ->
+                library.sha256().equals(LibraryDownload.sha256(folder.resolve(library.name()))));
     }
 }

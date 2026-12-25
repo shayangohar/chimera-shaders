@@ -540,7 +540,7 @@ final class PackSourceEdgesTest {
     @Test
     void tokenBoundaries() {
         String source = "// texture2D(gl_FragColor)\n"
-                + "const char *name = \"texture2D gl_FragColor\";\n"
+                + "const char name = \"texture2D gl_FragColor\";\n"
                 + "vec4 value = texture2D(colortex0, texture2D(colortex0, uv).xy);\n";
         String rewritten = GlslTokenRewriter.rewriteTextureCalls(source);
         assertTrue(rewritten.contains("texture(colortex0, texture(colortex0, uv).xy)"),

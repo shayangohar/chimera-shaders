@@ -35,6 +35,19 @@ final class LegacyBuiltinsTest {
         assertNull(PackCompileTest.compile(converted, false), converted);
     }
 
+    /** The rename would leave this function calling itself. */
+    @Test
+    void aPacksOwnFunctionKeepsItsName() {
+        String converted = LegacyGlslConverter.convertTextureCalls("""
+                #version 460
+                layout(binding = 0) uniform sampler2D image;
+                layout(location = 0) out vec4 color;
+                vec4 texture2DGrad(sampler2D s, vec2 uv, vec2 dx, vec2 dy) { return textureGrad(s, uv, dx, dy); }
+                void main() { color = texture2DGrad(image, vec2(0.5), vec2(0.0), vec2(0.0)); }
+                """);
+        assertNull(PackCompileTest.compile(converted, false), converted);
+    }
+
     /** No vertex format carries a coordinate past the lightmap's, so those read GL's default. */
     @Test
     void everyWorldLaneReadsTheInverseMatricesAndUnusedCoordinates(@TempDir Path root) throws IOException {

@@ -225,20 +225,28 @@ public final class GlslTokenRewriter {
 
     /**
      * Splits {@code [layout(...)] [writeonly] uniform T a, b[2], c = x;} into one declaration per name, so every
-     * per-name rewriter finds each one, and a stage's inputs and outputs likewise. Interface blocks and struct-typed
-     * lists are left alone.
+     * per-name rewriter finds each one, and a stage's inputs and outputs likewise. Each starts a line of its own.
+     * Interface blocks and struct-typed lists are left alone.
      */
     static String splitInterfaceDeclarators(String source) {
-        if (source == null || !source.contains(",")) return source;
+        if (source == null) return null;
         GlslTree tree = GlslTree.parse(source);
         List<GlslTree.Edit> edits = new ArrayList<>();
+        int previousEnd = 0;
         for (GlslTree.External external : tree.externals()) {
-            if (!(external instanceof GlslTree.Declaration declaration) || declaration.declarators().size() < 2
+            int previous = previousEnd;
+            previousEnd = external.range().end();
+            if (!(external instanceof GlslTree.Declaration declaration)
                     || declaration.type() == null || declaration.type().struct() != null
                     || declaration.qualifiers().stream()
                     .noneMatch(value -> INTERFACE_QUALIFIERS.contains(tree.text(value.keyword())))) {
                 continue;
             }
+            int start = declaration.range().start();
+            if (previous > 0 && tree.line(previous - 1) == tree.line(start)) {
+                edits.add(new GlslTree.Edit(new GlslTree.Range(start, start), "\n"));
+            }
+            if (declaration.declarators().size() < 2) continue;
             // each split declaration starts with the qualifiers and type as written
             String prefix = tree.text(new GlslTree.Range(declaration.range().start(),
                     declaration.type().range().end()));

@@ -21,6 +21,7 @@ import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.packs.resources.ResourceManagerReloadListener;
+import net.minecraft.world.level.LevelAccessor;
 
 /** Chimera's Flywheel backend, {@code chimera:instancing}; only loaded when Flywheel is installed. */
 public final class FlywheelBackend {
@@ -41,6 +42,7 @@ public final class FlywheelBackend {
         backend = SimpleBackend.builder()
                 .engineFactory(level -> {
                     EntityVisualizers.wrapAll();
+                    queueEntities(level);
                     LightSections.Source light = level instanceof ClientLevel client && SableMod.supported()
                             ? ShipLight.of(client) : LightSections.of(level);
                     return new FlywheelEngine(new VulkanDrawer(), new Instancers(), light,
@@ -51,6 +53,13 @@ public final class FlywheelBackend {
                 .register(ResourceLocation.fromNamespaceAndPath(ChimeraMod.MOD_ID, "instancing"));
         // whatever backend Flywheel runs; with none, there is no manager to take the block entity
         BlockEntityVisuals.claimWith(VisualizationHelper::tryAddBlockEntity);
+    }
+
+    /** Flywheel queued the entities already loaded before {@link EntityVisualizers} had visualizers for them all. */
+    private static void queueEntities(LevelAccessor level) {
+        VisualizationManager manager = VisualizationManager.get(level);
+        if (manager == null || !(level instanceof ClientLevel client)) return;
+        client.entitiesForRendering().forEach(manager.entities()::queueAdd);
     }
 
     /** Only the level's own frame can be drawn early, and only by this backend. */
@@ -103,7 +112,7 @@ public final class FlywheelBackend {
         reloadLevel(false);
     }
 
-    /** The settings switch for the game's own block entities changed. */
+    /** The settings switch for the game's own blocks and items changed. */
     public static void visualsSwitched() {
         reloadLevel(false);
     }

@@ -14,8 +14,8 @@ import java.util.concurrent.TimeoutException;
 import java.util.function.BooleanSupplier;
 
 /**
- * How long frames may wait for the programs of Create's parts. While a world or a pack loads they wait, up to
- * {@link #LIMIT_NANOS} in all, so the parts are there from the start; in play a part shows once its program is
+ * How long frames may wait for the programs instances draw with. While a world or a pack loads they wait, up to
+ * {@link #LIMIT_NANOS} in all, so Create's parts are there from the start; in play a part shows once its program is
  * ready. Render thread only.
  */
 public final class LoadWait {

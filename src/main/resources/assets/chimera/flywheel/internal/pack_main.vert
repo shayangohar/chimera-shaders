@@ -48,7 +48,7 @@ void main() {
     UV1 = flw_material.useOverlay ? flw_vertexOverlay : ivec2(0, 10);
     UV2 = flw_material.useLight ? ivec2(flw_vertexLight * 256.0) : ivec2(240);
     Normal = flw_vertexNormal;
-    EntityIds = uvec4(_chimera_entityIds, 0u, 0u);
+    EntityIds = uvec4(_chimera_entityIds, _chimera_itemId, 0u);
     ChimeraPackedTangent = _chimera_tangent;
 
     chimeraPackMain();

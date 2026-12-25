@@ -6,8 +6,6 @@ import net.chimera.ChimeraMod;
 import net.chimera.LoadedMods;
 import net.neoforged.fml.ModList;
 import org.apache.maven.artifact.versioning.ArtifactVersion;
-import org.apache.maven.artifact.versioning.InvalidVersionSpecificationException;
-import org.apache.maven.artifact.versioning.VersionRange;
 
 /**
  * Whether a Flywheel the backend works with is loaded, Chimera's own copy or another mod's; the one class of this
@@ -20,6 +18,7 @@ public final class FlywheelMod {
      */
     private static final String SUPPORTED = "[1.0.6,2.0)";
     private static Boolean installed;
+    private static Boolean drawsCreate;
 
     private FlywheelMod() {
     }
@@ -30,12 +29,15 @@ public final class FlywheelMod {
     }
 
     /**
-     * Whether Create is there to draw its parts through Flywheel, which every Chimera brings; safe to ask at the
-     * first pack load, while mods still load.
+     * Whether Create is installed and can draw its parts through the backend; safe to ask at the first pack load,
+     * while mods still load.
      */
-    public static boolean drawsCreate() {
-        ArtifactVersion version = LoadedMods.version("flywheel");
-        return version != null && supports(version) && LoadedMods.version("create") != null;
+    public static synchronized boolean drawsCreate() {
+        if (drawsCreate == null) {
+            ArtifactVersion version = LoadedMods.version("flywheel");
+            drawsCreate = version != null && supports(version) && LoadedMods.version("create") != null;
+        }
+        return drawsCreate;
     }
 
     private static boolean check() {
@@ -49,10 +51,6 @@ public final class FlywheelMod {
     }
 
     static boolean supports(ArtifactVersion version) {
-        try {
-            return VersionRange.createFromVersionSpec(SUPPORTED).containsVersion(version);
-        } catch (InvalidVersionSpecificationException failure) {
-            throw new IllegalStateException(failure);
-        }
+        return LoadedMods.within(version, SUPPORTED);
     }
 }

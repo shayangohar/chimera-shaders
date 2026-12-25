@@ -15,6 +15,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.function.Predicate;
 import java.util.stream.Collectors;
+import net.chimera.flywheel.vanilla.DrawnPrograms;
+import net.chimera.flywheel.vanilla.GameModelMaterial.Program;
+import net.chimera.render.ChimeraRenderer;
 import net.chimera.render.ChimeraTextures;
 import net.chimera.render.GpuTimer;
 import net.chimera.render.GrownBuffer;
@@ -46,9 +49,10 @@ import org.lwjgl.vulkan.VK10;
 
 /**
  * Draws an engine's instances into VulkanMod's passes, with Flywheel's own material shaders or, while a pack renders
- * the level, the pack's programs ({@link PackLanes}): the terrain, water and shadow ones for block geometry and the
- * block-entity ones for the rest, as Colorwheel does without programs of its own. Pipelines and their state are
- * VulkanMod's; mesh binds and instanced draws are recorded raw, since its helpers draw one instance.
+ * the level, the pack's programs ({@link PackLanes}): the terrain, water and shadow ones for block geometry, the
+ * entity ones for the game's own entities and the block-entity ones for the rest, as Colorwheel does without
+ * programs of its own. Pipelines and their state are VulkanMod's; mesh binds and instanced draws are recorded raw,
+ * since its helpers draw one instance.
  */
 final class VulkanDrawer implements FlywheelEngine.Drawer, InstancedPasses.Drawer {
     /** What Flywheel and Colorwheel draw with the solids: all but the blending that waits for translucency. */
@@ -56,12 +60,20 @@ final class VulkanDrawer implements FlywheelEngine.Drawer, InstancedPasses.Drawe
     private static final Predicate<InstancedDraw> BLOCK_GEOMETRY = draw -> PackLanes.blockGeometry(draw.material);
     private static final Predicate<InstancedDraw> UNORDERED =
             draw -> draw.material.transparency() == Transparency.ORDER_INDEPENDENT;
+    /** The game's entity models that blend, which a pack's separateEntityDraws holds back. */
+    private static final Group BLENDED = new Group(SOLID.and(drawnBy(Program.ENTITY_TRANSLUCENT)),
+            List.of(Family.ENTITY_TRANSLUCENT, Family.ENTITY, Family.BLOCK));
     /** The opaque pass's draws; gbuffers_block stands in for a terrain program that does not build. */
     private static final List<Group> SOLIDS = List.of(
             new Group(SOLID.and(BLOCK_GEOMETRY), List.of(Family.TERRAIN, Family.BLOCK)),
-            new Group(SOLID.and(BLOCK_GEOMETRY.negate()), List.of(Family.BLOCK)));
+            new Group(SOLID.and(drawnBy(Program.BLOCK_ENTITY)), List.of(Family.BLOCK)),
+            new Group(SOLID.and(drawnBy(Program.ENTITY)), List.of(Family.ENTITY, Family.BLOCK)), BLENDED);
 
     private record Group(Predicate<InstancedDraw> draws, List<Family> lanes) {
+    }
+
+    private static Predicate<InstancedDraw> drawnBy(Program program) {
+        return draw -> !PackLanes.blockGeometry(draw.material) && PackLanes.program(draw.material) == program;
     }
 
     private final UniformBlock block = new UniformBlock();
@@ -82,6 +94,10 @@ final class VulkanDrawer implements FlywheelEngine.Drawer, InstancedPasses.Drawe
     /** The slot holding the copy of the frame last prepared, with or without a pack; null when it has nothing. */
     private SlotData<GrownBuffer> current;
 
+    VulkanDrawer() {
+        DrawnPrograms.reset();
+    }
+
     @Override
     public boolean motion() {
         return PackPipelines.drawsMotion() && underPack();
@@ -90,6 +106,7 @@ final class VulkanDrawer implements FlywheelEngine.Drawer, InstancedPasses.Drawe
     @Override
     public void prepare(FlywheelEngine.Frame frame) {
         Programs.follow(FlywheelSettings.current());
+        DrawnPrograms.settle();
         if (frame.instancers().motion()) block.keepLastClocks(frame.embeddings().previousOffset());
         // every frame, so the next one's "previous frame" values are this one's
         uniforms.write(frame.context(), frame.renderOrigin());
@@ -169,6 +186,7 @@ final class VulkanDrawer implements FlywheelEngine.Drawer, InstancedPasses.Drawe
         translucent = frame;
         Matrix4fc view = frame.context().modelView();
         for (Group group : SOLIDS) {
+            if (group == BLENDED && ChimeraRenderer.packSeparatesEntityDraws()) continue;
             if (!drawPack(group.lanes, calls(frame, group.draws), frame, view, false)) {
                 throw new IllegalStateException("the shader pack has no block-entity program");
             }
@@ -188,6 +206,14 @@ final class VulkanDrawer implements FlywheelEngine.Drawer, InstancedPasses.Drawe
             if (wanted.test(draw) && draw.mesh.drawable()) calls.add(DrawCall.of(i, draw));
         }
         return calls;
+    }
+
+    @Override
+    public void drawHeld() {
+        FlywheelEngine.Frame frame = translucent;
+        if (frame == null || !underPack() || !ChimeraRenderer.packSeparatesEntityDraws()) return;
+        timed("instances held", () -> laterPass(() -> drawPack(BLENDED.lanes, calls(frame, BLENDED.draws), frame,
+                frame.context().modelView(), false)));
     }
 
     @Override
@@ -212,11 +238,16 @@ final class VulkanDrawer implements FlywheelEngine.Drawer, InstancedPasses.Drawe
         if (current == null) return;
         // inside the shadow pass nothing can be culled any more
         if (cullDue) unlist(frame);
-        // an entity's instances cast as entities do, contraptions and packages among them; the rest as block entities
-        Predicate<InstancedDraw> cast = draw -> draw.entity() ? casters.entities()
-                : draw.gameModel() ? casters.gameModels() : casters.blockEntities();
+        Predicate<InstancedDraw> cast = draw -> casts(draw, casters);
         timed("instance casters", () -> drawCasters(frame, cast.and(SOLID)));
         seeThrough = new SeeThrough(frame, cast.and(SOLID.negate()));
+    }
+
+    /** An entity's instances cast as entities do, a chest aboard a contraption included; the rest as block entities. */
+    private static boolean casts(InstancedDraw draw, InstancedPasses.Casters casters) {
+        if (PackLanes.program(draw.material) != Program.BLOCK_ENTITY) return casters.gameEntities();
+        if (draw.entity()) return casters.entities();
+        return draw.gameModel() ? casters.gameBlockEntities() : casters.blockEntities();
     }
 
     @Override
@@ -384,7 +415,10 @@ final class VulkanDrawer implements FlywheelEngine.Drawer, InstancedPasses.Drawe
         Material material = call.material();
         state(material, atDepth);
         boolean ready = !pack || ExpectedDraws.ready(pipeline);
-        if (!ready && LoadWait.GAME.left() == 0) return false;
+        if (!ready && LoadWait.GAME.left() == 0) {
+            DrawnPrograms.note(material, false);
+            return false;
+        }
         TextureManager textures = Minecraft.getInstance().getTextureManager();
         ResourceLocation stage = call.breaking() == DrawCall.WHOLE ? null
                 : ModelBakery.BREAKING_LOCATIONS.get(call.breaking());
@@ -409,6 +443,7 @@ final class VulkanDrawer implements FlywheelEngine.Drawer, InstancedPasses.Drawe
                     mesh.firstIndex(), mesh.baseVertex(), call.firstInstance());
         }
         Renderer.recordRasterWrite();
+        DrawnPrograms.note(material, true);
         return true;
     }
 

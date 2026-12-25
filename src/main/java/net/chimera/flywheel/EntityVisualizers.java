@@ -18,22 +18,36 @@ import net.minecraft.world.level.block.entity.BlockEntityType;
 
 /** Gives each visual its owner's context. Other backends and a contraption's embedded children keep theirs. */
 final class EntityVisualizers {
+    /** Leaves alone a type another mod has a visualizer for. */
+    private static final VanillaVisuals.Registry REGISTRY = new VanillaVisuals.Registry() {
+        @Override
+        public <T extends BlockEntity> void place(BlockEntityType<T> type, BlockEntityVisualizer<T> visualizer,
+                                                  boolean wanted) {
+            BlockEntityVisualizer<?> now = VisualizerRegistry.getVisualizer(type);
+            if (now instanceof OwnedBlock<?> owned) now = owned.inner();
+            if (now == (wanted ? null : visualizer)) {
+                VisualizerRegistry.setVisualizer(type, wanted ? visualizer : null);
+            }
+        }
+
+        @Override
+        public <T extends Entity> void place(EntityType<T> type, EntityVisualizer<T> visualizer, boolean wanted) {
+            EntityVisualizer<?> now = VisualizerRegistry.getVisualizer(type);
+            if (now instanceof Owned<?> owned) now = owned.inner();
+            if (now == (wanted ? null : visualizer)) {
+                VisualizerRegistry.setVisualizer(type, wanted ? visualizer : null);
+            }
+        }
+    };
+
     private EntityVisualizers() {
     }
 
     /** Wraps each visualizer once as an engine is made, after mods have set theirs. */
     static void wrapAll() {
-        VanillaVisuals.offer(EntityVisualizers::place);
+        VanillaVisuals.offer(REGISTRY);
         for (EntityType<?> type : BuiltInRegistries.ENTITY_TYPE) wrap(type);
         for (BlockEntityType<?> type : BuiltInRegistries.BLOCK_ENTITY_TYPE) wrap(type);
-    }
-
-    /** Leaves alone a type another mod has a visualizer for. */
-    private static <T extends BlockEntity> void place(BlockEntityType<T> type, BlockEntityVisualizer<T> visualizer,
-                                                      boolean wanted) {
-        BlockEntityVisualizer<?> now = VisualizerRegistry.getVisualizer(type);
-        if (now instanceof OwnedBlock<?> owned) now = owned.inner();
-        if (now == (wanted ? null : visualizer)) VisualizerRegistry.setVisualizer(type, wanted ? visualizer : null);
     }
 
     private static <T extends Entity> void wrap(EntityType<T> type) {

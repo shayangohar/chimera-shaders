@@ -14,15 +14,18 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.lwjgl.system.MemoryUtil;
 
-/** The pool's meshes are copied for the GPU once each time the pool changes, into new buffers each time. */
+/** The pool's meshes are copied for the GPU as they come, and into new buffers when those before them move. */
 final class MeshBuffersTest {
-    private final Instancers instancers = new Instancers();
+    private final Fixtures.Ids ids = new Fixtures.Ids();
+    private final Instancers instancers = new Instancers(ids, () -> ids.entities);
     private final DotType type = new DotType(4);
     private final List<Memory> memories = new ArrayList<>();
     private final MeshBuffers<Memory> meshes = new MeshBuffers<>(Memory::new);
 
     private final class Memory implements WrittenMemory {
         private long address;
+        private long room;
+        private long written;
 
         Memory() {
             memories.add(this);
@@ -30,9 +33,16 @@ final class MeshBuffersTest {
 
         @Override
         public boolean ensure(long bytes) {
+            if (room >= bytes) return false;
             MemoryUtil.nmemFree(address);
-            address = MemoryUtil.nmemCallocChecked(1, bytes);
+            address = MemoryUtil.nmemCallocChecked(1, bytes * 2);
+            room = bytes * 2;
             return true;
+        }
+
+        @Override
+        public void wrote(long offset, long bytes) {
+            written += bytes;
         }
 
         @Override
@@ -66,12 +76,29 @@ final class MeshBuffersTest {
         assertEquals(3, MemoryUtil.memGetInt(meshes.indices.address() + 3L * Integer.BYTES));
 
         frame();
-        assertSame(vertices, meshes.vertices, "the pool did not change");
+        assertEquals(4L * MeshPool.VERTEX_BYTES, vertices.written, "the pool did not change");
 
         instancer(1);
         frame();
-        assertNotSame(vertices, meshes.vertices, "frames still drawing keep the old buffers");
+        assertSame(vertices, meshes.vertices);
+        assertEquals(8L * MeshPool.VERTEX_BYTES, vertices.written, "only the new mesh");
+        assertEquals(200F, MemoryUtil.memGetFloat(vertices.address() + 4L * MeshPool.VERTEX_BYTES));
+
+        instancer(2);
+        frame();
+        assertEquals(20L * MeshPool.VERTEX_BYTES, vertices.written, "outgrown, so all three again");
+        assertEquals(100F, MemoryUtil.memGetFloat(vertices.address()));
+        assertEquals(300F, MemoryUtil.memGetFloat(vertices.address() + 8L * MeshPool.VERTEX_BYTES));
+    }
+
+    @Test
+    void aNewLayoutTakesNewBuffers() {
+        instancer(0);
+        frame();
+        Memory vertices = meshes.vertices;
+        ids.version = new Object();
+        frame();
+        assertNotSame(vertices, meshes.vertices, "frames still drawing keep the old one");
         assertEquals(100F, MemoryUtil.memGetFloat(meshes.vertices.address()));
-        assertEquals(200F, MemoryUtil.memGetFloat(meshes.vertices.address() + 4L * MeshPool.VERTEX_BYTES));
     }
 }

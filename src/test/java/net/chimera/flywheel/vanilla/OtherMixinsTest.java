@@ -31,9 +31,10 @@ final class OtherMixinsTest {
 
     @Test
     void anInjectedMethodGivesAMixinAway() {
-        assertFalse(OtherMixins.injectInto(Renderer.class), "a lambda is the class's own");
-        assertFalse(OtherMixins.injectInto(Hooked.class), "Chimera's own");
-        assertTrue(OtherMixins.injectInto(Swinging.class));
-        assertTrue(OtherMixins.injectInto(Inherits.class), "in the class it extends");
+        assertFalse(OtherMixins.injectInto(Renderer.class, Object.class), "a lambda is the class's own");
+        assertFalse(OtherMixins.injectInto(Hooked.class, Object.class), "Chimera's own");
+        assertTrue(OtherMixins.injectInto(Swinging.class, Object.class));
+        assertTrue(OtherMixins.injectInto(Inherits.class, Object.class), "in the class it extends");
+        assertFalse(OtherMixins.injectInto(Inherits.class, Swinging.class), "below the class that is searched");
     }
 }

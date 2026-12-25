@@ -11,6 +11,7 @@ import dev.engine_room.flywheel.api.material.Transparency;
 import dev.engine_room.flywheel.api.material.WriteMask;
 import dev.engine_room.flywheel.lib.material.CutoutShaders;
 import dev.engine_room.flywheel.lib.material.SimpleMaterial;
+import net.chimera.flywheel.vanilla.GameModelMaterial.Program;
 import net.chimera.flywheel.vanilla.GameModelMaterial;
 import net.chimera.render.shader.ChimeraEntityBridge.Family;
 import net.minecraft.resources.ResourceLocation;
@@ -64,6 +65,12 @@ final class PackLanesTest {
         assertEquals(0.0F, PackLanes.alphaReference(Family.BLOCK, bell), "vanilla draws it solid");
         assertFalse(PackLanes.gameModel(CHEST));
         assertFalse(bell.ambientOcclusion(), "blocks beside it do not darken vanilla's");
+        assertEquals(Program.BLOCK_ENTITY, PackLanes.program(bell));
+        assertEquals(Program.BLOCK_ENTITY, PackLanes.program(CHEST), "another mod's part");
+        Material ingot = new GameModelMaterial(SimpleMaterial.builder().transparency(Transparency.TRANSLUCENT),
+                Program.ENTITY_TRANSLUCENT, null);
+        assertEquals(Program.ENTITY_TRANSLUCENT, PackLanes.program(ingot));
+        assertFalse(PackLanes.seeThrough(ingot), "drawn with the solids, though the game blends it");
     }
 
     /** The rest keep the order they are listed in, as Flywheel's own translucent parts do. */

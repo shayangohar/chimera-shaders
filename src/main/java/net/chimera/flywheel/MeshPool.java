@@ -12,7 +12,10 @@ import dev.engine_room.flywheel.lib.model.QuadIndexSequence;
 import dev.engine_room.flywheel.lib.vertex.FullVertexView;
 import it.unimi.dsi.fastutil.objects.Reference2IntMap;
 import it.unimi.dsi.fastutil.objects.Reference2IntOpenHashMap;
+import java.util.ArrayList;
+import java.util.Collection;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import net.chimera.render.vertex.ChimeraEntityVertexData;
 import net.chimera.render.vertex.ChimeraExtVertexBuilder;
@@ -40,6 +43,10 @@ final class MeshPool {
     static final VertexFormat FORMAT = withPackData(DefaultVertexFormat.NEW_ENTITY);
 
     private final Map<Mesh, Entry> entries = new LinkedHashMap<>();
+    /** Those still to be packed. */
+    private final List<Entry> added = new ArrayList<>();
+    /** How many vertices are packed. */
+    private int packed;
     /** The most indices any mesh needs of each sequence, and where each sequence starts. */
     private final Reference2IntMap<IndexSequence> indexCounts = new Reference2IntOpenHashMap<>();
     private final Reference2IntMap<IndexSequence> firstIndices = new Reference2IntOpenHashMap<>();
@@ -52,9 +59,9 @@ final class MeshPool {
     private final BlockIds ids;
     /** The ids the packed vertices carry. */
     private Object idsVersion;
-    private boolean verticesStale;
     private boolean indicesStale;
-    private long version;
+    private int vertexLayout;
+    private int indexLayout;
 
     MeshPool(BlockIds ids) {
         this.ids = ids;
@@ -90,7 +97,7 @@ final class MeshPool {
         if (entry == null) {
             entry = new Entry(mesh);
             entries.put(mesh, entry);
-            verticesStale = true;
+            added.add(entry);
             if (mesh.indexCount() > indexCounts.getInt(mesh.indexSequence())) {
                 indexCounts.put(mesh.indexSequence(), mesh.indexCount());
                 indicesStale = true;
@@ -100,51 +107,66 @@ final class MeshPool {
         return entry;
     }
 
-    /** A mesh nothing holds keeps its place until the next repack, as a chest's lid comes and goes. */
+    /** A mesh nothing holds keeps its place until a repack, as a chest's lid comes and goes. */
     void release(Entry entry) {
         entry.references--;
     }
 
-    /** Repacks after new meshes came, or a pack's block ids changed. */
+    /** Packs new meshes after the others, or all again once more is let go than held or a pack's block ids changed. */
     void flush() {
         Object current = ids.version();
-        if (current != idsVersion) {
+        if (current != idsVersion || !added.isEmpty() && mostlyReleased()) {
             idsVersion = current;
-            verticesStale = true;
+            repack();
+        } else if (!added.isEmpty()) {
+            pack(added);
         }
-        if (!verticesStale && !indicesStale) return;
+        added.clear();
         if (indicesStale) packIndices();
-        if (verticesStale) packVertices();
-        verticesStale = false;
         indicesStale = false;
-        version++;
     }
 
-    private void packVertices() {
+    private boolean mostlyReleased() {
+        long held = 0;
+        long released = 0;
+        for (Entry entry : entries.values()) {
+            if (entry.references > 0) held += entry.mesh.vertexCount();
+            else released += entry.mesh.vertexCount();
+        }
+        return released > held;
+    }
+
+    private void repack() {
         entries.values().removeIf(entry -> {
             if (entry.references > 0) return false;
             entry.baseVertex = -1;
             return true;
         });
-        long bytes = 0;
+        vertexLayout++;
+        packed = 0;
+        pack(entries.values());
+    }
+
+    /** Packs {@code some} after what is packed already. */
+    private void pack(Collection<Entry> some) {
+        long all = packed;
         int largest = 0;
-        for (Entry entry : entries.values()) {
-            bytes += (long) entry.mesh.vertexCount() * VERTEX_BYTES;
+        for (Entry entry : some) {
+            all += entry.mesh.vertexCount();
             largest = Math.max(largest, entry.mesh.vertexCount());
         }
-        vertices.resize(bytes);
+        vertices.resize(all * VERTEX_BYTES);
         written.resize((long) largest * FLYWHEEL_BYTES);
-        int base = 0;
-        for (Entry entry : entries.values()) {
+        for (Entry entry : some) {
             int count = entry.mesh.vertexCount();
-            entry.baseVertex = base;
+            entry.baseVertex = packed;
             view.ptr(written.address);
             view.vertexCount(count);
             entry.mesh.write(view);
-            long to = vertices.address + (long) base * VERTEX_BYTES;
+            long to = vertices.address + (long) packed * VERTEX_BYTES;
             widen(view, to, entry.mesh.indexSequence() == QuadIndexSequence.INSTANCE);
             writeBlocks(written.address, to, count, BakedBlocks.of(entry.mesh), ids);
-            base += count;
+            packed += count;
         }
     }
 
@@ -280,6 +302,7 @@ final class MeshPool {
     }
 
     private void packIndices() {
+        indexLayout++;
         long count = 0;
         for (int needed : indexCounts.values()) count += needed;
         indices.resize(count * Integer.BYTES);
@@ -309,9 +332,14 @@ final class MeshPool {
         return indices.bytes;
     }
 
-    /** Changes whenever the packed vertices or indices do. */
-    long version() {
-        return version;
+    /** Changes when packed vertices do; new ones alone only add to them. */
+    int vertexLayout() {
+        return vertexLayout;
+    }
+
+    /** Changes when the indices do. */
+    int indexLayout() {
+        return indexLayout;
     }
 
     void delete() {
@@ -319,6 +347,8 @@ final class MeshPool {
         indices.resize(0);
         written.resize(0);
         entries.clear();
+        added.clear();
+        packed = 0;
         indexCounts.clear();
         firstIndices.clear();
     }

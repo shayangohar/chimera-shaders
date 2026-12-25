@@ -418,6 +418,7 @@ final class SkyWeatherTest {
         assertTrue(draws, "renderSnowAndRain draws through BufferUploader.drawWithShader");
         assertEquals("6", PackEngineDefines.standard().get("MC_RENDER_STAGE_STARS"), "Iris star macro ABI");
         assertEquals("21", PackEngineDefines.standard().get("MC_RENDER_STAGE_RAIN_SNOW"), "Iris weather macro ABI");
+        assertEquals("12", PackEngineDefines.standard().get("DH_BLOCK_WATER"), "defined without Distant Horizons too");
         assertEquals("8", PackEngineDefines.standard().get("MC_RENDER_STAGE_TERRAIN_SOLID"), "Iris terrain macro ABI");
     }
 

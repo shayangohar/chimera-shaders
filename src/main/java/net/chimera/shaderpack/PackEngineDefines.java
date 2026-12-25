@@ -4,6 +4,7 @@ package net.chimera.shaderpack;
 
 import java.util.Collection;
 import java.util.Collections;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
@@ -17,6 +18,10 @@ import java.util.TreeSet;
 public final class PackEngineDefines {
     public static final String IS_IRIS = "IS_IRIS";
     public static final String CUSTOM_IMAGES = "IRIS_FEATURE_CUSTOM_IMAGES";
+
+    /** Distant Horizons' block kinds, each at the number Iris gives its name. */
+    private static final List<String> DISTANT_BLOCKS = List.of("UNKNOWN", "LEAVES", "STONE", "WOOD", "METAL", "DIRT",
+            "LAVA", "DEEPSLATE", "SNOW", "SAND", "TERRACOTTA", "NETHER_STONE", "WATER", "GRASS", "AIR", "ILLUMINATED");
 
     /**
      * Iris 1.8.14's standard environment on Minecraft 1.21.1, as StandardMacros defines it. Packs branch on these
@@ -47,6 +52,10 @@ public final class PackEngineDefines {
         result.put("MC_HAND_DEPTH", "0.125");
         for (var phase : PackRenderingPhase.values()) {
             result.put("MC_RENDER_STAGE_" + phase.name(), Integer.toString(phase.ordinal()));
+        }
+        // Iris defines these without Distant Horizons too
+        for (int kind = 0; kind < DISTANT_BLOCKS.size(); kind++) {
+            result.put("DH_BLOCK_" + DISTANT_BLOCKS.get(kind), Integer.toString(kind));
         }
         // Iris's IrisDefines adds BIOME_*, CAT_* and PPT_*, from the table expressions read
         result.putAll(BiomeIds.macros());

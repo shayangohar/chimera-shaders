@@ -56,7 +56,7 @@ public final class DimensionProperties {
                 .map(key -> key.substring(PREFIX.length())).toList());
     }
 
-    /** Iris's environment defines, without its GL-extension and DH_BLOCK_* names. */
+    /** Iris's environment defines, without its GL-extension names. */
     private static Map<String, String> environment() {
         return PackEngineDefines.forPack(Map.of());
     }

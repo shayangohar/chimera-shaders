@@ -15,6 +15,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.SortedSet;
 import java.util.TreeMap;
 import java.util.TreeSet;
 
@@ -46,6 +47,24 @@ final class ConvertedOutputSnapshot {
             throw new IllegalStateException(pack + ": two different shaders under one key " + key);
         }
         sources.put(key, source);
+    }
+
+    int size() {
+        return hashes.size();
+    }
+
+    /** The keys whose SPIR-V differs in {@code other}, or that only one of the two has. */
+    SortedSet<String> spirvChanges(ConvertedOutputSnapshot other) {
+        SortedSet<String> changed = new TreeSet<>();
+        for (String change : other.changes(hashes, true)) changed.add(change.substring(change.indexOf(' ') + 1));
+        return changed;
+    }
+
+    /** Writes both sides of {@code key} into {@code folder}, to diff. */
+    void writeBoth(ConvertedOutputSnapshot other, String key, Path folder) {
+        String file = key.replaceAll("[^A-Za-z0-9._-]", "_");
+        if (sources.containsKey(key)) write(folder.resolve(file + ".written"), sources.get(key));
+        if (other.sources.containsKey(key)) write(folder.resolve(file + ".reworded"), other.sources.get(key));
     }
 
     static String shortHash(String text) {

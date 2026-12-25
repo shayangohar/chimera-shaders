@@ -183,7 +183,7 @@ tasks.withType(Test).configureEach {
 // fixture tests: everything they read is in the repository
 tasks.named('test', Test) {
     useJUnitPlatform {
-        excludeTags 'packs', 'sweep'
+        excludeTags 'packs', 'sweep', 'wording'
     }
 }
 
@@ -215,6 +215,19 @@ tasks.register('optionSweep', Test) {
     outputs.upToDateWhen { false }
     useJUnitPlatform {
         includeTags 'sweep'
+    }
+}
+
+// rewords each pack's shaders without changing their meaning and compares the SPIR-V; slow, so not part of check
+tasks.register('wordingSweep', Test) {
+    group = 'verification'
+    description = 'Rewords the packs\' shaders; writes build/wording-sweep. Narrow with -Pchimera.sweep.packs.'
+    testClassesDirs = sourceSets.test.output.classesDirs
+    classpath = sourceSets.test.runtimeClasspath
+    maxHeapSize = '10g'
+    outputs.upToDateWhen { false }
+    useJUnitPlatform {
+        includeTags 'wording'
     }
 }
 

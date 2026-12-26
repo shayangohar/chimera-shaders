@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Predicate;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 /**
@@ -304,10 +305,14 @@ public final class GlslTokenRewriter {
         return false;
     }
 
+    /** Any built-in but the limits and a compute's group size, which are constants. */
+    private static final Pattern BUILT_IN_VARIABLE = Pattern.compile("gl_(?!M(?:ax|in)[A-Z]|WorkGroupSize$)\\w+");
+
     /**
-     * Drops {@code const} from globals whose initializer reads a variable or calls a function of the source, which
-     * desktop GL drivers accept and Vulkan GLSL refuses. Every other global keeps it, for the array sizes that need
-     * it and the settings read from lines such as {@code const int colortex0Format = RGBA16F;}.
+     * Drops {@code const} from globals whose initializer reads a variable, a built-in one included, or calls a
+     * function of the source, which desktop GL drivers accept and Vulkan GLSL refuses. Every other global keeps it,
+     * for the array sizes that need it and the settings read from lines such as
+     * {@code const int colortex0Format = RGBA16F;}.
      */
     static String relaxNonConstantGlobals(String source) {
         if (source == null || !source.contains("const")) return source;
@@ -344,12 +349,13 @@ public final class GlslTokenRewriter {
                 .filter(value -> tree.text(value.keyword()).equals("const")).findFirst().orElse(null);
     }
 
-    /** Whether {@code range} names one of {@code variables}, field accesses aside. */
+    /** Whether {@code range} names one of {@code variables} or a built-in variable, field accesses aside. */
     private static boolean readsAny(GlslTree tree, GlslTree.Range range, Set<String> variables) {
         if (range == null) return false;
         for (int index = range.start(); index < range.end(); index++) {
+            String name = tree.text(index);
             if (tree.tokens().get(index).kind() != GlslLexer.Kind.IDENTIFIER
-                    || !variables.contains(tree.text(index))) {
+                    || !variables.contains(name) && !BUILT_IN_VARIABLE.matcher(name).matches()) {
                 continue;
             }
             int before = GlslLexer.previousSignificant(tree.tokens(), index);

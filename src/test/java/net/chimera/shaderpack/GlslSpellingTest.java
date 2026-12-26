@@ -63,6 +63,22 @@ final class GlslSpellingTest {
                 """));
     }
 
+    /** GL lets a constant take the draw's own values, and Vulkan GLSL only those the compiler knows. */
+    @Test
+    void aConstantOfTheDrawsValuesIsNone() {
+        assertEquals(words("""
+                vec3 FOG = gl_Fog.color.rgb;
+                vec3 DIM = FOG * 0.5;
+                const int TARGETS = gl_MaxDrawBuffers;
+                const ivec2 GROUP = ivec2(gl_WorkGroupSize.xy);
+                """), words(GlslSpelling.plain("""
+                const vec3 FOG = gl_Fog.color.rgb;
+                const vec3 DIM = FOG * 0.5;
+                const int TARGETS = gl_MaxDrawBuffers;
+                const ivec2 GROUP = ivec2(gl_WorkGroupSize.xy);
+                """)));
+    }
+
     /** A return type, a call and names that only contain the words stay. */
     @Test
     void plainSourceStaysAsWritten() {

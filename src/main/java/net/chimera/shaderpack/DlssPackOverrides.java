@@ -377,6 +377,20 @@ public final class DlssPackOverrides {
             family("Sildurs", declares("TAA_sharpness").and(toggle("TAA")), "TAA=false")
                     .preferring(preferred(STILL_NOISE, List.of("TAA=true"), CHOCAPIC_JITTER_TABLES,
                             patch(SourcePatch.EVERY_FILE, "buffer7.rgb = funTAA(sky);", ";"))),
+            // its jitter is all in its taaOffset uniforms
+            family("Sundial", declares("TAA_HISTORY_WEIGHT", "TAA_HISTORY_CLIP_VARIANCE").and(toggle("TAA")),
+                    "TAA=false")
+                    .preferring(preferred(STILL_NOISE, List.of("TAA=true", "uniform taaOffset",
+                                    "uniform prevTaaOffset"),
+                            patch("/programs/composite/Composite9.frag", "solidColor = temporalAntiAliasing("
+                                    + "texcoord, texel, velocity.st, solidColor, velocity.w);", ";"))),
+            // with no jitter, its Catmull-Rom resample of the frame is the pixel itself
+            family("Exposa", declares("TAAMixBlendFac", "catmullRomTAAFiltering").and(toggle("TAA")), "TAA=false")
+                    .preferring(preferred(STILL_NOISE, List.of("TAA=true"),
+                            patch("/lib/taajitter.glsl", "vec2 jitter[8] = vec2[8](vec2( 0.125,-0.375),",
+                                    "vec2 jitter[8] = vec2[8](" + ZEROED_EIGHT + "); vec2 packJitter[8] = vec2[8]("
+                                            + "vec2( 0.125,-0.375),"),
+                            patch("/prog/taa.glsl", "color = mix(color,tempColor,factor);", ";"))),
             // Bloop, Auroras and packs like them
             family("TAA switch", toggle("TAA"), "TAA=false"));
 

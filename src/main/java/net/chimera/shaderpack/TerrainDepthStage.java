@@ -35,7 +35,7 @@ final class TerrainDepthStage {
         if (!between.present().isEmpty()) throw new Refusal("it has a geometry or tessellation stage");
         if (blends != null) {
             for (PackBlendPlan.Mode blend : blends) {
-                if (blend != null && blend.enabled()) throw new Refusal("it blends");
+                if (blend != null && !blend.overwrites()) throw new Refusal("it blends");
             }
         }
         if (PackPipelines.writesDepth(fragment)) throw new Refusal("it writes its own depth");

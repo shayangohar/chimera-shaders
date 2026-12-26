@@ -1,0 +1,15 @@
+filename = 'exposa 5 release new.zip'
+name = 'Exposa Shaders'
+side = 'client'
+x-modrinth-version-number = '5'
+x-modrinth-release-type = 'release'
+
+[download]
+hash = 'dacf85be34598fe6c16b8d7d10cd47095f349c7c54a98890c633fc1e9e3e58197ff64cf87cc4515c5cd210df4eec58a79a574934c89dad2965959acdb6e33724'
+hash-format = 'sha512'
+mode = 'url'
+url = 'https://cdn.modrinth.com/data/PYhc7nNa/versions/vws1JH0D/exposa%205%20release%20new.zip'
+
+[update.modrinth]
+mod-id = 'PYhc7nNa'
+version = 'vws1JH0D'

@@ -219,12 +219,19 @@ final class FastestWayTest {
     }
 
     @Test
-    void theWayToBeginWithIsTakenOnceAndGivenUpLikeAnyOther() {
+    void theWayToBeginWithComesBackOnceAllowedAgain() {
         ways.startWith(3);
         assertEquals(0, ways.next(1), "not allowed yet");
         assertEquals(3, ways.next(1 | 1 << 3));
         assertEquals(3, ways.fastest());
         assertEquals(0, ways.next(1), "no longer allowed");
-        assertEquals(0, ways.next(1 | 1 << 3), "and from then on only a trial finds it");
+        ways.hold(true);
+        assertEquals(3, ways.next(1 | 1 << 3), "as in another dimension, whose chunks are loading");
+        ways.hold(false);
+        draw(10, 0b1001, 20, 0, 0, 30);
+        assertEquals(0, ways.fastest(), "given up like any other");
+        assertEquals(0, ways.next(1));
+        draw(1, 0b1001, 20, 0, 0, 30);
+        assertEquals(0, ways.fastest(), "and that is for good");
     }
 }

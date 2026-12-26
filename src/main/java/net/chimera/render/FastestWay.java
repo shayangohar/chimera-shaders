@@ -33,7 +33,7 @@ final class FastestWay {
     static final double WAITING = 0.03;
     // in nanoseconds
     static final long WAIT_MEMORY = 2_000_000_000L;
-    /** The stay after a trial in which frames didn't wait, as they may well do next. */
+    /** The first stay after a trial in which frames didn't wait, as they may well do next. */
     static final long SHORT_STAY = 3_000_000_000L;
     static final long SHORTEST_STAY = 30_000_000_000L;
     static final long LONGEST_STAY = 300_000_000_000L;
@@ -47,7 +47,7 @@ final class FastestWay {
     /** The median each way last had in a trial; 0 for none. */
     private final long[] medians;
     private int fastest;
-    /** The way to begin with once it is allowed; 0 for none, or once it has. */
+    /** The way to go to once it is allowed: one to begin with, or one that no longer was; 0 for none. */
     private int start;
     /** The ways a trial still times against the fastest, a bit each. */
     private int rivals;
@@ -87,6 +87,7 @@ final class FastestWay {
     int next(int allowed) {
         int ways = allowed | 1;
         if ((ways >> fastest & 1) == 0) {
+            start = fastest;
             fastest = 0;
             restart();
         }
@@ -272,8 +273,9 @@ final class FastestWay {
         waitedShare = lasted == 0 ? 0 : (double) waited / lasted;
         // a way in use may itself be why frames no longer wait
         if (fastest == 0 && waitedShare < WAITING) {
+            long again = Math.clamp(stay * 2, SHORT_STAY, SHORTEST_STAY);
             keep(0);
-            stay = SHORT_STAY;
+            stay = again;
             return;
         }
         if (clearlySlower(used, least)) slower |= 1 << fastest;

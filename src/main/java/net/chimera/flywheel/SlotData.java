@@ -58,14 +58,9 @@ final class SlotData<B extends WrittenMemory> {
                 cullCounts, drawCommands);
     }
 
-    /** Brings the slot up to the frame just prepared. No buffer a draw binds is left empty. */
-    void sync(UniformBlock block, Instancers instancers, Embeddings embeddingData, LightSections light) {
-        sync(block, instancers, embeddingData, light, 0, draw -> false);
-    }
-
     /**
-     * As the sync above, with {@code listWords} uints after the instances for the cull pass's lists, and the
-     * {@code listed} draws drawing through them.
+     * Brings the slot up to the frame just prepared, with {@code listWords} uints after the instances for the cull
+     * pass's lists, and the {@code listed} draws drawing through them. No buffer a draw binds is left empty.
      */
     void sync(UniformBlock block, Instancers instancers, Embeddings embeddingData, LightSections light,
               int listWords, Predicate<InstancedDraw> listed) {

@@ -64,11 +64,11 @@ public final class PackBatches {
     }
 
     /**
-     * Whether a batch drawn early waits. A pack that does not separate entity draws has one program for solid and
-     * see-through ones, which the deferred passes light; its water program blends over their result.
+     * Whether a batch drawn early waits, to blend over the lit world: see-through blocks always do, and the rest where
+     * the pack blends entities. A pack that does not makes them solid, and has to light them with the solid ones.
      */
-    static boolean waits(boolean seeThroughBlocks, IrisTransparency kind, boolean separatesEntityDraws) {
-        return seeThroughBlocks || separatesEntityDraws && !kind.drawsBeforeDeferred();
+    static boolean waits(boolean seeThroughBlocks, IrisTransparency kind, boolean packBlendsEntities) {
+        return seeThroughBlocks || packBlendsEntities && !kind.drawsBeforeDeferred();
     }
 
     /** The format a batch of {@code type} starts in: the pack's if it would draw the batch now, else its own. */
@@ -88,7 +88,7 @@ public final class PackBatches {
     /** Whether it drew, held or dropped a batch {@code source} ended; if not, the host draws it. */
     public static boolean draw(MultiBufferSource.BufferSource source, RenderType type, MeshData mesh) {
         if (early && !FamilyBufferSource.routes(source) && waits(ChimeraEntityBridge.seeThroughBlocks(type),
-                IrisTransparency.of(type), ChimeraRenderer.packSeparatesEntityDraws())) {
+                IrisTransparency.of(type), !ChimeraRenderer.packFillsSeeThroughEntities())) {
             held.add(new Held(type, mesh));
             return true;
         }

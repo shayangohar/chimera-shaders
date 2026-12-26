@@ -8,17 +8,17 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/** Which of Create's batches wait when they are drawn ahead of the deferred passes, as Colorwheel has them. */
+/** Which of Create's batches wait when they are drawn ahead of the deferred passes. */
 final class PackBatchesTest {
     @Test
     void onlyWhatBlendsOverTheLitWorldWaits() {
         for (IrisTransparency kind : IrisTransparency.values()) {
-            for (boolean separates : new boolean[] {true, false}) {
-                assertTrue(PackBatches.waits(true, kind, separates), "the water program reads the lit world");
+            for (boolean blends : new boolean[] {true, false}) {
+                assertTrue(PackBatches.waits(true, kind, blends), "the water program reads the lit world");
             }
-            assertFalse(PackBatches.waits(false, kind, false), "the deferred passes light " + kind + " too");
+            assertFalse(PackBatches.waits(false, kind, false), "a pack that makes " + kind + " solid has to light it");
             assertEquals(!kind.drawsBeforeDeferred(), PackBatches.waits(false, kind, true),
-                    kind + " in a pack that separates entity draws");
+                    kind + " in a pack that blends entities");
         }
     }
 }

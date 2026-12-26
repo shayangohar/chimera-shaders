@@ -470,15 +470,27 @@ public final class ChimeraEntityBridge {
      * with its pipeline installed, so a widened batch always has a program.
      */
     public static Family familyFor(RenderType type) {
+        return familyFor(type, context());
+    }
+
+    /**
+     * The lane that draws a batch of {@code type} from a mod's own buffer source now. Iris wraps only what the level's
+     * dispatchers ask for, so such a batch is outside every entity to it, wherever it is written.
+     */
+    static Family ownSourceFamily(RenderType type) {
+        return familyFor(type, null);
+    }
+
+    private static Family familyFor(RenderType type, Family context) {
         if (!enabled || drawActive || type == null) return null;
         VertexFormat format = type.format();
         Family family;
         if (shadowCasterPass) {
-            family = IrisShaderKeys.shadowFamily(shaderOf(type), format, context());
+            family = IrisShaderKeys.shadowFamily(shaderOf(type), format, context);
         } else if (ChimeraHandRenderer.active()) {
             family = ChimeraHandRenderer.translucentPhase() ? Family.HAND_WATER : Family.HAND;
         } else {
-            family = worldWindow ? worldTypeFamily(shaderOf(type), format) : null;
+            family = worldWindow ? worldTypeFamily(shaderOf(type), format, context) : null;
         }
         if (family != null && pipelineFor(family, widenedFormat(family, format)) == null) {
             family = fallback(family, format);
@@ -533,8 +545,12 @@ public final class ChimeraEntityBridge {
      * overlay and beacon beams, else by the entity or block entity drawing it, if any.
      */
     public static Family worldTypeFamily(String shader, VertexFormat format) {
+        return worldTypeFamily(shader, format, context());
+    }
+
+    private static Family worldTypeFamily(String shader, VertexFormat format, Family context) {
         Family keyed = IrisShaderKeys.blockLayoutFamily(shader, format);
-        return keyed != null ? keyed : IrisShaderKeys.worldFamily(shader, format, context());
+        return keyed != null ? keyed : IrisShaderKeys.worldFamily(shader, format, context);
     }
 
     /**
@@ -750,11 +766,20 @@ public final class ChimeraEntityBridge {
      * The crumbling overlay draws outside that wrapper in NONE, as Iris never sets DESTROY.
      */
     public static PackRenderingPhase writePhase(Family family) {
+        return writePhase(family, context());
+    }
+
+    /** The phase of a batch from a mod's own buffer source, as {@link #ownSourceFamily}. */
+    static PackRenderingPhase ownSourcePhase(Family family) {
+        return writePhase(family, null);
+    }
+
+    private static PackRenderingPhase writePhase(Family family, Family context) {
         PackRenderingPhase own = phase(family);
         if (family == Family.DAMAGED_BLOCK) return own;
-        Family context = context();
         if (context == Family.BLOCK) return PackRenderingPhase.BLOCK_ENTITIES;
-        return context == null && own == PackRenderingPhase.ENTITIES ? PackRenderingPhase.NONE : own;
+        boolean outside = context == null && !shadowCasterPass;
+        return outside && own == PackRenderingPhase.ENTITIES ? PackRenderingPhase.NONE : own;
     }
 
     /** The Iris rendering phase a family outside the host-layout lanes draws in. */
@@ -789,12 +814,14 @@ public final class ChimeraEntityBridge {
     private static final EnumSet<Family> drawnLanes = EnumSet.noneOf(Family.class);
     private static final EnumSet<Family> refusedLanes = EnumSet.noneOf(Family.class);
     private static final Set<String> droppedShaders = new HashSet<>();
+    private static final Set<String> droppedTypes = new HashSet<>();
 
     /** Forgets what was logged, so a newly installed pack logs each lane's path again. */
     private static void resetDrawTrace() {
         drawnLanes.clear();
         refusedLanes.clear();
         droppedShaders.clear();
+        droppedTypes.clear();
     }
 
     private static void noteDraw(Family family, String shader, VertexFormat format) {
@@ -809,6 +836,13 @@ public final class ChimeraEntityBridge {
         if (refusedLanes.add(family)) {
             ChimeraMod.LOGGER.warn("[chimera] family bridge: lane={} refused its batch type={}",
                     family.name().toLowerCase(Locale.ROOT), host.name);
+        }
+    }
+
+    /** A mod's batch that outlived the lane its vertices were widened for. */
+    static void noteBatchDropped(RenderType type) {
+        if (droppedTypes.add(type.name)) {
+            ChimeraMod.LOGGER.debug("[chimera] family bridge: dropped a late batch type={}", type.name);
         }
     }
 

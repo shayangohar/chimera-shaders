@@ -136,7 +136,7 @@ final class WorldEntityAdapterTest {
                 assertEquals(Family.SHADOW_ENTITIES, IrisShaderKeys.shadowFamily(shader, block, context), shader);
             }
             assertEquals(null, IrisShaderKeys.shadowFamily(shader, block, null), "terrain casts no entity shadow");
-            assertEquals(null, IrisShaderKeys.worldFamily(shader, block, null), "terrain's program outside both");
+            assertEquals(null, IrisShaderKeys.worldFamily(shader, block, null), "no lane has terrain's program");
         }
         assertEquals(null, IrisShaderKeys.worldFamily("rendertype_crumbling", block, Family.BLOCK),
                 "crumbling is no block entity's model");

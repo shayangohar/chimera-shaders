@@ -3,41 +3,49 @@
 package net.chimera.render.shader;
 
 import com.mojang.blaze3d.vertex.MeshData;
+import com.mojang.blaze3d.vertex.VertexFormat;
 import net.chimera.render.ChimeraMainPass;
 import net.chimera.render.ChimeraRenderer;
 import net.chimera.render.shader.ChimeraEntityBridge.Family;
+import net.chimera.render.vertex.ChimeraVertexFormats;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.RenderType;
 
 import java.util.List;
 
 /**
- * Gives a pack program to the batches a mod writes to a buffer source of its own, such as Create's outlines. Iris
- * serves them too, since it replaces the shader and widens the vertices wherever they are used. Such a source still
- * draws a batch the moment it ends it.
+ * Draws what a mod batches in a buffer source of its own with the pack's entity programs, such as Create's outlines.
+ * As in Iris, the vertices widen when the batch starts and the program is picked when it draws. Chunk render types
+ * stay with the host.
  */
 public final class PackBatches {
     private PackBatches() {}
 
-    /** The pack's type for a batch of {@code type} started now, or null to leave it to the host. */
-    public static FamilyRenderType start(MultiBufferSource.BufferSource source, RenderType type) {
-        // it hands its host only what no family draws
-        if (source instanceof FamilyBufferSource || !ChimeraEntityBridge.routesWorldBuffers()) return null;
+    /** The format a batch of {@code type} starts in: the pack's if it would draw the batch now, else its own. */
+    public static VertexFormat format(MultiBufferSource.BufferSource source, RenderType type) {
+        VertexFormat host = type.format();
+        if (!ChimeraEntityBridge.routesWorldBuffers() || FamilyBufferSource.routes(source)) return host;
         ChimeraMainPass pass = ChimeraRenderer.getMainPass();
         // Iris replaces shaders only while the main image is bound
-        if (pass == null || !pass.drawsToWorld()) return null;
-        Family family = ChimeraEntityBridge.familyFor(type);
-        return family == null ? null : new FamilyRenderType(family, ChimeraEntityBridge.writePhase(family), type);
+        if (pass == null || !pass.drawsToWorld()) return host;
+        Family family = ChimeraEntityBridge.ownSourceFamily(type);
+        return family == null ? host : ChimeraEntityBridge.widenedFormat(family, host);
     }
 
-    /** Draws a batch {@link #start} widened, in its pack window. */
-    public static void draw(FamilyRenderType type, MeshData mesh) {
+    /** Draws or drops a batch that {@link #format} widened; false leaves any other to the host. */
+    public static boolean draw(RenderType type, MeshData mesh) {
+        VertexFormat format = mesh.drawState().format();
+        if (format == type.format() || !ChimeraVertexFormats.isFamilyFormat(format)) return false;
         ChimeraMainPass pass = ChimeraRenderer.getMainPass();
-        if (pass == null || !ChimeraEntityBridge.renderingLevel()) {
-            // the pack went away under it, and the host has no program for these vertices
+        Family family = pass == null ? null : ChimeraEntityBridge.ownSourceFamily(type);
+        if (family == null || ChimeraEntityBridge.widenedFormat(family, type.format()) != format) {
+            // the host has no program for these vertices
+            ChimeraEntityBridge.noteBatchDropped(type);
             mesh.close();
-            return;
+            return true;
         }
-        pass.drawFamilyBatches(List.of(type), batch -> batch.draw(mesh), batch -> mesh.close());
+        FamilyRenderType drawn = new FamilyRenderType(family, ChimeraEntityBridge.ownSourcePhase(family), type);
+        pass.drawFamilyBatches(List.of(drawn), batch -> batch.draw(mesh), batch -> mesh.close());
+        return true;
     }
 }

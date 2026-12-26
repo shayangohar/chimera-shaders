@@ -187,6 +187,11 @@ public final class FamilyBufferSource extends MultiBufferSource.BufferSource imp
         return pastDeferred || !separates || kind.drawsBeforeDeferred();
     }
 
+    /** Whether {@code source} is one of these, or the host's behind one, which gets only what no family draws. */
+    static boolean routes(MultiBufferSource.BufferSource source) {
+        return source instanceof FamilyBufferSource || LIVE.stream().anyMatch(family -> family.host == source);
+    }
+
     /** Found here because RenderBuffers hands them out only while the bridge routes the world's buffers. */
     static List<FamilyBufferSource> levelSources() {
         return LIVE.stream().filter(source -> source.level).toList();

@@ -3,9 +3,12 @@
 package net.chimera.render.shader;
 
 import com.mojang.blaze3d.vertex.ByteBufferBuilder;
+import net.chimera.render.shader.ChimeraEntityBridge.Family;
+import net.chimera.shaderpack.PackRenderingPhase;
 import net.minecraft.client.renderer.MultiBufferSource;
 import org.junit.jupiter.api.Test;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -27,5 +30,31 @@ final class LevelBatchesTest {
             closed = level;
         }
         assertFalse(FamilyBufferSource.levelSources().contains(closed), "a closed source is no longer listed");
+    }
+
+    /** The host source behind a family one gets only what no family draws, so its batches are never widened. */
+    @Test
+    void onlyAModsOwnSourceIsLeftToPackBatches() {
+        try (ByteBufferBuilder memory = new ByteBufferBuilder(256)) {
+            MultiBufferSource.BufferSource host = MultiBufferSource.immediate(memory);
+            try (FamilyBufferSource family = new FamilyBufferSource(host)) {
+                assertTrue(FamilyBufferSource.routes(family));
+                assertTrue(FamilyBufferSource.routes(host));
+                assertFalse(FamilyBufferSource.routes(MultiBufferSource.immediate(memory)));
+            }
+            assertFalse(FamilyBufferSource.routes(host), "once the family source is closed");
+        }
+    }
+
+    /** Iris wraps only the level's own types, so a mod's source has no block entity phase even inside one. */
+    @Test
+    void aModsOwnSourceDrawsOutsideEveryEntity() {
+        ChimeraEntityBridge.beginBlockEntity(0, null);
+        try {
+            assertEquals(PackRenderingPhase.NONE, ChimeraEntityBridge.ownSourcePhase(Family.ENTITY));
+            assertEquals(PackRenderingPhase.HAND_SOLID, ChimeraEntityBridge.ownSourcePhase(Family.HAND));
+        } finally {
+            ChimeraEntityBridge.endContext();
+        }
     }
 }

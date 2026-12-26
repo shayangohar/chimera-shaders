@@ -79,8 +79,8 @@ public final class IrisShaderKeys {
     }
 
     /**
-     * {@code context} is ENTITY, BLOCK or null outside both, where Iris draws entity shaders as an entity's and
-     * chunk shaders as terrain. Null when Iris keeps the draw on another program.
+     * {@code context} is ENTITY, BLOCK or null outside both, where Iris draws entity shaders as an entity's. Null for
+     * what the host draws, such as chunk shaders outside both: Iris uses its terrain programs, which have no lane.
      */
     public static Family worldFamily(String shader, VertexFormat format, Family context) {
         if (shader == null) return null;

@@ -1,0 +1,52 @@
+#version 460
+// the farthest depth under each square of the screen, level after level in one buffer: the finest squares are
+// eight pixels a side, and each level doubles them (HiddenTest)
+layout(local_size_x = 8, local_size_y = 8) in;
+
+const int LEVELS = 4;
+const int TILE = 8;
+
+layout(binding = 0) uniform sampler2D depth;
+
+layout(std430, binding = 1) writeonly buffer Pyramid {
+    float farthest[];
+};
+
+layout(std140, binding = 2) uniform Values {
+    ivec4 widths; // of each level, in squares
+    ivec4 heights;
+    ivec4 starts; // of each level in the buffer
+    ivec4 size; // of the depth, in pixels
+};
+
+shared float squares[8][8];
+
+void store(int level, ivec2 square, float value) {
+    if (square.x < widths[level] && square.y < heights[level]) {
+        farthest[starts[level] + square.y * widths[level] + square.x] = value;
+    }
+}
+
+void main() {
+    ivec2 square = ivec2(gl_GlobalInvocationID.xy);
+    ivec2 at = ivec2(gl_LocalInvocationID.xy);
+    float value = 0.0;
+    for (int y = 0; y < TILE; y += 2) {
+        for (int x = 0; x < TILE; x += 2) {
+            // at the corner four pixels share, so rounding can't pick another four
+            vec4 four = textureGather(depth, vec2(square * TILE + ivec2(x, y) + 1) / vec2(size.xy));
+            value = max(value, max(max(four.x, four.y), max(four.z, four.w)));
+        }
+    }
+    store(0, square, value);
+    squares[at.y][at.x] = value;
+    for (int level = 1; level < LEVELS; level++) {
+        barrier();
+        int apart = 1 << (level - 1);
+        if (((at.x | at.y) & (2 * apart - 1)) != 0) continue;
+        value = max(max(squares[at.y][at.x], squares[at.y][at.x + apart]),
+                max(squares[at.y + apart][at.x], squares[at.y + apart][at.x + apart]));
+        squares[at.y][at.x] = value;
+        store(level, square >> level, value);
+    }
+}

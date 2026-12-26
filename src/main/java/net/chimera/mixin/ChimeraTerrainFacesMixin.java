@@ -2,6 +2,7 @@
 
 package net.chimera.mixin;
 
+import net.chimera.config.ChimeraConfig;
 import net.chimera.render.vertex.TerrainFaces;
 import net.vulkanmod.render.vertex.TerrainBufferBuilder;
 import org.spongepowered.asm.mixin.Mixin;
@@ -20,7 +21,7 @@ public abstract class ChimeraTerrainFacesMixin implements TerrainFaces.Source {
     @Override
     public void chimera$beginFaces() {
         if (chimera$faces == null) chimera$faces = new TerrainFaces();
-        else chimera$faces.clear();
+        chimera$faces.clear(ChimeraConfig.get().hiddenTerrainCulling());
     }
 
     @Override

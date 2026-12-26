@@ -55,6 +55,15 @@ final class SelectorConfigTest {
     }
 
     @Test
+    void hiddenTerrainCullingIsOffUntilChosen(@TempDir Path root) throws IOException {
+        Path file = root.resolve("chimera.properties");
+        ChimeraConfig config = ChimeraConfig.load(file);
+        assertFalse(config.hiddenTerrainCulling());
+        config.setHiddenTerrainCulling(true);
+        assertTrue(ChimeraConfig.load(file).hiddenTerrainCulling());
+    }
+
+    @Test
     void terrainCullingOptionsDefaultOnAndPersistIndependently(@TempDir Path root) throws IOException {
         Path file = root.resolve("chimera.properties");
         assertTrue(ChimeraConfig.load(file).terrainFaceCulling());
@@ -63,8 +72,20 @@ final class SelectorConfigTest {
         assertTrue(config.terrainFaceCulling(), "existing settings without the switch");
         config.setTerrainFaceCulling(false);
         assertFalse(ChimeraConfig.load(file).terrainFaceCulling());
+        assertTrue(ChimeraConfig.load(file).shadowTerrainCulling());
+        config.setShadowTerrainCulling(false);
+        assertFalse(ChimeraConfig.load(file).shadowTerrainCulling());
         config.setTerrainFaceCulling(true);
         assertTrue(ChimeraConfig.load(file).terrainFaceCulling());
+    }
+
+    @Test
+    void terrainDepthFirstStartsOffAndIsKept(@TempDir Path root) throws IOException {
+        Path file = root.resolve("chimera.properties");
+        ChimeraConfig fresh = ChimeraConfig.load(file);
+        assertEquals(TerrainDepthFirst.OFF, fresh.terrainDepthFirst());
+        fresh.setTerrainDepthFirst(TerrainDepthFirst.AUTO);
+        assertEquals(TerrainDepthFirst.AUTO, ChimeraConfig.load(file).terrainDepthFirst());
     }
 
     @Test

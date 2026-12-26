@@ -21,6 +21,7 @@ import java.util.stream.Stream;
 /** The pipelines one pack session installed, by family; a null family keeps its host draw. */
 final class PackPipelineSet {
     PackPipelines.PackTerrain terrainRoute;
+    DepthFirstPipelines terrainDepthFirst;
     PackPipelines.PackTerrain waterRoute;
 
     /** Built post programs, sorted into pass order at load. */
@@ -119,6 +120,8 @@ final class PackPipelineSet {
         shadowcompStages.forEach(post -> post.pipeline().cleanUp());
         Stream.of(terrainPipeline, waterPipeline, shadowPipeline, shadowWaterPipeline, shadowCutoutPipeline)
                 .filter(Objects::nonNull).forEach(GraphicsPipeline::cleanUp);
+        if (terrainDepthFirst != null) terrainDepthFirst.cleanUp();
+        terrainDepthFirst = null;
         terrainRoute = null;
         waterRoute = null;
         laneVariants.values().forEach(LaneVariants::cleanUp);
@@ -146,6 +149,7 @@ final class PackPipelineSet {
         finalPost = null;
         terrainPipeline = null;
         terrainRoute = null;
+        terrainDepthFirst = null;
         waterPipeline = null;
         waterRoute = null;
         shadowPipeline = null;

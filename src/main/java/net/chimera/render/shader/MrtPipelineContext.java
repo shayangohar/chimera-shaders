@@ -58,6 +58,11 @@ public final class MrtPipelineContext {
         PipelineSide.of(pipeline).objectMotionAttachment = attachment;
     }
 
+    /** Says that a variant of {@code pipeline} without depth writes draws surfaces whose depth is there already. */
+    public static void recordDepthDrawnFirst(GraphicsPipeline pipeline) {
+        PipelineSide.of(pipeline).depthDrawnFirst = true;
+    }
+
     /** Blends for the pipeline's variants in VulkanMod's own render passes; all-null modes register nothing. */
     public static void registerHostPassBlends(GraphicsPipeline pipeline, PackBlendPlan.Mode[] blends) {
         if (pipeline == null || blends == null || Arrays.stream(blends).allMatch(Objects::isNull)) return;

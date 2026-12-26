@@ -21,6 +21,11 @@ public final class TerrainLayers {
                 ? TerrainRenderType.COMPACT_RENDER_TYPES : TerrainRenderType.SEMI_COMPACT_RENDER_TYPES).contains(type);
     }
 
+    /** Whether the main view draws {@code type} with a pack's gbuffers_terrain. */
+    public static boolean opaque(TerrainRenderType type) {
+        return type == TerrainRenderType.SOLID || type == OPAQUE || type == TerrainRenderType.CUTOUT;
+    }
+
     /**
      * Iris's SodiumPrograms.getAlphaTest. Solid blocks in cutout_mipped are tested too, unlike Iris, but their
      * opaque texels pass 0.1 either way.

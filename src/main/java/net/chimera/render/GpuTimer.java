@@ -4,8 +4,6 @@ package net.chimera.render;
 
 import net.chimera.ChimeraMod;
 import net.vulkanmod.render.PipelineManager;
-import net.vulkanmod.render.chunk.WorldRenderer;
-import net.vulkanmod.render.vertex.TerrainRenderType;
 import net.vulkanmod.vulkan.Renderer;
 import net.vulkanmod.vulkan.Synchronization;
 import net.vulkanmod.vulkan.Vulkan;
@@ -51,9 +49,6 @@ public final class GpuTimer {
         final String[] paths = new String[QUERIES];
         final boolean[] opens = new boolean[QUERIES];
         final int[] draws = new int[QUERIES];
-        /** The CPU time the main view's opaque terrain took to record. */
-        long terrainNanos;
-        long terrainStart;
         int count;
         boolean complete;
 
@@ -64,7 +59,6 @@ public final class GpuTimer {
 
     private static final GpuTimings TIMINGS = new GpuTimings();
     private static final FramePacing PACING = new FramePacing();
-    private static final ChunkReloadTimer RELOAD = new ChunkReloadTimer();
     private static final StackWalker STACK = StackWalker.getInstance();
     private static final GpuPassStack OPEN = new GpuPassStack();
     private static final long[] TICKS = new long[QUERIES];
@@ -108,7 +102,6 @@ public final class GpuTimer {
             Slot slot = slot(Renderer.getCurrentFrame());
             if (slot.complete) read(slot);
             vkCmdResetQueryPool(commands, slot.pool, 0, QUERIES);
-            slot.terrainNanos = 0;
             slot.count = 0;
             slot.complete = false;
             OPEN.reset();
@@ -116,8 +109,10 @@ public final class GpuTimer {
             frameSlot = slot;
             write(GpuPassStack.ROOT, true);
             if (now - windowStart >= REPORT_NANOS && TIMINGS.frames() > 0) {
+                ChimeraMainPass pass = ChimeraRenderer.getMainPass();
                 ChimeraMod.LOGGER.debug(TIMINGS.report(heading, (now - windowStart) / 1e9, frameStarts)
-                        + PACING.report());
+                        + TerrainCpu.report(frameStarts) + (pass == null ? "" : pass.terrainReport())
+                        + HostTerrain.report() + HiddenTerrain.report() + PACING.report());
                 startWindow(now, packPlan, swapChain);
             }
         } catch (RuntimeException failure) {
@@ -125,21 +120,24 @@ public final class GpuTimer {
         }
     }
 
+    /** Times a frame the host's own main pass draws, as with shaders off. */
+    public static void beginHostFrame(VkCommandBuffer commands) {
+        if (ENABLED && !(Renderer.getInstance().getMainPass() instanceof ChimeraMainPass)) beginFrame(commands, null);
+    }
+
+    /** Ends a frame {@link #beginHostFrame} began; Chimera's own pass has ended its frames by then. */
+    public static void endHostFrame(VkCommandBuffer commands) {
+        if (ENABLED && !(Renderer.getInstance().getMainPass() instanceof ChimeraMainPass)) endFrame(commands);
+    }
+
     /** One frame's render-thread waits from VulkanMod's frame diagnostics, just before they clear. */
     public static void frameWaits(long upload, long frame, long present) {
         if (started && !stopped) PACING.addWaits(upload, frame, present);
     }
 
-    /** One frame's chunk sections from the same diagnostics: built by the workers, uploaded, and still waiting. */
-    public static void chunkWork(int built, int uploaded, long bytes, int waiting) {
-        if (!started || stopped) return;
-        PACING.addChunks(built, uploaded, bytes);
-        WorldRenderer terrain = WorldRenderer.getInstance();
-        String reload = RELOAD.frame(System.nanoTime(), terrain.getSectionGrid(), built, uploaded, bytes, waiting);
-        if (reload != null) {
-            ChimeraMod.LOGGER.debug("[chimera] chunk reload: {}, {} builders, fast loading {}", reload,
-                    terrain.getTaskDispatcher().getResourcesArray().length, ChunkLoading.fast() ? "on" : "off");
-        }
+    /** One frame's chunk sections from the same diagnostics: built by the workers, and uploaded. */
+    public static void chunkWork(int built, int uploaded, long bytes) {
+        if (started && !stopped) PACING.addChunks(built, uploaded, bytes);
     }
 
     /**
@@ -182,19 +180,6 @@ public final class GpuTimer {
     public static void terrainDraws(int count) {
         if (frameCommands == null || Renderer.getCommandBuffer() != frameCommands) return;
         frameSlot.draws[frameSlot.count - 1] += count;
-    }
-
-    /** Starts measuring a main-view opaque layer inside its attachment window; false for any other. */
-    public static boolean beginOpaque(TerrainRenderType type) {
-        if (frameCommands == null || Renderer.getCommandBuffer() != frameCommands
-                || (type != TerrainLayers.OPAQUE && type != TerrainRenderType.CUTOUT)
-                || ChimeraRenderer.shadowPassActive() || ShadowSectionQueue.active()) return false;
-        frameSlot.terrainStart = System.nanoTime();
-        return true;
-    }
-
-    public static void endOpaque() {
-        frameSlot.terrainNanos += System.nanoTime() - frameSlot.terrainStart;
     }
 
     /** Closes the innermost pass named {@code name} and any inside it. */
@@ -250,22 +235,27 @@ public final class GpuTimer {
         frameSlot = null;
     }
 
-    private static boolean start() {
-        started = true;
+    /** How many bits of the graphics queue's timestamps are valid; 0 when it writes none. */
+    static int timestampBits() {
         try (MemoryStack stack = MemoryStack.stackPush()) {
             IntBuffer count = stack.mallocInt(1);
             vkGetPhysicalDeviceQueueFamilyProperties(DeviceManager.physicalDevice, count, null);
             VkQueueFamilyProperties.Buffer families = VkQueueFamilyProperties.malloc(count.get(0), stack);
             vkGetPhysicalDeviceQueueFamilyProperties(DeviceManager.physicalDevice, count, families);
             int family = Queue.getQueueFamilies().graphicsFamily;
-            int validBits = family >= 0 && family < families.capacity() ? families.get(family).timestampValidBits() : 0;
-            if (validBits == 0) {
-                stopped = true;
-                ChimeraMod.LOGGER.warn("[chimera] GPU timer off: the graphics queue writes no timestamps");
-                return false;
-            }
-            tickMask = validBits >= Long.SIZE ? -1L : (1L << validBits) - 1;
+            return family >= 0 && family < families.capacity() ? families.get(family).timestampValidBits() : 0;
         }
+    }
+
+    private static boolean start() {
+        started = true;
+        int validBits = timestampBits();
+        if (validBits == 0) {
+            stopped = true;
+            ChimeraMod.LOGGER.warn("[chimera] GPU timer off: the graphics queue writes no timestamps");
+            return false;
+        }
+        tickMask = validBits >= Long.SIZE ? -1L : (1L << validBits) - 1;
         nanosPerTick = DeviceManager.deviceProperties.limits().timestampPeriod();
         ChimeraMod.LOGGER.info("[chimera] GPU timer on: per-pass GPU times go to debug.log every {} s",
                 REPORT_NANOS / 1_000_000_000L);
@@ -280,9 +270,11 @@ public final class GpuTimer {
         windowWidth = swapChain.getWidth();
         windowHeight = swapChain.getHeight();
         heading = DeviceManager.device.deviceName + ", driver " + DeviceManager.device.driverVersion + ", "
-                + (pack == null ? "no pack" : pack.path().getFileName()) + ", " + windowWidth + "x" + windowHeight
+                + (pack == null || packPlan == null ? "no pack" : pack.path().getFileName()) + ", "
+                + windowWidth + "x" + windowHeight
                 + ", terrain " + PipelineManager.TERRAIN_VERTEX_FORMAT.getVertexSize() + " B";
         TIMINGS.reset();
+        TerrainCpu.reset();
         PACING.reset();
     }
 
@@ -310,7 +302,6 @@ public final class GpuTimer {
         if (result == VK_NOT_READY) return;
         if (result != VK_SUCCESS) throw new IllegalStateException("vkGetQueryPoolResults returned " + result);
         TIMINGS.addFrame(TICKS, slot.paths, slot.opens, slot.draws, slot.count, nanosPerTick, tickMask);
-        TIMINGS.addTerrain(slot.terrainNanos);
     }
 
     private static void write(String path, boolean opens) {

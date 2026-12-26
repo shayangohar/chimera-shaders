@@ -1,0 +1,147 @@
+#version 460
+// which sections' boxes some drawn pixel lets through, told to their draws and to the CPU; whatever can't be told
+// counts as seen (HiddenTest)
+layout(local_size_x = 64) in;
+
+const int LEVELS = 4;
+const int TILE = 8;
+const uint COMMAND = 5u; // VkDrawIndexedIndirectCommand: its indices first, its instances second
+const uint EARLY = 1u << 31;
+
+struct Section {
+    int x; // its corner in the level
+    int y;
+    int z;
+    uint low; // TerrainBounds
+    uint high;
+    uint first; // of its opaque draws, in their list
+    uint firstCutout;
+    uint counts; // of opaque draws, of cutout ones above them, and whether it drew before the test
+    uint order; // of its first opaque draw among all of them, in the order the sections came in
+};
+
+layout(std430, binding = 0) readonly buffer Sections {
+    Section sections[];
+};
+
+layout(std430, binding = 1) readonly buffer Pyramid {
+    float farthest[];
+};
+
+layout(std430, binding = 2) buffer Commands {
+    uint commands[];
+};
+
+layout(std430, binding = 3) buffer Found {
+    uint seenCount;
+    uint recovered; // seen, but not drawn before the test
+    uint skipped; // neither
+    uint hiddenIndices; // of every section not seen, drawn or not
+    uint seen[];
+};
+
+layout(std430, binding = 4) writeonly buffer Whole {
+    uint whole[]; // the opaque draws in that order
+};
+
+layout(std140, binding = 5) uniform Values {
+    ivec4 widths;
+    ivec4 heights;
+    ivec4 starts;
+    ivec4 size;
+    mat4 clip; // from positions round the eye
+    vec4 pixels; // scale and offset from clip space
+    ivec3 eyeBlock;
+    uint count;
+    vec3 eyePart;
+    float margin; // that each box grows by, in blocks
+    float slackPixels;
+    float slackDepth;
+    uint restStart; // of the lists in the commands
+    uint cutoutStart;
+    uint writesWhole;
+    uint holdsBack; // else every draw stays, whatever is found
+};
+
+/** Whether some depth under the pixels from low to high is as far as near, or farther. */
+bool reaches(ivec2 low, ivec2 high, float near) {
+    low /= TILE;
+    high /= TILE;
+    int level = 0;
+    while (level < LEVELS - 1 && any(greaterThan(high - low, ivec2(3)))) {
+        low >>= 1;
+        high >>= 1;
+        level++;
+    }
+    for (int y = low.y; y <= high.y; y++) {
+        for (int x = low.x; x <= high.x; x++) {
+            if (farthest[starts[level] + y * widths[level] + x] >= near) return true;
+        }
+    }
+    return false;
+}
+
+bool visible(vec3 low, vec3 high) {
+    vec2 least = vec2(1e9);
+    vec2 most = vec2(-1e9);
+    float near = 1.0;
+    for (int i = 0; i < 8; i++) {
+        vec4 corner = clip * vec4(mix(low, high, bvec3(i & 1, i & 2, i & 4)), 1.0);
+        // the box reaches the near plane, or the eye is in it
+        if (corner.z <= 0.0 || corner.w <= 0.0) return true;
+        vec3 place = corner.xyz / corner.w;
+        vec2 pixel = place.xy * pixels.xy + pixels.zw;
+        least = min(least, pixel);
+        most = max(most, pixel);
+        near = min(near, place.z);
+    }
+    least -= slackPixels;
+    most += slackPixels;
+    vec2 edge = vec2(size.xy);
+    if (any(greaterThanEqual(least, edge)) || any(lessThan(most, vec2(0.0)))) return false;
+    return reaches(ivec2(max(least, vec2(0.0))), ivec2(min(most, edge - 1.0)), near - slackDepth);
+}
+
+vec3 reach(uint packed) {
+    return vec3(uvec3(packed, packed >> 10, packed >> 20) & 511u) / 8.0 - 16.0;
+}
+
+/** Shows or leaves out draws; returns the indices of those from start on. */
+uint show(uint start, uint draws, bool waiting, uint shown) {
+    uint indices = 0u;
+    for (uint i = start; i < start + draws; i++) {
+        if (waiting) commands[i * COMMAND + 1u] = shown;
+        if (shown == 0u) indices += commands[i * COMMAND];
+    }
+    return indices;
+}
+
+void copy(uint start, uint draws, uint to, uint shown) {
+    for (uint i = 0u; i < draws; i++) {
+        for (uint word = 0u; word < COMMAND; word++) {
+            whole[(to + i) * COMMAND + word] = word == 1u ? shown : commands[(start + i) * COMMAND + word];
+        }
+    }
+}
+
+void main() {
+    uint index = gl_GlobalInvocationID.x;
+    if (index >= count) return;
+    Section section = sections[index];
+    vec3 corner = vec3(ivec3(section.x, section.y, section.z) - eyeBlock) - eyePart;
+    uint shown = visible(corner + reach(section.low) - margin, corner + reach(section.high) + margin) ? 1u : 0u;
+    bool early = (section.counts & EARLY) != 0u;
+    uint first = (early ? 0u : restStart) + section.first;
+    uint draws = section.counts & 0xFFFFu;
+    // what has drawn its depth needs its colours though it's found hidden, or it would leave a hole
+    if (writesWhole != 0u) copy(first, draws, section.order, early ? 1u : shown);
+    uint indices = show(first, draws, !early, shown)
+            + show(cutoutStart + section.firstCutout, section.counts >> 16 & 0x7FFFu, holdsBack != 0u, shown);
+    if (shown != 0u) {
+        seen[atomicAdd(seenCount, 1u)] = index;
+        if (!early) atomicAdd(recovered, 1u);
+    } else {
+        atomicAdd(hiddenIndices, indices);
+        if (!early) atomicAdd(skipped, 1u);
+    }
+}

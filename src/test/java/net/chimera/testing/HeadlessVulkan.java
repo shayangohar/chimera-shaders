@@ -4,6 +4,7 @@ package net.chimera.testing;
 
 import org.lwjgl.PointerBuffer;
 import org.lwjgl.system.MemoryStack;
+import org.lwjgl.vulkan.VK11;
 import org.lwjgl.vulkan.VkApplicationInfo;
 import org.lwjgl.vulkan.VkCommandBuffer;
 import org.lwjgl.vulkan.VkCommandBufferAllocateInfo;
@@ -18,7 +19,9 @@ import org.lwjgl.vulkan.VkInstanceCreateInfo;
 import org.lwjgl.vulkan.VkMemoryAllocateInfo;
 import org.lwjgl.vulkan.VkMemoryRequirements;
 import org.lwjgl.vulkan.VkPhysicalDevice;
+import org.lwjgl.vulkan.VkPhysicalDeviceDriverProperties;
 import org.lwjgl.vulkan.VkPhysicalDeviceMemoryProperties;
+import org.lwjgl.vulkan.VkPhysicalDeviceProperties2;
 import org.lwjgl.vulkan.VkQueue;
 import org.lwjgl.vulkan.VkQueueFamilyProperties;
 import org.lwjgl.vulkan.VkSubmitInfo;
@@ -115,6 +118,7 @@ public final class HeadlessVulkan {
                 ok(creation.createInstance(create, pointer));
                 instance = HeadlessVulkan.instance(pointer.get(0), create);
                 family = choosePhysical(stack, queueFlags);
+                announce(stack);
                 VkDeviceQueueCreateInfo.Buffer queueCreate = VkDeviceQueueCreateInfo.calloc(1, stack)
                         .sType$Default().queueFamilyIndex(family).pQueuePriorities(stack.floats(1));
                 VkDeviceCreateInfo deviceCreate = VkDeviceCreateInfo.calloc(stack).sType$Default()
@@ -145,6 +149,16 @@ public final class HeadlessVulkan {
             PointerBuffer names = stack.mallocPointer(extensions.size());
             extensions.forEach(extension -> names.put(stack.UTF8(extension)));
             return names.flip();
+        }
+
+        /** Names the GPU and its driver, so that a run's output says where it ran. */
+        private void announce(MemoryStack stack) {
+            VkPhysicalDeviceDriverProperties driver = VkPhysicalDeviceDriverProperties.calloc(stack).sType$Default();
+            VkPhysicalDeviceProperties2 properties = VkPhysicalDeviceProperties2.calloc(stack).sType$Default()
+                    .pNext(driver.address());
+            VK11.vkGetPhysicalDeviceProperties2(physical, properties);
+            System.out.println("[gpu] " + properties.properties().deviceNameString() + ", " + driver.driverNameString()
+                    + " " + driver.driverInfoString());
         }
 
         /** Takes the first GPU, and returns its first queue family that does what {@code queueFlags} asks. */

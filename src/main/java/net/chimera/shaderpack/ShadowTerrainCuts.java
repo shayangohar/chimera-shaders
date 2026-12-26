@@ -1,0 +1,81 @@
+// SPDX-License-Identifier: LGPL-3.0-only
+
+package net.chimera.shaderpack;
+
+import java.util.HashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Set;
+
+/**
+ * What the shadow pass may leave out of its terrain, though Iris draws it, without changing what the frame shows.
+ * A cut needs shadow programs that do nothing but draw into the map, with the world the shape it has. The reason one is
+ * off is null when it is on.
+ *
+ * @param facesOff    why quads turned away from the light, which the pipelines cull, are still sent
+ * @param sectionsOff why sections whose shadow falls past the last terrain in view are still drawn
+ */
+public record ShadowTerrainCuts(String facesOff, String sectionsOff) {
+    public static final ShadowTerrainCuts NONE = new ShadowTerrainCuts("no pack", "no pack");
+
+    public boolean faces() {
+        return facesOff == null;
+    }
+
+    public boolean sections() {
+        return sectionsOff == null;
+    }
+
+    public static ShadowTerrainCuts of(PackPlan plan, PassComputePlan computes) {
+        if (plan == null) return NONE;
+        // a pack that turns the camera's culling off, or keeps a zone from it, reads terrain some other way
+        ShadowCullingPlan.State culling = plan.shadowCulling().state();
+        String all = culling == ShadowCullingPlan.State.SAFE_ZONE || culling == ShadowCullingPlan.State.DISTANCE
+                ? "shadow.culling is " + culling : null;
+        String opaque = drawn(plan, "shadow_cutout") ? "shadow_cutout" : "shadow";
+        String faces = all != null ? all : beyondTheMap(plan, opaque);
+        String sections = faces;
+        if (sections == null && drawn(plan, "shadow_water")) sections = beyondTheMap(plan, "shadow_water");
+        if (sections == null && runsShadowcomp(plan, computes)) sections = "shadowcomp reads the whole map";
+        return new ShadowTerrainCuts(faces, sections);
+    }
+
+    private static boolean drawn(PackPlan plan, String program) {
+        return plan.activePrograms().stream().anyMatch(active -> active.name().equals(program))
+                && !plan.isProgramDisabled(program) && plan.shouldAttempt(program);
+    }
+
+    /** What {@code program} does besides drawing its quads into the shadow map, or null. */
+    private static String beyondTheMap(PackPlan plan, String program) {
+        PackAdvancedResourcePlan advanced = plan.advancedResources();
+        if (!advanced.graphicsImages(program).isEmpty()) return program + " stores to images";
+        if (!advanced.storageBuffers(program).isEmpty()) return program + " binds storage buffers";
+        for (PackProgramPlan active : plan.activePrograms()) {
+            if (!active.name().equals(program)) continue;
+            List<BetweenStages.Stage> between = active.betweenStages().present();
+            if (!between.isEmpty()) return program + " has a " + between.getFirst().name() + " stage";
+            if (bendsTheWorld(active.convertedVertex())) return program + " bends the world";
+        }
+        return null;
+    }
+
+    /**
+     * Some packs have options that bend far ground, which turns its faces and moves its shadows. With them off, none of
+     * the names they use appears more than once.
+     */
+    private static boolean bendsTheWorld(String vertex) {
+        Set<String> declared = new HashSet<>();
+        return GlslTokenRewriter.containsIdentifier(vertex, name -> {
+            String lower = name.toLowerCase(Locale.ROOT);
+            return (lower.contains("curvature") || lower.contains("mirrordimension")) && !declared.add(name);
+        });
+    }
+
+    private static boolean runsShadowcomp(PackPlan plan, PassComputePlan computes) {
+        return plan.activePrograms().stream().map(PackProgramPlan::name)
+                .anyMatch(name -> PassComputePlan.isShadowcomp(name) && drawn(plan, name))
+                || computes != null && computes.computes().stream()
+                .anyMatch(compute -> PassComputePlan.isShadowcomp(compute.pass()) && compute.supported()
+                        && !plan.isProgramDisabled(compute.pass()));
+    }
+}

@@ -25,6 +25,16 @@ public final class ShadowCullingFrustum {
     /** In blocks: a block model may reach a block outside its cell; the last eighth is slack. */
     public static final float SECTION_MARGIN = 1.125F;
 
+    /** How far from the camera the ground in view can reach, in blocks: to its sides, below it and above it. */
+    public record Extent(double side, double below, double above) {
+        /** The farthest any of it lies ahead of a camera whose far plane's inward normal is {@code back}. */
+        private double ahead(Vector4fc back) {
+            return Math.hypot(back.x(), back.z()) * side + Math.abs(back.y()) * (back.y() > 0 ? below : above);
+        }
+    }
+
+    /** JOML's number for the far plane. */
+    private static final int FAR = 5;
     private static final Vector4f[] NO_PLANES = new Vector4f[0];
     private static final ShadowCullingFrustum NONE =
             new ShadowCullingFrustum(Culler.NONE, new Matrix4f(), new Vector3f());
@@ -37,18 +47,24 @@ public final class ShadowCullingFrustum {
     /** As (inward normal, offset); none when the mode does not sweep. */
     private final Vector4f[] sweep;
 
+    public ShadowCullingFrustum(Culler culler, Matrix4fc cameraViewProjection, Vector3fc lightVector) {
+        this(culler, cameraViewProjection, lightVector, null);
+    }
+
     /**
      * @param cameraViewProjection camera-relative, with GL clip depth; not kept
      * @param lightVector          toward the shadow light; only its direction counts, and it is not kept
+     * @param ground               all there is to shade, where the camera's view then ends; null ends it at the far
+     *                             plane, as Iris does, at four times the render distance
      */
-    public ShadowCullingFrustum(Culler culler, Matrix4fc cameraViewProjection, Vector3fc lightVector) {
+    public ShadowCullingFrustum(Culler culler, Matrix4fc cameraViewProjection, Vector3fc lightVector, Extent ground) {
         Mode mode = culler.mode();
         this.culler = culler;
         this.outerHalfSize = mode == Mode.NONE ? Double.POSITIVE_INFINITY : culler.box();
         this.hasSafeZone = mode == Mode.SAFE_ZONE;
         this.safeZoneHalfSize = culler.safeZone();
         boolean swept = mode == Mode.ADVANCED || mode == Mode.SAFE_ZONE;
-        this.sweep = swept ? sweepPlanes(cameraViewProjection, lightVector) : NO_PLANES;
+        this.sweep = swept ? sweepPlanes(cameraViewProjection, lightVector, ground) : NO_PLANES;
     }
 
     /** Culls nothing and forces nothing. */
@@ -111,12 +127,15 @@ public final class ShadowCullingFrustum {
      * Faces turned away from the light, or parallel to it, bound the sweep; between an away face and a toward face,
      * the plane through their shared edge parallel to the light does. With no light, the sweep is the frustum.
      */
-    private static Vector4f[] sweepPlanes(Matrix4fc camera, Vector3fc light) {
+    private static Vector4f[] sweepPlanes(Matrix4fc camera, Vector3fc light, Extent ground) {
         Vector4f[] faces = new Vector4f[6];
         // positive on a face turned away from the light
         float[] along = new float[6];
         for (int face = 0; face < faces.length; face++) {
             faces[face] = camera.frustumPlane(face, new Vector4f());
+            if (face == FAR && ground != null) {
+                faces[face].w = (float) Math.min(faces[face].w, ground.ahead(faces[face]));
+            }
             along[face] = faces[face].x * light.x() + faces[face].y * light.y() + faces[face].z * light.z();
         }
         List<Vector4f> planes = new ArrayList<>();

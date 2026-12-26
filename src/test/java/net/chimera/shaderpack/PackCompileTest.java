@@ -10,6 +10,7 @@ import com.mojang.blaze3d.vertex.VertexFormat;
 import net.chimera.flywheel.InstancedStages;
 import net.chimera.render.shader.ChimeraTerrainPipelines;
 import net.chimera.render.shader.GlslCompiler;
+import net.chimera.render.shader.HostPipelineLayout;
 import net.chimera.render.shader.MrtPipelineContext;
 import net.chimera.render.vertex.ChimeraVertexFormats;
 import net.chimera.testing.TestPacks;
@@ -253,7 +254,8 @@ final class PackCompileTest {
                     .map(between -> checkBetween(program.name(), between)).toList().stream().allMatch(ok -> ok);
             boolean variantsCompile = compileInputVariants(program, stage)
                     & compileObjectMotion(program, stage, "object motion", prepared, movingLayout(program, stage))
-                    & compileTerrainMotion(program, stage, prepared);
+                    & compileTerrainMotion(program, stage, prepared)
+                    & compileDepthFirst(program, stage, "", prepared.vertex(), prepared.fragment());
             // -Pchimera.packCompile.dumpProgram=<name> writes that program's prepared stages for review
             if (program.name().equals(System.getProperty("chimera.packCompile.dumpProgram"))) {
                 dump(pack, program.name() + ".vsh", prepared.vertex());
@@ -480,7 +482,34 @@ final class PackCompileTest {
             String fragmentError = check(variantKey(program, label, ".fsh"), written.fragment(), false);
             if (vertexError != null) failures.add(program.name() + " " + label + " vertex: " + vertexError);
             if (fragmentError != null) failures.add(program.name() + " " + label + " fragment: " + fragmentError);
-            return vertexError == null && fragmentError == null;
+            return vertexError == null && fragmentError == null && compileDepthFirst(program,
+                    FamilyAdapterRegistry.stageFor(program.name()), " " + label, written.vertex(), written.fragment());
+        }
+
+        /** A terrain program's depth without its colours. A pack may do what refuses it; a failed compile fails. */
+        private boolean compileDepthFirst(PackProgramPlan program, UniformRegistry.Stage stage, String label,
+                                          String vertex, String fragment) {
+            if (stage != UniformRegistry.Stage.GEOMETRY) return true;
+            GeometryOutputPlan outputs = program.geometryOutputPlan();
+            String result;
+            boolean compiles = true;
+            try {
+                String depth = TerrainDepthStage.of(vertex, fragment, program.betweenStages(),
+                        outputs == null ? null : program.blendPlan().attachments(outputs.targetSlots()),
+                        (source, kind) -> HostPipelineLayout.packModule(program.name(), source, kind));
+                String error = outcome(depth, Shaderc.shaderc_glsl_fragment_shader, "pack.fsh").error();
+                compiles = error == null;
+                if (!compiles) failures.add(program.name() + label + " depth first: " + error);
+                result = compiles ? "drawn" : "failed";
+            } catch (TerrainDepthStage.Refusal refusal) {
+                result = "refused, " + refusal.getMessage();
+                // a pack's doing are the other reasons, but BSL gives none
+                compiles = !refusal.getMessage().contains("doesn't parse")
+                        && !pack.getFileName().toString().startsWith("BSL_");
+                if (!compiles) failures.add(program.name() + label + " depth first: " + refusal.getMessage());
+            }
+            System.out.printf("[chimera] depth first %s %s%s: %s%n", pack.getFileName(), program.name(), label, result);
+            return compiles;
         }
 
         private static String variantKey(PackProgramPlan program, String label, String extension) {

@@ -334,7 +334,7 @@ final class TerrainInputsTest {
             assertTrue(route.executable() && route.requiresDynamicAttachments() == custom,
                     "geometry attachment route " + targets);
             assertTrue(route.requiresMrt() == (count > 1), "MRT count changed for " + targets);
-            assertTrue(new PackPipelines.PackTerrain(null, new int[0], "", route, manifest)
+            assertTrue(new PackPipelines.PackTerrain(null, new int[0], "", route, manifest, null)
                             .requiresDynamicAttachments() == custom,
                     "terrain route disagrees with geometry plan " + targets);
             assertTrue(new PackPipelines.PackEntity(null, new int[0], "", "", route, manifest, false)

@@ -9,6 +9,7 @@ import org.joml.Vector3f;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
+import java.util.Random;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -51,6 +52,46 @@ final class ShadowCullingFrustumTest {
                 }
             }
         }
+    }
+
+    /** With the view ended at the last terrain, whatever terrain the camera sees can still be shaded from anywhere. */
+    @Test
+    void whatShadesTerrainInViewIsKeptWhereTheViewEndsWithIt() {
+        Random random = new Random(3);
+        double below = 90;
+        double above = 40;
+        ShadowCullingFrustum.Extent ground = TerrainBatches.extent(96, false, below, above);
+        int shaded = 0;
+        int dropped = 0;
+        for (int trial = 0; trial < 400; trial++) {
+            Matrix4f camera = new Matrix4f().perspective(1.2F, 1.7F, 0.05F, 384)
+                    .rotateX((random.nextFloat() - 0.5F) * 3).rotateY(random.nextFloat() * 7);
+            Vector3f light = new Vector3f(random.nextFloat() - 0.5F, random.nextFloat() * 0.5F,
+                    random.nextFloat() - 0.5F).normalize();
+            Culler culler = new Culler(Mode.ADVANCED, Double.POSITIVE_INFINITY, 0.0);
+            ShadowCullingFrustum ended = new ShadowCullingFrustum(culler, camera, light, ground);
+            ShadowCullingFrustum whole = new ShadowCullingFrustum(culler, camera, light);
+            for (int i = 0; i < 40; i++) {
+                double turn = random.nextDouble() * 7;
+                double out = ground.side() * random.nextDouble();
+                Vector3f point = new Vector3f((float) (Math.cos(turn) * out),
+                        (float) (random.nextDouble() * (below + above) - below), (float) (Math.sin(turn) * out));
+                boolean seen = camera.testPoint(point.x, point.y, point.z);
+                Vector3f caster = new Vector3f(light).mul(random.nextFloat() * 300).add(point);
+                boolean kept = ended.visible(caster.x, caster.y, caster.z, caster.x, caster.y, caster.z);
+                if (seen) {
+                    shaded++;
+                    assertTrue(kept, caster + " shades " + point);
+                }
+                Vector3f anywhere = new Vector3f(random.nextFloat() - 0.5F, random.nextFloat() - 0.5F,
+                        random.nextFloat() - 0.5F).mul(400);
+                float x = anywhere.x;
+                float y = anywhere.y;
+                float z = anywhere.z;
+                if (whole.visible(x, y, z, x, y, z) && !ended.visible(x, y, z, x, y, z)) dropped++;
+            }
+        }
+        assertTrue(shaded > 500 && dropped > 500, shaded + " shaded, " + dropped + " dropped");
     }
 
     /** A kept caster moved toward the light is still kept: whatever it shaded, it still shades. */

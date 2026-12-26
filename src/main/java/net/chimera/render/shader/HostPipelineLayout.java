@@ -11,6 +11,7 @@ import net.chimera.render.PackStorageBufferDescriptor;
 import net.chimera.render.PackStorageViewDescriptor;
 import net.chimera.shaderpack.BetweenStages;
 import net.chimera.shaderpack.PackDescriptorLayout;
+import net.chimera.shaderpack.PackDevice;
 import net.chimera.shaderpack.PackResourcePlan;
 import net.chimera.shaderpack.PackWorkers;
 import net.chimera.shaderpack.SpirvLocalInitializer;
@@ -279,6 +280,14 @@ public final class HostPipelineLayout {
             throw new LayoutFailure("descriptor bindings must be distinct and run 0.." + (count - 1)
                     + " without a gap: " + bindings);
         }
+    }
+
+    /** The SPIR-V a pack pipeline takes for a vertex or fragment {@code stage}, a PackDevice.STAGE_* bit. */
+    public static byte[] packModule(String name, String source, int stage) {
+        boolean vertex = stage == PackDevice.STAGE_VERTEX;
+        Stage compiled = new Stage(name + (vertex ? ".vsh" : ".fsh"), source,
+                vertex ? Shaderc.shaderc_glsl_vertex_shader : Shaderc.shaderc_glsl_fragment_shader);
+        return CompiledStages.module(compiled.kind(), true, source, () -> compileModule(compiled, true));
     }
 
     /** In a garbage-collected buffer, so a pipeline whose other stage fails leaves nothing to release. */

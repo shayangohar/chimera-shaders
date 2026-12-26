@@ -5,10 +5,12 @@ package net.chimera.render;
 import net.chimera.config.ChimeraConfig;
 import net.chimera.config.CreateShadows;
 import net.chimera.flywheel.FlywheelMod;
+import net.chimera.mixin.ChimeraSectionGridAccessor;
 import net.chimera.render.shader.ChimeraTerrainPipelines;
 import net.chimera.render.shader.InstancedPasses;
 import net.chimera.render.shader.PackGeometryContext;
 import net.chimera.render.shader.PackUniformProvider;
+import net.chimera.render.vertex.TerrainFaces;
 import net.chimera.shaderpack.PackPlan;
 import net.chimera.shaderpack.ProgramImageBindingManifest;
 import net.chimera.shaderpack.ShadowCasterDirectives;
@@ -24,6 +26,7 @@ import net.vulkanmod.vulkan.VRenderSystem;
 import net.vulkanmod.vulkan.shader.GraphicsPipeline;
 import net.vulkanmod.vulkan.texture.VulkanImage;
 import org.joml.Matrix4f;
+import org.joml.Vector3f;
 import org.lwjgl.system.MemoryStack;
 import org.lwjgl.vulkan.VkCommandBuffer;
 import org.slf4j.Logger;
@@ -222,6 +225,14 @@ final class PackShadowPass {
         VRenderSystem.applyModelViewMatrix(this.shadowMap.getLightView());
         VRenderSystem.calculateMVP();
         beginShadowSections(frame.cameraX(), frame.cameraY(), frame.cameraZ(), packShadow);
+        Vector3f light = packShadow && pass.session.shadowCuts.faces() && ChimeraConfig.get().shadowTerrainCulling()
+                ? this.shadowMap.lightDirection() : null;
+        int faces = light == null ? TerrainFaces.ALL : TerrainFaces.towards(light);
+        TerrainBatches.drawShadowFaces(faces);
+        if (packShadow && ShadowSectionQueue.active() && TerrainCpu.wantsShadowTally()) {
+            TerrainCpu.tallyShadow(ShadowSectionQueue.tally(shadowCullingFrustum(ShadowCullingPlan::terrain), faces,
+                    frame.cameraX(), frame.cameraY(), frame.cameraZ()));
+        }
         // Iris tests cutout shadows at alpha 0.1 (SodiumPrograms.getAlphaTest); solid blocks share VulkanMod's
         // cutout_mipped layer and pass it, and without it foliage would cast whole squares
         if (packShadow) {
@@ -280,6 +291,7 @@ final class PackShadowPass {
             ProgramImageBindingTransaction<ChimeraTextureBindingState.Snapshot> shadowBindings) {
         this.shadowMap.closePassReads();
         ShadowSectionQueue.end();
+        TerrainBatches.drawShadowFaces(TerrainFaces.ALL);
         if (Renderer.getInstance().getBoundRenderPass() != null) {
             Renderer.getInstance().endRenderPass(frame.cmd());
         }
@@ -402,8 +414,9 @@ final class PackShadowPass {
     }
 
     /**
-     * Chooses the shadow sections with Iris's terrain shadow frustum. Only the host's shadow is bounded by the
-     * light volume, since a pack's shadow vertex stage may scale depth past the ortho's planes.
+     * Chooses the shadow sections with Iris's terrain shadow frustum. Its view ends at the last terrain drawn, as no
+     * ground past that is left to shade, unless ships fly there. Only the host's shadow is bounded by the light
+     * volume, since a pack's shadow vertex stage may scale depth past the ortho's planes.
      */
     void beginShadowSections(double cameraX, double cameraY, double cameraZ, boolean pack) {
         WorldRenderer world = WorldRenderer.getInstance();
@@ -411,8 +424,14 @@ final class PackShadowPass {
         if (grid == null) return;
         Matrix4f lightVolume = pack ? null
                 : new Matrix4f(this.shadowMap.getPackLightProjection()).mul(this.shadowMap.getLightView());
-        ShadowSectionQueue.begin(grid, grid.getChunkAreaManager().size, lightVolume,
-                shadowCullingFrustum(ShadowCullingPlan::terrain), cameraX, cameraY, cameraZ);
+        var level = WorldRenderer.getLevel();
+        boolean endsView = pack && pass.session.shadowCuts.sections() && ChimeraConfig.get().shadowTerrainCulling()
+                && !ShipPasses.anyShip();
+        ShadowCullingFrustum.Extent ground = !endsView ? null : TerrainBatches.extent(
+                cameraY - level.getMinBuildHeight(), level.getMaxBuildHeight() - cameraY);
+        ShadowSectionQueue.begin(grid.sections, ((ChimeraSectionGridAccessor) grid).chimera$width(),
+                grid.getChunkAreaManager().size, lightVolume, shadowCullingFrustum(ShadowCullingPlan::terrain, ground),
+                cameraX, cameraY, cameraZ);
     }
 
     /** One of a plan's frustums, for a render distance in blocks and a Max Shadow Distance in chunks. */
@@ -420,15 +439,19 @@ final class PackShadowPass {
         ShadowCullingPlan.Culler of(ShadowCullingPlan plan, int renderDistance, int shadowChunks);
     }
 
-    /** With the render distance read each frame, as in Iris. */
     private ShadowCullingFrustum shadowCullingFrustum(Volume volume) {
+        return shadowCullingFrustum(volume, null);
+    }
+
+    /** With the render distance read each frame, as in Iris. */
+    private ShadowCullingFrustum shadowCullingFrustum(Volume volume, ShadowCullingFrustum.Extent ground) {
         ShadowCullingPlan culling = pass.session.shadowCulling;
         if (culling == null) return ShadowCullingFrustum.none();
         int renderDistance = Minecraft.getInstance().options.getEffectiveRenderDistance() * 16;
         int shadowChunks = ChimeraConfig.get().maxShadowRenderDistance();
         ShadowCullingPlan.Culler culler = volume.of(culling, renderDistance, shadowChunks);
         return new ShadowCullingFrustum(culler, PackUniformProvider.currentCameraViewProjection(new Matrix4f()),
-                PackUniformProvider.currentSunLightVector());
+                PackUniformProvider.currentSunLightVector(), ground);
     }
 
     /**

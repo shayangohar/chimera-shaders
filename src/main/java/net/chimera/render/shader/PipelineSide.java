@@ -30,6 +30,8 @@ public final class PipelineSide {
     int writtenOutputs = SpirvOutputWrites.ALL;
     /** The attachment DLSS's object motion goes to, or -1 (ObjectMotionOutput). */
     int objectMotionAttachment = -1;
+    /** Whether a variant without depth writes draws surfaces that another pipeline wrote the depth of. */
+    boolean depthDrawnFirst;
     /** Per attachment of a VulkanMod render pass, or null to keep the host's. */
     PackBlendPlan.Mode[] hostPassBlends;
     /** The blend the pipeline's draws report in place of the host's, or null. */
@@ -52,10 +54,10 @@ public final class PipelineSide {
 
     /**
      * A bit per output location a variant writes. One that writes no depth leaves the object motion attachment
-     * alone: its depth tag would name a surface it isn't (CameraMotion).
+     * alone: its depth tag would name a surface it isn't (CameraMotion), unless its depth was drawn first.
      */
     public int writtenOutputs(boolean depthWrites) {
-        return depthWrites || objectMotionAttachment < 0 ? writtenOutputs
+        return depthWrites || depthDrawnFirst || objectMotionAttachment < 0 ? writtenOutputs
                 : writtenOutputs & ~(1 << objectMotionAttachment);
     }
 

@@ -2,7 +2,12 @@
 
 package net.chimera.mixin;
 
+import net.chimera.render.ChimeraMainPass;
+import net.chimera.render.ChimeraRenderer;
+import net.chimera.render.ChunkReloadTimer;
 import net.chimera.render.GpuTimer;
+import net.chimera.render.HostTerrain;
+import net.chimera.render.TerrainCpu;
 import net.vulkanmod.render.optimization.ChunkFrameDiagnostics;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
@@ -13,7 +18,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 import java.util.concurrent.atomic.AtomicInteger;
 
-/** Hands the GPU timer each frame's waits and chunk work from Reforged's frame diagnostics, before they clear. */
+/** Hands on each frame's waits and chunk work from Reforged's frame diagnostics, before they clear. */
 @Mixin(value = ChunkFrameDiagnostics.class, remap = false)
 public abstract class ChimeraFrameWaitsMixin {
     @Shadow
@@ -34,11 +39,20 @@ public abstract class ChimeraFrameWaitsMixin {
     @Shadow
     private static int delayedRebuilds;
 
+    @Inject(method = "recordGraphUpdate", at = @At("HEAD"), require = 1)
+    private static void chimera$graphWalk(long nanos, CallbackInfo info) {
+        if (GpuTimer.ENABLED) TerrainCpu.walkedGraph(nanos);
+    }
+
     @Inject(method = "endFrame", at = @At("HEAD"), require = 1)
     private static void chimera$frameWaits(float frameMs, CallbackInfo info) {
+        ChimeraMainPass pass = ChimeraRenderer.getMainPass();
+        if (pass != null) pass.frameWaited(gpuWaitNanos);
+        HostTerrain.frameWaited(gpuWaitNanos);
+        int built = workerBuildsCompleted.get();
+        ChunkReloadTimer.levelFrame(built, uploadedSections, uploadedBytes, readyRebuilds + delayedRebuilds);
         if (!GpuTimer.ENABLED) return;
         GpuTimer.frameWaits(fenceWaitNanos, gpuWaitNanos, presentWaitNanos);
-        GpuTimer.chunkWork(workerBuildsCompleted.get(), uploadedSections, uploadedBytes,
-                readyRebuilds + delayedRebuilds);
+        GpuTimer.chunkWork(built, uploadedSections, uploadedBytes);
     }
 }

@@ -3,6 +3,7 @@
 package net.chimera.render;
 
 import net.chimera.config.ChimeraConfig;
+import net.chimera.config.TerrainDepthFirst;
 import net.chimera.framegen.FrameGeneration;
 import net.chimera.mixin.ChimeraRendererAccessor;
 import net.chimera.render.shader.ChimeraEntityBridge;
@@ -26,6 +27,7 @@ import net.chimera.shaderpack.SkyDirectives;
 import net.chimera.shaderpack.WeatherDirectives;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.RenderType;
+import net.vulkanmod.render.chunk.WorldRenderer;
 import net.vulkanmod.render.vertex.TerrainRenderType;
 import net.vulkanmod.vulkan.Renderer;
 import net.vulkanmod.vulkan.VRenderSystem;
@@ -66,6 +68,7 @@ public final class ChimeraMainPass implements MainPass {
     final PackPipelineSet pipelines = new PackPipelineSet();
     final PackShadowPass shadowPass = new PackShadowPass(this);
     final TerrainLayerWindows terrainLayers = new TerrainLayerWindows(this);
+    final TerrainQueries terrainQueries = new TerrainQueries();
     final PackImageBindings images = new PackImageBindings(this);
     final PackPipelineLoad load = new PackPipelineLoad(this);
     final OpaqueDepthCapture depth = new OpaqueDepthCapture(this);
@@ -393,6 +396,35 @@ public final class ChimeraMainPass implements MainPass {
         terrainLayers.beginTerrainLayerWindow(renderType);
     }
 
+    /** Runs {@code layer}, the draw of {@code type}, once or for each turn it takes ({@link DepthFirst}). */
+    public void drawTerrainLayer(TerrainRenderType type, Runnable layer) {
+        DepthFirstPipelines depthFirst = depthFirst();
+        if (depthFirst == null || !TerrainLayers.opaque(type) || shadowPass.shadowPassActive) {
+            layer.run();
+        } else {
+            depthFirst.draw(layer);
+        }
+    }
+
+    /** A frame is over that waited {@code nanos} on VulkanMod's fences for the GPU. */
+    public void frameWaited(long nanos) {
+        long slept = FrameGeneration.takeSleptNanos();
+        DepthFirstPipelines depthFirst = depthFirst();
+        if (depthFirst != null) depthFirst.frameWaited(nanos + slept);
+    }
+
+    /** For the GPU timer: how a pack's opaque terrain is drawn, where that is measured or chosen. */
+    String terrainReport() {
+        DepthFirstPipelines depthFirst = depthFirst();
+        return depthFirst == null ? "" : depthFirst.report();
+    }
+
+    /** Null when switched off, or without a pack's terrain program. */
+    private DepthFirstPipelines depthFirst() {
+        return ChimeraConfig.get().terrainDepthFirst() == TerrainDepthFirst.OFF && !HiddenTerrain.wanted() ? null
+                : pipelines.terrainDepthFirst;
+    }
+
     /**
      * The pack outputs a lane's draws need a window for, or null when they draw into the open pass: the lane
      * writes only target 0, or the shadow pass owns the attachments.
@@ -495,6 +527,13 @@ public final class ChimeraMainPass implements MainPass {
     @Override
     public void begin(VkCommandBuffer commandBuffer, MemoryStack stack) {
         GpuTimer.beginFrame(commandBuffer, this.packPlan);
+        DepthFirstPipelines depthFirst = depthFirst();
+        terrainQueries.beginFrame(commandBuffer, depthFirst);
+        if (depthFirst != null) {
+            VulkanImage world = targets.hdrFramebuffer == null ? null : targets.hdrFramebuffer.getColorAttachment();
+            depthFirst.beginFrame(ChimeraConfig.get().terrainDepthFirst(), world == null ? List.of()
+                    : List.of(world.width, world.height, WorldRenderer.getInstance().getRenderDistance()));
+        }
         targets.ensureOutputResources();
         this.currentFramebuffer = this.targets.compositeFramebuffer;
         this.levelPhase = false;
@@ -890,6 +929,8 @@ public final class ChimeraMainPass implements MainPass {
     /** Final teardown, after the device goes idle, so every retired handle can go at once. */
     private void releaseAfterIdle() {
         GpuTimer.destroy();
+        terrainQueries.destroy();
+        HostTerrain.destroy();
         this.horizonRenderer.close();
         ChimeraCloudRenderer.shared().close();
         sessions.cleanUpPackVariant();
@@ -901,6 +942,7 @@ public final class ChimeraMainPass implements MainPass {
         this.frameFeed.close();
         cleanUpPipelines();
         ChimeraTerrainPipelines.cleanUp();
+        HiddenTerrain.cleanUp();
         if (this.packSource != null) this.packSource.close();
         this.packSource = null;
         this.sessions.packPath = null;
@@ -947,6 +989,7 @@ public final class ChimeraMainPass implements MainPass {
     @Override
     public void onResize() {
         GpuTimer.discardFrames();
+        terrainQueries.discardFrames();
         if (targets.serveSwapchain()) return;
         targets.createResources();
     }

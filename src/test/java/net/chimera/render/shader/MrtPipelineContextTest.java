@@ -45,6 +45,8 @@ final class MrtPipelineContextTest {
         side.writtenOutputs = 0b1011;
         assertEquals(0b1011, side.writtenOutputs(true));
         assertEquals(0b0011, side.writtenOutputs(false));
+        side.depthDrawnFirst = true;
+        assertEquals(0b1011, side.writtenOutputs(false), "the surface whose depth is there");
     }
 
     /** A pass with no attachment is refused for that, and one with too many for the limit it passes. */

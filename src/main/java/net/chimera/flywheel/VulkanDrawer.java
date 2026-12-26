@@ -118,13 +118,13 @@ final class VulkanDrawer implements FlywheelEngine.Drawer, InstancedPasses.Drawe
         cullDue = false;
         listing = false;
         current = frame.draws().isEmpty() ? null : sync(frame);
-        if (!underPack()) return;
-        // every frame, or a load would last until the first part came into view
+        if (!packLevel()) return;
+        // every frame, or a load would last until the first part came into view; shadow programs wait in it too
         LoadWait.GAME.frame(Minecraft.getInstance().screen instanceof ReceivingLevelScreen, System.nanoTime());
         if (current == null) return;
         InstancedPasses.set(this);
         // the level's take longest, and the shadow pass waits for its own first
-        if (LoadWait.GAME.left() > 0) {
+        if (underPack() && LoadWait.GAME.left() > 0) {
             SOLIDS.forEach(group -> byLanes(group.lanes, calls(frame, group.draws), false).forEach(PackLanes::start));
         }
     }
@@ -195,13 +195,17 @@ final class VulkanDrawer implements FlywheelEngine.Drawer, InstancedPasses.Drawe
         }
     }
 
+    /** A pack draws the level only; a scene in a screen is drawn as without one. */
+    private static boolean packLevel() {
+        return FlywheelBackend.packLoaded() && ChimeraEntityBridge.renderingLevel();
+    }
+
     /**
-     * A pack draws the level only; a scene in a screen is drawn as without one. So is the level under a pack with no
-     * program for block entities, one with only shadow and post passes say: like the game's own draws, instances then
-     * go to the world's image, which the post passes read.
+     * Whether the pack draws the level's instances. One with no program for block entities, with only shadow and post
+     * passes say, does not: like the game's own draws, they then go to the world's image, which the post passes read.
      */
     private static boolean underPack() {
-        return FlywheelBackend.packLoaded() && ChimeraEntityBridge.renderingLevel() && PackLanes.installed(STAND_IN);
+        return packLevel() && PackLanes.installed(STAND_IN);
     }
 
     /** The frame's draws {@code wanted} whose mesh has something to draw. */

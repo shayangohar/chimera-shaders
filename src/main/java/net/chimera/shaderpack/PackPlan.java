@@ -58,6 +58,25 @@ public record PackPlan(
         return settings.colorwheel().depthOrder();
     }
 
+    /**
+     * Whether a mod's see-through entity blends into the pack's picture. No directive says so, so this is a guess from
+     * its program: it has to leave blending on, and to write first the image water does. Another image holds data
+     * for the deferred passes, which blending would spoil. True without the programs, as the host then draws.
+     */
+    public boolean blendsSeeThroughEntities() {
+        PackProgramPlan entities = program("gbuffers_entities_translucent");
+        PackProgramPlan water = program("gbuffers_water");
+        if (entities == null || water == null) return true;
+        return blendsInto(entities.blendPlan(), entities.geometryOutputPlan().targetSlots(),
+                water.geometryOutputPlan().targetSlots());
+    }
+
+    static boolean blendsInto(PackBlendPlan blend, List<Integer> targets, List<Integer> picture) {
+        if (targets.isEmpty() || picture.isEmpty() || !targets.get(0).equals(picture.get(0))) return false;
+        PackBlendPlan.Mode[] modes = blend.attachments(targets);
+        return modes == null || modes[0] == null || modes[0].enabled();
+    }
+
     public PackProgramPlan program(String name) {
         for (PackProgramPlan program : programs) {
             if (program.name().equals(name)) {

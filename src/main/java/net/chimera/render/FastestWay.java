@@ -50,6 +50,8 @@ final class FastestWay {
     private int fastest;
     /** The way to go to once it is allowed: one to begin with, or one that no longer was; 0 for none. */
     private int start;
+    /** How things stood with it when it was left; null when it needs a trial before anything else. */
+    private Standing left;
     /** The ways a trial still times against the fastest, a bit each. */
     private int rivals;
     /** The ways clearly slower than the fastest in this scene. */
@@ -65,11 +67,16 @@ final class FastestWay {
     /** The share lately, in a trial or not; taken for all until some frames have been seen. */
     private double waitedLately = 1;
     private boolean held;
-    /** How long to stay with the fastest before another trial, and how long it has been. */
+    /** How long to stay with the fastest before another trial, and when its last ended. */
     private long stay;
-    private long stayed;
+    private long settled;
+    /** The time of all frames so far. */
+    private long clock;
     private double load;
     private double loadThen;
+
+    /** What the fields of these names hold for the way in use. */
+    private record Standing(long stay, long settled, double load, double loadThen, int slower) {}
 
     /** A way for each of {@code warmUps}, the frames it needs before its time says anything. */
     FastestWay(int... warmUps) {
@@ -90,19 +97,11 @@ final class FastestWay {
     /** The way of the frame about to be drawn, among those with a bit in {@code allowed}; ask once a frame. */
     int next(int allowed) {
         int ways = allowed | 1;
-        if ((ways >> fastest & 1) == 0) {
-            start = fastest;
-            fastest = nextBest(ways);
-            restart();
-        }
-        if (start != 0 && (ways >> start & 1) != 0) {
-            fastest = start;
-            start = 0;
-            restart();
-        }
+        if ((ways >> fastest & 1) == 0) leave(ways);
+        if (start != 0 && (ways >> start & 1) != 0) goBack();
         if (!trying) {
             int others = ways & ~(1 << fastest) & ~ruledOut();
-            if (others == 0 || held || stayed < stay || fastest == 0 && waitedLately < WAITING) return fastest;
+            if (others == 0 || held || clock - settled < stay || fastest == 0 && waitedLately < WAITING) return fastest;
             begin(others);
         }
         rivals &= ways;
@@ -125,8 +124,30 @@ final class FastestWay {
      * warms up doesn't: it would take a row of slow frames to lose again.
      */
     private int ruledOut() {
-        if (stayed >= LONGEST_STAY) slower &= warming;
+        if (clock - settled >= LONGEST_STAY) slower &= warming;
         return slower;
+    }
+
+    /** Uses the next best of {@code ways} until the way in use is among them again. */
+    private void leave(int ways) {
+        left = new Standing(stay, settled, load, loadThen, slower);
+        start = fastest;
+        fastest = nextBest(ways);
+        restart();
+    }
+
+    /** Goes on with the way that was left as if it had been in use all along, so its next trial is no later. */
+    private void goBack() {
+        fastest = start;
+        start = 0;
+        restart();
+        if (left == null) return;
+        stay = left.stay;
+        settled = left.settled;
+        load = left.load;
+        loadThen = left.loadThen;
+        slower = left.slower;
+        left = null;
     }
 
     /** Which of {@code ways} took least when last timed; 0 when none was. */
@@ -183,13 +204,16 @@ final class FastestWay {
     /** What was timed says nothing of what comes, such as at another resolution. The way in use stays for now. */
     void anotherView() {
         Arrays.fill(medians, 0);
+        left = null;
         restart();
     }
 
     /** While {@code held}, no trial runs, as what it found wouldn't last, such as during a chunk reload. */
     void hold(boolean held) {
         this.held = held;
-        if (held) restart();
+        if (!held) return;
+        left = null;
+        restart();
     }
 
     /** The ways are others now, and way 0 the one in use. */
@@ -237,13 +261,13 @@ final class FastestWay {
     void frame(long gpu, long frame, int drawn) {
         waited += gpu;
         lasted += frame;
-        stayed += frame;
+        clock += frame;
         if (frame > 0) {
             waitedLately += ((double) gpu / frame - waitedLately) * Math.min(1, (double) frame / WAIT_MEMORY);
         }
         load = load == 0 ? drawn : load + (drawn - load) * Math.min(1, (double) frame / LOAD_MEMORY);
         boolean another = load > loadThen * ANOTHER_SCENE || load < loadThen / ANOTHER_SCENE;
-        if (!trying && another && stayed > SHORTEST_STAY) restart();
+        if (!trying && another && clock - settled > SHORTEST_STAY) restart();
     }
 
     /** A frame that {@link #counts} was drawn in {@code way} and took {@code ticks}, maybe some frames ago. */
@@ -307,7 +331,7 @@ final class FastestWay {
     private void keep(int way) {
         stay = way != fastest ? SHORTEST_STAY : Math.clamp(stay * 2, SHORTEST_STAY, LONGEST_STAY);
         fastest = way;
-        stayed = 0;
+        settled = clock;
         loadThen = load;
         trying = false;
         rivals = 0;

@@ -215,6 +215,37 @@ final class FastestWayTest {
         assertTrue(drawn[0] <= FastestWay.GLANCE, drawn[0] + " frames of the slowest");
     }
 
+    /** Looking to and fro between a forest and open land, where nothing is hidden. */
+    @Test
+    void aWayAllowedAgainGoesOnWithoutATrial() {
+        ways = new FastestWay(0, 0, 14, 14);
+        draw(60, ALL, 25, 13, 26, 10);
+        longestRow = 0;
+        int trials = 0;
+        for (int i = 0; i < 30; i++) {
+            sections = 300;
+            draw(10, 0b0011, 25, 13, 26, 10);
+            assertTrue(drawn[0] <= FastestWay.GLANCE, drawn[0] + " frames of the slowest");
+            sections = 1000;
+            draw(5, ALL, 25, 13, 26, 10);
+            assertEquals(3, ways.fastest());
+            if (others() > 0) trials++;
+        }
+        assertEquals(1, trials, "in eight minutes, as without looking away");
+        assertEquals(1, longestRow);
+    }
+
+    @Test
+    void whatWasKnownOfAWayAllowedAgainGrowsOldAllTheSame() {
+        ways = new FastestWay(0, 0, 14, 14);
+        draw(60, ALL, 25, 13, 26, 10);
+        for (int i = 0; i < 15; i++) {
+            draw(10, 0b0011, 25, 9, 26, 12);
+            draw(15, ALL, 25, 9, 26, 12);
+        }
+        assertEquals(1, ways.fastest(), "after six minutes");
+    }
+
     @Test
     void anotherLevelGoesByTheOldOrderWhileItsChunksLoad() {
         draw(60, ALL, 25, 13, 26, 10);

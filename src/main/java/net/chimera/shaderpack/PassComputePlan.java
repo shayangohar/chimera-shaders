@@ -373,8 +373,8 @@ public final class PassComputePlan {
 
         /** Whether {@code body} names the image only to declare it, store to it or ask its size. */
         private static boolean onlyStored(String body, String name) {
-            long written = Pattern.compile("\\bimage(?:Store|Size)\\s*\\(\\s*" + name + "\\b").matcher(body)
-                    .results().count();
+            long written = Pattern.compile("\\bimage(?:Store|Size)\\s*\\(\\s*" + name + "\\b")
+                    .matcher(GlslLexer.stripComments(body)).results().count();
             return written == GlslTokenRewriter.identifierCount(body, name) - 1;
         }
 

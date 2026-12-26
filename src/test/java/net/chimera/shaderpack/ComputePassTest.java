@@ -327,8 +327,11 @@ final class ComputePassTest {
                 layout(rgba16f) uniform image2D colorimg2;
                 void main() { imageStore(colorimg2, imageSize(colorimg2) - 1, %s); }
                 """;
-        Files.writeString(shaders.resolve("composite_a.csh"), compute.formatted("vec4(1.0)"));
-        Files.writeString(shaders.resolve("composite1_a.csh"), compute.formatted("imageLoad(colorimg2, ivec2(0))"));
+        // a store in a comment counts for nothing: neither against the first nor for the second
+        String comment = "/* imageStore(colorimg2, */ ";
+        Files.writeString(shaders.resolve("composite_a.csh"), compute.formatted(comment + "vec4(1.0)"));
+        Files.writeString(shaders.resolve("composite1_a.csh"),
+                compute.formatted(comment + "imageLoad(colorimg2, ivec2(0))"));
         PassComputePlan computes = PassComputePlan.build(PackProbe.analyze(root).plan(), shaders);
         PassComputePlan.PassCompute stored = computes.compute("composite_a");
         assertEquals(List.of(new PassComputePlan.Binding("colorimg2", 0, PassComputePlan.Kind.TARGET_IMAGE, 2,

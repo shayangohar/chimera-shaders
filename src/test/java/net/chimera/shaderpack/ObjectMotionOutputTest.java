@@ -186,6 +186,8 @@ final class ObjectMotionOutputTest {
         assertEquals(1, ObjectMotionOutput.freeLocation(vertex, "in"));
         assertThrows(IllegalArgumentException.class, () -> ObjectMotionOutput.freeLocation(
                 "layout(location = 0) out vec4 taps[COUNT];", "out"), "a size it can't read");
+        assertEquals(6, ObjectMotionOutput.freeLocation("struct Data { vec2 uv; mat3 tbn; vec4 colour; };\n"
+                + "layout(location = 1) out Data data;\n", "out"), "a struct's members");
     }
 
     @Test

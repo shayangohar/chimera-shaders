@@ -7,6 +7,7 @@ import net.chimera.render.vertex.ChimeraVertexFormats;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -308,17 +309,19 @@ public final class ObjectMotionOutput {
     /** The first location past every {@code direction} variable {@code source} places. */
     static int freeLocation(String source, String direction) {
         int free = 0;
+        Map<String, Integer> structs = source.contains("struct") ? GlslInterfaceScanner.structSlots(source) : Map.of();
         Matcher located = LOCATED.matcher(GlslLexer.stripComments(source));
         while (located.find()) {
             if (!located.group(2).equals(direction)) continue;
-            free = Math.max(free, Integer.parseInt(located.group(1)) + slots(located.group(3), located.group(4)));
+            free = Math.max(free, Integer.parseInt(located.group(1))
+                    + slots(located.group(3), located.group(4), structs));
         }
         return free;
     }
 
-    /** The locations a variable takes: one per matrix column. A miss overlaps, which glslang rejects. */
-    private static int slots(String type, String array) {
-        int columns = type.matches("mat[234].*") ? type.charAt(3) - '0' : 1;
+    /** A variable's locations: a matrix's columns, a struct's members. A miss overlaps, which glslang rejects. */
+    private static int slots(String type, String array, Map<String, Integer> structs) {
+        int columns = type.matches("mat[234].*") ? type.charAt(3) - '0' : structs.getOrDefault(type, 1);
         if (array == null) return columns;
         String size = array.substring(1, array.length() - 1).trim();
         if (!size.matches("\\d+")) throw new IllegalArgumentException("array size isn't a literal: " + array);

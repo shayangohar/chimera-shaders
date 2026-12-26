@@ -91,9 +91,7 @@ public final class HostTerrain {
     /** A frame is over that waited {@code nanos} on VulkanMod's fences for the GPU. */
     public static void frameWaited(long nanos) {
         long now = System.nanoTime();
-        if (chosen && frameEnd != 0) {
-            WAYS.frame(nanos, now - frameEnd, WorldRenderer.getInstance().getVisibleSectionsCount());
-        }
+        if (chosen && frameEnd != 0) WAYS.frame(nanos, now - frameEnd);
         frameEnd = now;
     }
 

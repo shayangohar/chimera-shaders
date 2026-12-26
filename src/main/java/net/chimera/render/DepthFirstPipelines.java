@@ -10,7 +10,6 @@ import net.chimera.render.shader.MrtPipelineContext;
 import net.chimera.render.shader.PipelineSide;
 import net.chimera.shaderpack.PackPipelines;
 import net.chimera.shaderpack.PackWorkers;
-import net.vulkanmod.render.chunk.WorldRenderer;
 import net.vulkanmod.vulkan.Renderer;
 import net.vulkanmod.vulkan.shader.GraphicsPipeline;
 import net.vulkanmod.vulkan.shader.PipelineState;
@@ -126,9 +125,7 @@ final class DepthFirstPipelines implements DepthFirst.Pipelines, TerrainQueries.
     /** A frame is over that waited {@code nanos} for the GPU. */
     void frameWaited(long nanos) {
         long now = System.nanoTime();
-        if (frameEnd != 0) {
-            plan.ways.frame(nanos, now - frameEnd, WorldRenderer.getInstance().getVisibleSectionsCount());
-        }
+        if (frameEnd != 0) plan.ways.frame(nanos, now - frameEnd);
         frameEnd = now;
     }
 

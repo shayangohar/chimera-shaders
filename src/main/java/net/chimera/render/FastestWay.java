@@ -2,6 +2,7 @@
 
 package net.chimera.render;
 
+import net.vulkanmod.render.chunk.WorldRenderer;
 import net.vulkanmod.vulkan.device.DeviceManager;
 
 import java.util.Arrays;
@@ -197,6 +198,13 @@ final class FastestWay {
         }
         return choice.append(medians[fastest] == 0 ? ", not timed yet" : String.format(Locale.ROOT,
                 "; %.0f%% of the time waiting for the GPU", waitedShare * 100)).toString();
+    }
+
+    /** A frame is over that lasted {@code frame} nanoseconds, {@code gpu} of them waiting for the GPU. */
+    void frame(long gpu, long frame) {
+        WorldRenderer terrain = WorldRenderer.getInstance();
+        // before the first level VulkanMod has no sections to count
+        if (terrain.getSectionGrid() != null) frame(gpu, frame, terrain.getVisibleSectionsCount());
     }
 
     /**

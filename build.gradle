@@ -142,6 +142,7 @@ tasks.register('packReport', JavaExec) {
 //   -Pchimera.pack.complementary=<zip> -Pchimera.pack.bsl=<zip>  locked packs (packTest)
 //   -Pchimera.pack.extra=<pack>;<pack>                           extra packs for the corpus checks
 //   -Pchimera.gpu=true                                           headless Vulkan checks
+//   -Pchimera.gpu.index=1                                        the same on the machine's second GPU
 //   -Pchimera.dlss.dir=<folder>                                  DLSS on this GPU, with gpu
 //   -Pchimera.fsr.dir=<FidelityFX SDK>                           FSR on this GPU, with gpu, and its struct layouts
 //   -Pchimera.streamline.dir=<folder>                            Frame Generation in a window, with gpu

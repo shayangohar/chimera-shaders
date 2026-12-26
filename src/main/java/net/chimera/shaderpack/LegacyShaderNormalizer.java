@@ -59,6 +59,8 @@ final class LegacyShaderNormalizer {
     private static final Map<String, Integer> LATE_KEYWORDS = Map.of("sample", 400, "patch", 400,
             "precise", 400, "coherent", 420, "restrict", 420, "readonly", 420, "writeonly", 420,
             "atomic_uint", 420, "buffer", 430, "shared", 430);
+    /** A whole number with a float's suffix, as in {@code 16f}. */
+    private static final Pattern POINTLESS_FLOAT = Pattern.compile("^(\\d+)[fF]$");
     /** Interface types whose {@code T(0)} constructor is zero: scalars, vectors and matrices. */
     private static final Pattern ZEROABLE_TYPE = Pattern.compile(
             "(?:float|double|int|uint|bool|[biud]?vec[234]|d?mat[234](?:x[234])?)");
@@ -187,6 +189,7 @@ final class LegacyShaderNormalizer {
             renameLateBuiltinDefinitions(split, tokens, version);
             renameLateKeywords(tokens, version);
             endLineCommentsAtTheirLine(tokens, version);
+            giveFloatsTheirPoint(tokens);
             attributesAsVaryings(tokens, vertexStage);
             Map<String, String> required = new TreeMap<>();
             String unsupportedField = rewriteFogFields(tokens, required);
@@ -230,6 +233,12 @@ final class LegacyShaderNormalizer {
             String reason = failure.getMessage() == null ? failure.getClass().getSimpleName() : failure.getMessage();
             return new Result(null, List.of("SOURCE_NORMALIZATION_FAILED:" + reason), false);
         }
+    }
+
+    /** GLSL has no literal such as {@code 16f}; Iris takes one and prints it as {@code 16.0f}. */
+    private static void giveFloatsTheirPoint(List<GlslLexer.Token> tokens) {
+        tokens.replaceAll(token -> token.kind() != GlslLexer.Kind.NUMBER ? token : new GlslLexer.Token(token.kind(),
+                POINTLESS_FLOAT.matcher(token.text()).replaceFirst("$1.0")));
     }
 
     /** A file two stages share may declare its attributes for both; past the vertex stage Iris reads varyings. */

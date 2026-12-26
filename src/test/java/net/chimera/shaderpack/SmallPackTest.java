@@ -126,6 +126,16 @@ final class SmallPackTest {
                 """));
     }
 
+    /** CTR VCR's "Hard" mode writes 16f, which GLSL has no such literal for. */
+    @Test
+    void aFloatMayHaveNoPoint() throws IOException {
+        post("""
+                #version 120
+                varying vec2 uv;
+                void main() { gl_FragData[0] = vec4(1f + mod(floor(uv.x * 16f), 512), 0.0, 0.0, 1.0); }
+                """, "");
+    }
+
     /** LBR-Enhanced declares its attributes above the split between its stages. */
     @Test
     void aFragmentStageMayDeclareAnAttribute() throws IOException {

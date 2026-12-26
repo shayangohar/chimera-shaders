@@ -429,7 +429,8 @@ public final class ChimeraMainPass implements MainPass {
      * writes only target 0, or the shadow pass owns the attachments.
      */
     public GeometryOutputPlan laneWindowOutputs(ChimeraEntityBridge.Family lane) {
-        GeometryOutputPlan outputs = pipelines.laneOutputs(lane);
+        PackPipelines.RoutedPipeline batches = batchProgram(lane);
+        GeometryOutputPlan outputs = batches == null ? pipelines.laneOutputs(lane) : batches.outputPlan();
         return outputs != null && outputs.requiresDynamicAttachments() && !shadowPass.shadowPassActive
                 ? outputs : null;
     }
@@ -445,11 +446,20 @@ public final class ChimeraMainPass implements MainPass {
      * targets and depth copies cannot all be bound this frame, as its own layer then falls back.
      */
     public LaneVariants laneVariants(ChimeraEntityBridge.Family lane) {
-        if (lane == ChimeraEntityBridge.Family.WATER && (pipelines.waterRoute == null
-                || !images.packTranslucentInputsReady(pipelines.waterRoute))) {
+        boolean water = lane == ChimeraEntityBridge.Family.WATER || lane == ChimeraEntityBridge.Family.WATER_BATCH;
+        if (water && (pipelines.waterRoute == null || !images.packTranslucentInputsReady(pipelines.waterRoute))) {
             return null;
         }
         return pipelines.laneVariants.get(lane);
+    }
+
+    /** The program of TERRAIN_BATCH or WATER_BATCH; null for any other lane, and until its first use has built it. */
+    public PackPipelines.RoutedPipeline batchProgram(ChimeraEntityBridge.Family lane) {
+        if (lane != ChimeraEntityBridge.Family.TERRAIN_BATCH && lane != ChimeraEntityBridge.Family.WATER_BATCH) {
+            return null;
+        }
+        LaneVariants variants = laneVariants(lane);
+        return variants == null ? null : BatchVariant.get(variants);
     }
 
     /** The program Sable's ships draw {@code lane} with; null when the pack or Sable has none. */

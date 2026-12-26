@@ -14,9 +14,8 @@ import net.minecraft.client.renderer.RenderType;
 import java.util.List;
 
 /**
- * Draws what a mod batches in a buffer source of its own with the pack's entity programs, such as Create's outlines.
- * As in Iris, the vertices widen when the batch starts and the program is picked when it draws. Chunk render types
- * stay with the host.
+ * Draws what a mod batches in a buffer source of its own with the pack's programs, such as Create's outlines and
+ * schematics. As in Iris, the vertices widen when the batch starts and the program is picked when it draws.
  */
 public final class PackBatches {
     private PackBatches() {}

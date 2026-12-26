@@ -481,6 +481,11 @@ public final class PackPipelines {
             return false;
         }
 
+        /** Whether the build writes DLSS's object motion, where the program can. */
+        default boolean writesMotion() {
+            return !depthOnly();
+        }
+
         /**
          * The variant's {@code plain} stages also writing DLSS's object motion at {@code location}, as Flywheel's
          * instances do unless the variant places its vertices another way.
@@ -598,7 +603,7 @@ public final class PackPipelines {
         ProgramImageBindingManifest imageBindings = ProgramImageBindingManifest.from(layout, ordinary);
         Rebuilt rebuilt = Rebuilt.by(variant, vertexSource, fragmentSource, descriptors, imageBindings);
         boolean motion = variant == null ? takesObjectMotion(plan, stage, format, pipelineName)
-                : !variant.depthOnly() && takesInstanceMotion(plan, stage, pipelineName);
+                : variant.writesMotion() && takesInstanceMotion(plan, stage, pipelineName);
         GeometryOutputPlan outputPlan = stage.shadowPass() ? null
                 : motion ? plan.geometryOutputPlan().withObjectMotion() : plan.geometryOutputPlan();
         int[] attachmentFormats = stage.shadowPass() ? shadowAttachmentFormats(plan)
@@ -982,7 +987,7 @@ public final class PackPipelines {
         BoundTerrain terrain = bindTerrain(plan, stage, advancedResources, storageOwner);
         String pipelineName = "pack_" + plan.name() + (variant == null ? "" : "_instanced");
         boolean motion = variant == null ? takesTerrainMotion(plan, stage, terrain.vertex(), pipelineName)
-                : !variant.depthOnly() && takesInstanceMotion(plan, stage, pipelineName);
+                : variant.writesMotion() && takesInstanceMotion(plan, stage, pipelineName);
         // an authored route takes its own attachments; otherwise the layer draws in the host pass
         GeometryOutputPlan outputPlan = motion ? plan.geometryOutputPlan().withObjectMotion()
                 : plan.geometryOutputPlan();

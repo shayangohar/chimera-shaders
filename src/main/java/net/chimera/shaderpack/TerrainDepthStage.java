@@ -2,7 +2,9 @@
 
 package net.chimera.shaderpack;
 
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 
 /**
@@ -41,6 +43,15 @@ final class TerrainDepthStage {
         refuse("vertex", SpirvSideEffects.of(compiler.compile(vertex, PackDevice.STAGE_VERTEX)));
         refuse("fragment", SpirvSideEffects.of(compiler.compile(fragment, PackDevice.STAGE_FRAGMENT)));
         return depth;
+    }
+
+    /** A hash of what the driver is given for the program drawn {@code whole} and for its {@code depth} alone. */
+    static String identity(String vertex, String whole, String depth, int[] formats, Compiler compiler) {
+        return ConformanceReport.sha256(String.join(" ",
+                ConformanceReport.sha256(compiler.compile(vertex, PackDevice.STAGE_VERTEX)),
+                ConformanceReport.sha256(compiler.compile(whole, PackDevice.STAGE_FRAGMENT)),
+                ConformanceReport.sha256(compiler.compile(depth, PackDevice.STAGE_FRAGMENT)),
+                Arrays.toString(formats)).getBytes(StandardCharsets.UTF_8));
     }
 
     private static void refuse(String stage, String effect) {

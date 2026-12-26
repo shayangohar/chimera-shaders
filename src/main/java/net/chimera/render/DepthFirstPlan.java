@@ -122,6 +122,12 @@ final class DepthFirstPlan {
         return !proven && proven();
     }
 
+    /** The program passed in an earlier session, so only what each view and frame checks is left. */
+    void trust() {
+        depthPassed = PROOF;
+        colourPassed = PROOF;
+    }
+
     boolean proven() {
         return depthPassed == PROOF && colourPassed == PROOF;
     }

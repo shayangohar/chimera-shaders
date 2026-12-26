@@ -10,6 +10,7 @@ import java.nio.ByteOrder;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -97,5 +98,22 @@ final class TerrainDepthStageTest {
         depth(VERTEX, FRAGMENT, BetweenStages.NONE, PackBlendPlan.Mode.OFF, null);
         assertEquals("it has a geometry or tessellation stage",
                 refusal(VERTEX, FRAGMENT, new BetweenStages(null, null, "void main() {}")));
+    }
+
+    private static String identity(String vertex, String fragment, int... formats) {
+        return TerrainDepthStage.identity(vertex, fragment, depth(vertex, fragment, BetweenStages.NONE), formats,
+                TerrainDepthStageTest::compile);
+    }
+
+    /** What passed its checks once is trusted by this. */
+    @Test
+    void aProgramIsAnotherWhereItsPipelinesAre() {
+        String same = identity(VERTEX, FRAGMENT, 37, 91);
+        assertEquals(same, identity(VERTEX + "// a note\n", FRAGMENT, 37, 91));
+        assertNotEquals(same, identity(VERTEX.replace("vec4(position, 1.0)", "vec4(position * 1.5, 1.0)"), FRAGMENT,
+                37, 91));
+        assertNotEquals(same, identity(VERTEX, FRAGMENT.replace("< 0.1", "< 0.2"), 37, 91));
+        assertNotEquals(same, identity(VERTEX, FRAGMENT.replace("* 9.0", "* 8.0"), 37, 91), "the colours alone");
+        assertNotEquals(same, identity(VERTEX, FRAGMENT, 37, 97), "another attachment");
     }
 }

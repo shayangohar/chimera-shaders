@@ -59,6 +59,21 @@ final class DepthFirstPlanTest {
     }
 
     @Test
+    void aProgramThatPassedBeforeIsCheckedOnceInEachView() {
+        plan.trust();
+        assertEquals(DepthFirst.TODAY_CHECKED, plan.next(ON, false, VIEW));
+        assertFalse(plan.checked(Turn.CHECK_DEPTH, 100), "nothing new to keep");
+        assertTrue(first(plan.next(ON, false, VIEW)));
+        assertEquals(DepthFirst.TODAY_CHECKED, plan.next(ON, false, "another"));
+        plan.checked(Turn.CHECK_DEPTH, 100);
+        int checks = 0;
+        for (int i = 0; i < 4 * DepthFirstPlan.CHECK_EVERY; i++) {
+            if (plan.next(ON, false, "another") == DepthFirst.FIRST_CHECKED) checks++;
+        }
+        assertEquals(4, checks, "and in part as always");
+    }
+
+    @Test
     void alwaysOnChecksEveryPartInTurn() {
         prove();
         int checked = 0;

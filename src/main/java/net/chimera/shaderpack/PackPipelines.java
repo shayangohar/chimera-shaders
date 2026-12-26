@@ -304,8 +304,11 @@ public final class PackPipelines {
         public PackTerrain { Objects.requireNonNull(imageBindings); }
     }
 
-    /** What creates the pipeline for a terrain program's depth alone, or else why it can't be drawn apart. */
-    public record TerrainDepth(Supplier<GraphicsPipeline> pipeline, String refusal) {}
+    /**
+     * What creates the pipeline for a terrain program's depth alone, or else why it can't be drawn apart.
+     * {@code identity} differs where either pipeline would.
+     */
+    public record TerrainDepth(Supplier<GraphicsPipeline> pipeline, String identity, String refusal) {}
 
     /** A built shadow pipeline with its sampler slots. */
     public record PackShadow(GraphicsPipeline pipeline, int[] samplerSlots, String convertedFragment,
@@ -1005,15 +1008,17 @@ public final class PackPipelines {
     private static TerrainDepth compileDepth(String name, VertexFormat format, Compiled compiled,
             BetweenStages between, int[] attachmentFormats, PackBlendPlan.Mode[] attachmentBlends) {
         String vertex = compiled.stages().vertex();
+        String whole = compiled.stages().fragment();
+        TerrainDepthStage.Compiler compiler = (source, stage) -> HostPipelineLayout.packModule(name, source, stage);
         String fragment;
         try {
-            fragment = TerrainDepthStage.of(vertex, compiled.stages().fragment(), between, attachmentBlends,
-                    (source, stage) -> HostPipelineLayout.packModule(name, source, stage));
+            fragment = TerrainDepthStage.of(vertex, whole, between, attachmentBlends, compiler);
         } catch (TerrainDepthStage.Refusal refusal) {
-            return new TerrainDepth(null, refusal.getMessage());
+            return new TerrainDepth(null, null, refusal.getMessage());
         }
         return new TerrainDepth(compileRouted(name, format, compiled.layout(), vertex, BetweenStages.NONE, fragment,
-                attachmentFormats, null, null), null);
+                attachmentFormats, null, null),
+                TerrainDepthStage.identity(vertex, whole, fragment, attachmentFormats, compiler), null);
     }
 
     /** A terrain-like program's stages with the pack's descriptors bound. */

@@ -117,6 +117,8 @@ final class WorldEntityAdapterTest {
             assertEquals(route.entity(), IrisShaderKeys.worldFamily(shader, entityFormat, Family.ENTITY), shader);
             assertEquals(route.blockEntity(), IrisShaderKeys.worldFamily(shader, entityFormat, Family.BLOCK),
                     shader + " in a block entity");
+            assertEquals(route.entity(), IrisShaderKeys.worldFamily(shader, entityFormat, null),
+                    shader + " outside every entity, such as Create's outlines");
             assertEquals(route.shadow(), IrisShaderKeys.shadowFamily(shader, entityFormat, Family.ENTITY),
                     shader + " casting a shadow");
             assertEquals(route.blockEntityShadow(),
@@ -134,6 +136,7 @@ final class WorldEntityAdapterTest {
                 assertEquals(Family.SHADOW_ENTITIES, IrisShaderKeys.shadowFamily(shader, block, context), shader);
             }
             assertEquals(null, IrisShaderKeys.shadowFamily(shader, block, null), "terrain casts no entity shadow");
+            assertEquals(null, IrisShaderKeys.worldFamily(shader, block, null), "no lane has terrain's program");
         }
         assertEquals(null, IrisShaderKeys.worldFamily("rendertype_crumbling", block, Family.BLOCK),
                 "crumbling is no block entity's model");
@@ -205,6 +208,9 @@ final class WorldEntityAdapterTest {
         } finally {
             ChimeraEntityBridge.endContext();
         }
+        assertEquals(PackRenderingPhase.NONE, ChimeraEntityBridge.writePhase(Family.ENTITY),
+                "a mod's render-stage drawing, outside every entity");
+        assertEquals(PackRenderingPhase.HAND_SOLID, ChimeraEntityBridge.writePhase(Family.HAND));
     }
 
     /**

@@ -914,6 +914,12 @@ public final class ChimeraMainPass implements MainPass {
                 : this.targets.compositeFramebuffer;
     }
 
+    /** Whether draws reach the world's own image or the shadow map, not one a mod bound to draw into. */
+    public boolean drawsToWorld() {
+        Framebuffer bound = boundFramebuffer();
+        return bound == null || this.shadowPass.shadowPassActive || bound == currentFramebuffer();
+    }
+
     /** The framebuffer VulkanMod is recording into, or null between passes. */
     static Framebuffer boundFramebuffer() {
         return ((ChimeraRendererAccessor) Renderer.getInstance()).chimera$boundFramebuffer();

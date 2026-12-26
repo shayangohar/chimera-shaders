@@ -156,10 +156,41 @@ final class MixinTargetAuditTest {
                 points.addAll(annotations(MixinBytecode.annotationValue(slice, "from")));
                 points.addAll(annotations(MixinBytecode.annotationValue(slice, "to")));
             }
+            required(handler, annotation, selectors);
             List<List<String>> found = selectors.stream()
                     .map(selector -> selectorProblems(handler, annotation, points, selector)).toList();
             if (shared && found.stream().anyMatch(List::isEmpty)) return;
             found.forEach(problems::addAll);
+        }
+
+        /** Fewer places than {@code require} stop the game as it starts; a slice can only cut the count further. */
+        private void required(MethodNode handler, AnnotationNode annotation, List<String> selectors) {
+            List<AnnotationNode> at = annotations(MixinBytecode.annotationValue(annotation, "at"));
+            if (!(MixinBytecode.annotationValue(annotation, "require") instanceof Integer required) || at.isEmpty()
+                    || !at.stream().allMatch(point -> MixinBytecode.annotationValue(point, "target") != null)) {
+                return;
+            }
+            int places = 0;
+            for (String selector : selectors) {
+                for (MethodNode method : findMethods(selector)) {
+                    for (AnnotationNode point : at) places += places(point, method);
+                }
+            }
+            // none at all is reported by the point itself
+            if (places > 0 && places < required) {
+                problems.add(mixinName + "." + handler.name + ": matches " + places + " places, requires " + required);
+            }
+        }
+
+        private static int places(AnnotationNode point, MethodNode method) {
+            String kind = String.valueOf(MixinBytecode.annotationValue(point, "value"));
+            String reference = String.valueOf(MixinBytecode.annotationValue(point, "target"));
+            int ordinal = MixinBytecode.annotationValue(point, "ordinal") instanceof Integer value ? value : -1;
+            int found = 0;
+            for (AbstractInsnNode instruction : method.instructions) {
+                if (matches(kind, reference, instruction)) found++;
+            }
+            return ordinal < 0 ? found : found > ordinal ? 1 : 0;
         }
 
         /** What stops the injector in the methods {@code selector} names; empty when nothing does. */
@@ -303,13 +334,7 @@ final class MixinTargetAuditTest {
             Object target = MixinBytecode.annotationValue(point, "target");
             if (!(target instanceof String reference) || reference.isEmpty()) return null;
             int ordinal = MixinBytecode.annotationValue(point, "ordinal") instanceof Integer value ? value : -1;
-            for (MethodNode method : methods) {
-                int found = 0;
-                for (AbstractInsnNode instruction : method.instructions) {
-                    if (matches(String.valueOf(kind), reference, instruction)) found++;
-                }
-                if (found > Math.max(ordinal, 0)) return null;
-            }
+            if (methods.stream().anyMatch(method -> places(point, method) > 0)) return null;
             return kind + " " + reference + (ordinal >= 0 ? " ordinal " + ordinal : "") + " not found";
         }
 

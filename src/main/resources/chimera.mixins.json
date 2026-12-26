@@ -101,6 +101,7 @@
     "ChimeraCompositeRenderTypeAccessor",
     "ChimeraCompositeStateAccessor",
     "ChimeraShaderStateShardAccessor",
+    "ChimeraBufferSourceMixin",
     "ChimeraBufferUploaderMixin",
     "ChimeraVertexBufferMixin",
     "ChimeraVeilAttributesMixin",

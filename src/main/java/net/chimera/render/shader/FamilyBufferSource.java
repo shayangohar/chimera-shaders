@@ -114,8 +114,10 @@ public final class FamilyBufferSource extends MultiBufferSource.BufferSource imp
         return type instanceof HeldLaneRenderType held ? held.transparency() : IrisTransparency.of(type);
     }
 
+    /** Vanilla's last call comes just before it resets the camera's matrix, which the held batches need. */
     @Override
     public void endLastBatch() {
+        if (level && pastDeferred) endFamilyBatches();
         host.endLastBatch();
     }
 
@@ -185,6 +187,11 @@ public final class FamilyBufferSource extends MultiBufferSource.BufferSource imp
                               boolean separates) {
         if (!pastBoundary) return false;
         return pastDeferred || !separates || kind.drawsBeforeDeferred();
+    }
+
+    /** Whether {@code source} is one of these, or the host's behind one, which gets only what no family draws. */
+    static boolean routes(MultiBufferSource.BufferSource source) {
+        return source instanceof FamilyBufferSource || LIVE.stream().anyMatch(family -> family.host == source);
     }
 
     /** Found here because RenderBuffers hands them out only while the bridge routes the world's buffers. */

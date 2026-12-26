@@ -530,13 +530,11 @@ public final class ChimeraEntityBridge {
 
     /**
      * The family a render type written in the world window batches with: by type alone for the crumbling
-     * overlay and beacon beams, else by the entity or block entity drawing it.
+     * overlay and beacon beams, else by the entity or block entity drawing it, if any.
      */
     public static Family worldTypeFamily(String shader, VertexFormat format) {
         Family keyed = IrisShaderKeys.blockLayoutFamily(shader, format);
-        if (keyed != null) return keyed;
-        Family context = context();
-        return context == null ? null : IrisShaderKeys.worldFamily(shader, format, context);
+        return keyed != null ? keyed : IrisShaderKeys.worldFamily(shader, format, context());
     }
 
     /**
@@ -748,12 +746,15 @@ public final class ChimeraEntityBridge {
 
     /**
      * The Iris rendering phase a family batch written now draws in: BLOCK_ENTITIES for whatever a block entity
-     * draws, as Iris wraps its render types, else the family's own. The crumbling overlay draws outside that
-     * wrapper in NONE, as Iris never sets DESTROY.
+     * draws, as Iris wraps its render types, else the family's own, or NONE for an entity's outside every entity.
+     * The crumbling overlay draws outside that wrapper in NONE, as Iris never sets DESTROY.
      */
     public static PackRenderingPhase writePhase(Family family) {
-        return family != Family.DAMAGED_BLOCK && context() == Family.BLOCK
-                ? PackRenderingPhase.BLOCK_ENTITIES : phase(family);
+        PackRenderingPhase own = phase(family);
+        if (family == Family.DAMAGED_BLOCK) return own;
+        Family context = context();
+        if (context == Family.BLOCK) return PackRenderingPhase.BLOCK_ENTITIES;
+        return context == null && own == PackRenderingPhase.ENTITIES ? PackRenderingPhase.NONE : own;
     }
 
     /** The Iris rendering phase a family outside the host-layout lanes draws in. */

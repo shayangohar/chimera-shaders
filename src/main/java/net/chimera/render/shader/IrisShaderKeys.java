@@ -78,7 +78,10 @@ public final class IrisShaderKeys {
         return BEACON_BEAM_SHADER.equals(shader) ? Family.BEACON_BEAM : null;
     }
 
-    /** {@code context} is ENTITY or BLOCK; null when Iris keeps the draw on another program. */
+    /**
+     * {@code context} is ENTITY, BLOCK or null outside both, where Iris draws entity shaders as an entity's and
+     * chunk shaders as terrain. Null when Iris keeps the draw on another program.
+     */
     public static Family worldFamily(String shader, VertexFormat format, Family context) {
         if (shader == null) return null;
         boolean blockEntity = context == Family.BLOCK;
@@ -87,7 +90,7 @@ public final class IrisShaderKeys {
             return blockEntity ? Family.BLOCK_TRANSLUCENT : Family.ENTITY_TRANSLUCENT;
         }
         if (format == DefaultVertexFormat.BLOCK) {
-            return MOVING_BLOCK_SHADERS.contains(shader) ? Family.MOVING_BLOCK : null;
+            return context != null && MOVING_BLOCK_SHADERS.contains(shader) ? Family.MOVING_BLOCK : null;
         }
         EntityShader key = format == DefaultVertexFormat.NEW_ENTITY ? ENTITY_SHADERS.get(shader) : null;
         return key == null ? null : entityFamily(key, blockEntity);

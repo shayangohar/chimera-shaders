@@ -11,6 +11,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
@@ -143,6 +144,18 @@ final class LaneVariantsTest {
         }, load);
         for (int i = 0; i < 2; i++) assertThrows(IllegalStateException.class, () -> await(broken));
         assertEquals(1, created.size());
+    }
+
+    /** What was kept for a pipeline, such as the images it binds, goes with it. */
+    @Test
+    void eachPipelineThatGoesIsToldOnce() {
+        List<GraphicsPipeline> dropped = new ArrayList<>();
+        LaneVariants told = new LaneVariants(variant -> create(), false, load, dropped::add);
+        await(told);
+        told.drop(pipeline -> { });
+        assertEquals(1, dropped.size());
+        told.drop(pipeline -> { });
+        assertEquals(1, dropped.size());
     }
 
     @Test

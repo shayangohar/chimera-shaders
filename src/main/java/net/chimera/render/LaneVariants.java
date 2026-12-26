@@ -9,6 +9,7 @@ import java.util.Map;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Future;
 import java.util.concurrent.FutureTask;
+import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.Supplier;
 import net.chimera.shaderpack.PackPipelines.RoutedPipeline;
@@ -38,18 +39,23 @@ public final class LaneVariants {
     private final Compiler compiler;
     private final boolean layers;
     private final LoadWait load;
+    private final Consumer<GraphicsPipeline> dropped;
     private final Map<Object, Object> made = new HashMap<>();
     private final List<GraphicsPipeline> pipelines = new ArrayList<>();
 
     LaneVariants(Compiler compiler, LoadWait load) {
-        this(compiler, false, load);
+        this(compiler, false, load, pipeline -> { });
     }
 
-    /** @param layers {@link #layers()} */
-    LaneVariants(Compiler compiler, boolean layers, LoadWait load) {
+    /**
+     * @param layers {@link #layers()}
+     * @param dropped told of each pipeline as it goes
+     */
+    LaneVariants(Compiler compiler, boolean layers, LoadWait load, Consumer<GraphicsPipeline> dropped) {
         this.compiler = compiler;
         this.layers = layers;
         this.load = load;
+        this.dropped = dropped;
     }
 
     /** Whether the program draws see-through parts a depth layer at a time (DepthLayers). */
@@ -116,17 +122,16 @@ public final class LaneVariants {
 
     /** Drops every build, freed once the frames drawing with it are done; the next draws build afresh. */
     public void forget() {
-        pipelines.forEach(GraphicsPipeline::scheduleCleanUp);
-        clear();
+        drop(GraphicsPipeline::scheduleCleanUp);
     }
 
     void cleanUp() {
-        pipelines.forEach(GraphicsPipeline::cleanUp);
-        clear();
+        drop(GraphicsPipeline::cleanUp);
     }
 
-    /** A compile that has begun runs on, and what it gives is dropped. */
-    private void clear() {
+    /** Frees each pipeline by {@code free}. A compile that has begun runs on, and what it gives is dropped. */
+    void drop(Consumer<GraphicsPipeline> free) {
+        pipelines.forEach(dropped.andThen(free));
         for (Object each : made.values()) {
             if (each instanceof Future<?> compiling) compiling.cancel(false);
         }

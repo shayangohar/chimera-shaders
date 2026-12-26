@@ -633,12 +633,13 @@ final class PackPipelineInstaller {
                             (pipeline, images) -> images.forDepthOnly());
                 }
                 if (unattached != null) {
+                    pass.images.programImages.remove(built.pipeline());
                     built.pipeline().cleanUp();
                     throw new IllegalStateException("the pack's storage buffers did not attach (" + unattached + ")");
                 }
                 return built;
             };
-        }, layers, wait);
+        }, layers, wait, pass.images.programImages::remove);
     }
 
     /**

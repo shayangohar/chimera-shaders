@@ -88,10 +88,14 @@ final class SlotDataTest {
         return instancers.instancer(Fixtures.key(type, Fixtures.model(Fixtures.mesh(100 * (bias + 1), 4)), bias));
     }
 
+    private void sync(SlotData<Memory> slot) {
+        slot.sync(block, instancers, embeddings, light, 0, draw -> false);
+    }
+
     private void frame(SlotData<Memory> slot) {
         embeddings.flush(false, light);
         instancers.prepare(false);
-        slot.sync(block, instancers, embeddings, light);
+        sync(slot);
     }
 
     @AfterEach
@@ -114,7 +118,7 @@ final class SlotDataTest {
         train.transforms(new Matrix4f().translation(5, 0, 0), new Matrix3f());
         embeddings.flush(true, light);
         instancers.prepare(true);
-        even.sync(block, instancers, embeddings, light);
+        sync(even);
         assertEquals(0, dots.previousCount);
         first.delete();
         second.value = 21;
@@ -124,7 +128,7 @@ final class SlotDataTest {
         train.transforms(new Matrix4f().translation(7, 0, 0), new Matrix3f());
         embeddings.flush(true, light);
         instancers.prepare(true);
-        odd.sync(block, instancers, embeddings, light);
+        sync(odd);
         assertEquals(21, odd.instances.word(dots.base));
         assertEquals(30, odd.instances.word(dots.base + 1));
         assertEquals(1, odd.draws.word(7), "only the survivor has a previous position");
@@ -133,7 +137,7 @@ final class SlotDataTest {
         assertEquals(5F, Float.intBitsToFloat(odd.embeddings.word(previous * Embeddings.MATRIX_BYTES / 4 + 12)));
         embeddings.flush(true, light);
         instancers.prepare(true);
-        even.sync(block, instancers, embeddings, light);
+        sync(even);
         assertEquals(2, even.draws.word(7));
         assertEquals(dots.base, even.draws.word(6), "unchanged data is shared by both times");
         assertEquals(21, even.instances.word(dots.base));
@@ -167,11 +171,11 @@ final class SlotDataTest {
         SlotData<Memory> slot = slot();
         embeddings.flush(true, light);
         instancers.prepare(true);
-        slot.sync(block, instancers, embeddings, light);
+        sync(slot);
         dot(dots, 20);
         embeddings.flush(true, light);
         instancers.prepare(true);
-        slot.sync(block, instancers, embeddings, light);
+        sync(slot);
         assertEquals(1, slot.draws.word(7));
         assertEquals(dots.base, slot.draws.word(6), "nothing older was overwritten");
         assertEquals(dots.capacityWords(), instancers.instanceWords());
@@ -247,7 +251,7 @@ final class SlotDataTest {
         instancers.prepare(false);
         dot(dots, 2);
         copied.spoil(1);
-        slot.sync(block, instancers, embeddings, light);
+        sync(slot);
         assertEquals(1, dots.packedCount());
         assertEquals(STALE, copied.word(1), "not packed yet, so not copied and not drawn");
         frame(slot);

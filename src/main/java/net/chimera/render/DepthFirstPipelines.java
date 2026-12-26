@@ -64,6 +64,7 @@ final class DepthFirstPipelines implements DepthFirst.Pipelines, TerrainQueries.
         placed.collect();
         plan.ways.hold(ChunkReloadTimer.running());
         if (HiddenTerrain.takeCut()) plan.ways.cut();
+        plan.ways.gain(HiddenTerrain.hidden());
         // one that can't be drawn apart, such as with its own depth, can't be tested; one that rounds apart can
         boolean hideable = HiddenTerrain.wanted() && (off == null ? built() : depth != null)
                 && placed.verdict() != PlacedCheck.Verdict.REFUSED;

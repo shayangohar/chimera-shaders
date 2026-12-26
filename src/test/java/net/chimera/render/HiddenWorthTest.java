@@ -64,4 +64,21 @@ final class HiddenWorthTest {
         assertFalse(on.worth());
         assertTrue(on.looks());
     }
+
+    /** How much there is to gain has to be known where nothing is left out yet, too. */
+    @Test
+    void whatTheLastTestsAgreeOnIsKeptUpToDate() {
+        HiddenWorth worth = new HiddenWorth();
+        for (int i = 0; i < HiddenWorth.AGREEING; i++) worth.found(NEEDED + i, NEEDED);
+        assertEquals(NEEDED, worth.hidden());
+        int looks = 0;
+        for (int i = 0; i < 4 * (HiddenWorth.REST_FRAMES + 1); i++) if (worth.looks()) looks++;
+        assertEquals(4, looks);
+        for (int i = 1; i < HiddenWorth.AGREEING; i++) worth.found(5 * NEEDED, NEEDED);
+        assertEquals(NEEDED + 2, worth.hidden(), "a glance");
+        worth.found(4 * NEEDED, NEEDED);
+        assertEquals(4 * NEEDED, worth.hidden());
+        worth.restart();
+        assertEquals(0, worth.hidden());
+    }
 }

@@ -127,20 +127,38 @@ final class LegacyShaderNormalizer {
         return Map.copyOf(versions);
     }
 
-    /** Renames every use of a late built-in the pack defines as its own function below that built-in's version. */
+    /** Legacy functions whose names Vulkan GLSL gives a type. */
+    private static final Set<String> TYPE_NAMED_BUILTINS = Set.of("texture1D", "texture2D", "texture3D", "textureCube");
+
+    /**
+     * Renames every use of a late built-in the pack defines as its own function below that built-in's version, and of
+     * a function named like a type. GL still has the built-in of such a name, so a call with another number of
+     * arguments stays.
+     */
     private static void renameLateBuiltinDefinitions(GlslTree tree, List<GlslLexer.Token> tokens, int version) {
         Set<String> defined = new HashSet<>();
+        Set<String> overloads = new HashSet<>();
         for (GlslTree.External external : tree.externals()) {
             if (!(external instanceof GlslTree.Function function)) continue;
             String name = tree.text(function.name());
             if (version < LATE_BUILTINS.getOrDefault(name, 0)) defined.add(name);
+            if (TYPE_NAMED_BUILTINS.contains(name)) overloads.add(name + function.parameters().size());
         }
         for (int index = 0; index < tokens.size(); index++) {
             GlslLexer.Token token = tokens.get(index);
-            if (token.kind() == GlslLexer.Kind.IDENTIFIER && defined.contains(token.text())) {
+            if (token.kind() == GlslLexer.Kind.IDENTIFIER && (defined.contains(token.text())
+                    || TYPE_NAMED_BUILTINS.contains(token.text())
+                    && overloads.contains(token.text() + argumentCount(tokens, index)))) {
                 tokens.set(index, new GlslLexer.Token(GlslLexer.Kind.IDENTIFIER, "chimera_" + token.text()));
             }
         }
+    }
+
+    /** How many arguments follow the name at {@code index}, or parameters where it is defined; -1 for no call. */
+    private static int argumentCount(List<GlslLexer.Token> tokens, int index) {
+        int open = GlslLexer.nextSignificant(tokens, index);
+        int close = open < 0 || !tokens.get(open).symbol("(") ? -1 : GlslLexer.matching(tokens, open, "(", ")");
+        return close < 0 ? -1 : GlslTokenRewriter.argumentRanges(tokens, open + 1, close).size();
     }
 
     /** Renames each use as a name of a {@link #LATE_KEYWORDS} word the authored version leaves free. */

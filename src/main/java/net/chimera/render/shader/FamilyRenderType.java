@@ -27,7 +27,8 @@ public final class FamilyRenderType extends RenderType {
     FamilyRenderType(Family family, PackRenderingPhase phase, RenderType host) {
         super("chimera_" + family.name().toLowerCase(Locale.ROOT) + ":" + host.name,
                 ChimeraEntityBridge.widenedFormat(family, host.format()), host.mode(), host.bufferSize(),
-                host.affectsCrumbling(), host.sortOnUpload(), host::setupRenderState, host::clearRenderState);
+                host.affectsCrumbling(), host.sortOnUpload(),
+                () -> ChimeraEntityBridge.setUp(host::setupRenderState), host::clearRenderState);
         this.family = family;
         this.phase = phase;
         this.host = host;

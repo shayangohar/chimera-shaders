@@ -28,9 +28,11 @@ import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.monster.ZombieVillager;
 import net.minecraft.world.entity.player.Player;
+import net.vulkanmod.gl.GlFramebuffer;
 import net.vulkanmod.vulkan.shader.GraphicsPipeline;
 import net.vulkanmod.vulkan.texture.VTextureSelector;
 import net.vulkanmod.vulkan.texture.VulkanImage;
+import org.lwjgl.opengl.GL30;
 
 import java.util.EnumMap;
 import java.util.EnumSet;
@@ -282,7 +284,30 @@ public final class ChimeraEntityBridge {
 
     /** True while RenderBuffers' sources route family render types (ChimeraRenderBuffersMixin). */
     public static boolean routesWorldBuffers() {
-        return enabled && worldWindow && !drawActive;
+        return worldWindow && serves();
+    }
+
+    /**
+     * Whether draws go to a framebuffer a mod has bound, or the game for its glow outlines, not to the world or the
+     * shadow map. Iris replaces shaders only while the main image is bound.
+     */
+    public static boolean drawsElsewhere() {
+        // VulkanMod leaves the main target's own number at -1, which mods bind it back by
+        return GlFramebuffer.getBoundId() > 0;
+    }
+
+    /**
+     * Sets up {@code host}, the state of the type a lane draws. Its output state may bind another framebuffer, so the
+     * pack's target is bound again, as Iris's shaders bind theirs once the type is set up.
+     */
+    static void setUp(Runnable host) {
+        host.run();
+        if (drawsElsewhere()) GlFramebuffer.bindFramebuffer(GL30.GL_FRAMEBUFFER, 0);
+    }
+
+    /** Whether a lane may take what is asked for now. */
+    private static boolean serves() {
+        return enabled && !drawActive && !drawsElsewhere();
     }
 
     /** Opens the shadow pass's caster window (Iris's ShadowRenderer.ACTIVE); a draw with no shadow lane stays out. */
@@ -494,7 +519,7 @@ public final class ChimeraEntityBridge {
     }
 
     private static Family familyFor(RenderType type, Family context) {
-        if (!enabled || drawActive || type == null) return null;
+        if (!serves() || type == null) return null;
         VertexFormat format = type.format();
         Family family;
         if (shadowCasterPass) {
@@ -598,7 +623,7 @@ public final class ChimeraEntityBridge {
      * it: a {@link HostLayoutLane} of the current pass, or a particle.
      */
     public static Family hostLaneFor(String shader, VertexFormat format) {
-        if (!enabled || drawActive || shader == null) return null;
+        if (!serves() || shader == null) return null;
         HostLayoutLane.Pass pass = currentPass();
         if (pass == null) return null;
         HostLayoutLane lane = HostLayoutLane.forDraw(shader, format, pass);
@@ -637,7 +662,7 @@ public final class ChimeraEntityBridge {
 
     /** The lane this particle call draws in, or null to leave it to the host. */
     private static Family particleLane() {
-        if (!particleWindow) return null;
+        if (!particleWindow || drawsElsewhere()) return null;
         // the call's program draws every sheet in it (beginParticleCall), each with its host blend
         if (particleTranslucent) return lanes.translucentParticle() != null ? Family.PARTICLE_TRANSLUCENT : null;
         return lanes.particle() != null ? Family.PARTICLE : null;
@@ -645,7 +670,7 @@ public final class ChimeraEntityBridge {
 
     /** True for a shadow-pass draw no shadow lane serves; it stays out of the map rather than use its host shader. */
     public static boolean dropsHostDraw(String shader) {
-        if (!isShadowCasterPass() || drawActive) return false;
+        if (!isShadowCasterPass() || drawActive || drawsElsewhere()) return false;
         noteShadowDropped(shader);
         return true;
     }

@@ -225,6 +225,8 @@ public final class FamilyBufferSource extends MultiBufferSource.BufferSource imp
     }
 
     private void endFamilyBatches(Predicate<RenderType> drawn) {
+        // the level's batches wait for the world while a mod has a framebuffer of its own bound
+        if (level && ChimeraEntityBridge.drawsElsewhere()) return;
         List<RenderType> started = startedTypes(drawn);
         if (started.isEmpty()) return;
         noteFlush(started);

@@ -59,6 +59,16 @@ record PackProgram(PackPipelines.RoutedPipeline built, List<UBO> buffers) {
                 built -> new PackProgram(built, Programs.buffers(built.pipeline())));
     }
 
+    /**
+     * @param limit how many the device binds a draw, unsigned: one with no limit reports 0xFFFFFFFF
+     * @throws IllegalStateException when that is fewer than {@code wanted}
+     */
+    static void checkStorageBuffers(int wanted, int limit) {
+        if (Integer.compareUnsigned(wanted, limit) <= 0) return;
+        throw new IllegalStateException("the device binds " + Integer.toUnsignedString(limit) + " storage buffers a "
+                + "draw; the pack's program and the instances need " + wanted);
+    }
+
     /** @param assembly the shaders as they were when the build was asked for, since a worker runs it */
     private record Stage(ProgramKey key, boolean terrain, boolean colorwheel, boolean layer, ShaderAssembly assembly)
             implements PackPipelines.VertexVariant {
@@ -111,11 +121,8 @@ record PackProgram(PackPipelines.RoutedPipeline built, List<UBO> buffers) {
                     : VK_SHADER_STAGE_VERTEX_BIT;
             PackDescriptorLayout layout = Programs.withInstanceBuffers(program, firstBinding, stages,
                     PackPipelines.drawsMotion() ? FlwUniform.MOTION_BYTES : FlwUniform.BYTES);
-            int limit = DeviceManager.deviceProperties.limits().maxDescriptorSetStorageBuffersDynamic();
-            if (layout.storageBuffers().size() > limit) {
-                throw new IllegalStateException("the device binds " + limit + " storage buffers a draw; the pack's "
-                        + "program and the instances need " + layout.storageBuffers().size());
-            }
+            checkStorageBuffers(layout.storageBuffers().size(),
+                    DeviceManager.deviceProperties.limits().maxDescriptorSetStorageBuffersDynamic());
             return layer ? Programs.withLayerSamplers(layout, firstBinding) : layout;
         }
     }

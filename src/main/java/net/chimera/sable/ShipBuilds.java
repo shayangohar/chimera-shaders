@@ -61,11 +61,14 @@ final class ShipBuilds {
         finished.add(result);
     }
 
-    /** Has {@code data}'s changed sections built, a new ship's here and now while the frame has time. */
+    /**
+     * Has {@code data}'s changed sections built, a new ship's here and now while the frame has time, but not while
+     * Sable still shows it.
+     */
     void build(ShipRenderData data, Vector3dc camera) {
         RenderRegionBuilder regions = null;
         TaskDispatcher builders = WorldRenderer.getInstance().getTaskDispatcher();
-        boolean first = !data.shown();
+        boolean first = Ships.drawing() && !data.shown();
         boolean here = false;
         for (ShipSection section : data.sections()) {
             if (!section.due()) continue;

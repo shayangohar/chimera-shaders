@@ -11,11 +11,18 @@ import dev.engine_room.flywheel.api.material.Transparency;
 import dev.engine_room.flywheel.api.material.WriteMask;
 import dev.engine_room.flywheel.lib.material.CutoutShaders;
 import dev.engine_room.flywheel.lib.material.SimpleMaterial;
+import java.io.IOException;
+import java.util.Arrays;
+import java.util.List;
+import java.util.stream.Stream;
 import net.chimera.flywheel.vanilla.GameModelMaterial.Program;
 import net.chimera.flywheel.vanilla.GameModelMaterial;
 import net.chimera.render.shader.ChimeraEntityBridge.Family;
+import net.chimera.shaderpack.MixinBytecode;
 import net.minecraft.resources.ResourceLocation;
 import org.junit.jupiter.api.Test;
+import org.objectweb.asm.tree.AbstractInsnNode;
+import org.objectweb.asm.tree.MethodInsnNode;
 
 /** Block geometry draws under a pack as Iris draws moving blocks. */
 final class PackLanesTest {
@@ -71,6 +78,39 @@ final class PackLanesTest {
                 Program.ENTITY_TRANSLUCENT, null);
         assertEquals(Program.ENTITY_TRANSLUCENT, PackLanes.program(ingot));
         assertFalse(PackLanes.seeThrough(ingot), "drawn with the solids, though the game blends it");
+    }
+
+    /**
+     * A pack with only shadow and post passes installs shadow lanes and none to draw the level's instances with, which
+     * once turned instancing off.
+     */
+    @Test
+    void aPackDrawsInstancesOnlyWithALaneThatServesThemAll() throws IOException {
+        VulkanDrawer.SOLIDS.forEach(group -> assertTrue(group.lanes().contains(VulkanDrawer.STAND_IN)));
+        var drawer = MixinBytecode.nativeClass("net/chimera/flywheel/VulkanDrawer");
+        List<String> asked = calls(MixinBytecode.instructionsThrough(drawer, "underPack")).toList();
+        assertTrue(asked.contains("PackLanes.installed"), asked.toString());
+    }
+
+    /**
+     * Such a pack still draws the shadows of instances: its load has to end, or new ones would hold up play, and its
+     * see-through casters are drawn later.
+     */
+    @Test
+    void aPackWithNoLaneForTheLevelStillHasItsLoadFollowed() throws IOException {
+        var drawer = MixinBytecode.nativeClass("net/chimera/flywheel/VulkanDrawer");
+        List<String> prepare = drawer.methods.stream().filter(method -> method.name.equals("prepare"))
+                .flatMap(method -> calls(Arrays.asList(method.instructions.toArray()))).toList();
+        int asked = prepare.indexOf("VulkanDrawer.underPack");
+        assertTrue(prepare.subList(0, asked).containsAll(List.of("LoadWait.frame", "InstancedPasses.set")),
+                prepare.toString());
+        assertFalse(calls(MixinBytecode.instructionsThrough(drawer, "packLevel")).toList()
+                .contains("PackLanes.installed"));
+    }
+
+    private static Stream<String> calls(List<AbstractInsnNode> instructions) {
+        return instructions.stream().filter(MethodInsnNode.class::isInstance).map(MethodInsnNode.class::cast)
+                .map(call -> call.owner.substring(call.owner.lastIndexOf('/') + 1) + "." + call.name);
     }
 
     /** The rest keep the order they are listed in, as Flywheel's own translucent parts do. */

@@ -28,6 +28,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.stream.Stream;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -116,6 +117,47 @@ final class MixinTargetAuditTest {
             List<String> missing = sources.stream().filter(name -> !registered.contains(name)).toList();
             assertTrue(missing.isEmpty(), "mixins missing from " + config + ": " + missing);
         }
+    }
+
+    /**
+     * A mod that cancels a method at its head, or an exception in it, skips what we do at its return. A hook that has
+     * something to close there wraps the method instead.
+     */
+    @Test
+    void noMixinOpensAtTheHeadWhatItClosesAtTheReturn() throws IOException {
+        List<String> pairs = new ArrayList<>();
+        for (String config : List.of("chimera.mixins.json", "chimera.flywheel.mixins.json",
+                "chimera.sable.mixins.json")) {
+            for (String mixinName : registeredMixins(config)) {
+                Map<String, Set<String>> points = injectPoints(MixinBytecode.nativeClass(mixinName));
+                points.forEach((method, at) -> {
+                    if (at.contains("HEAD") && (at.contains("RETURN") || at.contains("TAIL"))) {
+                        pairs.add(simpleName(mixinName) + "." + method);
+                    }
+                });
+            }
+        }
+        // the first closes its world window in a wrapper too, the second holds nothing open
+        assertEquals(Set.of("ChimeraLevelRendererMixin.renderLevel",
+                "ChimeraFramebufferRenderPassMixin.beginRenderPass"), Set.copyOf(pairs));
+    }
+
+    /** Where a mixin's {@code @Inject}s stand, by the method they name. */
+    private static Map<String, Set<String>> injectPoints(ClassNode mixin) {
+        Map<String, Set<String>> points = new HashMap<>();
+        for (MethodNode handler : mixin.methods) {
+            for (AnnotationNode annotation : MixinBytecode.annotations(handler.visibleAnnotations,
+                    handler.invisibleAnnotations)) {
+                if (!annotation.desc.equals(INJECT)) continue;
+                for (String selector : strings(MixinBytecode.annotationValue(annotation, "method"))) {
+                    for (AnnotationNode at : annotations(MixinBytecode.annotationValue(annotation, "at"))) {
+                        points.computeIfAbsent(selector.replaceFirst("\\(.*", ""), method -> new HashSet<>())
+                                .add(String.valueOf(MixinBytecode.annotationValue(at, "value")));
+                    }
+                }
+            }
+        }
+        return points;
     }
 
     /**

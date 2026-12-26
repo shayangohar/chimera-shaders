@@ -2,6 +2,7 @@
 
 package net.chimera.mixin;
 
+import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.mojang.blaze3d.vertex.PoseStack;
@@ -15,8 +16,6 @@ import net.minecraft.world.level.LevelReader;
 import org.joml.Quaternionf;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
-import org.spongepowered.asm.mixin.injection.Inject;
-import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 /**
  * Everything an entity's render writes, held items included, carries its entity.properties id, as in Iris, but for
@@ -24,18 +23,17 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
  */
 @Mixin(EntityRenderDispatcher.class)
 public abstract class ChimeraEntityRenderDispatcherMixin {
-    @Inject(method = "render", at = @At("HEAD"), require = 1)
-    private <E extends Entity> void chimera$beginEntity(E entity, double x, double y, double z, float yaw,
-                                                        float partialTick, PoseStack poses,
-                                                        MultiBufferSource buffers, int light, CallbackInfo ci) {
+    /** Wrapped whole, as mods cancel the method. */
+    @WrapMethod(method = "render")
+    private <E extends Entity> void chimera$ownIds(E entity, double x, double y, double z, float yaw,
+                                                   float partialTick, PoseStack poses, MultiBufferSource buffers,
+                                                   int light, Operation<Void> original) {
         ChimeraEntityBridge.beginEntity(entity);
-    }
-
-    @Inject(method = "render", at = @At("RETURN"), require = 1)
-    private <E extends Entity> void chimera$endEntity(E entity, double x, double y, double z, float yaw,
-                                                      float partialTick, PoseStack poses,
-                                                      MultiBufferSource buffers, int light, CallbackInfo ci) {
-        ChimeraEntityBridge.endContext();
+        try {
+            original.call(entity, x, y, z, yaw, partialTick, poses, buffers, light);
+        } finally {
+            ChimeraEntityBridge.endContext();
+        }
     }
 
     @WrapOperation(method = "render", at = @At(value = "INVOKE",

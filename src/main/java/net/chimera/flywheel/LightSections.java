@@ -97,7 +97,11 @@ final class LightSections {
     /** Takes up what was requested and what changed; on the render thread, before a frame's draws. */
     void prepare(Source source) {
         LongSet wanted = requested;
-        if (wanted == null && updated.isEmpty()) return;
+        if (wanted == null && (updated.isEmpty() || places.isEmpty())) {
+            // without Create no visual asks for light, though the level's goes on changing
+            updated.clear();
+            return;
+        }
         requested = null;
         if (wanted != null) dropAllBut(wanted);
         LongSet stale = new LongOpenHashSet();

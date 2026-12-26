@@ -2,12 +2,18 @@
 
 package net.chimera.render.shader;
 
+import net.chimera.shaderpack.MixinBytecode;
 import net.vulkanmod.vulkan.texture.VulkanImage;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.objectweb.asm.Opcodes;
+import org.objectweb.asm.tree.AbstractInsnNode;
+import org.objectweb.asm.tree.MethodInsnNode;
 
+import java.io.IOException;
 import java.util.Arrays;
 import java.util.List;
+import java.util.stream.IntStream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -61,6 +67,18 @@ final class PackGeometryContextTest {
         PackGeometryContext.beginShadow(List.of(this.target, this.auxiliary), this.depth,
                 Arrays.asList(new float[4], null));
         assertTrue(PackGeometryContext.active(), "a shadow window may load a colour");
+    }
+
+    /** The hook leaves alone each framebuffer {@code opensWindows} says no to (PackWindowTargetTest). */
+    @Test
+    void theHookOpensAWindowOnlyWhereThePassSaysSo() throws IOException {
+        List<AbstractInsnNode> hook = MixinBytecode.instructionsThrough(MixinBytecode.nativeClass(
+                "net/chimera/mixin/ChimeraFramebufferRenderPassMixin"), "chimera$beginPackGeometry").stream()
+                .filter(instruction -> instruction.getOpcode() >= 0).toList();
+        int asked = IntStream.range(0, hook.size()).filter(index -> hook.get(index) instanceof MethodInsnNode call
+                && call.name.equals("opensWindows")).findFirst().orElseThrow();
+        assertEquals(Opcodes.IFNE, hook.get(asked + 1).getOpcode(), "yes goes on");
+        assertEquals(Opcodes.RETURN, hook.get(asked + 2).getOpcode(), "no returns");
     }
 
     private static VulkanImage image() {

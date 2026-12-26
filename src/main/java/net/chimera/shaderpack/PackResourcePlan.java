@@ -343,12 +343,6 @@ public final class PackResourcePlan {
         String filter = "nearest";
         String wrap = "repeat";
         int resolvedSlot = name.equals("noisetex") ? 7 : slot;
-        if (isHostBlockAtlasSource(declaration.source())) {
-            deviations.add("STANDARD_RESOURCE_ALIAS:" + name + ":texture");
-            return new PackResourceBinding(program, name, "texture",
-                    PackResourceKind.TARGET, declaration.source(), resolvedSlot,
-                    "linear", "repeat", PackResourceStatus.HOST_ALIAS, deviations);
-        }
         if (game) {
             deviations.add("PACK_TEXTURE_DECLARED:" + label);
             return new PackResourceBinding(program, name, key, kind,
@@ -829,12 +823,6 @@ public final class PackResourcePlan {
     static boolean isNamespacedSource(String source) {
         return source != null && source.contains(":") && !isUnsafePath(source)
                 && !source.startsWith("./") && !source.startsWith("../");
-    }
-
-    /** Minecraft's generated block atlas, which selector slot 0 already serves. */
-    static boolean isHostBlockAtlasSource(String source) {
-        return source != null
-                && source.trim().equalsIgnoreCase("minecraft:textures/atlas/blocks.png");
     }
 
     static String advancedImageName(Map<String, String> propertyValues, String sampler) {

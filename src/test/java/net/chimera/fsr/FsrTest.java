@@ -3,6 +3,7 @@
 package net.chimera.fsr;
 
 import com.sun.net.httpserver.HttpServer;
+import net.chimera.shaderpack.IrisColorFormats;
 import net.chimera.upscale.UpscaleQuality;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -16,7 +17,9 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.stream.Collectors;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -24,8 +27,12 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.lwjgl.vulkan.VK10.VK_FORMAT_B10G11R11_UFLOAT_PACK32;
-import static org.lwjgl.vulkan.VK10.VK_FORMAT_R16G16B16A16_UNORM;
+import static org.lwjgl.vulkan.VK10.VK_FORMAT_D16_UNORM;
+import static org.lwjgl.vulkan.VK10.VK_FORMAT_D24_UNORM_S8_UINT;
+import static org.lwjgl.vulkan.VK10.VK_FORMAT_D32_SFLOAT;
+import static org.lwjgl.vulkan.VK10.VK_FORMAT_D32_SFLOAT_S8_UINT;
+import static org.lwjgl.vulkan.VK10.VK_FORMAT_R16G16_SFLOAT;
+import static org.lwjgl.vulkan.VK10.VK_FORMAT_X8_D24_UNORM_PACK32;
 
 /** FSR's render sizes, the version it runs, and AMD's libraries in chimera/fsr. */
 final class FsrTest {
@@ -51,10 +58,26 @@ final class FsrTest {
         assertNull(Fsr.choose(List.of(new FsrApi.Version(1, "4.1.2"), new FsrApi.Version(4, "2.3.4"))));
     }
 
+    /** Of every format a pack can give a target, the ones FSR reads as they are; the rest go after final, copied. */
     @Test
-    void aFormatAmdHasNoNameForIsNotRead() {
-        assertTrue(Fsr.reads(VK_FORMAT_B10G11R11_UFLOAT_PACK32));
-        assertFalse(Fsr.reads(VK_FORMAT_R16G16B16A16_UNORM));
+    void theFormatsPacksUseAreReadOrKnownNotToBe() {
+        Set<String> read = IrisColorFormats.tokens().stream()
+                .filter(token -> Fsr.reads(IrisColorFormats.of(token).vkFormat())).collect(Collectors.toSet());
+        assertEquals(Set.of("RGBA8", "RGB8", "RGBA2", "RGBA4", "R3_G3_B2", "RGB5_A1", "RGB565", "RGB10_A2", "RGBA16F",
+                "RGB16F", "RGB9_E5", "RGBA32F", "RGB32F", "R11F_G11F_B10F", "RG16F"), read);
+        for (String token : List.of("RGBA16", "RGB16", "RGBA16_SNORM", "RGBA8_SNORM", "RGBA8UI")) {
+            assertFalse(Fsr.reads(IrisColorFormats.of(token).vkFormat()), token);
+        }
+    }
+
+    /** The depth VulkanMod may pick, and the motion. */
+    @Test
+    void everyDepthAndTheMotionAreRead() {
+        for (int depth : new int[] {VK_FORMAT_D32_SFLOAT_S8_UINT, VK_FORMAT_D24_UNORM_S8_UINT,
+                VK_FORMAT_X8_D24_UNORM_PACK32, VK_FORMAT_D32_SFLOAT, VK_FORMAT_D16_UNORM}) {
+            assertTrue(Fsr.reads(depth), "depth format " + depth);
+        }
+        assertTrue(Fsr.reads(VK_FORMAT_R16G16_SFLOAT), "motion");
     }
 
     /** A damaged file counts as missing, so the page offers the download again. */

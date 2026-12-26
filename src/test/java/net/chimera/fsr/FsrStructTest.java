@@ -7,11 +7,17 @@ import org.junit.jupiter.api.Test;
 import org.lwjgl.system.MemoryStack;
 
 import java.io.IOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
+import java.util.Map;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.lwjgl.system.MemoryUtil.memGetByte;
 import static org.lwjgl.system.MemoryUtil.memGetFloat;
 import static org.lwjgl.system.MemoryUtil.memGetInt;
@@ -135,6 +141,23 @@ final class FsrStructTest {
             assertEquals(1, memGetByte(at + 408), "reset");
             assertEquals(0.8F, memGetFloat(at + 420), "cameraFovAngleVertical");
         }
+    }
+
+    /** Each format goes to AMD under the number its own header gives that format's name. */
+    @Test
+    void theFormatsHaveAmdsNumbers() throws IOException {
+        String header = Files.readString(FsrTestDevice.sdk().resolve("api/include/ffx_api_types.h"));
+        Matcher names = Pattern.compile("enum FfxApiSurfaceFormat\\s*\\{([^}]*)}").matcher(header);
+        assertTrue(names.find());
+        List<String> amd = Pattern.compile("FFX_API_SURFACE_FORMAT_(\\w+),").matcher(names.group(1)).results()
+                .map(name -> name.group(1)).toList();
+        Map.of(VK_FORMAT_R32G32B32A32_SFLOAT, "R32G32B32A32_FLOAT", VK_FORMAT_R16G16B16A16_SFLOAT,
+                "R16G16B16A16_FLOAT", VK_FORMAT_R8G8B8A8_UNORM, "R8G8B8A8_UNORM", VK_FORMAT_B10G11R11_UFLOAT_PACK32,
+                "R11G11B10_FLOAT", VK_FORMAT_A2B10G10R10_UNORM_PACK32, "R10G10B10A2_UNORM", VK_FORMAT_R16G16_SFLOAT,
+                "R16G16_FLOAT", VK_FORMAT_D16_UNORM, "R16_UNORM", VK_FORMAT_D24_UNORM_S8_UINT, "R32_UINT",
+                VK_FORMAT_D32_SFLOAT, "R32_FLOAT").forEach((format, name) ->
+                assertEquals(amd.indexOf(name), FsrStruct.format(format), name));
+        assertEquals(-1, amd.indexOf("R16G16B16A16_UNORM"), "AMD names RGBA16 now, so FSR could read it");
     }
 
     /** A colour FSR has no name for fails the upscale, which turns it off, instead of being misread. */

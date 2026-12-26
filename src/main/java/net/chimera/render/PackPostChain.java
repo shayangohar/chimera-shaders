@@ -851,7 +851,9 @@ final class PackPostChain {
         Framebuffer window = pass.targets.compositeFramebuffer;
         DlssSplitPlan plan = DlssSplitPlan.of(pass.packSource.options().dlss().family(), programs, full,
                 pass.packPlan.resources(), computePasses());
-        String why = plan.splits() ? colourRefusal(plan, programs, full) : plan.refusal();
+        String why = !plan.splits() ? plan.refusal() : plan.colourRefusal(Upscaler.name(),
+                Upscaler.reads(full.target(plan.colour()).format()), Upscaler.keepsAlpha(), programs,
+                pass.packPlan.resources());
         if (why == null) {
             List<PackProgramPlan> tail = programs.stream().filter(program -> plan.tail().contains(program.name()))
                     .toList();
@@ -877,14 +879,6 @@ final class PackPostChain {
                 plan.tail(), plan.seeds(), plan.depthSeeds(), plan.carried());
         if (pass.conformanceReport != null) pass.conformanceReport.addDeviation("DLSS_SPLIT:" + plan.stage());
         return programs.stream().filter(program -> !plan.tail().contains(program.name())).toList();
-    }
-
-    /** Why the running upscaler can't take the colour at the split, or null. */
-    private String colourRefusal(DlssSplitPlan plan, List<PackProgramPlan> programs, PackTargetGraphPlan full) {
-        String colour = "colortex" + plan.colour();
-        if (!Upscaler.reads(full.target(plan.colour()).format())) return Upscaler.name() + " can't read " + colour;
-        String reader = Upscaler.keepsAlpha() ? null : plan.alphaReader(programs, pass.packPlan.resources());
-        return reader == null ? null : reader + " reads " + colour + "'s alpha, which " + Upscaler.name() + " drops";
     }
 
     /** The world is upscaled, the pack's TAA was changed for that, and the player wants what follows at full size. */

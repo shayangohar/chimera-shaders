@@ -56,7 +56,7 @@ final class GlslDeclarationsTest {
         assertEquals("unsupported entity vertex uniform: strength", custom.getMessage());
         IllegalArgumentException attribute = assertThrows(IllegalArgumentException.class,
                 () -> EntityVertexBridge.rejectEntityVertexFeatures(
-                        "in highp vec3 mc_midTexCoord;\nvoid main() { gl_Position = vec4(mc_midTexCoord, 1.0); }\n",
+                        "in highp mat2 mc_midTexCoord;\nvoid main() { gl_Position = vec4(mc_midTexCoord); }\n",
                         false, false, Set.of()));
         assertEquals("unsupported entity attribute: mc_midTexCoord", attribute.getMessage());
         EntityVertexBridge.rejectEntityVertexFeatures("uniform float unread;\nin vec2 mc_midTexCoord;\n"
@@ -229,6 +229,10 @@ final class GlslDeclarationsTest {
                 EntityDeclarations.removeEntityAttributes(
                         "in vec4 at_tangent; \n\n  attribute vec2 mc_Entity;\nin vec3 vaNormal;\n"));
         assertEquals("vec4(MidTexCoord, 0.0, 1.0)", EntityDeclarations.midTexCoordValue("in vec4 mc_midTexCoord;\n"));
+        assertEquals("vec3(MidTexCoord, 0.0)",
+                EntityDeclarations.midTexCoordValue("attribute vec3 mc_midTexCoord;\n"));
+        EntityVertexBridge.rejectEntityVertexFeatures("attribute vec3 mc_midTexCoord;\n"
+                + "void main() { gl_Position = vec4(mc_midTexCoord, 1.0); }\n", false, false, Set.of());
         // Iris's entity vertex format has no mc_Entity: GL reads the unbound default (0, 0, 0, 1)
         String entity = EntityDeclarations.removeEntityAttributes(
                 "attribute vec4 mc_Entity;\nattribute vec2 mc_midTexCoord;\nvoid main() {}\n");

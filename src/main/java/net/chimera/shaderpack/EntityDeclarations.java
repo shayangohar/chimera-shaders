@@ -143,15 +143,16 @@ final class EntityDeclarations {
         return "\nconst " + type + " " + name + " = " + UnboundAttributes.defaultValue(type) + ";";
     }
 
-    /** Widened to a vec4 when the stage declares one, so matrix products keep their shape. */
+    /** In the type the stage declares, padded as GL pads an attribute, so matrix products keep their shape. */
     static String midTexCoordValue(String strippedSource) {
         GlslTree tree = GlslTree.parse(strippedSource);
-        boolean vec4 = GlslDeclarations.variables(tree).stream().anyMatch(variable ->
+        return GlslDeclarations.variables(tree).stream().filter(variable ->
                 INPUT_QUALIFIERS.contains(variable.qualifiers()) && variable.plain()
-                        && variable.type().equals("vec4") && variable.name().equals("mc_midTexCoord")
+                        && variable.name().equals("mc_midTexCoord")
                         && GlslDeclarations.lineStartBefore(strippedSource,
-                        tree.offset(variable.declaration().range().start())) >= 0);
-        return vec4 ? "vec4(MidTexCoord, 0.0, 1.0)" : "MidTexCoord";
+                        tree.offset(variable.declaration().range().start())) >= 0)
+                .map(variable -> TerrainVertexBridge.adaptModernTerrainType(variable.type(), "MidTexCoord", "vec2"))
+                .filter(value -> !value.isEmpty()).findFirst().orElse("MidTexCoord");
     }
 
     static String withEntityConstants(String source, UnaryOperator<String> value) {

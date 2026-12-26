@@ -71,6 +71,25 @@ final class SmallPackTest {
                 """));
     }
 
+    /** GL pads the attribute's two values to the type the stage reads. */
+    @Test
+    void aStageMayReadTheSpriteCentreInAnyFloatType() throws IOException {
+        String vertex = """
+                #version 120
+                attribute vec3 mc_midTexCoord;
+                varying vec2 uv;
+                varying vec4 tint;
+                void main() {
+                    uv = gl_MultiTexCoord0.xy - (gl_TextureMatrix[0] * vec4(mc_midTexCoord, 1.0)).xy;
+                    tint = gl_Color;
+                    gl_Position = ftransform();
+                }
+                """;
+        for (String program : List.of("gbuffers_terrain", "gbuffers_water", "gbuffers_entities", "shadow")) {
+            runs(program, Map.of(program + ".vsh", vertex, program + ".fsh", WORLD_FRAGMENT));
+        }
+    }
+
     @Test
     void aVertexStageMayUseStageNamesAndPointSize() throws IOException {
         String vertex = """

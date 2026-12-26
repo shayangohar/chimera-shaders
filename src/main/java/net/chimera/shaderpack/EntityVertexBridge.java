@@ -769,7 +769,7 @@ public final class EntityVertexBridge {
     private static final Map<String, Set<String>> SERVED_ATTRIBUTE_TYPES = Map.of(
             "entityId", Set.of("float", "int"),
             "blockEntityId", Set.of("float", "int"),
-            "mc_midTexCoord", Set.of("vec2", "vec4"),
+            "mc_midTexCoord", Set.of("float", "vec2", "vec3", "vec4"),
             "at_tangent", Set.of("vec4"),
             // terrain inputs the entity format lacks read GL's unbound default
             "mc_Entity", Set.of("float", "vec2", "vec3", "vec4"),

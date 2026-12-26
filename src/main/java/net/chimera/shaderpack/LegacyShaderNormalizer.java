@@ -187,6 +187,7 @@ final class LegacyShaderNormalizer {
             renameLateBuiltinDefinitions(split, tokens, version);
             renameLateKeywords(tokens, version);
             endLineCommentsAtTheirLine(tokens, version);
+            attributesAsVaryings(tokens, vertexStage);
             Map<String, String> required = new TreeMap<>();
             String unsupportedField = rewriteFogFields(tokens, required);
             if (unsupportedField != null) {
@@ -229,6 +230,13 @@ final class LegacyShaderNormalizer {
             String reason = failure.getMessage() == null ? failure.getClass().getSimpleName() : failure.getMessage();
             return new Result(null, List.of("SOURCE_NORMALIZATION_FAILED:" + reason), false);
         }
+    }
+
+    /** A file two stages share may declare its attributes for both; past the vertex stage Iris reads varyings. */
+    private static void attributesAsVaryings(List<GlslLexer.Token> tokens, boolean vertexStage) {
+        if (vertexStage) return;
+        tokens.replaceAll(token -> token.identifier("attribute")
+                ? new GlslLexer.Token(GlslLexer.Kind.IDENTIFIER, "varying") : token);
     }
 
     /**

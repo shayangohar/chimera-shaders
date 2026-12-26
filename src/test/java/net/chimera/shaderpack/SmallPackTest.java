@@ -126,6 +126,22 @@ final class SmallPackTest {
                 """));
     }
 
+    /** LBR-Enhanced declares its attributes above the split between its stages. */
+    @Test
+    void aFragmentStageMayDeclareAnAttribute() throws IOException {
+        String split = """
+                #version 120
+                varying vec2 uv; varying vec4 tint;
+                attribute vec4 at_tangent;
+                """;
+        runs("gbuffers_entities", Map.of("gbuffers_entities.vsh", split + """
+                void main() { uv = gl_MultiTexCoord0.xy; tint = gl_Color * at_tangent; gl_Position = ftransform(); }
+                """, "gbuffers_entities.fsh", split + """
+                uniform sampler2D texture;
+                void main() { gl_FragData[0] = texture2D(texture, uv) * tint; }
+                """));
+    }
+
     @Test
     void aGeometryStageMaySpaceItsLayoutAndSizeItsTypes() throws IOException {
         runs("shadow", Map.of("shadow.vsh", """

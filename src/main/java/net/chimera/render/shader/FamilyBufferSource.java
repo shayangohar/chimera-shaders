@@ -144,6 +144,7 @@ public final class FamilyBufferSource extends MultiBufferSource.BufferSource imp
         pastBoundary = false;
         pastDeferred = false;
         LEVEL_ORDER.reset();
+        PackBatches.dropHeld();
     }
 
     /** Opens an Iris batch group unless one is open; true when this call opened it and must close it. */

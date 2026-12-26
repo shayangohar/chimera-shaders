@@ -136,7 +136,11 @@ final class WorldEntityAdapterTest {
                 assertEquals(Family.SHADOW_ENTITIES, IrisShaderKeys.shadowFamily(shader, block, context), shader);
             }
             assertEquals(null, IrisShaderKeys.shadowFamily(shader, block, null), "terrain casts no entity shadow");
-            assertEquals(null, IrisShaderKeys.worldFamily(shader, block, null), "no lane has terrain's program");
+            boolean seeThrough = type.startsWith("t");
+            assertEquals(seeThrough ? Family.WATER_BATCH : Family.TERRAIN_BATCH,
+                    IrisShaderKeys.worldFamily(shader, block, null), shader + " outside every entity");
+            assertEquals(type.startsWith("cutout") ? 0.1F : 0.0F, IrisShaderKeys.reference(shader,
+                    IrisShaderKeys.worldFamily(shader, block, null), false), shader + "'s alpha test");
         }
         assertEquals(null, IrisShaderKeys.worldFamily("rendertype_crumbling", block, Family.BLOCK),
                 "crumbling is no block entity's model");
@@ -158,7 +162,7 @@ final class WorldEntityAdapterTest {
         }
         assertEquals(null, ChimeraEntityBridge.worldTypeFamily("rendertype_crumbling",
                 DefaultVertexFormat.NEW_ENTITY), "the overlay only widens BLOCK buffers");
-        assertEquals(null, ChimeraEntityBridge.worldTypeFamily("rendertype_solid", block), "terrain");
+        assertEquals(Family.TERRAIN_BATCH, ChimeraEntityBridge.worldTypeFamily("rendertype_solid", block));
     }
 
     /** Iris draws beacon beams with BEACON on BLOCK widened to TERRAIN, a beacon's or a mod's. */
@@ -211,6 +215,9 @@ final class WorldEntityAdapterTest {
         assertEquals(PackRenderingPhase.NONE, ChimeraEntityBridge.writePhase(Family.ENTITY),
                 "a mod's render-stage drawing, outside every entity");
         assertEquals(PackRenderingPhase.HAND_SOLID, ChimeraEntityBridge.writePhase(Family.HAND));
+        for (Family batch : List.of(Family.TERRAIN_BATCH, Family.WATER_BATCH)) {
+            assertEquals(PackRenderingPhase.NONE, ChimeraEntityBridge.writePhase(batch), "Iris sets none for it");
+        }
     }
 
     /**

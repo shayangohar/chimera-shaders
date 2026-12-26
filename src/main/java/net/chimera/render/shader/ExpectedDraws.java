@@ -130,10 +130,26 @@ public final class ExpectedDraws {
      * a caller that leaves the draw out keeps the frame from waiting.
      */
     public static boolean ready(GraphicsPipeline pipeline) {
-        RenderPass bound = Renderer.getInstance().getBoundRenderPass();
+        return ready(pipeline, Renderer.getInstance().getBoundRenderPass());
+    }
+
+    /** The same for a batch of {@code type} that is yet to start and will draw in {@code window}. */
+    public static boolean ready(GraphicsPipeline pipeline, RenderType type, RenderPass window) {
+        int texture = RenderSystem.getShaderTexture(0);
+        type.setupRenderState();
+        try {
+            VRenderSystem.setPrimitiveTopology(type.mode());
+            return ready(pipeline, window);
+        } finally {
+            type.clearRenderState();
+            RenderSystem.setShaderTexture(0, texture);
+        }
+    }
+
+    private static boolean ready(GraphicsPipeline pipeline, RenderPass window) {
         // the draw creates a variant for VulkanMod's own passes, as request does not
-        if (!(bound instanceof ChimeraRenderingPass)) return true;
-        Variant variant = new Variant(pipeline, PipelineState.getCurrentPipelineState(bound));
+        if (!(window instanceof ChimeraRenderingPass)) return true;
+        Variant variant = new Variant(pipeline, PipelineState.getCurrentPipelineState(window));
         return variant.exists() || AWAITED.ready(variant);
     }
 

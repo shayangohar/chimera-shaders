@@ -87,8 +87,11 @@ final class PackPipelineSet {
     /** gbuffers_beaconbeam on the beam's widened block layout (Iris BEACON). */
     PackPipelines.PackParticle beaconBeam;
 
-    /** The block-entity lanes' programs as other vertex stages draw them. */
+    /** The lanes' programs as Flywheel's vertex stages draw them. */
     final EnumMap<ChimeraEntityBridge.Family, LaneVariants> laneVariants =
+            new EnumMap<>(ChimeraEntityBridge.Family.class);
+    /** TERRAIN_BATCH's and WATER_BATCH's programs, which hold nothing of Flywheel's. */
+    final EnumMap<ChimeraEntityBridge.Family, BatchProgram> batches =
             new EnumMap<>(ChimeraEntityBridge.Family.class);
     /** The programs Sable's ships draw with; none without Sable, and none for shadows a pack does not draw. */
     final EnumMap<ShipLane, LaneVariants> ships = new EnumMap<>(ShipLane.class);
@@ -126,6 +129,8 @@ final class PackPipelineSet {
         waterRoute = null;
         laneVariants.values().forEach(LaneVariants::cleanUp);
         laneVariants.clear();
+        batches.values().forEach(BatchProgram::cleanUp);
+        batches.clear();
         ships.values().forEach(LaneVariants::cleanUp);
         ships.clear();
         Stream.of(shadowEntities, shadowMovingBlock, shadowBlock, entity, translucentEntity, spiderEyes, block,

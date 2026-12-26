@@ -55,6 +55,7 @@ final class PackCompileTest {
             "shadow_entities");
     /** The programs it draws block geometry with. */
     private static final Set<String> INSTANCED_TERRAIN_LANES = Set.of("gbuffers_terrain", "gbuffers_water", "shadow");
+    private static final Set<String> BATCH_PROGRAMS = Set.of("gbuffers_terrain", "gbuffers_water");
     private static final Set<String> SHIP_PROGRAMS =
             Set.of("gbuffers_terrain", "gbuffers_water", "shadow", "shadow_cutout", "shadow_water");
 
@@ -324,6 +325,7 @@ final class PackCompileTest {
                 ok &= compileInstanced(program, stage, vertexOnly(InstancedStages::aroundTerrain));
             }
             if (SHIP_PROGRAMS.contains(name)) ok &= compileOnShips(program, stage);
+            if (BATCH_PROGRAMS.contains(name)) ok &= compileBatches(program, stage);
             if (SEE_THROUGH_LANES.contains(name) && PackPipelines.takesDepthLayers(program)) {
                 ok &= compileInstanced(program, stage, (bound, fragment, firstBinding) ->
                         InstancedStages.layersOf(bound, firstBinding));
@@ -379,6 +381,20 @@ final class PackCompileTest {
                 failures.add(program.name() + " instanced: " + failure);
             }
             return failures.size() == before;
+        }
+
+        /** The program as it draws the block batches mods write themselves. */
+        private boolean compileBatches(PackProgramPlan program, UniformRegistry.Stage stage) {
+            String error;
+            try {
+                var prepared = PackPipelines.prepare(program, resources, stage, program.convertedVertex());
+                String vertex = BatchTerrainStage.of(PackPipelines.variantInput(prepared.vertex()));
+                error = outcome(vertex, Shaderc.shaderc_glsl_vertex_shader, "pack.vsh").error();
+            } catch (RuntimeException failure) {
+                error = failure.toString();
+            }
+            if (error != null) failures.add(program.name() + " as a mod's batch: " + error);
+            return error == null;
         }
 
         /** The program as it draws the blocks of Sable's ships. */

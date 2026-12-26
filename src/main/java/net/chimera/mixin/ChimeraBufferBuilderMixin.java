@@ -53,8 +53,9 @@ public abstract class ChimeraBufferBuilderMixin implements ModelShape.Sink {
         if (family == null) return;
         // the pass is sampled only after a vertex that closed a polygon, one in four of a quad's
         if (family.polygonComplete()) {
+            // a terrain program may read the tangent where no entity's does
             family.fillCompletePolygon(chimera$base(), ChimeraEntityBridge.renderingLevel(),
-                    ChimeraEntityBridge.tangentsRead());
+                    family.writesBlocks() || ChimeraEntityBridge.tangentsRead());
         }
         elementsToFill &= ~family.ownElements();
     }

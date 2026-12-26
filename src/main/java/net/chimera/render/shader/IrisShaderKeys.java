@@ -58,6 +58,9 @@ public final class IrisShaderKeys {
             Map.entry("rendertype_entity_alpha", EntityShader.ALPHA));
     private static final String CRUMBLING_SHADER = "rendertype_crumbling";
     private static final String BEACON_BEAM_SHADER = "rendertype_beacon_beam";
+    /** Those of the chunk shaders Iris draws as TERRAIN_TRANSLUCENT outside every entity; the rest are opaque. */
+    private static final Set<String> SEE_THROUGH_BLOCK_SHADERS = Set.of("rendertype_translucent",
+            "rendertype_translucent_moving_block", "rendertype_tripwire");
     /** Chunk shaders Iris draws as MOVING_BLOCK when an entity or block entity uses them. */
     private static final Set<String> MOVING_BLOCK_SHADERS = Set.of("rendertype_solid", "rendertype_cutout_mipped",
             "rendertype_cutout", "rendertype_translucent", "rendertype_translucent_moving_block",
@@ -79,8 +82,8 @@ public final class IrisShaderKeys {
     }
 
     /**
-     * {@code context} is ENTITY, BLOCK or null outside both, where Iris draws entity shaders as an entity's. Null for
-     * what the host draws, such as chunk shaders outside both: Iris uses its terrain programs, which have no lane.
+     * {@code context} is ENTITY, BLOCK or null outside both, where Iris draws entity shaders as an entity's and chunk
+     * shaders as terrain. Null when Iris keeps the draw on another program.
      */
     public static Family worldFamily(String shader, VertexFormat format, Family context) {
         if (shader == null) return null;
@@ -90,7 +93,9 @@ public final class IrisShaderKeys {
             return blockEntity ? Family.BLOCK_TRANSLUCENT : Family.ENTITY_TRANSLUCENT;
         }
         if (format == DefaultVertexFormat.BLOCK) {
-            return context != null && MOVING_BLOCK_SHADERS.contains(shader) ? Family.MOVING_BLOCK : null;
+            if (!MOVING_BLOCK_SHADERS.contains(shader)) return null;
+            if (context != null) return Family.MOVING_BLOCK;
+            return SEE_THROUGH_BLOCK_SHADERS.contains(shader) ? Family.WATER_BATCH : Family.TERRAIN_BATCH;
         }
         EntityShader key = format == DefaultVertexFormat.NEW_ENTITY ? ENTITY_SHADERS.get(shader) : null;
         return key == null ? null : entityFamily(key, blockEntity);
@@ -124,7 +129,8 @@ public final class IrisShaderKeys {
             case SPIDER_EYES -> "rendertype_eyes".equals(shader) ? NON_ZERO_ALPHA : ONE_TENTH_ALPHA;
             case HAND, HAND_WATER -> isText(shader) ? NON_ZERO_ALPHA : ONE_TENTH_ALPHA;
             case ENTITY -> entityReference(shader);
-            case BEACON_BEAM -> 0.0F;
+            case TERRAIN_BATCH -> "rendertype_solid".equals(shader) ? 0.0F : ONE_TENTH_ALPHA;
+            case BEACON_BEAM, WATER_BATCH -> 0.0F;
             default -> ONE_TENTH_ALPHA;
         };
     }

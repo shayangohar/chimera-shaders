@@ -372,6 +372,11 @@ public final class ChimeraRenderer {
         return culling != null && !culling.frustumCulling();
     }
 
+    /** Whether the pack that draws would show a see-through entity as a solid one (blendsSeeThroughEntities). */
+    public static boolean packFillsSeeThroughEntities() {
+        return packDraws() && !chimeraPass.packPlan.blendsSeeThroughEntities();
+    }
+
     /** The installed pack's separateEntityDraws, as Iris's batched entity rendering reads it; false with no pack. */
     public static boolean packSeparatesEntityDraws() {
         return packProjectionActive() && chimeraPass.packPlan.particleDirectives().separateEntityDraws();

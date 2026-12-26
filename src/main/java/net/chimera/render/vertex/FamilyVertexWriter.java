@@ -73,6 +73,7 @@ public final class FamilyVertexWriter {
     /** Quads of a layout with material inputs. */
     private final boolean materialQuads;
     private final boolean entityQuads;
+    private final boolean blocks;
     private final ObjectMotionHistory history;
 
     private final long[] corners = new long[4];
@@ -106,6 +107,7 @@ public final class FamilyVertexWriter {
         };
         this.history = history;
         this.materialQuads = polygonSize == 4 && midTexCoord >= 0;
+        this.blocks = ChimeraVertexFormats.withoutMotion(layout.format) == ChimeraVertexFormats.EXTENDED_BLOCK;
         this.entityQuads = polygonSize == 4
                 && ChimeraVertexFormats.withoutMotion(layout.format) == ChimeraVertexFormats.EXTENDED_ENTITY;
     }
@@ -164,6 +166,11 @@ public final class FamilyVertexWriter {
     /** Where vertices take their moves from, or null in a layout without them. */
     public ObjectMotionHistory moves() {
         return motionDelta >= 0 ? history : null;
+    }
+
+    /** Whether it writes the widened block layout, which the pack's terrain programs draw too. */
+    public boolean writesBlocks() {
+        return blocks;
     }
 
     /** Whether {@link #fillCompletePolygon} has a polygon to fill, so a caller can skip sampling its arguments. */

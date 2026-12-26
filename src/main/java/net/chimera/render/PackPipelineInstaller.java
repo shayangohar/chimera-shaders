@@ -607,6 +607,9 @@ final class PackPipelineInstaller {
         LaneVariants.Compiler compiler =
                 variant -> PackPipelines.compileTerrainVariant(programPlan, variant, advanced, storage);
         pipelines.laneVariants.put(lane, attachedVariants(name, false, compiler));
+        pipelines.batches.put(lane == ChimeraEntityBridge.Family.WATER ? ChimeraEntityBridge.Family.WATER_BATCH
+                : ChimeraEntityBridge.Family.TERRAIN_BATCH,
+                new BatchProgram(attachedVariants(name, false, compiler, NO_WAIT)));
         // the game's first pack loads before any mod is constructed, and so before ShipPasses has its drawer
         if (!SableMod.supported()) return;
         // apart from the lane, whose builds go when Flywheel's shaders change

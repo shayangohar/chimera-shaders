@@ -2,8 +2,10 @@
 
 package net.chimera.shaderpack;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import com.google.gson.GsonBuilder;
 import com.google.gson.JsonParser;
@@ -16,6 +18,8 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
+import net.chimera.fsr.Fsr;
+import net.chimera.shaderpack.options.PendingOptions;
 import net.chimera.testing.TestPacks;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -36,21 +40,10 @@ final class DlssSplitPlanCorpusTest {
                 try (PackSource.LoadResult loaded = PackSource.loadResult(pack)) {
                     String family = loaded.options().dlss().family();
                     if (family.isEmpty()) continue;
-                    PackProbe.Analysis analysis = PackProbe.analyze(pack, loaded);
-                    PackPlan plan = analysis.plan();
-                    PackTargetGraphPlan graph = PackTargetGraphPlan.build(plan.activePrograms(), analysis.config(),
-                            plan.resources(), 1280, 720, 8, 16384);
-                    Set<String> computes = new TreeSet<>();
-                    analysis.passComputes().computes().stream().map(PassComputePlan.PassCompute::pass)
-                            .filter(pass -> !PassComputePlan.isSetup(pass) && !PassComputePlan.isShadowcomp(pass))
-                            .forEach(computes::add);
-                    DlssSplitPlan split = DlssSplitPlan.of(family, plan.activePrograms(), graph, plan.resources(),
-                            computes);
-                    found.put(pack.getFileName().toString(), describe(split));
-                    // FSR upscales no alpha, so a pass that reads it would keep FSR after final
-                    if (split.splits()) {
-                        assertNull(split.alphaReader(plan.activePrograms(), plan.resources()), pack + " reads alpha");
-                    }
+                    Split split = Split.of(pack, loaded);
+                    found.put(pack.getFileName().toString(), describe(split.plan()));
+                    // FSR would stay after final
+                    if (split.plan().splits()) assertNull(split.fsrRefusal(), pack.toString());
                 }
             }
         } finally {
@@ -75,6 +68,50 @@ final class DlssSplitPlanCorpusTest {
         });
         assertTrue(differences.isEmpty(), "DLSS's splits differ from " + baseline
                 + " (run with -Pchimera.snapshot.update=true):\n  " + String.join("\n  ", differences));
+    }
+
+    /** E-LITE's 16-bit colour without HDR is RGBA16, which AMD has no name for: FSR stays after final, DLSS splits. */
+    @Test
+    void aSettingWhoseColourFsrCantReadKeepsItAfterFinal() throws Exception {
+        Path pack = TestPacks.corpus().stream().filter(path -> path.getFileName().toString().contains("E-LITE"))
+                .findFirst().orElse(null);
+        assumeTrue(pack != null, "E-LITE is in the corpus");
+        boolean was = DlssPackOverrides.enabled();
+        DlssPackOverrides.setEnabled(true);
+        try (PackSource.LoadResult loaded = PackSource.loadResult(pack, "minecraft:overworld",
+                new PendingOptions.Drained(Map.of("HDR", "false", "COLOR_BITS", "16"), false))) {
+            Split split = Split.of(pack, loaded);
+            assertTrue(split.plan().splits(), split.plan().refusal());
+            assertEquals(IrisColorFormats.of("RGBA16").vkFormat(), split.format());
+            assertEquals("AMD FSR can't read colortex1", split.fsrRefusal());
+        } finally {
+            DlssPackOverrides.setEnabled(was);
+        }
+    }
+
+    /** A pack's split, and what its colour is stored in there. */
+    private record Split(DlssSplitPlan plan, PackPlan pack, PackTargetGraphPlan graph) {
+        static Split of(Path path, PackSource.LoadResult loaded) throws Exception {
+            PackProbe.Analysis analysis = PackProbe.analyze(path, loaded);
+            PackPlan plan = analysis.plan();
+            PackTargetGraphPlan graph = PackTargetGraphPlan.build(plan.activePrograms(), analysis.config(),
+                    plan.resources(), 1280, 720, 8, 16384);
+            Set<String> computes = new TreeSet<>();
+            analysis.passComputes().computes().stream().map(PassComputePlan.PassCompute::pass)
+                    .filter(pass -> !PassComputePlan.isSetup(pass) && !PassComputePlan.isShadowcomp(pass))
+                    .forEach(computes::add);
+            return new Split(DlssSplitPlan.of(loaded.options().dlss().family(), plan.activePrograms(), graph,
+                    plan.resources(), computes), plan, graph);
+        }
+
+        int format() {
+            return graph.target(plan.colour()).format();
+        }
+
+        String fsrRefusal() {
+            return plan.colourRefusal("AMD FSR", Fsr.reads(format()), false, pack.activePrograms(),
+                    pack.resources());
+        }
     }
 
     private static String describe(DlssSplitPlan split) {

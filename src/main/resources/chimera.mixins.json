@@ -10,6 +10,7 @@
     "ChimeraFrameGenerationMixin",
     "ChimeraFrameGenerationSwapChainMixin",
     "ChimeraFrameGenerationPresentMixin",
+    "ChimeraFrameGenerationMainPassMixin",
     "ChimeraFrameGenerationWindowMixin",
     "ChimeraFrameGenerationGuiMixin",
     "ChimeraFrameGenerationScreenMixin",

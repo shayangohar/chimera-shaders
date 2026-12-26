@@ -4,11 +4,13 @@ package net.chimera.render;
 
 import org.lwjgl.system.MemoryStack;
 import org.lwjgl.system.Platform;
+import org.lwjgl.vulkan.NVComputeShaderDerivatives;
 import org.lwjgl.vulkan.VkDeviceCreateInfo;
 import org.lwjgl.vulkan.VkPhysicalDevice;
 import org.lwjgl.vulkan.VkPhysicalDeviceComputeShaderDerivativesFeaturesNV;
 import org.lwjgl.vulkan.VkPhysicalDeviceFeatures2;
 
+import static org.lwjgl.system.MemoryUtil.NULL;
 import static org.lwjgl.vulkan.VK11.vkGetPhysicalDeviceFeatures2;
 
 /**
@@ -37,5 +39,11 @@ public final class ComputeDerivatives {
     public static void enable(VkDeviceCreateInfo info, MemoryStack stack) {
         info.pNext(VkPhysicalDeviceComputeShaderDerivativesFeaturesNV.calloc(stack).sType$Default()
                 .computeDerivativeGroupLinear(true).pNext(info.pNext()).address());
+    }
+
+    /** Whether {@code info} asks for them. */
+    public static boolean on(VkDeviceCreateInfo info) {
+        return DeviceFeatureChain.find(info.pNext(), NVComputeShaderDerivatives
+                .VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_COMPUTE_SHADER_DERIVATIVES_FEATURES_NV) != NULL;
     }
 }

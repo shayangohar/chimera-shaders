@@ -19,7 +19,7 @@ class GenerationSwapchainTest {
     private static final long NEW = 0x2000;
 
     /** Streamline's calls in the order they came. */
-    private static final class Recorded implements GenerationSwapchain.Calls {
+    private static class Recorded implements GenerationSwapchain.Calls {
         final List<String> calls = new ArrayList<>();
         int loadResult = Streamline.OK;
         /** The old swapchain each create was handed. */
@@ -117,6 +117,33 @@ class GenerationSwapchainTest {
         }
         assertTrue(swapchain.loaded(), "still loaded, so its swapchain still ends through it");
         assertEquals(List.of("stop", "unload", "create"), streamline.calls);
+    }
+
+    /** AMD's swapchain is no Vulkan one to make the next from: a resize ends it first, and one made plain doesn't. */
+    @Test
+    void aSwapchainThatEndsFirstDoesAtEveryChange() {
+        GenerationSwapchain swapchain = new GenerationSwapchain(false);
+        Recorded amd = new Recorded() {
+            @Override
+            public boolean endsFirst() {
+                return true;
+            }
+        };
+        try (MemoryStack stack = MemoryStack.stackPush()) {
+            swapchain.create(amd, VkSwapchainCreateInfoKHR.calloc(stack), 0, false);
+            swapchain.create(amd, VkSwapchainCreateInfoKHR.calloc(stack).oldSwapchain(OLD), 0, false);
+            swapchain.destroy(amd, OLD);
+            assertEquals(List.of("stop", "create", "stop", "create", "stop", "destroy 1000"), amd.calls,
+                    "plain to plain, in VulkanMod's order");
+            amd.calls.clear();
+            swapchain.create(amd, VkSwapchainCreateInfoKHR.calloc(stack).oldSwapchain(OLD), 0, true);
+            swapchain.destroy(amd, OLD);
+            swapchain.create(amd, VkSwapchainCreateInfoKHR.calloc(stack).oldSwapchain(NEW), 0, true);
+            swapchain.destroy(amd, NEW);
+        }
+        assertEquals(List.of("stop", "destroy 1000", "load", "create", "stop", "destroy 2000", "load", "create"),
+                amd.calls, "on, then a resize");
+        assertEquals(0, amd.createdFrom);
     }
 
     @Test

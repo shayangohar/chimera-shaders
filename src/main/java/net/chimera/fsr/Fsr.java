@@ -12,7 +12,10 @@ import net.chimera.upscale.Upscaler;
 import net.neoforged.fml.loading.FMLPaths;
 import net.vulkanmod.vulkan.Renderer;
 import net.vulkanmod.vulkan.Vulkan;
+import org.lwjgl.system.MemoryStack;
 import org.lwjgl.system.Platform;
+import org.lwjgl.vulkan.VkDeviceCreateInfo;
+import org.lwjgl.vulkan.VkPhysicalDevice;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -21,9 +24,10 @@ import java.nio.file.Path;
 import java.util.List;
 
 /**
- * AMD's FSR 3.1 on VulkanMod's device, which is ready for it with or without AMD's libraries, so they can be added
- * without a restart. They load the first time the player picks FSR; any failure turns FSR off until restart. FSR 4
- * needs device extensions Chimera doesn't turn on, so it is never picked.
+ * AMD's FSR on VulkanMod's device. Every device is ready for FSR 3.1, so AMD's libraries can be added without a
+ * restart and load the first time the player picks FSR. FSR 4 runs where AMD's library offers it and the game started
+ * with it picked, as the device is then made with what it needs. A failure of FSR 4 leaves FSR 3.1, and any other
+ * turns FSR off until restart.
  */
 public final class Fsr {
     private static final Logger LOGGER = LoggerFactory.getLogger("chimera");
@@ -31,9 +35,22 @@ public final class Fsr {
     static final int MOST_QUEUED_FRAMES = 3;
     /** Smaller windows leave some of FSR's own images without a pixel. */
     private static final int MIN_OUTPUT = 32;
+    /** FSR 4's upscales before a crash is no longer taken for its own: the longest queue has then finished one. */
+    private static final int PROVING_UPSCALES = MOST_QUEUED_FRAMES + 2;
+    private static final String NEEDS_RADEON = "FSR 4 needs a Radeon RX 6000 or newer, or a recent Ryzen AI or Z2.";
+    /** The start mark while the device is made, which names FSR 4 as its version does. */
+    public static final String DEVICE_MARK = "FSR 4's device";
+    private static final String NEEDS_RESTART = "FSR 4 takes effect after a restart.";
 
     private static FsrApi api;
-    private static FsrApi.Version version;
+    /** What AMD's library offers here, the newest first; empty until it has loaded. */
+    private static List<FsrApi.Version> versions = List.of();
+    /** Why FSR 4 can't run, for the player, once AMD's library has been asked or FSR 4 has failed; else null. */
+    private static String fsr4Block;
+    /** The version whose start the log last described. */
+    private static FsrApi.Version reported;
+    /** Upscales left before FSR 4 counts as started. */
+    private static int proving;
     /** Turns the setting off after AMD's library took the game down as it started. */
     private static StartGuard guard;
     /** For the player, once the start guard has turned the setting off this session. */
@@ -55,8 +72,12 @@ public final class Fsr {
     public static String unavailable() {
         if (Platform.get() != Platform.WINDOWS) return "FSR needs Windows, the only system AMD's library is for.";
         if (!found) return "FSR needs AMD's FSR libraries.";
-        if (!queueFits()) return "FSR needs VulkanMod's Render queue size at " + MOST_QUEUED_FRAMES + " or less.";
-        return null;
+        return queueBlock();
+    }
+
+    /** Why AMD's libraries can't take the frames VulkanMod queues, for the player; null when they can. */
+    public static String queueBlock() {
+        return queueFits() ? null : "FSR needs VulkanMod's Render queue size at " + MOST_QUEUED_FRAMES + " or less.";
     }
 
     /** Whether the player can download AMD's libraries now. */
@@ -78,8 +99,9 @@ public final class Fsr {
         if (settings.method() == Upscaling.FSR) findLibrary();
         running = settings.method() == Upscaling.FSR && !failed && found && (api != null || start());
         if (running()) {
-            LOGGER.info("[chimera] FSR on: {}, version {}", settings.mode(), version.name());
+            LOGGER.info("[chimera] FSR on: {}, version {}", settings.mode(), version());
         } else if (was) {
+            reported = null;
             LOGGER.info("[chimera] FSR off");
         }
     }
@@ -119,7 +141,56 @@ public final class Fsr {
 
     /** The FSR version that runs, such as 3.1.6. */
     public static String variant() {
-        return version.name();
+        return version().name();
+    }
+
+    /** As {@link #variant}, for the settings page: null while FSR doesn't run. */
+    public static String runs() {
+        return running() ? variant() : null;
+    }
+
+    /** Why FSR 4 can't run here, for the player, or null when it can or AMD's library hasn't been asked yet. */
+    public static String fsr4Unavailable() {
+        return fsr4Block == null && Fsr4Device.state() == Fsr4Device.State.OTHER_CARD ? NEEDS_RADEON : fsr4Block;
+    }
+
+    /** Whether FSR 4 can run once the game has started with it picked. */
+    public static boolean fsr4AwaitsRestart() {
+        return NEEDS_RESTART.equals(fsr4Block);
+    }
+
+    /**
+     * Adds to {@code info} what FSR 4's shaders need, where the player had it picked, here or for Frame Generation's
+     * {@code frames}, and it can be; whether that is anything. A driver can crash over it, so a start mark is held
+     * until {@link #deviceMade}. {@code stack} must outlast vkCreateDevice.
+     */
+    public static boolean extendDevice(VkPhysicalDevice physical, VkDeviceCreateInfo info, boolean frames,
+            MemoryStack stack) {
+        boolean wanted = wantsFsr4(ChimeraConfig.get().upscale()) && findLibrary() && begin();
+        boolean added = Fsr4Device.enable(physical, info, wanted, frames, stack);
+        if (wanted && added) {
+            guard.hold(DEVICE_MARK);
+        } else if (wanted) {
+            guard.follow(false);
+        }
+        return added;
+    }
+
+    /** The game's device stands, with FSR 4's part or without. */
+    public static void deviceMade() {
+        if (guard != null) guard.follow(false);
+    }
+
+    /** Whether {@code saved} can run FSR 4, whose features the device then has to be made with. */
+    static boolean wantsFsr4(UpscaleSettings saved) {
+        return saved.method() == Upscaling.FSR && saved.fsrVersion() != FsrVersion.FSR3;
+    }
+
+    /** The version to run now; null before AMD's library has loaded. */
+    private static FsrApi.Version version() {
+        UpscaleSettings settings = Upscaler.settings();
+        FsrVersion wanted = settings == null ? FsrVersion.AUTO : settings.fsrVersion();
+        return choose(versions, wanted, fsr4Unavailable() == null);
     }
 
     /** Whether FSR can be told of a colour image in {@code format}. */
@@ -130,17 +201,53 @@ public final class Fsr {
     /** An FSR upscaler for {@code upscale}; its alpha comes out as 1. */
     public static FsrContext create(Upscale upscale, int windowWidth, int windowHeight, boolean hdr) {
         if (api == null) throw new IllegalStateException("FSR is not loaded");
-        guard.follow(true);
+        FsrApi.Version version = version();
+        guard.hold(version.name());
         try {
-            return FsrContext.create(api, version, upscale.width(), upscale.height(), windowWidth, windowHeight, hdr);
+            FsrContext made = FsrContext.create(api, version, upscale.width(), upscale.height(), windowWidth,
+                    windowHeight, hdr);
+            proving = version.major() >= 4 ? PROVING_UPSCALES : 0;
+            if (!version.equals(reported)) {
+                reported = version;
+                LOGGER.info("[chimera] {}", report().add("running", made.describe() + ", " + upscale.width() + "x"
+                        + upscale.height() + " to " + windowWidth + "x" + windowHeight));
+            }
+            return made;
         } finally {
-            guard.follow(false);
+            // a card can hang on FSR 4's first frames as well as on its start
+            if (proving == 0) guard.follow(false);
         }
     }
 
-    /** Turns FSR off until restart after {@code step} failed; a swapchain update rebuilds the pack at full size. */
+    /** One upscale has been recorded. */
+    static void dispatched() {
+        if (proving > 0 && --proving == 0) guard.follow(false);
+    }
+
+    /** What AMD's library met here and what Chimera made of it. */
+    private static FsrReport report() {
+        UpscaleSettings settings = Upscaler.settings();
+        String picked = settings == null ? "" : ", for Version " + settings.fsrVersion();
+        FsrReport report = new FsrReport("AMD FSR", FsrReport.card(Vulkan.getVkDevice().getPhysicalDevice()))
+                .add("device", Fsr4Device.describe())
+                .add("library", "FSR SDK " + FsrLibraries.VERSION + ", offers " + versions)
+                .add("chosen", version() + picked);
+        return fsr4Unavailable() == null ? report : report.add("no FSR 4", fsr4Unavailable());
+    }
+
+    /**
+     * After {@code step} failed: leaves FSR 3.1 to run where AMD's library refused FSR 4, else turns FSR off until
+     * restart, when a swapchain update rebuilds the pack at full size.
+     */
     public static void fail(String step, RuntimeException failure) {
         if (!running) return;
+        proving = 0;
+        guard.follow(false);
+        if (failure instanceof FsrApi.Refusal && version().major() >= 4) {
+            fsr4Block = "FSR 4 failed. Restart the game to retry.";
+            LOGGER.warn("[chimera] FSR 4 off until restart, FSR 3.1 runs: {}", failure.getMessage());
+            return;
+        }
         running = false;
         failed = true;
         LOGGER.warn("[chimera] FSR off until restart: {} failed: {}", step, failure.toString());
@@ -152,25 +259,22 @@ public final class Fsr {
     public static void shutdown() {
         running = false;
         api = null;
+        proving = 0;
+        if (guard != null) guard.follow(false);
     }
 
     /** Loads AMD's libraries; false, with FSR off, when they don't load, hold no FSR 3 or crashed the last start. */
     private static boolean start() {
-        guard = new StartGuard(folder().resolve("fsr.starting"));
-        if (!guard.begin()) {
-            // the player may pick it again; that start then has no mark against it
-            ChimeraConfig.get().setUpscaling(Upscaling.OFF);
-            turnedOff = "Turned off: the game closed unexpectedly while FSR started.";
-            LOGGER.warn("[chimera] FSR turned off: the game closed while it started");
-            return false;
-        }
+        if (!begin()) return false;
         turnedOff = null;
         try {
-            FsrApi loaded = FsrApi.load(folder(), Vulkan.getVkDevice());
-            List<FsrApi.Version> versions = loaded.versions();
-            LOGGER.debug("[chimera] fsr: versions {}", versions);
-            version = choose(versions);
-            if (version == null) throw new IllegalStateException("no FSR 3 among " + versions);
+            FsrApi loaded = FsrApi.load(folder(), FsrLibraries.ALL,
+                    FsrApi.Device.of(Vulkan.getVkDevice()));
+            versions = loaded.versions();
+            if (choose(versions, FsrVersion.FSR3, false) == null) {
+                throw new IllegalStateException("no FSR 3 among " + versions);
+            }
+            fsr4Block = fsr4Block(versions, Fsr4Device.state(), Fsr4Device.missing());
             api = loaded;
             return true;
         } catch (IOException | RuntimeException failure) {
@@ -183,10 +287,63 @@ public final class Fsr {
         }
     }
 
-    /** The newest FSR 3 of {@code versions}, newest first, that the library itself holds, or null. */
-    static FsrApi.Version choose(List<FsrApi.Version> versions) {
-        return versions.stream().filter(version -> version.name().startsWith("3.") && !version.name().endsWith("*"))
-                .findFirst().orElse(null);
+    /** Holds a new start mark; false, with FSR turned off, where the last start left one. */
+    private static boolean begin() {
+        guard = new StartGuard(folder().resolve("fsr.starting"));
+        if (guard.begin()) return true;
+        turnedOff = standDown(ChimeraConfig.get(), guard.left());
+        return false;
+    }
+
+    /**
+     * Off in {@code config} after a start that took the game down with {@code running}, and what the player reads of
+     * it. FSR may be picked again; that start has no mark against it, and runs FSR 3.1 where the last ran FSR 4.
+     */
+    public static String standDown(ChimeraConfig config, String running) {
+        config.setUpscaling(Upscaling.OFF);
+        if (blamesFsr4(running)) config.setFsrVersion(FsrVersion.FSR3);
+        LOGGER.warn("[chimera] FSR turned off: the game closed while it started, running '{}'", running);
+        return closedOn(running);
+    }
+
+    /**
+     * Whether the start mark {@code left} was for an FSR 4 that ran. AMD's swapchain is marked from the title screen
+     * on, where another mod's crash is as likely, so its version stays.
+     */
+    public static boolean blamesFsr4(String left) {
+        return !left.startsWith(FsrGenerator.SWAPCHAIN) && new FsrApi.Version(0, left).major() >= 4;
+    }
+
+    /** What the player reads after a start that took the game down with the start mark {@code left}. */
+    public static String closedOn(String left) {
+        return "Turned off: the game closed unexpectedly while FSR "
+                + (blamesFsr4(left) ? "4 started. Version is now FSR 3.1." : "started.");
+    }
+
+    /** Why FSR 4 can't run on the game's {@code device}, for the player; null when it can. */
+    static String fsr4Block(List<FsrApi.Version> versions, Fsr4Device.State device, List<String> missing) {
+        if (device == Fsr4Device.State.OTHER_CARD) return NEEDS_RADEON;
+        if (choose(versions, FsrVersion.FSR4, true).major() < 4) return "AMD's library has no FSR 4 for this card.";
+        return deviceBlock(device, missing);
+    }
+
+    /** What stands against an FSR 4 that AMD's library offers, on a Radeon's {@code device}; null for nothing. */
+    static String deviceBlock(Fsr4Device.State device, List<String> missing) {
+        return switch (device) {
+            case NOT_ASKED -> NEEDS_RESTART;
+            case REFUSED -> "The graphics driver refused what FSR 4 needs.";
+            default -> missing.isEmpty() ? null : "FSR 4 needs a newer AMD driver.";
+        };
+    }
+
+    /**
+     * The one of {@code versions}, newest first, to run for {@code wanted}: an FSR 4 only where {@code fsr4} says it
+     * can, and else an FSR 3. A driver's own FSR 4 counts, which AMD vets for the card; its FSR 3 nobody has tried.
+     */
+    static FsrApi.Version choose(List<FsrApi.Version> versions, FsrVersion wanted, boolean fsr4) {
+        boolean newest = fsr4 && wanted != FsrVersion.FSR3;
+        return versions.stream().filter(version -> newest && version.major() == 4
+                || version.major() == 3 && !version.driversOwn()).findFirst().orElse(null);
     }
 
     private static boolean queueFits() {

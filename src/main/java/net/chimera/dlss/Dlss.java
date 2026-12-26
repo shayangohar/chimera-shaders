@@ -250,7 +250,7 @@ public final class Dlss {
     /** Starts NGX; false, with NGX shut down and DLSS off until restart, when it fails. */
     private static boolean startNgx() {
         try {
-            ngx = Ngx.init(core, Vulkan.getVkDevice(), setup, FrameGeneration.active());
+            ngx = Ngx.init(core, Vulkan.getVkDevice(), setup, FrameGeneration.streamlineRuns());
             Ngx.Support support = ngx.support();
             if (!support.available()) throw new IllegalStateException("NGX reports DLSS unavailable: " + support);
             return true;

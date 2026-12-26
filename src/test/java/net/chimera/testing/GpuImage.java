@@ -69,12 +69,18 @@ public final class GpuImage implements AutoCloseable {
     }
 
     public void transition(MemoryStack stack, VkCommandBuffer command, int from, int to) {
+        transition(stack, command, image, range(stack), from, to);
+    }
+
+    /** For an image made elsewhere, as a swapchain's are. */
+    public static void transition(MemoryStack stack, VkCommandBuffer command, long image,
+            VkImageSubresourceRange range, int from, int to) {
         vkCmdPipelineBarrier(command, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0,
                 null, null, VkImageMemoryBarrier.calloc(1, stack).sType$Default().oldLayout(from).newLayout(to)
                         .srcAccessMask(VK_ACCESS_MEMORY_WRITE_BIT)
                         .dstAccessMask(VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT)
                         .srcQueueFamilyIndex(VK_QUEUE_FAMILY_IGNORED).dstQueueFamilyIndex(VK_QUEUE_FAMILY_IGNORED)
-                        .image(image).subresourceRange(range(stack)));
+                        .image(image).subresourceRange(range));
     }
 
     @Override

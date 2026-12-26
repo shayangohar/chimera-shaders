@@ -474,17 +474,17 @@ class FrameGenerationWindowTest {
         }
 
         private static Streamline.Tag tag(int buffer, GpuImage image, int usage) {
-            return new Streamline.Tag(buffer, new Streamline.Image(image.image, image.view,
+            return new Streamline.Tag(buffer, new FrameInputs.Image(image.image, image.view,
                     VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, image.format, image.width, image.height, usage));
         }
 
         /** A still camera looking down -z, as the game hands it over: GL's projection with depth on 0 to 1. */
-        Streamline.Constants constants(boolean reset) {
+        FrameInputs.Camera constants(boolean reset) {
             float fov = (float) Math.toRadians(70);
             float aspect = (float) window.width / window.height;
             Matrix4f projection = new Matrix4f().perspective(fov, aspect, 0.05F, 1024.0F, true);
             float[] identity = new Matrix4f().get(new float[16]);
-            return new Streamline.Constants(projection.get(new float[16]),
+            return new FrameInputs.Camera(projection.get(new float[16]),
                     new Matrix4f(projection).invert().get(new float[16]), identity, identity, 0, 0,
                     1.0F / colour.width, 1.0F / colour.height, new float[] {0, 64, 0}, new float[] {0, 1, 0},
                     new float[] {1, 0, 0}, new float[] {0, 0, -1}, 0.05F, 1024.0F, fov, aspect, reset);

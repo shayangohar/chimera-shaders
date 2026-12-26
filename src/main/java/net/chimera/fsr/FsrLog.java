@@ -25,6 +25,9 @@ final class FsrLog extends Callback implements CallbackI {
 
     static final FsrLog INSTANCE = new FsrLog();
 
+    /** AMD's last error in the call that runs. */
+    private String lastError;
+
     private FsrLog() {
         super(CIF);
     }
@@ -36,9 +39,23 @@ final class FsrLog extends Callback implements CallbackI {
 
     @Override
     public void callback(long ret, long args) {
-        int type = memGetInt(memGetAddress(args));
-        String message = memUTF16Safe(memGetAddress(memGetAddress(args + Long.BYTES)));
+        said(memGetInt(memGetAddress(args)), memUTF16Safe(memGetAddress(memGetAddress(args + Long.BYTES))));
+    }
+
+    /** A message of AMD's, an error where {@code type} is 0. */
+    void said(int type, String message) {
         if (message == null || message.isBlank()) return;
+        if (type == 0) lastError = message.strip();
         LOGGER.debug("[chimera] fsr: {}{}", type == 0 ? "error: " : "", message.strip());
+    }
+
+    /** Before a call, so that its failure quotes no older error. */
+    void forget() {
+        lastError = null;
+    }
+
+    /** The last error since {@link #forget}, or null. */
+    String lastError() {
+        return lastError;
     }
 }

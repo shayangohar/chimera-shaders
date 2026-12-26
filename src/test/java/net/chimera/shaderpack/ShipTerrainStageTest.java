@@ -11,25 +11,18 @@ import static org.lwjgl.vulkan.VK10.*;
 import java.nio.ByteBuffer;
 import java.util.List;
 import net.chimera.render.shader.GlslCompiler;
-import net.chimera.testing.GpuDraw;
+import net.chimera.testing.GpuQuad;
 import net.chimera.testing.HeadlessVulkan;
-import net.chimera.testing.HostBuffer;
 import org.junit.jupiter.api.Test;
-import org.lwjgl.system.MemoryStack;
 import org.lwjgl.system.MemoryUtil;
 import org.lwjgl.util.shaderc.Shaderc;
-import org.lwjgl.vulkan.VkCommandBuffer;
 
 /** A pack's converted terrain stage draws a ship's sections, moved by the draw's record. */
 final class ShipTerrainStageTest {
-    private static final String FRAGMENT = """
-            #version 460
-            layout(location = 0) in vec3 shown;
-            layout(location = 0) out vec4 colour;
-            void main() {
-                colour = vec4(shown, 1.0);
-            }
-            """;
+    private static final GpuQuad.Layout LAYOUT = new GpuQuad.Layout(36,
+            new int[] {VK_FORMAT_R16G16B16A16_SINT, VK_FORMAT_R8G8B8A8_UNORM, VK_FORMAT_R16G16_UINT,
+                    VK_FORMAT_R32_SINT, VK_FORMAT_R16G16_UINT, VK_FORMAT_R32_SINT, VK_FORMAT_R8G8B8A8_SNORM},
+            new int[] {0, 8, 12, 16, 20, 24, 28});
 
     @Test
     void everyTerrainStageDrawsShips() {
@@ -105,42 +98,12 @@ final class ShipTerrainStageTest {
                     gl_Position = vec4(chimeraWorldPosition().xy / 8.0, 0.5, 1.0);
                 }
                 """.formatted(shown), 1);
-        int size = 64;
-        try (HeadlessVulkan.Device gpu = new HeadlessVulkan.Device("Chimera ship test", VK_QUEUE_GRAPHICS_BIT);
-             GpuDraw target = new GpuDraw(gpu, size, size);
-             HostBuffer view = new HostBuffer(gpu, 160, VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT);
-             HostBuffer records = new HostBuffer(gpu, 2 * ShipTerrainStage.RECORD_BYTES,
-                     VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
-             HostBuffer vertices = new HostBuffer(gpu, 4 * 36, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT);
-             HostBuffer indices = new HostBuffer(gpu, 6 * 4, VK_BUFFER_USAGE_INDEX_BUFFER_BIT);
-             HostBuffer pixels = new HostBuffer(gpu, size * size * 4, VK_BUFFER_USAGE_TRANSFER_DST_BIT)) {
-            MemoryUtil.memSet(view.mapped, 0);
-            // the second record, so the draw's first instance has to pick it
-            record(records.mapped, ShipTerrainStage.RECORD_BYTES, blockLight);
-            for (int corner = 0; corner < 4; corner++) corner(vertices.mapped, corner);
-            for (int index : new int[] {0, 1, 2, 0, 2, 3}) indices.mapped.putInt(index);
-            var pipeline = target.pipeline(compiled(vertex, Shaderc.shaderc_glsl_vertex_shader),
-                    compiled(FRAGMENT, Shaderc.shaderc_glsl_fragment_shader), 36,
-                    new int[] {VK_FORMAT_R16G16B16A16_SINT, VK_FORMAT_R8G8B8A8_UNORM, VK_FORMAT_R16G16_UINT,
-                            VK_FORMAT_R32_SINT, VK_FORMAT_R16G16_UINT, VK_FORMAT_R32_SINT, VK_FORMAT_R8G8B8A8_SNORM},
-                    new int[] {0, 8, 12, 16, 20, 24, 28}, false,
-                    VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER);
-            pipeline.descriptors.writeBuffer(0, view);
-            pipeline.descriptors.writeBuffer(1, records);
-            try (MemoryStack stack = MemoryStack.stackPush()) {
-                VkCommandBuffer command = gpu.begin();
-                target.begin(stack, command, 0, 0, 0, 1);
-                pipeline.draw(stack, command, vertices, indices, 6, 1, 0, 0, 1);
-                target.end(command);
-                vkCmdCopyImageToBuffer(command, target.colour.image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
-                        pixels.buffer, target.colour.region(stack));
-                HostBuffer.hostReads(stack, command);
-                gpu.submitAndWait(stack);
-            }
-            int at = ((int) ((8 - y) * size / 16) * size + (int) ((x + 8) * size / 16)) * 4;
-            return (pixels.mapped.get(at) & 0xFF) << 16 | (pixels.mapped.get(at + 1) & 0xFF) << 8
-                    | pixels.mapped.get(at + 2) & 0xFF;
-        }
+        return GpuQuad.colourAt(x, y, compiled(vertex, Shaderc.shaderc_glsl_vertex_shader), LAYOUT,
+                vertices -> {
+                    for (int corner = 0; corner < 4; corner++) corner(vertices, corner);
+                },
+                // the second record, so the draw's first instance has to pick it
+                records -> record(records, ShipTerrainStage.RECORD_BYTES, blockLight));
     }
 
     /** x becomes y and y becomes -x, then 2 along x; positions are stored 4 less than they are. */

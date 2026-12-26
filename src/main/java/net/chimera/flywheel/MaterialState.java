@@ -6,9 +6,11 @@ package net.chimera.flywheel;
 import com.mojang.blaze3d.platform.GlStateManager.DestFactor;
 import com.mojang.blaze3d.platform.GlStateManager.SourceFactor;
 import com.mojang.blaze3d.systems.RenderSystem;
+import com.mojang.blaze3d.vertex.VertexFormat;
 import dev.engine_room.flywheel.api.material.DepthTest;
 import dev.engine_room.flywheel.api.material.Material;
 import dev.engine_room.flywheel.api.material.Transparency;
+import net.vulkanmod.vulkan.VRenderSystem;
 import org.lwjgl.opengl.GL11;
 
 /**
@@ -17,6 +19,12 @@ import org.lwjgl.opengl.GL11;
  */
 final class MaterialState {
     private MaterialState() {
+    }
+
+    /** Before the first draw, as whatever drew last may have left strips or lines behind. */
+    static void triangles() {
+        VRenderSystem.setPrimitiveTopology(VertexFormat.Mode.TRIANGLES);
+        VRenderSystem.setPolygonModeGL(GL11.GL_FILL);
     }
 
     static void apply(Material material) {
@@ -73,6 +81,8 @@ final class MaterialState {
     private static void blend(Transparency transparency) {
         if (transparency == Transparency.OPAQUE) {
             RenderSystem.disableBlend();
+            // VulkanMod makes a pipeline for each set of factors, even unused ones
+            RenderSystem.defaultBlendFunc();
             return;
         }
         RenderSystem.enableBlend();

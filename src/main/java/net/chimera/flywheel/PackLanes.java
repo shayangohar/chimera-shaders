@@ -153,8 +153,28 @@ final class PackLanes {
     }
 
     static boolean installed(Family lane) {
+        return variants(lane) != null;
+    }
+
+    private static LaneVariants variants(Family lane) {
         ChimeraMainPass pass = ChimeraRenderer.getMainPass();
-        return pass != null && pass.laneVariants(lane) != null;
+        return pass == null ? null : pass.laneVariants(lane);
+    }
+
+    /** Has a worker compile {@code key}'s program on a lane the pack installed. */
+    static void start(Family lane, ProgramKey key) {
+        PackProgram.start(variants(lane), lane, key, false);
+    }
+
+    /** {@code key}'s program on a lane the pack installed, as PackProgram gets it. */
+    static PackProgram program(Family lane, ProgramKey key) {
+        return PackProgram.get(variants(lane), lane, key, false);
+    }
+
+    /** Runs {@code body} where {@code program} draws, as {@link #draw} would; false when its window cannot open. */
+    static boolean inLane(PackProgram program, Matrix4fc view, Runnable begin, Runnable body, Runnable end) {
+        ChimeraMainPass pass = ChimeraRenderer.getMainPass();
+        return inWindow(pass, program, () -> placed(pass, view, begin, body, end));
     }
 
     /** The lanes whose programs read terrain vertices and the camera's own view. */
@@ -183,7 +203,7 @@ final class PackLanes {
         Consumer<Runnable> placed = body -> placed(pass, view, begin, body, end);
         // what has an order of its own comes first, as Flywheel draws it before order-independent parts
         if (!listed.isEmpty()) {
-            inWindow(pass, listed, () -> placed.accept(() ->
+            inWindow(pass, listed.get(0).program(), () -> placed.accept(() ->
                     record(lane, listed, Chosen::program, recorder, false)));
         }
         if (!layered.isEmpty()) {
@@ -191,7 +211,7 @@ final class PackLanes {
             pass.prepareProgramImages(layered.get(0).depth().built().pipeline());
             placed.accept(() -> layers.find(depths));
             Set<Chosen> drawn = new LinkedHashSet<>();
-            inWindow(pass, layered, () -> placed.accept(() ->
+            inWindow(pass, layered.get(0).program(), () -> placed.accept(() ->
                     layers.draw(() -> drawn.addAll(record(lane, layered, Chosen::program, recorder, true)))));
             if (!drawn.isEmpty()) {
                 placed.accept(() -> layers.settle(() -> record(lane, drawn, Chosen::depth, recorder, false)));
@@ -202,13 +222,13 @@ final class PackLanes {
 
     /**
      * Runs {@code body} in the pack's window for the lane, or not at all when the frame's targets are not ready, as
-     * the lane's own batches draw none then.
+     * the lane's own batches draw none then. Any of the lane's builds will do as {@code program}: they are one program,
+     * so they read the same images and write the same outputs.
      */
-    private static void inWindow(ChimeraMainPass pass, List<Chosen> draws, Runnable body) {
-        // the lane's builds are one program, so they read the same images and write the same outputs
-        PackPipelines.RoutedPipeline built = draws.get(0).program().built();
+    private static boolean inWindow(ChimeraMainPass pass, PackProgram program, Runnable body) {
+        PackPipelines.RoutedPipeline built = program.built();
         GeometryOutputPlan outputs = built.outputPlan();
-        pass.drawInFamilyWindow(() -> pass.prepareProgramImages(built.pipeline()),
+        return pass.drawInFamilyWindow(() -> pass.prepareProgramImages(built.pipeline()),
                 outputs != null && outputs.requiresDynamicAttachments() ? outputs : null, body);
     }
 

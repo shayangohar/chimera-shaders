@@ -5,7 +5,6 @@
 package net.chimera.flywheel;
 
 import com.mojang.blaze3d.systems.RenderSystem;
-import com.mojang.blaze3d.vertex.VertexFormat;
 import dev.engine_room.flywheel.api.backend.Engine;
 import dev.engine_room.flywheel.api.material.Material;
 import dev.engine_room.flywheel.api.material.Transparency;
@@ -38,7 +37,6 @@ import net.minecraft.client.renderer.texture.TextureManager;
 import net.minecraft.client.resources.model.ModelBakery;
 import net.minecraft.resources.ResourceLocation;
 import net.vulkanmod.vulkan.Renderer;
-import net.vulkanmod.vulkan.VRenderSystem;
 import net.vulkanmod.vulkan.shader.GraphicsPipeline;
 import net.vulkanmod.vulkan.shader.descriptor.UBO;
 import net.vulkanmod.vulkan.texture.VTextureSelector;
@@ -87,6 +85,7 @@ final class VulkanDrawer implements FlywheelEngine.Drawer, InstancedPasses.Drawe
     private final MeshBuffers<GrownBuffer> meshes = new MeshBuffers<>(() -> new GrownBuffer(true));
     private final Uploads uploads = new Uploads();
     private final InstanceCulling culling = new InstanceCulling();
+    private final FirstBlockEntities first = new FirstBlockEntities();
     /** The current slot is laid out for culling, and the pass is still to be recorded. */
     private boolean cullDue;
     /** This frame's opaque draws come through the cull lists. */
@@ -172,6 +171,7 @@ final class VulkanDrawer implements FlywheelEngine.Drawer, InstancedPasses.Drawe
     }
 
     private void drawLevel(FlywheelEngine.Frame frame) {
+        if (underPack()) first.prepare(List.of(Family.BLOCK), frame.context().modelView());
         if (current == null) return;
         if (!underPack()) {
             // a pack that turned itself off since the frame was laid out left the lists unfilled
@@ -240,6 +240,7 @@ final class VulkanDrawer implements FlywheelEngine.Drawer, InstancedPasses.Drawe
 
     @Override
     public void drawShadowCasters(FlywheelEngine.Frame frame, InstancedPasses.Casters casters) {
+        if (casters.gameBlockEntities()) first.prepare(List.of(Family.SHADOW_BLOCK, Family.SHADOW_ENTITIES), null);
         if (current == null) return;
         // inside the shadow pass nothing can be culled any more
         if (cullDue) unlist(frame);
@@ -374,9 +375,8 @@ final class VulkanDrawer implements FlywheelEngine.Drawer, InstancedPasses.Drawe
 
     /** Binds the meshes and the game's overlay and light textures for the draws that follow. */
     private void begin() {
-        // whatever drew last may have left strips, lines or another unit behind
-        VRenderSystem.setPrimitiveTopology(VertexFormat.Mode.TRIANGLES);
-        VRenderSystem.setPolygonModeGL(GL11.GL_FILL);
+        MaterialState.triangles();
+        // whatever drew last may have left another unit behind
         RenderSystem.activeTexture(GL13.GL_TEXTURE0);
         GameRenderer game = Minecraft.getInstance().gameRenderer;
         game.overlayTexture().setupOverlayColor();

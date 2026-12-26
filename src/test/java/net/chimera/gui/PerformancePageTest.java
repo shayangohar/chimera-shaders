@@ -140,7 +140,7 @@ final class PerformancePageTest {
         for (String key : names.keySet()) {
             for (String line : names.get(key).getAsString().split("\n")) {
                 if (!line.contains("[+]") && !line.contains("[-]") && !line.contains("[*]")) continue;
-                assertTrue(line.matches("\u00a7(a\\[\\+]|c\\[-]|e\\[\\*])\u00a7r \\S.*"), key + ": " + line);
+                assertTrue(line.matches("\u00a7(a\\[\\+]|c\\[-]|e\\[\\*])\u00a7r \\S.*[^.]"), key + ": " + line);
                 points++;
             }
         }

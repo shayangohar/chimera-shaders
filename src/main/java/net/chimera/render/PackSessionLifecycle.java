@@ -560,7 +560,8 @@ final class PackSessionLifecycle {
                 pass.skyDirectives.moon(), pass.skyDirectives.stars(), pass.skyDirectives.sky(),
                 pass.skyDirectives.deviations().isEmpty() ? "" : " " + pass.skyDirectives.deviations());
         pass.weatherDirectives = pass.packPlan.weatherDirectives();
-        LOGGER.debug("[chimera] pack weather: rain.depth={}{}", pass.weatherDirectives.rainDepth(),
+        LOGGER.debug("[chimera] pack weather: falls={} splashes={} rain.depth={}{}", pass.weatherDirectives.falls(),
+                pass.weatherDirectives.splashes(), pass.weatherDirectives.rainDepth(),
                 pass.weatherDirectives.deviations().isEmpty() ? "" : " " + pass.weatherDirectives.deviations());
         pass.cullingDirectives = pass.packPlan.cullingDirectives();
         LOGGER.debug("[chimera] pack culling: frustum.culling={}{}", pass.cullingDirectives.frustumCulling(),

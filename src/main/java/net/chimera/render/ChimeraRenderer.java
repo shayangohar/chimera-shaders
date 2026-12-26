@@ -356,7 +356,7 @@ public final class ChimeraRenderer {
         return packProjectionActive() ? chimeraPass.skyDirectives() : null;
     }
 
-    /** The weather switch of the pack rendering this frame's world; null when none does. */
+    /** The weather switches of the pack rendering this frame's world; null when none does. */
     public static WeatherDirectives packWeatherDirectives() {
         return packProjectionActive() ? chimeraPass.weatherDirectives() : null;
     }

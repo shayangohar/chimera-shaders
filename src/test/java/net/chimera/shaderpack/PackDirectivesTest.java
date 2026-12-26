@@ -446,10 +446,14 @@ final class PackDirectivesTest {
                 "an unexpected value keeps Iris's default and is reported: " + mellow);
     }
 
-    /** Iris's rain.depth, off by default; Pegasus 0.5 and RenderPearl 2.4.0 turn it on. */
+    /** Pegasus 0.5 and RenderPearl 2.4.0 turn rain.depth on; Zephyr Starlight turns the game's splashes off. */
     @Test
     void weatherDirectives() {
         assertEquals(WeatherDirectives.DEFAULTS, WeatherDirectives.fromProperties(Map.of()), "rain writes no depth");
+        var zephyr = WeatherDirectives.fromProperties(Map.of("weather", "true false"));
+        assertTrue(zephyr.falls() && !zephyr.splashes(), zephyr.toString());
+        var off = WeatherDirectives.fromProperties(Map.of("weather", "false"));
+        assertTrue(!off.falls() && off.splashes(), "one switch leaves the splashes alone, as in Iris: " + off);
         assertTrue(WeatherDirectives.fromProperties(Map.of("rain.depth", "true")).rainDepth());
         var malformed = WeatherDirectives.fromProperties(Map.of("rain.depth", "yes"));
         assertTrue(!malformed.rainDepth()

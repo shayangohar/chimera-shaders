@@ -2,6 +2,7 @@
 
 package net.chimera.mixin;
 
+import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.llamalad7.mixinextras.sugar.Local;
@@ -24,6 +25,7 @@ import net.chimera.shaderpack.WeatherDirectives;
 import net.minecraft.client.Camera;
 import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.ParticleStatus;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.particle.ParticleEngine;
 import net.minecraft.client.particle.ParticleRenderType;
@@ -246,6 +248,8 @@ public abstract class ChimeraLevelRendererMixin {
                     + "Lnet/minecraft/client/renderer/LightTexture;FDDD)V"), require = 1)
     private void chimera$weatherLane(LevelRenderer renderer, LightTexture lightTexture, float partialTick,
                                      double x, double y, double z, Operation<Void> original) {
+        WeatherDirectives weather = ChimeraRenderer.packWeatherDirectives();
+        if (weather != null && !weather.falls()) return;
         ChimeraEntityBridge.beginWeather();
         GpuTimer.push("weather");
         try {
@@ -254,6 +258,14 @@ public abstract class ChimeraLevelRendererMixin {
             GpuTimer.pop("weather");
             ChimeraEntityBridge.endWeather();
         }
+    }
+
+    /** A pack may turn rain's splashes off; the game's minimal particle setting keeps only their sound. */
+    @ModifyExpressionValue(method = "tickRain", at = @At(value = "INVOKE",
+            target = "Lnet/minecraft/client/OptionInstance;get()Ljava/lang/Object;", ordinal = 1), require = 1)
+    private Object chimera$rainSplashes(Object particles) {
+        WeatherDirectives weather = ChimeraRenderer.packWeatherDirectives();
+        return weather == null || weather.splashes() ? particles : ParticleStatus.MINIMAL;
     }
 
     /**

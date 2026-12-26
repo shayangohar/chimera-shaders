@@ -11,8 +11,9 @@ import java.util.Locale;
 
 /**
  * Which of several ways to draw one picture is fastest. A trial times single frames of the other ways between those of
- * the way in use. Trials that change nothing come ever later, and what was clearly slower is left out until the scene
- * changes. Way 0 is only left while frames wait for the GPU, as the others may cost the render thread more.
+ * the way in use. Trials that change nothing come ever later. What was clearly slower is left out until the scene
+ * changes, or for a while where it needs no warm-up. Way 0 is only left while frames wait for the GPU, as the others
+ * may cost the render thread more.
  */
 final class FastestWay {
     /** The timed frames of a way after which it may be given up or taken, and after which it must be. */
@@ -40,6 +41,8 @@ final class FastestWay {
     static final double ANOTHER_SCENE = 1.6;
 
     private final int[] warmUps;
+    /** The ways that have one, a bit each. */
+    private final int warming;
     private final long[][] times;
     private final int[] timed;
     /** The median each way last had in a trial; 0 for none. */
@@ -74,6 +77,9 @@ final class FastestWay {
         times = new long[warmUps.length][MOST];
         timed = new int[warmUps.length];
         medians = new long[warmUps.length];
+        int warming = 0;
+        for (int way = 0; way < warmUps.length; way++) if (warmUps[way] > 0) warming |= 1 << way;
+        this.warming = warming;
     }
 
     /** Uses {@code way} from the first time it is allowed, until a trial finds another faster. */
@@ -95,7 +101,7 @@ final class FastestWay {
             restart();
         }
         if (!trying) {
-            int others = ways & ~(1 << fastest) & ~slower;
+            int others = ways & ~(1 << fastest) & ~ruledOut();
             if (others == 0 || held || stayed < stay || fastest == 0 && waitedLately < WAITING) return fastest;
             begin(others);
         }
@@ -112,6 +118,15 @@ final class FastestWay {
             turnTo(tried + 1);
         }
         return step > gap() ? tried : fastest;
+    }
+
+    /**
+     * The ways too slow for a trial now. In time each gets another, as a scene can look like the last, but one that
+     * warms up doesn't: it would take a row of slow frames to lose again.
+     */
+    private int ruledOut() {
+        if (stayed >= LONGEST_STAY) slower &= warming;
+        return slower;
     }
 
     /** Which of {@code ways} took least when last timed; 0 when none was. */

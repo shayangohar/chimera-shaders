@@ -256,8 +256,10 @@ public final class HiddenTerrain {
         long since = TerrainCpu.now();
         int sections = 0;
         for (int i = 0; i < areas.size(); i++) sections += areas.get(i).sectionQueue.size();
-        // depth drawn apart needs the turn that brings what is held back
-        boolean culls = plan.culls && (DepthFirst.turn() == Turn.ONLY || DepthFirst.takes(Turn.REST));
+        // with nothing known all would be held back, be found seen, and then draw first for frames; and depth drawn
+        // apart needs the turn that brings what is held back
+        boolean culls = plan.culls && HISTORY.known()
+                && (DepthFirst.turn() == Turn.ONLY || DepthFirst.takes(Turn.REST));
         try {
             HiddenLists lists = test.lists(sections);
             boolean cutout = TerrainLayers.drawn(TerrainRenderType.CUTOUT);

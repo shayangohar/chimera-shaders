@@ -181,7 +181,9 @@ final class HiddenTerrainTest {
     void aSectionDrawsFirstForAWhileAndNotPastACut() {
         HiddenHistory history = new HiddenHistory();
         assertFalse(history.lately(0), "never seen");
+        assertFalse(history.known(), "so nothing may be held back yet");
         int seen = history.next();
+        assertTrue(history.known());
         assertTrue(history.lately(seen));
         for (int i = 0; i < 15; i++) history.next();
         assertTrue(history.lately(seen));
@@ -190,6 +192,7 @@ final class HiddenTerrainTest {
         seen = history.next();
         history.forget();
         assertFalse(history.lately(seen), "seen before the cut");
+        assertFalse(history.known());
         assertTrue(history.lately(history.next()));
     }
 

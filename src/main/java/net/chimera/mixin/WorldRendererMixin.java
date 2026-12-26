@@ -111,7 +111,8 @@ public abstract class WorldRendererMixin {
         GpuTimer.push("terrain", type.name());
         TerrainCpu.begin(type);
         try {
-            if (TerrainLayers.opaque(type)) HostTerrain.draw(layer);
+            // a layer merged away draws nothing, but would count as drawn whole
+            if (TerrainLayers.opaque(type) && TerrainLayers.drawn(type)) HostTerrain.draw(layer);
             else layer.run();
         } finally {
             TerrainCpu.end();

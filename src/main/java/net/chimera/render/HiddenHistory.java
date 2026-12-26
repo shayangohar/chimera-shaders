@@ -14,9 +14,16 @@ final class HiddenHistory {
     private static final int FRAMES_FIRST = 16;
     /** A section that was never seen notes 0. */
     private int frame = FRAMES_FIRST;
+    private boolean known;
+
+    /** Whether a frame's findings have come in since all was forgotten. */
+    boolean known() {
+        return known;
+    }
 
     /** Another frame's findings are in; what it saw notes the result. */
     int next() {
+        known = true;
         return ++frame;
     }
 
@@ -26,6 +33,7 @@ final class HiddenHistory {
 
     /** Leaves no section seen lately. */
     void forget() {
+        known = false;
         frame += FRAMES_FIRST;
     }
 }

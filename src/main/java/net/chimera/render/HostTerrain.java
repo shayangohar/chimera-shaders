@@ -43,6 +43,7 @@ public final class HostTerrain {
     private static Object view;
     /** Whether this frame's way was chosen here. */
     private static boolean chosen;
+    private static int way;
     private static long frameEnd;
 
     private HostTerrain() {}
@@ -60,28 +61,30 @@ public final class HostTerrain {
             // a resize drops frames that were recorded, whose times never come
             QUERIES.discardFrames();
         }
-        boolean wanted = HiddenTerrain.wanted();
-        QUERIES.beginFrame(commands, wanted ? PROGRAM : null);
-        if (!wanted) return;
-        if (HiddenTerrain.takeCut()) WAYS.cut();
         // the resumed pass needs its pipelines first
-        if (!ResumedVariants.settled()) return;
+        chosen = HiddenTerrain.wanted() && ResumedVariants.settled();
+        if (chosen) choose();
+        QUERIES.beginFrame(commands, chosen && WAYS.counts() ? PROGRAM : null);
+    }
+
+    private static void choose() {
+        if (HiddenTerrain.takeCut()) WAYS.cut();
         boolean pays = HiddenTerrain.pays();
-        int way = WAYS.next(pays ? 1 | 1 << HIDDEN : 1);
-        chosen = true;
+        way = WAYS.next(pays ? 1 | 1 << HIDDEN : 1);
         HiddenTerrain.plan(PipelineManager.getTerrainDirectShader(null), null,
                 way == HIDDEN || pays && HiddenTerrain.ALWAYS, null);
     }
 
-    /** Draws an opaque layer, and times it. */
+    /** Draws an opaque layer, and times it in a frame that counts. */
     public static void draw(Runnable layer) {
-        if (!chosen || !QUERIES.measures(PROGRAM)) {
+        if (!QUERIES.measures(PROGRAM)) {
             layer.run();
             return;
         }
         QUERIES.beginLayer();
         layer.run();
-        QUERIES.endLayer(HiddenTerrain.culled() ? HIDDEN : 0, WAYS.counts());
+        int drawn = HiddenTerrain.culled() ? HIDDEN : 0;
+        QUERIES.endLayer(drawn, drawn == way);
     }
 
     /** A frame is over that waited {@code nanos} on VulkanMod's fences for the GPU. */

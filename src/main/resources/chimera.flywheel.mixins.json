@@ -11,6 +11,7 @@
     "MeshEmitterMixin",
     "NeoforgeMeshEmitterMixin",
     "SignRendererMixin",
+    "SuperByteBufferMixin",
     "VisualizationManagerMixin"
   ],
   "injectors": {

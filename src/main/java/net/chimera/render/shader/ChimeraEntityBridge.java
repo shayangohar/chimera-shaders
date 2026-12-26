@@ -488,6 +488,11 @@ public final class ChimeraEntityBridge {
         return familyFor(type, null);
     }
 
+    /** Whether Iris draws {@code type} from a mod's own source with the pack's water program. */
+    static boolean seeThroughBlocks(RenderType type) {
+        return worldTypeFamily(shaderOf(type), type.format(), null) == Family.WATER_BATCH;
+    }
+
     private static Family familyFor(RenderType type, Family context) {
         if (!enabled || drawActive || type == null) return null;
         VertexFormat format = type.format();

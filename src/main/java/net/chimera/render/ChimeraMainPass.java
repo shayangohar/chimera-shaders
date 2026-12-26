@@ -10,6 +10,7 @@ import net.chimera.render.shader.ChimeraEntityBridge;
 import net.chimera.render.shader.ChimeraPostPipelines;
 import net.chimera.render.shader.ChimeraTerrainPipelines;
 import net.chimera.render.shader.ExpectedDraws;
+import net.chimera.render.shader.PackBatches;
 import net.chimera.render.shader.PackGeometryContext;
 import net.chimera.shaderpack.ConformanceReport;
 import net.chimera.shaderpack.CullingDirectives;
@@ -466,9 +467,10 @@ public final class ChimeraMainPass implements MainPass {
     }
 
     private BatchProgram batches(ChimeraEntityBridge.Family lane) {
-        BatchProgram batches = pipelines.batches.get(lane);
-        boolean water = lane == ChimeraEntityBridge.Family.WATER_BATCH;
-        return batches != null && water && laneVariants(ChimeraEntityBridge.Family.WATER) == null ? null : batches;
+        // what starts early draws once the frame's depth copies are made
+        boolean needsInputs = lane == ChimeraEntityBridge.Family.WATER_BATCH && !PackBatches.drawingEarly();
+        return needsInputs && laneVariants(ChimeraEntityBridge.Family.WATER) == null ? null
+                : pipelines.batches.get(lane);
     }
 
     /** The program Sable's ships draw {@code lane} with; null when the pack or Sable has none. */

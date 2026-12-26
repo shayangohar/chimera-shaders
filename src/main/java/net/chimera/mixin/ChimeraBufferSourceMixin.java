@@ -30,6 +30,7 @@ public abstract class ChimeraBufferSourceMixin {
             target = "Lnet/minecraft/client/renderer/RenderType;draw(Lcom/mojang/blaze3d/vertex/MeshData;)V"),
             require = 1)
     private void chimera$draw(RenderType type, MeshData mesh, Operation<Void> original) {
-        if (!PackBatches.draw(type, mesh)) original.call(type, mesh);
+        MultiBufferSource.BufferSource source = (MultiBufferSource.BufferSource) (Object) this;
+        if (!PackBatches.draw(source, type, mesh)) original.call(type, mesh);
     }
 }

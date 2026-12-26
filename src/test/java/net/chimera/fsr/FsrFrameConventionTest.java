@@ -11,13 +11,9 @@ import org.lwjgl.system.MemoryStack;
 import org.lwjgl.vulkan.VkCommandBuffer;
 
 import java.nio.ByteBuffer;
-import java.nio.file.Files;
-import java.nio.file.Path;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.junit.jupiter.api.Assumptions.assumeTrue;
-import static org.lwjgl.system.APIUtil.apiCreateLibrary;
 import static org.lwjgl.system.MemoryUtil.NULL;
 import static org.lwjgl.vulkan.VK10.*;
 
@@ -43,6 +39,19 @@ final class FsrFrameConventionTest {
 
     /** What a run changes: the motion's signs, and whether an interface is drawn and AMD is shown the frame before. */
     private record Run(int motionX, int motionY, boolean bar, boolean told) {}
+
+    /** A still camera that looks along -z. */
+    static FrameInputs.Camera camera(int width, int height, boolean reset) {
+        return new FrameInputs.Camera(null, null, null, null, 0, 0, 0, 0, new float[] {0, 64, 0},
+                new float[] {0, 1, 0}, new float[] {1, 0, 0}, new float[] {0, 0, -1}, 0.05F, 1024,
+                (float) Math.toRadians(70), (float) width / height, reset);
+    }
+
+    /** {@code image} under the Vulkan handle {@code handle}, which may be none. */
+    static FrameInputs.Image view(GpuImage image, long handle) {
+        return new FrameInputs.Image(handle, image.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, image.format,
+                image.width, image.height, 0);
+    }
 
     /** The world's frame at a time in frames, as the red, green and blue of a window pixel. */
     private static int world(double time, int x, int y) {
@@ -71,11 +80,7 @@ final class FsrFrameConventionTest {
         private final HostBuffer readback;
 
         Stage(String name) {
-            Path library = FsrTestDevice.sdk().resolve("framegeneration").resolve(
-                    "amd_fidelityfx_framegeneration_vk.dll");
-            assumeTrue(Files.exists(library), "AMD's frame generation library is in framegeneration");
-            // the loader takes a library the process has already
-            apiCreateLibrary(library.toString());
+            FsrTestDevice.loadFrames();
             device = new FsrTestDevice(name);
             version = device.api.versions(FsrFrameContext.CREATE).getFirst();
             int in = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
@@ -144,16 +149,8 @@ final class FsrFrameConventionTest {
         }
 
         private FrameInputs inputs(boolean reset) {
-            FrameInputs.Camera camera = new FrameInputs.Camera(null, null, null, null, 0, 0, 0, 0,
-                    new float[] {0, 64, 0}, new float[] {0, 1, 0}, new float[] {1, 0, 0}, new float[] {0, 0, -1},
-                    0.05F, 1024, (float) Math.toRadians(70), (float) WIDTH / HEIGHT, reset);
-            return new FrameInputs(camera, view(depth, depth.image), view(motion, motion.image),
+            return new FrameInputs(camera(WIDTH, HEIGHT, reset), view(depth, depth.image), view(motion, motion.image),
                     view(before, before.image), 16);
-        }
-
-        private static FrameInputs.Image view(GpuImage image, long handle) {
-            return new FrameInputs.Image(handle, image.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, image.format,
-                    image.width, image.height, 0);
         }
 
         private void draw(Run run, int frame) {

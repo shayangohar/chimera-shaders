@@ -145,6 +145,7 @@ tasks.register('packReport', JavaExec) {
 //   -Pchimera.gpu.index=1                                        the same on the machine's second GPU
 //   -Pchimera.dlss.dir=<folder>                                  DLSS on this GPU, with gpu
 //   -Pchimera.fsr.dir=<FidelityFX SDK>                           FSR on this GPU, with gpu, and its struct layouts
+//   -Pchimera.fsr.window=true                                    AMD's Frame Generation in a window, with fsr.dir
 //   -Pchimera.streamline.dir=<folder>                            Frame Generation in a window, with gpu
 //   -Pchimera.printBaselines=true                                print what a baseline test would record
 //   -Pchimera.snapshot.update=true                               rewrite the converted-output baselines

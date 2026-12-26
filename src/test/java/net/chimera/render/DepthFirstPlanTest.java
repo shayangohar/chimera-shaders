@@ -158,6 +158,16 @@ final class DepthFirstPlanTest {
     }
 
     @Test
+    void anotherViewForgetsWhichWayWasFaster() {
+        prove();
+        assertEquals(BOTH, draw(AUTO, 2000, 1000, 800, 900, 700));
+        plan.next(AUTO, false, "another");
+        plan.checked(Turn.CHECK_DEPTH, 100);
+        plan.next(AUTO, false, "another");
+        assertEquals(DepthFirstPlan.TODAY, plan.way());
+    }
+
+    @Test
     void whatIsShownWhileCheckingIsLeftAlone() {
         assertTrue(plan.proving(ON));
         assertFalse(plan.proving(OFF));

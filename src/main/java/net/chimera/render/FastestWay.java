@@ -86,7 +86,7 @@ final class FastestWay {
         int ways = allowed | 1;
         if ((ways >> fastest & 1) == 0) {
             start = fastest;
-            fastest = 0;
+            fastest = nextBest(ways);
             restart();
         }
         if (start != 0 && (ways >> start & 1) != 0) {
@@ -112,6 +112,16 @@ final class FastestWay {
             turnTo(tried + 1);
         }
         return step > gap() ? tried : fastest;
+    }
+
+    /** Which of {@code ways} took least when last timed; 0 when none was. */
+    private int nextBest(int ways) {
+        int best = 0;
+        for (int way = 1; way < medians.length; way++) {
+            if ((ways >> way & 1) == 0 || medians[way] == 0) continue;
+            if (medians[best] == 0 || medians[way] < medians[best]) best = way;
+        }
+        return best;
     }
 
     private void begin(int others) {
@@ -147,12 +157,18 @@ final class FastestWay {
         return step > gap() ? step - gap() > warmUps[tried] : step > gap() - counted;
     }
 
-    /** The times found so far no longer hold, such as after a change of resolution. */
+    /** Another trial is due, but which way was faster is still a fair guess, such as in another level. */
     void restart() {
         trying = false;
         rivals = 0;
         slower = 0;
         stay = 0;
+    }
+
+    /** What was timed says nothing of what comes, such as at another resolution. The way in use stays for now. */
+    void anotherView() {
+        Arrays.fill(medians, 0);
+        restart();
     }
 
     /** While {@code held}, no trial runs, as what it found wouldn't last, such as during a chunk reload. */
@@ -164,8 +180,7 @@ final class FastestWay {
     /** The ways are others now, and way 0 the one in use. */
     void startOver() {
         fastest = 0;
-        Arrays.fill(medians, 0);
-        restart();
+        anotherView();
     }
 
     /** What the ways had learnt of the view is gone, such as after a teleport. */

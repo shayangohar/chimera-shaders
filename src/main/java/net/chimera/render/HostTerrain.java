@@ -53,7 +53,7 @@ public final class HostTerrain {
                 WorldRenderer.getInstance().getRenderDistance());
         if (!now.equals(view)) {
             view = now;
-            WAYS.restart();
+            WAYS.anotherView();
             // a resize drops frames that were recorded, whose times never come
             QUERIES.discardFrames();
         }

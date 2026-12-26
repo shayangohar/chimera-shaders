@@ -51,7 +51,7 @@ final class DepthFirstPlan {
         if (!view.equals(this.view)) {
             this.view = view;
             another = true;
-            ways.restart();
+            ways.anotherView();
         }
         counts = false;
         way = TODAY;

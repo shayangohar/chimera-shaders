@@ -181,6 +181,35 @@ final class FastestWayTest {
         assertEquals(0, ways.fastest());
     }
 
+    /** An integrated GPU's times for terrain, once the view hides too little to leave any out. */
+    @Test
+    void theNextBestTakesOverFromAWayNoLongerAllowed() {
+        draw(60, ALL, 25, 13, 26, 10);
+        assertEquals(3, ways.fastest());
+        draw(5, 0b0011, 25, 13, 26, 10);
+        assertEquals(1, ways.fastest());
+        assertTrue(drawn[0] <= FastestWay.GLANCE, drawn[0] + " frames of the slowest");
+    }
+
+    @Test
+    void anotherLevelGoesByTheOldOrderWhileItsChunksLoad() {
+        draw(60, ALL, 25, 13, 26, 10);
+        ways.hold(true);
+        draw(20, 0b0011, 25, 13, 26, 10);
+        assertEquals(0, drawn[0]);
+        ways.hold(false);
+        draw(10, 0b0011, 13, 25, 26, 10);
+        assertEquals(0, ways.fastest(), "and has a trial of its own then");
+    }
+
+    @Test
+    void anotherResolutionForgetsTheOrder() {
+        draw(60, ALL, 25, 13, 26, 10);
+        ways.anotherView();
+        assertEquals(3, ways.fastest(), "the way in use stays until a trial");
+        assertEquals(0, ways.next(0b0011));
+    }
+
     @Test
     void aWayThatWarmsUpIsTriedForFramesInARow() {
         FastestWay warming = new FastestWay(0, 8);
@@ -213,7 +242,7 @@ final class FastestWayTest {
     @Test
     void anotherResolutionIsTriedAnew() {
         draw(20, 0b11, 54, 30);
-        ways.restart();
+        ways.anotherView();
         draw(5, 0b11, 20, 30);
         assertEquals(0, ways.fastest());
     }

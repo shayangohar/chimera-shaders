@@ -15,12 +15,14 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 /**
- * Has Create and Ponder draw their outlines, schematics and couplings with the block entities while a pack draws, not
- * after the particles: many packs light solids in the deferred passes between the two, and show nothing of one drawn
- * later. What blends waits until the usual time. Colorwheel moves them too.
+ * Has Create and Ponder draw their outlines, schematics, couplings and the symmetry wand's mirror with the block
+ * entities while a pack draws, not after the particles: many packs light solids in the deferred passes between the
+ * two, and show nothing of one drawn later. What the pack blends waits until the usual time (PackBatches). Colorwheel
+ * moves the first three too.
  */
 @Pseudo
 @Mixin(targets = {"com.simibubi.create.foundation.events.ClientEvents",
+        "com.simibubi.create.content.equipment.symmetryWand.SymmetryHandler",
         "net.createmod.ponder.NeoForgePonderClient$ClientEvents"}, remap = false)
 abstract class CreateOverlaysMixin {
     /** Whether this frame's drawing is done but for what waits. */

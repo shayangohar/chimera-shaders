@@ -40,7 +40,8 @@ final class BatchProgram {
 
     /**
      * Whether a batch of {@code type} can draw in {@code window} without the frame waiting for the driver. The first
-     * calls have a worker make what it needs.
+     * calls have a worker make what it needs. In a pack whose terrain draws in VulkanMod's own pass, writing only the
+     * first image, the first batch does wait, as no worker may use that pass.
      */
     boolean ready(RenderType type, Supplier<RenderPass> window) {
         if (made.contains(type)) return true;

@@ -59,22 +59,20 @@ public record PackPlan(
     }
 
     /**
-     * Whether a mod's see-through entity blends into the pack's picture. No directive says so, so this is a guess from
-     * its program: it has to leave blending on, and to write first the image water does. Another image holds data
-     * for the deferred passes, which blending would spoil. True without the programs, as the host then draws.
+     * Whether the pack blends a see-through entity, by the blend its program's first output gets. A program that
+     * writes data there for later passes turns blending off, as it would spoil the data, and so draws a mod's
+     * see-through faces solid. True without a program, as the host then draws.
      */
     public boolean blendsSeeThroughEntities() {
         PackProgramPlan entities = program("gbuffers_entities_translucent");
-        PackProgramPlan water = program("gbuffers_water");
-        if (entities == null || water == null) return true;
-        return blendsInto(entities.blendPlan(), entities.geometryOutputPlan().targetSlots(),
-                water.geometryOutputPlan().targetSlots());
+        // a program whose planning failed has no outputs
+        if (entities == null || !entities.executable()) return true;
+        return firstOutputBlends(entities.blendPlan(), entities.geometryOutputPlan().targetSlots());
     }
 
-    static boolean blendsInto(PackBlendPlan blend, List<Integer> targets, List<Integer> picture) {
-        if (targets.isEmpty() || picture.isEmpty() || !targets.get(0).equals(picture.get(0))) return false;
+    static boolean firstOutputBlends(PackBlendPlan blend, List<Integer> targets) {
         PackBlendPlan.Mode[] modes = blend.attachments(targets);
-        return modes == null || modes[0] == null || modes[0].enabled();
+        return modes == null || modes.length == 0 || modes[0] == null || modes[0].enabled();
     }
 
     public PackProgramPlan program(String name) {

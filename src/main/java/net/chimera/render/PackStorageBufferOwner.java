@@ -5,11 +5,21 @@ package net.chimera.render;
 import net.chimera.ChimeraMod;
 import net.chimera.shaderpack.BetweenStages;
 import net.chimera.shaderpack.PackAdvancedResourcePlan;
+import net.chimera.shaderpack.PackResourcePlan;
+import net.vulkanmod.vulkan.Vulkan;
 import net.vulkanmod.vulkan.device.DeviceManager;
+import net.vulkanmod.vulkan.memory.StagingBuffer;
 import net.vulkanmod.vulkan.shader.GraphicsPipeline;
+import org.lwjgl.system.MemoryStack;
+import org.lwjgl.system.MemoryUtil;
 import org.lwjgl.vulkan.VK10;
+import org.lwjgl.vulkan.VkBufferCopy;
 import org.lwjgl.vulkan.VkCommandBuffer;
 
+import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -26,12 +36,15 @@ import java.util.stream.LongStream;
 import static org.lwjgl.vulkan.VK10.VK_SHADER_STAGE_FRAGMENT_BIT;
 import static org.lwjgl.vulkan.VK10.VK_SHADER_STAGE_VERTEX_BIT;
 import static org.lwjgl.vulkan.VK10.VK_WHOLE_SIZE;
+import static org.lwjgl.vulkan.VK10.vkCmdCopyBuffer;
 import static org.lwjgl.vulkan.VK10.vkCmdFillBuffer;
 
 /** Owns one pack session's storage buffers (Iris bufferObject) and tracks which programs can bind them. */
 public final class PackStorageBufferOwner implements AutoCloseable {
     private final PackAdvancedResourcePlan plan;
     private final Map<Integer, PackStorageBuffer> buffers = new TreeMap<>();
+    /** What the first fill copies in, by buffer. */
+    private final Map<Integer, byte[]> contents = new HashMap<>();
     private final Map<Integer, String> failures = new TreeMap<>();
     // a pack worker verifies the layout of an instanced program, so what that writes is concurrent
     private final Map<String, String> programFailures = new ConcurrentHashMap<>();
@@ -102,11 +115,11 @@ public final class PackStorageBufferOwner implements AutoCloseable {
     }
 
     /**
-     * The session's buffers that a program or pass compute binds, relative ones sized for this screen. As in
-     * Iris, only the device bounds a buffer.
+     * The session's buffers that a program or pass compute binds, relative ones sized for this screen, with the
+     * files under {@code shadersDir} they start from. As in Iris, only the device bounds a buffer.
      */
-    public static PackStorageBufferOwner load(PackAdvancedResourcePlan plan, int screenWidth, int screenHeight,
-                                              Set<Integer> computeBuffers) {
+    public static PackStorageBufferOwner load(PackAdvancedResourcePlan plan, Path shadersDir, int screenWidth,
+                                              int screenHeight, Set<Integer> computeBuffers) {
         PackStorageBufferOwner owner = new PackStorageBufferOwner(plan, screenWidth, screenHeight, computeBuffers);
         long maxRange = maxRange();
         for (Integer index : used(owner.plan, computeBuffers)) {
@@ -119,12 +132,35 @@ public final class PackStorageBufferOwner implements AutoCloseable {
                 continue;
             }
             try {
+                byte[] content = content(shadersDir, spec);
                 owner.buffers.put(index, new PackStorageBuffer((int) bytes));
+                if (content.length > 0) owner.contents.put(index, content);
+            } catch (IOException failure) {
+                ChimeraMod.LOGGER.warn("[chimera] storage buffer {}: {}", index, failure.toString());
+                owner.failures.put(index, "STORAGE_BUFFER_CONTENT_FAILED:" + index);
             } catch (RuntimeException failure) {
                 owner.failures.put(index, "STORAGE_BUFFER_ALLOCATION_FAILED:" + index);
             }
         }
         return owner;
+    }
+
+    /**
+     * The bytes a buffer starts with. None for a file the pack lacks, whose buffer Iris leaves out and GL then
+     * reads as zero; a file larger than its buffer fails, as it fails Iris's load.
+     */
+    static byte[] content(Path shadersDir, PackAdvancedResourcePlan.BufferSpec spec) throws IOException {
+        if (spec.contentFile().isEmpty()) return new byte[0];
+        Path file = PackResourcePlan.resolvePath(shadersDir, spec.contentFile());
+        if (file == null) {
+            ChimeraMod.LOGGER.warn("[chimera] storage buffer {} starts empty, as the pack has no {}",
+                    spec.logicalIndex(), spec.contentFile());
+            return new byte[0];
+        }
+        if (Files.size(file) > spec.size()) {
+            throw new IOException(spec.contentFile() + " is larger than its buffer of " + spec.size() + " bytes");
+        }
+        return Files.readAllBytes(file);
     }
 
     /** The largest buffer the device binds and the host can size, which sizes buffers with an int. */
@@ -310,16 +346,36 @@ public final class PackStorageBufferOwner implements AutoCloseable {
         return "STORAGE_BUFFER_DESCRIPTOR_LIMIT:" + program;
     }
 
-    /** Zero-fills every buffer, once per session. */
+    /** Fills every buffer with its content, or zeros past it, once per session. */
     public boolean initialize(VkCommandBuffer commandBuffer) {
         if (commandBuffer == null || closed || initialized || buffers.isEmpty()) return false;
         for (Map.Entry<Integer, PackStorageBuffer> entry : buffers.entrySet()) {
             if (!plan.buffers().containsKey(entry.getKey())) return false;
-            vkCmdFillBuffer(commandBuffer, entry.getValue().getId(), 0L, VK_WHOLE_SIZE, 0);
+            byte[] content = contents.remove(entry.getKey());
+            long filled = content == null ? 0L : upload(commandBuffer, entry.getValue(), content);
+            if (filled < entry.getValue().getBufferSize()) {
+                vkCmdFillBuffer(commandBuffer, entry.getValue().getId(), filled, VK_WHOLE_SIZE, 0);
+            }
         }
         PackVulkanBarriers.afterStorageBufferTransfer(commandBuffer);
         initialized = true;
         return true;
+    }
+
+    /** Copies {@code content} in, padded with zeros to the multiple of 4 a fill starts at; returns where it ends. */
+    private static long upload(VkCommandBuffer commandBuffer, PackStorageBuffer buffer, byte[] content) {
+        int size = Math.min((content.length + 3) & ~3, buffer.getBufferSize());
+        ByteBuffer bytes = MemoryUtil.memCalloc(size);
+        try (MemoryStack stack = MemoryStack.stackPush()) {
+            bytes.put(content).rewind();
+            StagingBuffer staging = Vulkan.getStagingBuffer();
+            staging.copyBuffer(size, bytes);
+            VkBufferCopy.Buffer region = VkBufferCopy.calloc(1, stack).srcOffset(staging.getOffset()).size(size);
+            vkCmdCopyBuffer(commandBuffer, staging.getId(), buffer.getId(), region);
+        } finally {
+            MemoryUtil.memFree(bytes);
+        }
+        return size;
     }
 
     /** Checks the shaders against the planned descriptor layout before the pipeline is made; the mismatch, or null. */
@@ -448,6 +504,7 @@ public final class PackStorageBufferOwner implements AutoCloseable {
         closed = true;
         buffers.values().forEach(PackStorageBuffer::freeBuffer);
         buffers.clear();
+        contents.clear();
         failures.clear();
         programFailures.clear();
         attachedPrograms.clear();

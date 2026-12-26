@@ -722,8 +722,8 @@ final class PackSessionLifecycle {
         pass.packAdvancedImageOwner = PackAdvancedImageOwner.load(pass.packPlan.advancedResources(), size.width(),
                 size.height(), pass.session.passComputes.imageFormats());
         pass.packCenterDepth = PackCenterDepth.create(pass.packPlan);
-        pass.packStorageBufferOwner = PackStorageBufferOwner.load(pass.packPlan.advancedResources(), size.width(),
-                size.height(), pass.session.passComputes.storageBuffers());
+        pass.packStorageBufferOwner = PackStorageBufferOwner.load(pass.packPlan.advancedResources(), shadersDir,
+                size.width(), size.height(), pass.session.passComputes.storageBuffers());
         pass.packPassComputes = PackPassComputes.load(pass.session.passComputes, pass.packResourceOwner,
                 pass.packAdvancedImageOwner, pass.packStorageBufferOwner);
         for (String compute : pass.packPassComputes.installedNames()) {

@@ -141,7 +141,7 @@ final class StorageBufferPlanTest {
         PackAdvancedResourcePlan.BufferSpec unnamed = plan.buffers().get(1);
         PackAdvancedResourcePlan.BufferSpec upper = plan.buffers().get(8);
         assertTrue(named != null && named.supported() && named.size() == 64
-                        && named.requestedName().equals("blockDataBuffer"),
+                        && named.contentFile().equals("blockDataBuffer"),
                 "named absolute buffer was not parsed");
         assertTrue(unnamed != null && unnamed.supported() && unnamed.size() == 32,
                 "unnamed absolute buffer was not parsed");

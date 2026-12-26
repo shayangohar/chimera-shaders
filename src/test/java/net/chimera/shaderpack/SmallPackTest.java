@@ -166,6 +166,18 @@ final class SmallPackTest {
                 """, "bufferObject.0=1024\n");
     }
 
+    /** The word after the size is the file the buffer starts from, not a block's name. */
+    @Test
+    void aStorageBufferMayStartFromAPackFile() throws IOException {
+        post("""
+                #version 430 compatibility
+                layout(std430, binding = 4) readonly buffer NoiseLayout { uint noise[]; };
+                uniform sampler2D colortex0;
+                in vec2 uv;
+                void main() { gl_FragData[0] = texture(colortex0, uv) * float(noise[3]); }
+                """, "bufferObject.4=1024 data/noise.bin\n");
+    }
+
     /** Iris keeps its own wetness, and leaves a value built from a name it does not know at 0. */
     @Test
     void aCustomUniformMayTakeAServedNameOrReadAnUnknownOne() throws IOException {

@@ -10,6 +10,7 @@ import net.vulkanmod.render.chunk.WorldRenderer;
 import net.vulkanmod.vulkan.Renderer;
 import net.vulkanmod.vulkan.Vulkan;
 import net.vulkanmod.vulkan.framebuffer.SwapChain;
+import net.vulkanmod.vulkan.pass.MainPass;
 import org.lwjgl.vulkan.VkCommandBuffer;
 
 import java.util.List;
@@ -44,10 +45,12 @@ public final class HostTerrain {
 
     private HostTerrain() {}
 
-    /** Before the host's own main pass begins, outside any rendering. */
+    /** Before any main pass begins, outside any rendering. */
     public static void beginFrame(VkCommandBuffer commands) {
         chosen = false;
-        if (Renderer.getInstance().getMainPass() instanceof ChimeraMainPass) return;
+        MainPass main = Renderer.getInstance().getMainPass();
+        ResumedVariants.beginFrame(HiddenTerrain.wanted(), main);
+        if (main instanceof ChimeraMainPass) return;
         SwapChain window = Vulkan.getSwapChain();
         Object now = List.of(window.getWidth(), window.getHeight(), Initializer.CONFIG.renderScale,
                 WorldRenderer.getInstance().getRenderDistance());

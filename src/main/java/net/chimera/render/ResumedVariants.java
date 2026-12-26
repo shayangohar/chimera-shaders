@@ -13,11 +13,14 @@ import net.vulkanmod.vulkan.shader.PipelineState;
  * break. A main pass is entered again as another render pass, for which VulkanMod builds every pipeline anew.
  */
 public final class ResumedVariants {
-    /** How long no variant may be missing before terrain can break the pass. */
-    private static final int SETTLED_FRAMES = 20;
+    /** How many frames with terrain may miss no variant in a row before terrain can break the pass. */
+    static final int SETTLED_FRAMES = 20;
     /** Once settled, how often a frame looks for new ones, as looking costs each bind a little. */
     private static final int LOOK_FRAMES = 64;
+    /** The main pass the variants are for. */
+    private static Object pass;
     private static boolean looking;
+    private static boolean terrain;
     private static boolean made;
     private static boolean missing;
     private static int settled;
@@ -25,13 +28,21 @@ public final class ResumedVariants {
 
     private ResumedVariants() {}
 
-    static void beginFrame(boolean wanted) {
+    /** Before the frame's {@code mainPass} begins, after any change of it. */
+    static void beginFrame(boolean wanted, Object mainPass) {
         // once settled it stays so: what a new kind of draw needs is made early too, but holds nothing up
-        if (looking && !settled()) settled = made || missing ? 0 : settled + 1;
+        if (looking && terrain && !settled()) settled = made || missing ? 0 : settled + 1;
+        if (!wanted || mainPass != pass) settled = 0;
+        pass = mainPass;
         looking = wanted && (!settled() || frame++ % LOOK_FRAMES == 0);
+        terrain = false;
         made = false;
         missing = false;
-        if (!wanted) settled = 0;
+    }
+
+    /** The frame draws the level's terrain; one that doesn't, such as a menu's, tells nothing of what follows it. */
+    static void drawsTerrain() {
+        terrain = true;
     }
 
     static boolean settled() {

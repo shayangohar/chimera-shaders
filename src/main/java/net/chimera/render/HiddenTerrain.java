@@ -92,7 +92,6 @@ public final class HiddenTerrain {
         plan = null;
         // else they would keep a level alive that has gone
         AREAS.clear();
-        ResumedVariants.beginFrame(wanted());
         // what was seen before frames that left nothing out says little of now
         if (!culled) HISTORY.forget();
         culled = false;
@@ -162,7 +161,9 @@ public final class HiddenTerrain {
                             double x, double y, double z) {
         layer = null;
         drawn = 0;
-        if (plan == null || !lists(type)) return;
+        if (!lists(type)) return;
+        if (areas.size() > 0) ResumedVariants.drawsTerrain();
+        if (plan == null) return;
         Turn turn = DepthFirst.turn();
         if (!turn.checks()) drawPart(0, 1);
         if (type == TerrainLayers.OPAQUE && (turn == Turn.ONLY || turn == Turn.DEPTH)) {

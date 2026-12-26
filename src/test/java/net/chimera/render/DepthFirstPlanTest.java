@@ -73,6 +73,18 @@ final class DepthFirstPlanTest {
         assertEquals(4, checks, "and in part as always");
     }
 
+    /** As when a world is joined at a resolution the program has not passed at. */
+    @Test
+    void anEmptyFrameChecksNoView() {
+        plan.trust();
+        for (int i = 0; i < 100; i++) {
+            assertEquals(DepthFirst.TODAY_CHECKED, plan.next(ON, false, VIEW));
+            plan.checked(Turn.CHECK_DEPTH, 0);
+        }
+        plan.checked(Turn.CHECK_DEPTH, 1);
+        assertTrue(first(plan.next(ON, false, VIEW)));
+    }
+
     @Test
     void alwaysOnChecksEveryPartInTurn() {
         prove();

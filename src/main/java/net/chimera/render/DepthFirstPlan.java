@@ -115,7 +115,8 @@ final class DepthFirstPlan {
         int passed = Math.min(draws, LAYER_PROOF);
         if (turn == Turn.CHECK_DEPTH) {
             depthPassed = Math.min(PROOF, depthPassed + passed);
-            another = false;
+            // a frame before the first chunk says nothing of the view
+            if (draws > 0) another = false;
         } else {
             colourPassed = Math.min(PROOF, colourPassed + passed);
         }

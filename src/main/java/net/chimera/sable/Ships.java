@@ -4,6 +4,8 @@ package net.chimera.sable;
 
 import dev.ryanhcode.sable.api.sublevel.ClientSubLevelContainer;
 import dev.ryanhcode.sable.api.sublevel.SubLevelContainer;
+import dev.ryanhcode.sable.companion.math.BoundingBox3d;
+import dev.ryanhcode.sable.companion.math.BoundingBox3ic;
 import dev.ryanhcode.sable.sublevel.ClientSubLevel;
 import dev.ryanhcode.sable.sublevel.render.dispatcher.SubLevelRenderDispatcher;
 import java.util.ArrayList;
@@ -16,6 +18,7 @@ import java.util.Set;
 import net.chimera.render.ChimeraMainPass;
 import net.chimera.render.ChimeraRenderer;
 import net.chimera.render.LaneVariants;
+import net.chimera.render.ShadowCullingFrustum.Extent;
 import net.chimera.render.ShipLane;
 import net.chimera.render.ShipPasses;
 import net.minecraft.client.Camera;
@@ -41,6 +44,8 @@ public final class Ships {
     static final Set<ShipRenderData> LIVE = new LinkedHashSet<>();
     /** How long the meshes get before Chimera takes over with what there is. */
     private static final long PATIENCE_NANOS = 10_000_000_000L;
+    /** How far propellers, ropes and riders may reach past a ship's blocks. */
+    private static final double PARTS = 128;
     private static final ShipDrawer DRAWER = new ShipDrawer();
     private static final ShipDispatcher DISPATCHER = new ShipDispatcher();
     private static boolean drawing;
@@ -186,9 +191,22 @@ public final class Ships {
                 .filter(ship -> !ship.isRemoved()).toList();
     }
 
-    static boolean any() {
+    /**
+     * As ShipPasses asks. From each ship's blocks and where it shows this frame, since Sable's own bounds are the last
+     * tick's.
+     */
+    static Extent withShips(Extent ground, double cameraX, double cameraY, double cameraZ) {
         ClientLevel level = Minecraft.getInstance().level;
-        return level != null && !in(level).isEmpty();
+        Extent reached = ground;
+        for (ClientSubLevel ship : level == null ? List.<ClientSubLevel>of() : in(level)) {
+            BoundingBox3ic blocks = ship.getPlot().getBoundingBox();
+            if (blocks == null || blocks.minX() > blocks.maxX()) return null;
+            BoundingBox3d shown = new BoundingBox3d(blocks.minX(), blocks.minY(), blocks.minZ(), blocks.maxX() + 1,
+                    blocks.maxY() + 1, blocks.maxZ() + 1).transform(ship.renderPose());
+            shown.move(-cameraX, -cameraY, -cameraZ).expand(PARTS);
+            reached = reached.with(shown.minX, shown.minY, shown.minZ, shown.maxX, shown.maxY, shown.maxZ);
+        }
+        return reached;
     }
 
     /** Leaves the ships to Sable when it fails, since Sable crashes the game with what it throws. */

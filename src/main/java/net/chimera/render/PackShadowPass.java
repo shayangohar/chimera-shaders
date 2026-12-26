@@ -414,8 +414,8 @@ final class PackShadowPass {
     }
 
     /**
-     * Chooses the shadow sections with Iris's terrain shadow frustum. Its view ends at the last terrain drawn, as no
-     * ground past that is left to shade, unless ships fly there. Only the host's shadow is bounded by the light
+     * Chooses the shadow sections with Iris's terrain shadow frustum. Its view ends at the last terrain or ship
+     * drawn, as nothing past that is left to shade. Only the host's shadow is bounded by the light
      * volume, since a pack's shadow vertex stage may scale depth past the ortho's planes.
      */
     void beginShadowSections(double cameraX, double cameraY, double cameraZ, boolean pack) {
@@ -425,10 +425,9 @@ final class PackShadowPass {
         Matrix4f lightVolume = pack ? null
                 : new Matrix4f(this.shadowMap.getPackLightProjection()).mul(this.shadowMap.getLightView());
         var level = WorldRenderer.getLevel();
-        boolean endsView = pack && pass.session.shadowCuts.sections() && ChimeraConfig.get().shadowTerrainCulling()
-                && !ShipPasses.anyShip();
-        ShadowCullingFrustum.Extent ground = !endsView ? null : TerrainBatches.extent(
-                cameraY - level.getMinBuildHeight(), level.getMaxBuildHeight() - cameraY);
+        boolean endsView = pack && pass.session.shadowCuts.sections() && ChimeraConfig.get().shadowTerrainCulling();
+        ShadowCullingFrustum.Extent ground = !endsView ? null : ShipPasses.withShips(TerrainBatches.extent(
+                cameraY - level.getMinBuildHeight(), level.getMaxBuildHeight() - cameraY), cameraX, cameraY, cameraZ);
         ShadowSectionQueue.begin(grid.sections, ((ChimeraSectionGridAccessor) grid).chimera$width(),
                 grid.getChunkAreaManager().size, lightVolume, shadowCullingFrustum(ShadowCullingPlan::terrain, ground),
                 cameraX, cameraY, cameraZ);

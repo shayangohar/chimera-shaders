@@ -94,6 +94,31 @@ final class ShadowCullingFrustumTest {
         assertTrue(shaded > 500 && dropped > 500, shaded + " shaded, " + dropped + " dropped");
     }
 
+    /** A ship past the last terrain is there to be shaded too, so the view ends behind it. */
+    @Test
+    void whatShadesAShipPastTheTerrainIsKept() {
+        Random random = new Random(5);
+        ShadowCullingFrustum.Extent ground = TerrainBatches.extent(96, false, 90, 40);
+        assertEquals(ground, ground.with(-60, -20, -60, 60, 30, 60), "a ship over the terrain changes nothing");
+        ShadowCullingFrustum.Extent both = ground.with(-40, 20, -340, 60, 70, -260);
+        Matrix4f camera = new Matrix4f().perspective(1.2F, 1.7F, 0.05F, 384);
+        Culler culler = new Culler(Mode.ADVANCED, Double.POSITIVE_INFINITY, 0.0);
+        int needed = 0;
+        for (int trial = 0; trial < 400; trial++) {
+            Vector3f point = new Vector3f(random.nextFloat() * 100 - 40, random.nextFloat() * 50 + 20,
+                    random.nextFloat() * 80 - 340);
+            assertTrue(camera.testPoint(point.x, point.y, point.z), "the camera sees the ship");
+            Vector3f light = new Vector3f(random.nextFloat() - 0.5F, random.nextFloat(), random.nextFloat() - 0.5F)
+                    .normalize();
+            Vector3f caster = new Vector3f(light).mul(random.nextFloat() * 200).add(point);
+            assertTrue(new ShadowCullingFrustum(culler, camera, light, both)
+                    .visible(caster.x, caster.y, caster.z, caster.x, caster.y, caster.z), caster + " shades " + point);
+            if (!new ShadowCullingFrustum(culler, camera, light, ground)
+                    .visible(caster.x, caster.y, caster.z, caster.x, caster.y, caster.z)) needed++;
+        }
+        assertTrue(needed > 100, needed + " casters the terrain's extent leaves out");
+    }
+
     /** A kept caster moved toward the light is still kept: whatever it shaded, it still shades. */
     @Test
     void keptBoxesStayKeptTowardTheLight() {

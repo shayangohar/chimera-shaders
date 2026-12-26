@@ -42,30 +42,30 @@ final class PerformancePageTest {
     @Test
     void theFrameMultiplierShowsWhatIsSaved() {
         FrameGenerationSettings four = new FrameGenerationSettings(true, 4, ReflexMode.ON);
-        assertEquals(4, PerformancePage.frames(four, 6));
-        assertEquals(2, PerformancePage.frames(four, 2), "a GPU that makes one frame");
-        assertEquals(0, PerformancePage.frames(new FrameGenerationSettings(false, 4, ReflexMode.ON), 6));
+        assertEquals(4, FrameGenerationOptions.frames(four, 6));
+        assertEquals(2, FrameGenerationOptions.frames(four, 2), "a GPU that makes one frame");
+        assertEquals(0, FrameGenerationOptions.frames(new FrameGenerationSettings(false, 4, ReflexMode.ON), 6));
     }
 
     /** Beside Frame Generation, which holds Reflex on, a saved Off shows as On; alone, Reflex shows as saved. */
     @Test
     void reflexShowsOnBesideFrameGeneration() {
-        assertEquals(ReflexMode.ON, PerformancePage.reflex(ReflexMode.OFF, true));
-        assertEquals(ReflexMode.BOOST, PerformancePage.reflex(ReflexMode.BOOST, true));
-        assertEquals(ReflexMode.OFF, PerformancePage.reflex(ReflexMode.OFF, false));
-        assertEquals(ReflexMode.ON, PerformancePage.reflex(ReflexMode.ON, false));
+        assertEquals(ReflexMode.ON, FrameGenerationOptions.reflex(ReflexMode.OFF, true));
+        assertEquals(ReflexMode.BOOST, FrameGenerationOptions.reflex(ReflexMode.BOOST, true));
+        assertEquals(ReflexMode.OFF, FrameGenerationOptions.reflex(ReflexMode.OFF, false));
+        assertEquals(ReflexMode.ON, FrameGenerationOptions.reflex(ReflexMode.ON, false));
     }
 
     /** Until the GPU has said what it makes, a saved 4x stays on offer, so Off and back on doesn't lose it. */
     @Test
     void aSavedMultiplierStaysOnOfferUntilTheGpuHasSpoken() {
         FrameGenerationSettings four = new FrameGenerationSettings(true, 4, ReflexMode.ON);
-        assertEquals(4, PerformancePage.most(false, 2, 2, four));
-        assertEquals(2, PerformancePage.most(true, 2, 6, four), "the GPU makes one frame");
-        assertEquals(6, PerformancePage.most(true, 6, 2, four));
+        assertEquals(4, FrameGenerationOptions.most(false, 2, 2, four));
+        assertEquals(2, FrameGenerationOptions.most(true, 2, 6, four), "the GPU makes one frame");
+        assertEquals(6, FrameGenerationOptions.most(true, 6, 2, four));
         FrameGenerationSettings off = new FrameGenerationSettings(false, 2, ReflexMode.ON);
-        assertEquals(2, PerformancePage.most(false, 2, 2, off));
-        assertEquals(6, PerformancePage.most(false, 2, 6, off), "what the GPU said in an earlier session");
+        assertEquals(2, FrameGenerationOptions.most(false, 2, 2, off));
+        assertEquals(6, FrameGenerationOptions.most(false, 2, 6, off), "what the GPU said in an earlier session");
     }
 
     /** The Advanced page shows the mip bias offset in levels. */

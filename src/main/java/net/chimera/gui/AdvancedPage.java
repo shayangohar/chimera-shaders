@@ -52,7 +52,7 @@ final class AdvancedPage {
         Option<?>[] options = {motion, mipBias, packTaa, post};
         for (Option<?> option : options) option.setActivationFn(upscales);
         // Frame Generation reads the same motion
-        motion.setActivationFn(() -> upscales.get() || PerformancePage.generating());
+        motion.setActivationFn(() -> upscales.get() || FrameGenerationOptions.generating());
         SwitchOption interfaceMask = new SwitchOption(
                 Component.translatable("options.chimera.frameGeneration.interfaceMask"),
                 config::setFrameGenerationInterfaceMask, config::frameGenerationInterfaceMask);

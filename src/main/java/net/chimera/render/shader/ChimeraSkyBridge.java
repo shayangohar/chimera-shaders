@@ -71,14 +71,19 @@ public final class ChimeraSkyBridge {
         return skyBasic != null || skyTextured != null || clouds != null || cloudsDrawNothing;
     }
 
+    /** Whether the pack draws the sky or clouds asked for now. */
+    private static boolean serves() {
+        return enabled && !ChimeraEntityBridge.drawsElsewhere();
+    }
+
     /** True when the active pack cloud program draws nothing, so the host clouds must not draw. */
     public static boolean skipHostClouds() {
-        return enabled && cloudsDrawNothing;
+        return serves() && cloudsDrawNothing;
     }
 
     /** True while the pack's cloud program draws, over Sodium's cloud mesh (ChimeraCloudRenderer) not vanilla's. */
     public static boolean drawsPackClouds() {
-        return enabled && clouds != null;
+        return serves() && clouds != null;
     }
 
     public static boolean hasBasicSky() {
@@ -104,12 +109,12 @@ public final class ChimeraSkyBridge {
      * unfogged (FogMode.OFF), where the host's shader fogs it.
      */
     public static boolean drawsUnfoggedSky(String shader) {
-        return skyWindow && !hasBasicSky() && "position".equals(shader);
+        return skyWindow && !hasBasicSky() && "position".equals(shader) && !ChimeraEntityBridge.drawsElsewhere();
     }
 
     /** The pack program that draws a host mesh of {@code shader} on {@code format}, or null. */
     public static PackPipelines.PackSky programFor(String shader, VertexFormat format) {
-        if (!enabled || shader == null) return null;
+        if (!serves() || shader == null) return null;
         if (shader.equals("rendertype_clouds")) {
             return clouds != null && clouds.vertexFormat() == format ? clouds : null;
         }

@@ -78,9 +78,6 @@ public final class PackBatches {
                 || FamilyBufferSource.routes(source)) {
             return host;
         }
-        ChimeraMainPass pass = ChimeraRenderer.getMainPass();
-        // Iris replaces shaders only while the main image is bound
-        if (pass == null || !pass.drawsToWorld()) return host;
         Family family = ChimeraEntityBridge.ownSourceFamily(type);
         return family == null ? host : ChimeraEntityBridge.widenedFormat(family, host);
     }

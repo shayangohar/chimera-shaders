@@ -2,10 +2,13 @@
 
 package net.chimera.render.shader;
 
+import net.chimera.shaderpack.MixinBytecode;
 import net.vulkanmod.vulkan.texture.VulkanImage;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.objectweb.asm.tree.MethodInsnNode;
 
+import java.io.IOException;
 import java.util.Arrays;
 import java.util.List;
 
@@ -61,6 +64,15 @@ final class PackGeometryContextTest {
         PackGeometryContext.beginShadow(List.of(this.target, this.auxiliary), this.depth,
                 Arrays.asList(new float[4], null));
         assertTrue(PackGeometryContext.active(), "a shadow window may load a colour");
+    }
+
+    /** The window would take what a mod draws for a framebuffer of its own, bound while it is open. */
+    @Test
+    void aWindowOpensOnlyForThePacksOwnFramebuffers() throws IOException {
+        var hook = MixinBytecode.instructionsThrough(MixinBytecode.nativeClass(
+                "net/chimera/mixin/ChimeraFramebufferRenderPassMixin"), "chimera$beginPackGeometry");
+        assertTrue(hook.stream().anyMatch(instruction -> instruction instanceof MethodInsnNode call
+                && call.name.equals("opensWindows")));
     }
 
     private static VulkanImage image() {

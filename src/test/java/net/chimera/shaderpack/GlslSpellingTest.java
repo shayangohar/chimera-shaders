@@ -37,7 +37,10 @@ final class GlslSpellingTest {
         assertEquals(words(plain), words(GlslSpelling.plain(authored)));
     }
 
-    /** Many readers find a declaration by its line, so each has one to itself; a line comment may still end it. */
+    /**
+     * Many readers find a declaration by its line, so each has one to itself; a line comment may still end it. Of the
+     * comments inside one, a target directive stays, as Iris finds it anywhere.
+     */
     @Test
     void eachDeclarationHasItsLine() {
         assertEquals("""
@@ -51,6 +54,8 @@ final class GlslSpellingTest {
                 attribute vec4 mc_Entity;
                 /* DRAWBUFFERS:0 */
                 in vec2  corner[];
+                /* RENDERTARGETS: 5,2 */
+                layout(location = 0)   out   vec4 scene;
                 uniform float weights[2] = float[2](1.0, 2.0);
                 """, GlslSpelling.plain("""
                 uniform sampler2D colortex0; /* scene */
@@ -59,6 +64,7 @@ final class GlslSpellingTest {
                         viewHeight;
                 float unread; attribute vec4 mc_Entity;/* DRAWBUFFERS:0 */
                 in vec2 [] corner;
+                layout(location = 0) /* RENDERTARGETS: 5,2 */ out /* scene */ vec4 scene;
                 uniform float[2] weights = float[2](1.0, 2.0);
                 """));
     }

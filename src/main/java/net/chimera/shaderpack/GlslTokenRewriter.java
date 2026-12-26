@@ -233,8 +233,8 @@ public final class GlslTokenRewriter {
     /**
      * Splits {@code [layout(...)] [writeonly] uniform T a, b[2], c = x;} into one declaration per name, so every
      * per-name rewriter finds each one, and a stage's inputs and outputs likewise. Each has a line of its own, with
-     * no block comment before, in or after it, and its array size after the name. Interface blocks and struct-typed
-     * lists are left alone.
+     * no block comment before, in or after it, and its array size after the name. A target directive inside one,
+     * where Iris still finds it, moves to the line before. Interface blocks and struct-typed lists are left alone.
      */
     static String splitInterfaceDeclarators(String source) {
         if (source == null) return null;
@@ -254,7 +254,8 @@ public final class GlslTokenRewriter {
             }
             if (declaration.declarators().size() > 1 || !declaration.type().arrays().isEmpty()
                     || !withoutComments(tree, declaration.range()).equals(tree.text(declaration.range()))) {
-                edits.add(new GlslTree.Edit(declaration.range(), onePerName(tree, declaration)));
+                edits.add(new GlslTree.Edit(declaration.range(),
+                        targetDirectives(tree, declaration.range()) + onePerName(tree, declaration)));
             }
             if (blockCommentFollows(tree, end)) edits.add(new GlslTree.Edit(new GlslTree.Range(end, end), "\n"));
         }
@@ -285,6 +286,12 @@ public final class GlslTokenRewriter {
             return prefix + " " + withoutComments(tree, new GlslTree.Range(declarator.range().start(), named)) + size
                     + withoutComments(tree, new GlslTree.Range(named, declarator.range().end())) + ";";
         }).collect(Collectors.joining("\n"));
+    }
+
+    private static String targetDirectives(GlslTree tree, GlslTree.Range range) {
+        return tree.tokens().subList(range.start(), range.end()).stream().filter(GlslTokenRewriter::comment)
+                .map(GlslLexer.Token::text).filter(PostTargetPlan.TARGET_COMMENT.asPredicate())
+                .map(directive -> directive + "\n").collect(Collectors.joining());
     }
 
     private static String withoutComments(GlslTree tree, GlslTree.Range range) {

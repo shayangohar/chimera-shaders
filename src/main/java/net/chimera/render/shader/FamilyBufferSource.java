@@ -114,8 +114,10 @@ public final class FamilyBufferSource extends MultiBufferSource.BufferSource imp
         return type instanceof HeldLaneRenderType held ? held.transparency() : IrisTransparency.of(type);
     }
 
+    /** Vanilla's last call comes just before it resets the camera's matrix, which the held batches need. */
     @Override
     public void endLastBatch() {
+        if (level && pastDeferred) endFamilyBatches();
         host.endLastBatch();
     }
 

@@ -27,6 +27,25 @@ class FrameGenerationTest {
         assertTrue(new StartGuard(mark).begin(), "having stood down once, the next start tries again");
     }
 
+    /** The next session can say what the last was doing when it closed. */
+    @Test
+    void theMarkNamesWhatRan(@TempDir Path folder) {
+        Path mark = folder.resolve("starting");
+        StartGuard crashed = new StartGuard(mark);
+        assertTrue(crashed.begin());
+        crashed.hold("4.1.2");
+        StartGuard next = new StartGuard(mark);
+        assertFalse(next.begin());
+        assertEquals("4.1.2", next.left());
+        next.hold("3.1.6");
+        next.follow(false);
+        assertFalse(Files.exists(mark), "let go once it ran");
+        next.follow(true);
+        StartGuard third = new StartGuard(mark);
+        assertFalse(third.begin());
+        assertEquals("3.1.6", third.left(), "a menu came between its first frames");
+    }
+
     /** The mark is there only where a crash would be Streamline's, so a crash in a menu turns nothing off. */
     @Test
     void theMarkIsHeldOnlyThroughStreamlinesOwnStretches(@TempDir Path folder) {

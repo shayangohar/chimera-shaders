@@ -4,7 +4,7 @@ package net.chimera.render;
 
 import net.chimera.config.ChimeraConfig;
 import net.chimera.framegen.FrameGeneration;
-import net.chimera.framegen.Streamline;
+import net.chimera.framegen.FrameInputs;
 import net.chimera.render.shader.CameraPair;
 import net.chimera.render.shader.PackUniformProvider;
 import net.minecraft.client.Minecraft;
@@ -99,7 +99,7 @@ final class FrameGenerationFeed implements AutoCloseable {
         VkCommandBuffer command = Renderer.getCommandBuffer();
         Renderer.getInstance().endRenderPass(command);
         try (MemoryStack stack = MemoryStack.stackPush()) {
-            FrameGeneration.Inputs inputs = record(stack, command);
+            FrameInputs inputs = record(stack, command);
             if (inputs != null) FrameGeneration.inputs(command, inputs);
             captured = inputs != null;
         } catch (RuntimeException failure) {
@@ -157,7 +157,7 @@ final class FrameGenerationFeed implements AutoCloseable {
         if (!cleared) return;
         try {
             VulkanImage coverage = mask.read(stack, command, output, sampler);
-            FrameGeneration.interfaceMask(command, tag(Streamline.BUFFER_UI_ALPHA, coverage, STORED));
+            FrameGeneration.interfaceMask(command, image(coverage, STORED));
         } catch (RuntimeException failure) {
             maskFailed(failure);
         }
@@ -178,7 +178,7 @@ final class FrameGenerationFeed implements AutoCloseable {
      * The inputs, recorded outside any render pass. Without the motion pass or the kernel there are none, ever,
      * which fails Frame Generation where the player can see why nothing generates.
      */
-    private FrameGeneration.Inputs record(MemoryStack stack, VkCommandBuffer command) {
+    private FrameInputs record(MemoryStack stack, VkCommandBuffer command) {
         VulkanImage worldDepth = pass.depth.sampledHdrDepth(stack, command);
         VulkanImage worldMotion = pass.upscale.frameMotion(stack, command, worldDepth);
         ComputeKernel turner = kernel();
@@ -191,15 +191,14 @@ final class FrameGenerationFeed implements AutoCloseable {
         boolean restart = history.restarts(pass.upscale.worldFrame(), remade, camera.epoch(),
                 !Minecraft.getInstance().options.getCameraType().isFirstPerson(), PackUniformProvider.cameraStep(),
                 true);
-        return new FrameGeneration.Inputs(FrameGenerationCamera.constants(camera, pass.upscale.jitterX(),
-                pass.upscale.jitterY(), depth.width, depth.height, restart), List.of(
-                tag(Streamline.BUFFER_DEPTH, depth, STORED), tag(Streamline.BUFFER_MOTION_VECTORS, motion, STORED),
-                tag(Streamline.BUFFER_HUDLESS_COLOUR, colour, COPIED)));
+        return new FrameInputs(FrameGenerationCamera.constants(camera, pass.upscale.jitterX(),
+                pass.upscale.jitterY(), depth.width, depth.height, restart),
+                image(depth, STORED), image(motion, STORED), image(colour, COPIED));
     }
 
-    private static Streamline.Tag tag(int buffer, VulkanImage image, int usage) {
-        return new Streamline.Tag(buffer, new Streamline.Image(image.getId(), image.getImageView(),
-                VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, image.format, image.width, image.height, usage));
+    private static FrameInputs.Image image(VulkanImage image, int usage) {
+        return new FrameInputs.Image(image.getId(), image.getImageView(),
+                VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, image.format, image.width, image.height, usage);
     }
 
     /** The kernel, built once; null when it fails to build, which leaves Frame Generation without inputs. */

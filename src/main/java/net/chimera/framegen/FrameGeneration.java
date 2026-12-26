@@ -68,9 +68,6 @@ public final class FrameGeneration {
             "the HDR format isn't supported", "the camera constants are invalid",
             "the back buffer index wasn't asked for"};
 
-    /** One frame's camera and the images Frame Generation reads, each left as it is until the frame is shown. */
-    public record Inputs(Streamline.Constants constants, List<Streamline.Tag> tags) {}
-
     private static FrameGenerationSettings settings = FrameGenerationSettings.DEFAULT;
     private static boolean started;
     /** Streamline from its start until it shuts down or is given up. */
@@ -373,15 +370,18 @@ public final class FrameGeneration {
     }
 
     /** Hands Streamline this frame's camera and images, once, while {@code command} records the frame. */
-    public static void inputs(VkCommandBuffer command, Inputs frameInputs) {
+    public static void inputs(VkCommandBuffer command, FrameInputs frameInputs) {
         if (!wantsInputs()) return;
-        int result = frames.inputs(command.address(), frameInputs.constants(), frameInputs.tags());
+        int result = frames.inputs(command.address(), frameInputs.camera(), List.of(
+                new Streamline.Tag(Streamline.BUFFER_DEPTH, frameInputs.depth()),
+                new Streamline.Tag(Streamline.BUFFER_MOTION_VECTORS, frameInputs.motion()),
+                new Streamline.Tag(Streamline.BUFFER_HUDLESS_COLOUR, frameInputs.colour())));
         if (result != Streamline.OK) fail("the frame's inputs", Streamline.result(result) + lastError());
     }
 
     /** The interface's mask for the frame whose inputs went earlier; throws when Streamline won't take it. */
-    public static void interfaceMask(VkCommandBuffer command, Streamline.Tag mask) {
-        int result = frames.tagLate(command.address(), mask);
+    public static void interfaceMask(VkCommandBuffer command, FrameInputs.Image mask) {
+        int result = frames.tagLate(command.address(), new Streamline.Tag(Streamline.BUFFER_UI_ALPHA, mask));
         if (result != Streamline.OK) throw new IllegalStateException(Streamline.result(result) + lastError());
     }
 

@@ -223,7 +223,7 @@ public final class Fsr {
     private static FsrReport report() {
         UpscaleSettings settings = Upscaler.settings();
         String picked = settings == null ? "" : ", for Version " + settings.fsrVersion();
-        FsrReport report = new FsrReport("AMD FSR", Vulkan.getVkDevice().getPhysicalDevice())
+        FsrReport report = new FsrReport("AMD FSR", FsrReport.card(Vulkan.getVkDevice().getPhysicalDevice()))
                 .add("device", Fsr4Device.describe())
                 .add("library", "FSR SDK " + FsrLibraries.VERSION + ", offers " + versions)
                 .add("chosen", version() + picked);

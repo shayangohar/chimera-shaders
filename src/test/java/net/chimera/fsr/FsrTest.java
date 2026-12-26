@@ -109,7 +109,7 @@ final class FsrTest {
         Set<String> read = IrisColorFormats.tokens().stream()
                 .filter(token -> Fsr.reads(IrisColorFormats.of(token).vkFormat())).collect(Collectors.toSet());
         assertEquals(Set.of("RGBA8", "RGB8", "RGBA2", "RGBA4", "R3_G3_B2", "RGB5_A1", "RGB565", "RGB10_A2", "RGBA16F",
-                "RGB16F", "RGB9_E5", "RGBA32F", "RGB32F", "R11F_G11F_B10F", "RG16F"), read);
+                "RGB16F", "RGB9_E5", "RGBA32F", "RGB32F", "R11F_G11F_B10F", "RG16F", "R32F"), read);
         for (String token : List.of("RGBA16", "RGB16", "RGBA16_SNORM", "RGBA8_SNORM", "RGBA8UI")) {
             assertFalse(Fsr.reads(IrisColorFormats.of(token).vkFormat()), token);
         }

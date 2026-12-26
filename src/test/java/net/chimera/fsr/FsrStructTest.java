@@ -168,7 +168,7 @@ final class FsrStructTest {
                 "R16G16B16A16_FLOAT", VK_FORMAT_R8G8B8A8_UNORM, "R8G8B8A8_UNORM", VK_FORMAT_B10G11R11_UFLOAT_PACK32,
                 "R11G11B10_FLOAT", VK_FORMAT_A2B10G10R10_UNORM_PACK32, "R10G10B10A2_UNORM", VK_FORMAT_R16G16_SFLOAT,
                 "R16G16_FLOAT", VK_FORMAT_D16_UNORM, "R16_UNORM", VK_FORMAT_D24_UNORM_S8_UINT, "R32_UINT",
-                VK_FORMAT_D32_SFLOAT, "R32_FLOAT").forEach((format, name) ->
+                VK_FORMAT_D32_SFLOAT, "R32_FLOAT", VK_FORMAT_R32_SFLOAT, "R32_FLOAT").forEach((format, name) ->
                 assertEquals(amd.indexOf(name), FsrStruct.format(format), name));
         assertEquals(-1, amd.indexOf("R16G16B16A16_UNORM"), "AMD names RGBA16 now, so FSR could read it");
     }

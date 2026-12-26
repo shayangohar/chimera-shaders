@@ -29,12 +29,13 @@ import static org.lwjgl.system.MemoryUtil.memUTF8;
 import static org.lwjgl.system.MemoryUtil.memUTF8Safe;
 import static org.lwjgl.system.libffi.LibFFI.ffi_type_pointer;
 
-/** AMD's FSR API (ffx_api.h) on one Vulkan device: four functions over structs that name their type. */
+/** AMD's FSR API (ffx_api.h) on one Vulkan device: five functions over structs that name their type. */
 final class FsrApi {
     /** Struct types: ffx_api.h, ffx_api_vk.h and ffx_upscale.h. */
     private static final long GET_VERSIONS = 0x4;
     private static final long OVERRIDE_VERSION = 0x5;
     private static final long PROVIDER_VERSION = 0x6;
+    private static final long GLOBAL_DEBUG = 0x7;
     private static final long BACKEND_VK = 0x01000003;
     static final long UPSCALE = 0x00010000;
     private static final long UPSCALE_REQUIREMENTS = 0x0001000a;
@@ -45,6 +46,9 @@ final class FsrApi {
     static final int VERSIONS_BYTES = 56;
     static final int PROVIDER_BYTES = 32;
     static final int REQUIREMENTS_BYTES = 32;
+    static final int MESSAGES_BYTES = 40;
+    /** FFX_API_CONFIGURE_GLOBALDEBUG_LEVEL_WARNINGS: errors too. */
+    private static final int WARNINGS = 2;
     /** FfxApiReturnCodes. */
     private static final String[] RESULTS = {"FFX_API_RETURN_OK", "FFX_API_RETURN_ERROR",
             "FFX_API_RETURN_ERROR_UNKNOWN_DESCTYPE", "FFX_API_RETURN_ERROR_RUNTIME_ERROR",
@@ -141,13 +145,18 @@ final class FsrApi {
 
     /** The upscalers that run on the device, the newest first. */
     List<Version> versions() {
+        return versions(UPSCALE);
+    }
+
+    /** What runs on the device of the contexts made from a struct of {@code type}, the newest first. */
+    List<Version> versions(long type) {
         try (MemoryStack stack = MemoryStack.stackPush()) {
             LongBuffer count = stack.longs(MOST_VERSIONS);
             LongBuffer ids = stack.callocLong(MOST_VERSIONS);
             PointerBuffer names = stack.callocPointer(MOST_VERSIONS);
             PointerBuffer context = stack.pointers(device.device(), device.physicalDevice(), device.procedures());
             query("the version list", new FsrStruct(stack.ncalloc(8, 1, VERSIONS_BYTES), VERSIONS_BYTES, GET_VERSIONS,
-                    NULL).word(UPSCALE).pointer(memAddress(context)).pointer(memAddress(count))
+                    NULL).word(type).pointer(memAddress(context)).pointer(memAddress(count))
                     .pointer(memAddress(ids)).pointer(memAddress(names)).address());
             List<Version> versions = new ArrayList<>();
             for (int index = 0; index < count.get(0); index++) {
@@ -168,6 +177,17 @@ final class FsrApi {
         return new FsrStruct(address, OVERRIDE_BYTES, OVERRIDE_VERSION, next).word(version.id()).address();
     }
 
+    /**
+     * Sends what the library of {@code effect} says of its contexts to the log, which its own structs have no field
+     * for. As a question for the log alone, a refusal fails nothing.
+     */
+    void hearMessages(long effect) {
+        try (MemoryStack stack = MemoryStack.stackPush()) {
+            library.call("ffxConfigure", NULL, new FsrStruct(stack.ncalloc(8, 1, MESSAGES_BYTES), MESSAGES_BYTES,
+                    GLOBAL_DEBUG, NULL).word(effect).pointer(FsrLog.INSTANCE.address()).number(WARNINGS).address());
+        }
+    }
+
     /** Makes a context from the struct chain at {@code desc}, which must outlive it. */
     long create(long desc) {
         try (MemoryStack stack = MemoryStack.stackPush()) {
@@ -185,14 +205,29 @@ final class FsrApi {
     }
 
     void dispatch(long context, long desc) {
+        check("dispatch", () -> dispatchResult(context, desc));
+    }
+
+    /** Dispatches; returns the FfxApiReturnCodes, for a call AMD itself makes. */
+    int dispatchResult(long context, long desc) {
         try (MemoryStack stack = MemoryStack.stackPush()) {
-            check("dispatch", () -> library.call("ffxDispatch", memAddress(stack.pointers(context)), desc));
+            return library.call("ffxDispatch", memAddress(stack.pointers(context)), desc);
+        }
+    }
+
+    void configure(long context, long desc) {
+        try (MemoryStack stack = MemoryStack.stackPush()) {
+            check("configuration", () -> library.call("ffxConfigure", memAddress(stack.pointers(context)), desc));
         }
     }
 
     /** A query that needs no context; {@code what} names it in a failure. */
     void query(String what, long desc) {
         check(what, () -> library.call("ffxQuery", NULL, desc));
+    }
+
+    void query(String what, long context, long desc) {
+        check(what, () -> queryResult(context, desc));
     }
 
     /** The version {@code context} runs, in AMD's words, for the log; not every version of the library says. */

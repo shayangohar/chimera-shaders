@@ -23,10 +23,10 @@ import static org.lwjgl.vulkan.VK11.vkGetPhysicalDeviceProperties2;
 public final class FsrReport {
     private final List<String> lines = new ArrayList<>();
 
-    /** A block headed by {@code title} and the graphics card. */
-    public FsrReport(String title, VkPhysicalDevice device) {
+    /** A block headed by {@code title} and the graphics {@code card}. */
+    public FsrReport(String title, String card) {
         lines.add(title);
-        add("card", card(device));
+        add("card", card);
     }
 
     public FsrReport add(String name, String text) {
@@ -40,7 +40,7 @@ public final class FsrReport {
     }
 
     /** The card, its driver and the Vulkan it offers. */
-    private static String card(VkPhysicalDevice device) {
+    static String card(VkPhysicalDevice device) {
         try (MemoryStack stack = MemoryStack.stackPush()) {
             VkPhysicalDeviceDriverProperties driver = VkPhysicalDeviceDriverProperties.calloc(stack).sType$Default();
             VkPhysicalDeviceProperties2 properties = VkPhysicalDeviceProperties2.calloc(stack).sType$Default()

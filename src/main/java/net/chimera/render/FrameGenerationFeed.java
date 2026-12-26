@@ -78,7 +78,8 @@ final class FrameGenerationFeed implements AutoCloseable {
     /** The frame before the interface. */
     private VulkanImage colour;
     private final FrameGenerationMask mask = new FrameGenerationMask();
-    /** Whether this frame's inputs went to Streamline, and whether its alpha was then zeroed for the mask. */
+    private long capturedAt = System.nanoTime();
+    /** Whether this frame's inputs were taken, and whether its alpha was then zeroed for the mask. */
     private boolean captured;
     private boolean cleared;
     /** Whether the mask failed this session; frames generate on without it. */
@@ -188,12 +189,15 @@ final class FrameGenerationFeed implements AutoCloseable {
         turn(stack, command, turner, worldDepth, worldMotion);
         copy(stack, command, frame);
         CameraPair camera = PackUniformProvider.cameraPair();
+        long now = System.nanoTime();
+        float millis = (now - capturedAt) / 1.0e6F;
+        capturedAt = now;
         boolean restart = history.restarts(pass.upscale.worldFrame(), remade, camera.epoch(),
                 !Minecraft.getInstance().options.getCameraType().isFirstPerson(), PackUniformProvider.cameraStep(),
                 true);
         return new FrameInputs(FrameGenerationCamera.constants(camera, pass.upscale.jitterX(),
                 pass.upscale.jitterY(), depth.width, depth.height, restart),
-                image(depth, STORED), image(motion, STORED), image(colour, COPIED));
+                image(depth, STORED), image(motion, STORED), image(colour, COPIED), millis);
     }
 
     private static FrameInputs.Image image(VulkanImage image, int usage) {

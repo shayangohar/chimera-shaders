@@ -136,6 +136,59 @@ final class SmallPackTest {
                 """, "");
     }
 
+    @Test
+    void aFloatMayHaveNoPointBetweenTheVertexAndTheFragmentStage() throws IOException {
+        String vertex = """
+                #version 430 compatibility
+                out vec2 uv;
+                void main() { uv = gl_MultiTexCoord0.xy; gl_Position = gl_ModelViewProjectionMatrix * gl_Vertex; }
+                """;
+        String fragment = """
+                #version 430 compatibility
+                uniform sampler2D gtexture;
+                in vec2 uvOut;
+                void main() { gl_FragData[0] = texture(gtexture, uvOut); }
+                """;
+        runs("shadow", Map.of("shadow.vsh", vertex, "shadow.gsh", """
+                #version 430 compatibility
+                layout(triangles) in;
+                layout(triangle_strip, max_vertices = 3) out;
+                in vec2 uv[];
+                out vec2 uvOut;
+                void main() {
+                    for (int i = 0; i < 3; i++) {
+                        uvOut = uv[i] * 2f;
+                        gl_Position = gl_in[i].gl_Position;
+                        EmitVertex();
+                    }
+                    EndPrimitive();
+                }
+                """, "shadow.fsh", fragment));
+        runs("gbuffers_hand", Map.of("shaders.properties", "iris.features.optional=TESSELATION_SHADERS\n",
+                "gbuffers_hand.vsh", vertex, "gbuffers_hand.tcs", """
+                #version 430 compatibility
+                layout(vertices = 3) out;
+                in vec2 uv[];
+                out vec2 uvTc[];
+                void main() {
+                    gl_out[gl_InvocationID].gl_Position = gl_in[gl_InvocationID].gl_Position;
+                    uvTc[gl_InvocationID] = uv[gl_InvocationID];
+                    gl_TessLevelOuter[0] = 1f; gl_TessLevelOuter[1] = 1f; gl_TessLevelOuter[2] = 1f;
+                    gl_TessLevelInner[0] = 1f;
+                }
+                """, "gbuffers_hand.tes", """
+                #version 430 compatibility
+                layout(triangles) in;
+                in vec2 uvTc[];
+                out vec2 uvOut;
+                void main() {
+                    gl_Position = gl_TessCoord.x * gl_in[0].gl_Position + gl_TessCoord.y * gl_in[1].gl_Position
+                            + gl_TessCoord.z * gl_in[2].gl_Position;
+                    uvOut = (gl_TessCoord.x * uvTc[0] + gl_TessCoord.y * uvTc[1] + gl_TessCoord.z * uvTc[2]) * 2f;
+                }
+                """, "gbuffers_hand.fsh", fragment));
+    }
+
     /** LBR-Enhanced declares its attributes above the split between its stages. */
     @Test
     void aFragmentStageMayDeclareAnAttribute() throws IOException {

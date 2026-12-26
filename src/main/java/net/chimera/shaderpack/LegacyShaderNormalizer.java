@@ -350,9 +350,16 @@ final class LegacyShaderNormalizer {
         return found;
     }
 
-    /** All the legacy normalisation a geometry or tessellation stage needs; the others get it with the rest. */
-    static String withExpressions(String source) {
-        return source == null ? null : GlslTokenRewriter.replaceIdentifiers(source, EXPRESSIONS);
+    /** The legacy normalisation of a geometry or tessellation stage, all of it one needs. */
+    static String normalizeBetween(String source) {
+        if (source == null) return null;
+        List<GlslLexer.Token> tokens = new ArrayList<>(GlslLexer.lex(source));
+        giveFloatsTheirPoint(tokens);
+        return withExpressions(GlslLexer.render(tokens));
+    }
+
+    private static String withExpressions(String source) {
+        return GlslTokenRewriter.replaceIdentifiers(source, EXPRESSIONS);
     }
 
     /**

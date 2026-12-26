@@ -292,7 +292,8 @@ public final class ChimeraEntityBridge {
      * shadow map. Iris replaces shaders only while the main image is bound.
      */
     public static boolean drawsElsewhere() {
-        return GlFramebuffer.getBoundId() != 0;
+        // VulkanMod leaves the main target's own number at -1, which mods bind it back by
+        return GlFramebuffer.getBoundId() > 0;
     }
 
     /**

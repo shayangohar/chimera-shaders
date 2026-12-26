@@ -56,6 +56,8 @@ final class OwnFramebufferTest {
         assertFalse(ChimeraEntityBridge.routesWorldBuffers());
         bind(0);
         assertTrue(ChimeraEntityBridge.routesWorldBuffers(), "once the mod binds the main target back");
+        bind(-1);
+        assertTrue(ChimeraEntityBridge.routesWorldBuffers(), "by its number too, as Lodestone does each frame");
     }
 
     @Test

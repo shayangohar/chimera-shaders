@@ -53,6 +53,8 @@ public final class HiddenTerrain {
      */
     private record Plan(GraphicsPipeline whole, GraphicsPipeline depth, boolean culls, PlacedCheck placed) {}
 
+    /** In blocks a frame. Fast flight is no cut, as after any move this frame's depth alone leaves a section out. */
+    private static final double CUT_DISTANCE = 32;
     private static final List<ChunkArea> AREAS = new ArrayList<>();
     private static final HiddenHistory HISTORY = new HiddenHistory();
     private static final HiddenWorth WORTH = new HiddenWorth();
@@ -198,7 +200,7 @@ public final class HiddenTerrain {
         int id = entity == null ? 0 : entity.getId();
         CameraType type = minecraft.options.getCameraType();
         boolean moved = id != lastEntity || type != lastType
-                || Vector3d.distance(x, y, z, lastX, lastY, lastZ) > DlssHistory.CUT_DISTANCE;
+                || Vector3d.distance(x, y, z, lastX, lastY, lastZ) > CUT_DISTANCE;
         lastX = x;
         lastY = y;
         lastZ = z;

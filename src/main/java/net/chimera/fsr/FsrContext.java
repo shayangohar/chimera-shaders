@@ -23,11 +23,17 @@ public final class FsrContext implements UpscaleInstance {
     private static final int HEADER_VERSION = 4 << 22 | 1 << 12 | 2;
     /** FfxApiCreateContextUpscaleFlags: HDR colour with FSR's own exposure. */
     private static final int HDR = 1 | 1 << 5;
+    /** As {@link #HDR}, for colour encoded for display. */
+    private static final int DISPLAY = 1 << 8;
+    /** FfxApiDispatchFsrUpscaleFlags: that the encoding is sRGB's. */
+    private static final int SRGB = 1 << 1;
     static final int CREATE_BYTES = 48;
     static final int VERSION_BYTES = 24;
     static final int DISPATCH_BYTES = 432;
 
     private final FsrApi api;
+    /** Linear colour past 1; else the colour is encoded, as in the pack's finished frame. */
+    private final boolean hdr;
     private final int renderWidth;
     private final int renderHeight;
     private final int displayWidth;
@@ -36,18 +42,19 @@ public final class FsrContext implements UpscaleInstance {
     private long descriptions;
     private long context;
 
-    FsrContext(FsrApi api, int renderWidth, int renderHeight, int displayWidth, int displayHeight) {
+    FsrContext(FsrApi api, boolean hdr, int renderWidth, int renderHeight, int displayWidth, int displayHeight) {
         this.api = api;
+        this.hdr = hdr;
         this.renderWidth = renderWidth;
         this.renderHeight = renderHeight;
         this.displayWidth = displayWidth;
         this.displayHeight = displayHeight;
     }
 
-    /** Makes the upscaler, its images and pipelines; {@code hdr} for linear colour past 1. */
+    /** Makes the upscaler, its images and pipelines; {@code hdr} for linear colour past 1, not encoded colour. */
     static FsrContext create(FsrApi api, FsrApi.Version version, int renderWidth, int renderHeight, int displayWidth,
             int displayHeight, boolean hdr) {
-        FsrContext made = new FsrContext(api, renderWidth, renderHeight, displayWidth, displayHeight);
+        FsrContext made = new FsrContext(api, hdr, renderWidth, renderHeight, displayWidth, displayHeight);
         made.descriptions = nmemCallocChecked(1,
                 CREATE_BYTES + VERSION_BYTES + FsrApi.BACKEND_BYTES + FsrApi.OVERRIDE_BYTES);
         try {
@@ -55,7 +62,7 @@ public final class FsrContext implements UpscaleInstance {
             long next = FsrApi.override(backend + FsrApi.BACKEND_BYTES, NULL, version);
             next = api.backend(backend, next);
             next = version(made.descriptions + CREATE_BYTES, next);
-            made.context = api.create(made.creation(made.descriptions, next, hdr));
+            made.context = api.create(made.creation(made.descriptions, next));
             return made;
         } catch (RuntimeException failure) {
             nmemFree(made.descriptions);
@@ -69,8 +76,8 @@ public final class FsrContext implements UpscaleInstance {
     }
 
     /** Writes ffxCreateContextDescUpscale at {@code address}. */
-    long creation(long address, long next, boolean hdr) {
-        return new FsrStruct(address, CREATE_BYTES, FsrApi.UPSCALE, next).number(hdr ? HDR : 0)
+    long creation(long address, long next) {
+        return new FsrStruct(address, CREATE_BYTES, FsrApi.UPSCALE, next).number(hdr ? HDR : DISPLAY)
                 .number(renderWidth).number(renderHeight).number(displayWidth).number(displayHeight)
                 .pointer(FsrLog.INSTANCE.address()).address();
     }
@@ -96,8 +103,8 @@ public final class FsrContext implements UpscaleInstance {
                 // the pre-exposure
                 .real(1).flag(frame.reset()).real(frame.view().near()).real(frame.view().far())
                 .real(frame.view().fieldOfView())
-                // a block is a metre; no flags
-                .real(1).number(0).address();
+                // a block is a metre
+                .real(1).number(hdr ? 0 : SRGB).address();
     }
 
     @Override

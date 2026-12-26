@@ -9,6 +9,7 @@ import org.lwjgl.system.MemoryStack;
 import java.io.IOException;
 import java.nio.file.Path;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.lwjgl.system.MemoryUtil.memGetByte;
@@ -37,8 +38,8 @@ final class FsrStructTest {
     void theContextsFieldsLandWhereAmdReadsThem() throws IOException {
         CHeader amd = headers();
         try (MemoryStack stack = MemoryStack.stackPush()) {
-            long at = new FsrContext(null, 1706, 960, 2560, 1440)
-                    .creation(stack.ncalloc(8, 1, FsrContext.CREATE_BYTES), 77, true);
+            long at = new FsrContext(null, true, 1706, 960, 2560, 1440)
+                    .creation(stack.ncalloc(8, 1, FsrContext.CREATE_BYTES), 77);
             assertEquals(77, memGetLong(at + amd.offset(CREATE, "header.pNext")));
             // FFX_UPSCALE_ENABLE_HIGH_DYNAMIC_RANGE and FFX_UPSCALE_ENABLE_AUTO_EXPOSURE
             assertEquals(0b100001, memGetInt(at + amd.offset(CREATE, "flags")));
@@ -58,7 +59,7 @@ final class FsrStructTest {
                 image(14, VK_FORMAT_R16G16B16A16_SFLOAT, 2560), 0.1F, 0.2F, 0.3F, 0.4F, true, 0.5F,
                 new UpscaleFrame.View(0.6F, 0.7F, 0.8F, 0.9F));
         try (MemoryStack stack = MemoryStack.stackPush()) {
-            long at = new FsrContext(null, 1706, 960, 2560, 1440)
+            long at = new FsrContext(null, true, 1706, 960, 2560, 1440)
                     .dispatch(stack.ncalloc(8, 1, FsrContext.DISPATCH_BYTES), 99, frame);
             assertEquals(99, memGetLong(at + amd.offset(DISPATCH, "commandList")));
             // FFX_API_SURFACE_FORMAT_R8G8B8A8_UNORM, sampled in FFX_API_RESOURCE_STATE_COMPUTE_READ
@@ -98,6 +99,27 @@ final class FsrStructTest {
         }
     }
 
+    /** AMD takes colour as linear unless told: at creation that it's encoded, and each frame that it's sRGB. */
+    @Test
+    void encodedColourIsSaidToBe() {
+        UpscaleFrame.Image image = image(1, VK_FORMAT_R8G8B8A8_UNORM, 16);
+        UpscaleFrame frame = new UpscaleFrame(image, image, image, image, 0, 0, 1, 1, false, 0,
+                new UpscaleFrame.View(0.05F, 512, 1.2F, 16));
+        try (MemoryStack stack = MemoryStack.stackPush()) {
+            int[][] flags = new int[2][];
+            for (int hdr = 0; hdr < 2; hdr++) {
+                FsrContext context = new FsrContext(null, hdr == 1, 16, 9, 32, 18);
+                long made = context.creation(stack.ncalloc(8, 1, FsrContext.CREATE_BYTES), 0);
+                long sent = context.dispatch(stack.ncalloc(8, 1, FsrContext.DISPATCH_BYTES), 99, frame);
+                flags[hdr] = new int[] {memGetInt(made + 16), memGetInt(sent + 428)};
+            }
+            // FFX_UPSCALE_ENABLE_NON_LINEAR_COLORSPACE and FFX_UPSCALE_FLAG_NON_LINEAR_COLOR_SRGB
+            assertArrayEquals(new int[] {1 << 8, 1 << 1}, flags[0]);
+            // FFX_UPSCALE_ENABLE_HIGH_DYNAMIC_RANGE and FFX_UPSCALE_ENABLE_AUTO_EXPOSURE
+            assertArrayEquals(new int[] {1 | 1 << 5, 0}, flags[1]);
+        }
+    }
+
     /** The offsets AMD's headers give, for a build without them. */
     @Test
     void aFramesLastFieldsKeepTheirPlaces() {
@@ -105,8 +127,8 @@ final class FsrStructTest {
         UpscaleFrame frame = new UpscaleFrame(image, image, image, image(14, VK_FORMAT_R8G8B8A8_UNORM, 16), 0.1F,
                 0.2F, 0.3F, 0.4F, true, 0.5F, new UpscaleFrame.View(0.6F, 0.7F, 0.8F, 0.9F));
         try (MemoryStack stack = MemoryStack.stackPush()) {
-            long at = new FsrContext(null, 16, 9, 32, 18).dispatch(stack.ncalloc(8, 1, FsrContext.DISPATCH_BYTES), 99,
-                    frame);
+            long at = new FsrContext(null, true, 16, 9, 32, 18)
+                    .dispatch(stack.ncalloc(8, 1, FsrContext.DISPATCH_BYTES), 99, frame);
             assertEquals(14, memGetLong(at + 312), "output");
             assertEquals(0.1F, memGetFloat(at + 360), "jitterOffset");
             assertEquals(0.5F, memGetFloat(at + 396), "sharpness");

@@ -99,6 +99,7 @@ public final class ChimeraRenderer {
         hostPass = current;
         ShaderDiskCache.open(FMLPaths.GAMEDIR.get().resolve("chimera").resolve("shader-cache"),
                 () -> (long) ChimeraConfig.get().shaderCacheMegabytes() << 20);
+        DepthFirstProofs.open(FMLPaths.GAMEDIR.get().resolve("chimera").resolve("depth-first.txt"));
         // before the main pass and the terrain pipelines build the terrain and shadow configs
         TerrainVertexUniforms.register();
         ObjectMotionUniforms.register();

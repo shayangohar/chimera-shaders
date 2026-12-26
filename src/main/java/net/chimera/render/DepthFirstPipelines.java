@@ -22,7 +22,8 @@ import java.util.function.Consumer;
 
 /**
  * A pack terrain program's pipelines for {@link DepthFirst}, compiled by workers once wanted. The program draws as
- * always until this driver has shown that both ways give one picture, and one pixel that differs ends its use.
+ * always until this driver has shown, now or in an earlier session, that both ways give one picture. One pixel that
+ * differs ends its use.
  */
 final class DepthFirstPipelines implements DepthFirst.Pipelines, TerrainQueries.Program {
     private static final String GPU_PASS = "depth first";
@@ -36,6 +37,9 @@ final class DepthFirstPipelines implements DepthFirst.Pipelines, TerrainQueries.
     private final DepthFirstPlan plan = new DepthFirstPlan(HiddenTerrain.integrated());
     private FutureTask<PackPipelines.TerrainDepth> compiling;
     private GraphicsPipeline depth;
+    /** Names both pipelines in {@link DepthFirstProofs}. */
+    private String identity;
+    private boolean passedBefore;
     /** Why the program is drawn once for good, or null. */
     private String off;
     private TerrainDepthFirst mode = TerrainDepthFirst.OFF;
@@ -112,9 +116,11 @@ final class DepthFirstPipelines implements DepthFirst.Pipelines, TerrainQueries.
         if (off != null) return;
         if (differed == null || differed) {
             off = differed == null ? "a check gave no answer" : "it would lose pixels on this driver";
+            DepthFirstProofs.drop(identity);
             ChimeraMod.LOGGER.info("[chimera] depth first off for {}: {}", program, off);
         } else if (plan.checked(turn, draws)) {
             ChimeraMod.LOGGER.debug("[chimera] depth first: {} gives one picture either way", program);
+            DepthFirstProofs.add(identity);
         }
     }
 
@@ -174,6 +180,8 @@ final class DepthFirstPipelines implements DepthFirst.Pipelines, TerrainQueries.
                 ChimeraMod.LOGGER.debug("[chimera] depth first off for {}: {}", program, off);
                 return false;
             }
+            identity = compiled.identity();
+            if (passedBefore) plan.trust();
             depth = compiled.pipeline().get();
             attach.accept(depth);
             MrtPipelineContext.recordDepthDrawnFirst(whole());
@@ -187,8 +195,9 @@ final class DepthFirstPipelines implements DepthFirst.Pipelines, TerrainQueries.
     private PackPipelines.TerrainDepth compile() {
         long start = System.nanoTime();
         PackPipelines.TerrainDepth compiled = terrain.depth().get();
-        ChimeraMod.LOGGER.debug("[chimera] depth first: compiled {} in {} ms", program,
-                (System.nanoTime() - start) / 1_000_000);
+        passedBefore = compiled.refusal() == null && DepthFirstProofs.known(compiled.identity());
+        ChimeraMod.LOGGER.debug("[chimera] depth first: compiled {} in {} ms{}", program,
+                (System.nanoTime() - start) / 1_000_000, passedBefore ? ", which passed its checks before" : "");
         return compiled;
     }
 

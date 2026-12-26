@@ -23,8 +23,8 @@ final class HeldLaneRenderType extends RenderType {
 
     HeldLaneRenderType(RenderType host, PackRenderingPhase phase) {
         super("chimera_" + phase.name().toLowerCase(Locale.ROOT) + ":" + host.name, host.format(), host.mode(),
-                host.bufferSize(), host.affectsCrumbling(), host.sortOnUpload(), host::setupRenderState,
-                host::clearRenderState);
+                host.bufferSize(), host.affectsCrumbling(), host.sortOnUpload(),
+                () -> ChimeraEntityBridge.setUp(host::setupRenderState), host::clearRenderState);
         this.host = host;
         this.phase = phase;
         this.transparency = IrisTransparency.of(host);

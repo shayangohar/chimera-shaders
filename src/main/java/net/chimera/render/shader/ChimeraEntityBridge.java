@@ -32,6 +32,7 @@ import net.vulkanmod.gl.GlFramebuffer;
 import net.vulkanmod.vulkan.shader.GraphicsPipeline;
 import net.vulkanmod.vulkan.texture.VTextureSelector;
 import net.vulkanmod.vulkan.texture.VulkanImage;
+import org.lwjgl.opengl.GL30;
 
 import java.util.EnumMap;
 import java.util.EnumSet;
@@ -292,6 +293,15 @@ public final class ChimeraEntityBridge {
      */
     public static boolean drawsElsewhere() {
         return GlFramebuffer.getBoundId() != 0;
+    }
+
+    /**
+     * Sets up {@code host}, the state of the type a lane draws. Its output state may bind another framebuffer, so the
+     * pack's target is bound again, as Iris's shaders bind theirs once the type is set up.
+     */
+    static void setUp(Runnable host) {
+        host.run();
+        if (drawsElsewhere()) GlFramebuffer.bindFramebuffer(GL30.GL_FRAMEBUFFER, 0);
     }
 
     /** Whether a lane may take what is asked for now. */

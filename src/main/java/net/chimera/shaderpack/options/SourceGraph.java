@@ -2,7 +2,9 @@
 
 package net.chimera.shaderpack.options;
 
+import net.chimera.shaderpack.ColorwheelProgram;
 import net.chimera.shaderpack.DimensionProperties;
+import net.chimera.shaderpack.PackEngineDefines;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -108,7 +110,10 @@ final class SourceGraph {
         }
     }
 
-    /** Iris's program file names, looked for in the shaders root and each dimension folder. */
+    /**
+     * Iris's program file names, and Colorwheel's while the pack reads them, looked for in the shaders root and each
+     * dimension folder.
+     */
     static final class ProgramSourceNames {
         private static final List<String> STAGES = List.of(".vsh", ".tcs", ".tes", ".gsh", ".fsh");
         private static final List<String> CANDIDATES = candidates();
@@ -116,13 +121,17 @@ final class SourceGraph {
         private ProgramSourceNames() {}
 
         static List<String> starts(Path shadersRoot) {
+            List<String> names = new ArrayList<>(CANDIDATES);
+            if (PackEngineDefines.colorwheel()) {
+                for (ColorwheelProgram program : ColorwheelProgram.values()) addStarts(names, program.programName());
+            }
             List<String> starts = new ArrayList<>();
-            addPresent(shadersRoot, "", starts);
-            for (String folder : dimensionFolders(shadersRoot)) addPresent(shadersRoot, folder, starts);
+            addPresent(shadersRoot, "", names, starts);
+            for (String folder : dimensionFolders(shadersRoot)) addPresent(shadersRoot, folder, names, starts);
             return starts;
         }
 
-        private static void addPresent(Path shadersRoot, String folder, List<String> starts) {
+        private static void addPresent(Path shadersRoot, String folder, List<String> names, List<String> starts) {
             Path directory;
             try {
                 directory = folder.isEmpty() ? shadersRoot : shadersRoot.resolve(folder);
@@ -138,8 +147,8 @@ final class SourceGraph {
                 return;
             }
             String prefix = folder.isEmpty() ? "/" : "/" + folder + "/";
-            for (String candidate : CANDIDATES) {
-                if (present.contains(candidate)) starts.add(prefix + candidate);
+            for (String name : names) {
+                if (present.contains(name)) starts.add(prefix + name);
             }
         }
 

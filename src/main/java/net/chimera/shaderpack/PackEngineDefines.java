@@ -92,7 +92,7 @@ public final class PackEngineDefines {
         colorwheel = defined;
     }
 
-    static boolean colorwheel() {
+    public static boolean colorwheel() {
         return colorwheel;
     }
 

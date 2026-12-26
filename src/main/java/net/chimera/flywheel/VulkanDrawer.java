@@ -62,16 +62,18 @@ final class VulkanDrawer implements FlywheelEngine.Drawer, InstancedPasses.Drawe
     private static final Predicate<InstancedDraw> BLOCK_GEOMETRY = draw -> PackLanes.blockGeometry(draw.material);
     private static final Predicate<InstancedDraw> UNORDERED =
             draw -> draw.material.transparency() == Transparency.ORDER_INDEPENDENT;
+    /** The lane that stands in for each of the others, so the one a pack has to install. */
+    static final Family STAND_IN = Family.BLOCK;
     /** The game's entity models that blend, which a pack's separateEntityDraws holds back. */
     private static final Group BLENDED = new Group(SOLID.and(drawnBy(Program.ENTITY_TRANSLUCENT)),
-            List.of(Family.ENTITY_TRANSLUCENT, Family.ENTITY, Family.BLOCK));
+            List.of(Family.ENTITY_TRANSLUCENT, Family.ENTITY, STAND_IN));
     /** The opaque pass's draws; gbuffers_block stands in for a terrain program that does not build. */
-    private static final List<Group> SOLIDS = List.of(
-            new Group(SOLID.and(BLOCK_GEOMETRY), List.of(Family.TERRAIN, Family.BLOCK)),
-            new Group(SOLID.and(drawnBy(Program.BLOCK_ENTITY)), List.of(Family.BLOCK)),
-            new Group(SOLID.and(drawnBy(Program.ENTITY)), List.of(Family.ENTITY, Family.BLOCK)), BLENDED);
+    static final List<Group> SOLIDS = List.of(
+            new Group(SOLID.and(BLOCK_GEOMETRY), List.of(Family.TERRAIN, STAND_IN)),
+            new Group(SOLID.and(drawnBy(Program.BLOCK_ENTITY)), List.of(STAND_IN)),
+            new Group(SOLID.and(drawnBy(Program.ENTITY)), List.of(Family.ENTITY, STAND_IN)), BLENDED);
 
-    private record Group(Predicate<InstancedDraw> draws, List<Family> lanes) {
+    record Group(Predicate<InstancedDraw> draws, List<Family> lanes) {
     }
 
     private static Predicate<InstancedDraw> drawnBy(Program program) {
@@ -189,15 +191,17 @@ final class VulkanDrawer implements FlywheelEngine.Drawer, InstancedPasses.Drawe
         Matrix4fc view = frame.context().modelView();
         for (Group group : SOLIDS) {
             if (group == BLENDED && ChimeraRenderer.packSeparatesEntityDraws()) continue;
-            if (!drawPack(group.lanes, calls(frame, group.draws), view, false)) {
-                throw new IllegalStateException("the shader pack has no block-entity program");
-            }
+            drawPack(group.lanes, calls(frame, group.draws), view, false);
         }
     }
 
-    /** A pack draws the level only; a scene in a screen is drawn as without one. */
+    /**
+     * A pack draws the level only; a scene in a screen is drawn as without one. So is the level under a pack with no
+     * program for block entities, one with only shadow and post passes say: like the game's own draws, instances then
+     * go to the world's image, which the post passes read.
+     */
     private static boolean underPack() {
-        return FlywheelBackend.packLoaded() && ChimeraEntityBridge.renderingLevel();
+        return FlywheelBackend.packLoaded() && ChimeraEntityBridge.renderingLevel() && PackLanes.installed(STAND_IN);
     }
 
     /** The frame's draws {@code wanted} whose mesh has something to draw. */
@@ -327,12 +331,8 @@ final class VulkanDrawer implements FlywheelEngine.Drawer, InstancedPasses.Drawe
     }
 
     /** As the other {@code drawPack}, each draw first trying its material's Colorwheel lane. */
-    private boolean drawPack(List<Family> lanes, List<DrawCall> calls, Matrix4fc view, boolean shadow) {
-        boolean drawn = true;
-        for (Map.Entry<List<Family>, List<DrawCall>> each : byLanes(lanes, calls, shadow).entrySet()) {
-            drawn &= drawPack(each.getKey(), each.getValue(), view);
-        }
-        return drawn;
+    private void drawPack(List<Family> lanes, List<DrawCall> calls, Matrix4fc view, boolean shadow) {
+        byLanes(lanes, calls, shadow).forEach((tried, some) -> drawPack(tried, some, view));
     }
 
     /** {@code calls} by the lanes they try in turn: the material's Colorwheel one, if any, then {@code lanes}. */
@@ -354,9 +354,9 @@ final class VulkanDrawer implements FlywheelEngine.Drawer, InstancedPasses.Drawe
         return byLanes;
     }
 
-    /** With the pack's programs, in its pass; false when the pack installed none of {@code lanes}. */
-    private boolean drawPack(List<Family> lanes, List<DrawCall> calls, Matrix4fc view) {
-        return PackLanes.draw(lanes, calls, view, this::begin, new PackLanes.Recorder() {
+    /** With the pack's programs, in its pass. */
+    private void drawPack(List<Family> lanes, List<DrawCall> calls, Matrix4fc view) {
+        PackLanes.draw(lanes, calls, view, this::begin, new PackLanes.Recorder() {
             @Override
             public void expect(DrawCall call, PackProgram program, boolean atDepth) {
                 state(call.material(), atDepth);

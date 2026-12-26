@@ -59,17 +59,16 @@ final class PackLanes {
      * Draws each of {@code calls} with the first of {@code lanes} the pack installed whose program builds for its
      * kind of instance; a kind whose program does not build takes the next lane. While a program still compiles, its
      * draws wait only as {@link LoadWait} lets them and are otherwise left out: another lane's program would take as
-     * long.
+     * long. Nothing draws when the pack installed none of the lanes.
      *
      * @param view  the camera's view; null in the shadow pass, which has the light's set and marks no world drawn
      * @param begin runs once the pack's pass is open, before the first draw, and {@code end} after the last
-     * @return false when the pack installed none of the lanes
      * @throws IllegalStateException when a kind's program builds in none of them
      */
-    static boolean draw(List<Family> lanes, List<DrawCall> calls, Matrix4fc view, Runnable begin, Recorder recorder,
-                        Runnable end) {
+    static void draw(List<Family> lanes, List<DrawCall> calls, Matrix4fc view, Runnable begin, Recorder recorder,
+                     Runnable end) {
         ChimeraMainPass pass = ChimeraRenderer.getMainPass();
-        if (pass == null) return false;
+        if (pass == null) return;
         RuntimeException failed = null;
         List<DrawCall> left = calls;
         for (Family lane : lanes) {
@@ -95,12 +94,11 @@ final class PackLanes {
                 draw(pass, lane, drawn, view, begin, recorder, end);
             }
             left = rest;
-            if (left.isEmpty()) return true;
+            if (left.isEmpty()) return;
         }
         if (failed != null) {
             throw new IllegalStateException("no lane's program builds for " + left.size() + " draws", failed);
         }
-        return false;
     }
 
     /** Has the programs {@code calls} will ask for compile side by side, on the first of {@code lanes} installed. */
@@ -151,8 +149,12 @@ final class PackLanes {
 
     /** Whether the pack runs its Colorwheel programs. */
     static boolean colorwheel() {
+        return installed(Family.COLORWHEEL);
+    }
+
+    static boolean installed(Family lane) {
         ChimeraMainPass pass = ChimeraRenderer.getMainPass();
-        return pass != null && pass.laneVariants(Family.COLORWHEEL) != null;
+        return pass != null && pass.laneVariants(lane) != null;
     }
 
     /** The lanes whose programs read terrain vertices and the camera's own view. */

@@ -11,11 +11,15 @@ import dev.engine_room.flywheel.api.material.Transparency;
 import dev.engine_room.flywheel.api.material.WriteMask;
 import dev.engine_room.flywheel.lib.material.CutoutShaders;
 import dev.engine_room.flywheel.lib.material.SimpleMaterial;
+import java.io.IOException;
+import java.util.List;
 import net.chimera.flywheel.vanilla.GameModelMaterial.Program;
 import net.chimera.flywheel.vanilla.GameModelMaterial;
 import net.chimera.render.shader.ChimeraEntityBridge.Family;
+import net.chimera.shaderpack.MixinBytecode;
 import net.minecraft.resources.ResourceLocation;
 import org.junit.jupiter.api.Test;
+import org.objectweb.asm.tree.MethodInsnNode;
 
 /** Block geometry draws under a pack as Iris draws moving blocks. */
 final class PackLanesTest {
@@ -71,6 +75,19 @@ final class PackLanesTest {
                 Program.ENTITY_TRANSLUCENT, null);
         assertEquals(Program.ENTITY_TRANSLUCENT, PackLanes.program(ingot));
         assertFalse(PackLanes.seeThrough(ingot), "drawn with the solids, though the game blends it");
+    }
+
+    /**
+     * A pack with only shadow and post passes installs shadow lanes and none to draw the level's instances with, which
+     * once turned instancing off.
+     */
+    @Test
+    void aPackDrawsInstancesOnlyWithALaneThatServesThemAll() throws IOException {
+        VulkanDrawer.SOLIDS.forEach(group -> assertTrue(group.lanes().contains(VulkanDrawer.STAND_IN)));
+        var drawer = MixinBytecode.nativeClass("net/chimera/flywheel/VulkanDrawer");
+        List<String> asked = MixinBytecode.instructionsThrough(drawer, "underPack").stream()
+                .filter(MethodInsnNode.class::isInstance).map(call -> ((MethodInsnNode) call).name).toList();
+        assertTrue(asked.contains("installed"), asked.toString());
     }
 
     /** The rest keep the order they are listed in, as Flywheel's own translucent parts do. */

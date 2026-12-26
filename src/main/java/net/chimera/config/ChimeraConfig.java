@@ -5,6 +5,7 @@ package net.chimera.config;
 import net.chimera.ChimeraMod;
 import net.chimera.dlss.Ngx;
 import net.chimera.fsr.FsrVersion;
+import net.chimera.framegen.FrameGenerationMethod;
 import net.chimera.framegen.FrameGenerationSettings;
 import net.chimera.framegen.ReflexMode;
 import net.chimera.upscale.UpscaleMode;
@@ -41,6 +42,9 @@ public final class ChimeraConfig {
     private static final String DLSS_PACK_TAA = "dlssPackTaa";
     private static final String DLSS_FULL_RES_POST = "dlssFullResPost";
     private static final String FRAME_GENERATION = "frameGeneration";
+    /** Whose Frame Generation is on, or was last. */
+    private static final String FRAME_GENERATION_METHOD = "frameGenerationMethod";
+    private static final String FRAME_GENERATION_FSR_VERSION = "frameGenerationFsrVersion";
     private static final String FRAME_GENERATION_MULTIPLIER = "frameGenerationMultiplier";
     private static final String REFLEX = "reflex";
     private static final String FRAME_GENERATION_MOST = "frameGenerationMost";
@@ -75,6 +79,8 @@ public final class ChimeraConfig {
     private volatile boolean dlssPackTaa = UpscaleSettings.DEFAULT.packTaa();
     private volatile boolean dlssFullResPost = UpscaleSettings.DEFAULT.fullResPost();
     private volatile boolean frameGeneration = FrameGenerationSettings.DEFAULT.enabled();
+    private volatile FrameGenerationMethod frameGenerationMethod = FrameGenerationMethod.DLSS;
+    private volatile FsrVersion frameGenerationFsrVersion = FrameGenerationSettings.DEFAULT.fsrVersion();
     private volatile int frameGenerationMultiplier = FrameGenerationSettings.DEFAULT.multiplier();
     private volatile ReflexMode reflex = FrameGenerationSettings.DEFAULT.reflex();
     private volatile int frameGenerationMost = FrameGenerationSettings.MIN_MULTIPLIER;
@@ -130,6 +136,11 @@ public final class ChimeraConfig {
             config.dlssPackTaa = flag(properties, DLSS_PACK_TAA, config.dlssPackTaa, file);
             config.dlssFullResPost = flag(properties, DLSS_FULL_RES_POST, config.dlssFullResPost, file);
             config.frameGeneration = flag(properties, FRAME_GENERATION, config.frameGeneration, file);
+            FrameGenerationMethod method = named(properties, FRAME_GENERATION_METHOD, config.frameGenerationMethod,
+                    file);
+            if (method != FrameGenerationMethod.OFF) config.frameGenerationMethod = method;
+            config.frameGenerationFsrVersion = named(properties, FRAME_GENERATION_FSR_VERSION,
+                    config.frameGenerationFsrVersion, file);
             config.frameGenerationMultiplier = clamped(properties, FRAME_GENERATION_MULTIPLIER,
                     FrameGenerationSettings.MIN_MULTIPLIER, FrameGenerationSettings.MAX_MULTIPLIER,
                     config.frameGenerationMultiplier, file);
@@ -286,11 +297,19 @@ public final class ChimeraConfig {
     }
 
     public FrameGenerationSettings frameGeneration() {
-        return new FrameGenerationSettings(frameGeneration, frameGenerationMultiplier, reflex);
+        return new FrameGenerationSettings(frameGeneration ? frameGenerationMethod : FrameGenerationMethod.OFF,
+                frameGenerationMultiplier, frameGenerationFsrVersion, reflex);
     }
 
-    public synchronized void setFrameGeneration(boolean enabled) {
-        this.frameGeneration = enabled;
+    /** Off keeps the method for next time. */
+    public synchronized void setFrameGeneration(FrameGenerationMethod method) {
+        this.frameGeneration = method != null && method != FrameGenerationMethod.OFF;
+        if (frameGeneration) this.frameGenerationMethod = method;
+        save();
+    }
+
+    public synchronized void setFrameGenerationFsrVersion(FsrVersion version) {
+        this.frameGenerationFsrVersion = version == null ? FrameGenerationSettings.DEFAULT.fsrVersion() : version;
         save();
     }
 
@@ -474,6 +493,8 @@ public final class ChimeraConfig {
         properties.setProperty(DLSS_PACK_TAA, Boolean.toString(dlssPackTaa));
         properties.setProperty(DLSS_FULL_RES_POST, Boolean.toString(dlssFullResPost));
         properties.setProperty(FRAME_GENERATION, Boolean.toString(frameGeneration));
+        properties.setProperty(FRAME_GENERATION_METHOD, frameGenerationMethod.name());
+        properties.setProperty(FRAME_GENERATION_FSR_VERSION, frameGenerationFsrVersion.name());
         properties.setProperty(FRAME_GENERATION_MULTIPLIER, Integer.toString(frameGenerationMultiplier));
         properties.setProperty(REFLEX, reflex.name());
         properties.setProperty(FRAME_GENERATION_MOST, Integer.toString(frameGenerationMost));

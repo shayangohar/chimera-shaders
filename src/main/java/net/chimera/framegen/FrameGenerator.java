@@ -9,7 +9,10 @@ import org.lwjgl.vulkan.VkSwapchainCreateInfoKHR;
  * One vendor's frame generation on the game's device. It stands in for Vulkan's own swapchain calls, takes each world
  * frame's inputs, and shows the frames it makes between the game's. Every call comes from the render thread.
  */
-interface FrameGenerator {
+public interface FrameGenerator {
+    /** Whose it is. */
+    FrameGenerationMethod method();
+
     /** vkCreateSwapchainKHR on an idle device, able to show generated frames where {@code generating}. */
     int createSwapchain(VkSwapchainCreateInfoKHR createInfo, long swapchainOut, boolean generating);
 
@@ -24,6 +27,9 @@ interface FrameGenerator {
 
     /** vkDeviceWaitIdle, once the frames it still holds are out. */
     int waitIdle();
+
+    /** The layout the swapchain's image goes to {@link #present} in. */
+    int presentLayout();
 
     /** The start of the game's frame, before its ticks. */
     void frameStart();

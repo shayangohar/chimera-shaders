@@ -91,7 +91,7 @@ final class FsrTestDevice implements AutoCloseable {
                     .filter(feature -> feature.read().test(offered12)).map(ChimeraDevice.Feature::name).toList(),
                     false, false);
             if (ComputeDerivatives.wanted(physical)) ComputeDerivatives.enable(create, stack);
-            Fsr4Device.enable(physical, create, true, stack);
+            Fsr4Device.enable(physical, create, true, true, stack);
             return vkCreateDevice(physical, create, null, out);
         }
     }

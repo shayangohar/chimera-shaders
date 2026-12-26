@@ -5,6 +5,8 @@ package net.chimera.config;
 import net.chimera.dlss.Ngx;
 import net.chimera.fsr.Fsr;
 import net.chimera.fsr.FsrVersion;
+import net.chimera.framegen.FrameGeneration;
+import net.chimera.framegen.FrameGenerationMethod;
 import net.chimera.framegen.FrameGenerationSettings;
 import net.chimera.framegen.ReflexMode;
 import net.chimera.upscale.UpscaleMode;
@@ -227,7 +229,7 @@ final class SelectorConfigTest {
         Path file = root.resolve("config").resolve("chimera.properties");
         ChimeraConfig fresh = ChimeraConfig.load(file);
         assertEquals(FrameGenerationSettings.DEFAULT, fresh.frameGeneration(), "off until picked");
-        fresh.setFrameGeneration(true);
+        fresh.setFrameGeneration(FrameGenerationMethod.DLSS);
         fresh.setFrameGenerationMultiplier(4);
         fresh.setReflex(ReflexMode.BOOST);
         assertEquals(new FrameGenerationSettings(true, 4, ReflexMode.BOOST),
@@ -244,6 +246,70 @@ final class SelectorConfigTest {
         assertFalse(odd.enabled(), "neither true nor false reads the default");
         assertEquals(FrameGenerationSettings.MIN_MULTIPLIER, odd.multiplier(), "held to the least");
         assertEquals(ReflexMode.OFF, odd.reflex(), "an unknown name reads the default");
+    }
+
+    /** A file from before AMD's method has no name for one: it still means NVIDIA's, through a load and a save. */
+    @Test
+    void frameGenerationSavedBeforeTheMethodsStaysAsItWas(@TempDir Path root) throws IOException {
+        Path file = root.resolve("chimera.properties");
+        for (boolean on : new boolean[] {true, false}) {
+            for (int multiplier = FrameGenerationSettings.MIN_MULTIPLIER;
+                    multiplier <= FrameGenerationSettings.MAX_MULTIPLIER; multiplier++) {
+                for (ReflexMode reflex : ReflexMode.values()) {
+                    List<String> before = List.of("frameGeneration=" + on,
+                            "frameGenerationMultiplier=" + multiplier, "reflex=" + reflex);
+                    Files.write(file, before, StandardCharsets.ISO_8859_1);
+                    FrameGenerationSettings expected = new FrameGenerationSettings(on, multiplier, reflex);
+                    ChimeraConfig old = ChimeraConfig.load(file);
+                    assertEquals(expected, old.frameGeneration(), "loaded from " + before);
+                    assertEquals(on || reflex != ReflexMode.OFF, old.frameGeneration().wantsStreamline());
+                    old.setFastChunkLoading(true);
+                    assertEquals(expected, ChimeraConfig.load(file).frameGeneration(), "saved from " + before);
+                    assertTrue(Files.readAllLines(file, StandardCharsets.ISO_8859_1).containsAll(before),
+                            "an older Chimera reads the same: " + before);
+                }
+            }
+        }
+    }
+
+    /** As with upscaling, but AMD's swapchain also runs where nothing generates, so a crash isn't laid to FSR 4. */
+    @Test
+    void aCrashOfFsr4sGeneratorLeavesFsr3ForTheNextTry(@TempDir Path root) {
+        Path file = root.resolve("chimera.properties");
+        for (String ran : List.of("generator 4.0.2", Fsr.DEVICE_MARK, "generator 3.1.6", "the device",
+                "swapchain 4.0.0")) {
+            ChimeraConfig config = ChimeraConfig.load(file);
+            config.setFrameGeneration(FrameGenerationMethod.FSR);
+            config.setFrameGenerationFsrVersion(FsrVersion.AUTO);
+            FrameGeneration.standDown(config, ran);
+            FrameGenerationSettings next = ChimeraConfig.load(file).frameGeneration();
+            assertEquals(FrameGenerationMethod.OFF, next.method(), ran);
+            assertEquals(ran.equals("generator 4.0.2") || ran.equals(Fsr.DEVICE_MARK) ? FsrVersion.FSR3
+                    : FsrVersion.AUTO, next.fsrVersion(), ran);
+        }
+    }
+
+    /** AMD's method leaves Reflex unused but saved, and turned off it asks for nothing. */
+    @Test
+    void amdsFrameGenerationKeepsTheReflexMode(@TempDir Path root) {
+        Path file = root.resolve("chimera.properties");
+        ChimeraConfig config = ChimeraConfig.load(file);
+        config.setReflex(ReflexMode.BOOST);
+        config.setFrameGenerationMultiplier(4);
+        config.setFrameGeneration(FrameGenerationMethod.FSR);
+        config.setFrameGenerationFsrVersion(FsrVersion.FSR3);
+        FrameGenerationSettings amd = ChimeraConfig.load(file).frameGeneration();
+        assertEquals(new FrameGenerationSettings(FrameGenerationMethod.FSR, 4, FsrVersion.FSR3, ReflexMode.BOOST),
+                amd);
+        assertFalse(amd.wantsStreamline(), "NVIDIA's libraries stay out");
+        config.setFrameGeneration(FrameGenerationMethod.OFF);
+        FrameGenerationSettings off = ChimeraConfig.load(file).frameGeneration();
+        assertEquals(FrameGenerationMethod.OFF, off.method(), "no queues are asked for either");
+        assertEquals(ReflexMode.BOOST, off.reflex());
+        assertTrue(off.wantsStreamline(), "Reflex runs alone again");
+        config.setFrameGeneration(FrameGenerationMethod.DLSS);
+        assertEquals(new FrameGenerationSettings(FrameGenerationMethod.DLSS, 4, FsrVersion.FSR3, ReflexMode.BOOST),
+                ChimeraConfig.load(file).frameGeneration());
     }
 
     @Test

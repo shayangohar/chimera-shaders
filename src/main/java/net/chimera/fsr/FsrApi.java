@@ -117,10 +117,15 @@ final class FsrApi {
 
     /** Loads AMD's {@code libraries}, the loader first in the list, from {@code folder} for {@code device}. */
     static FsrApi load(Path folder, List<FsrLibraries.Library> libraries, Device device) throws IOException {
+        return new FsrApi(library(folder, libraries), device);
+    }
+
+    /** AMD's own {@link Library}. */
+    static Library library(Path folder, List<FsrLibraries.Library> libraries) throws IOException {
         SharedLibrary last = null;
         for (FsrLibraries.Library library : libraries.reversed()) last = load(folder.resolve(library.name()));
         SharedLibrary loader = last;
-        return new FsrApi((name, context, desc) -> call(loader, name, context, desc), device);
+        return (name, context, desc) -> call(loader, name, context, desc);
     }
 
     /**

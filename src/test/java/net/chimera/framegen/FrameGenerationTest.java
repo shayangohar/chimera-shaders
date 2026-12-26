@@ -46,6 +46,27 @@ class FrameGenerationTest {
         assertEquals("3.1.6", third.left(), "a menu came between its first frames");
     }
 
+    /** A version is safe once it has shown its frames, not once another has in its place. */
+    @Test
+    void onlyWhatShowedFramesIsProven(@TempDir Path folder) {
+        Path mark = folder.resolve("starting");
+        StartGuard guard = new StartGuard(mark);
+        assertTrue(guard.begin());
+        assertTrue(guard.start("swapchain", "3.1.7"));
+        assertTrue(guard.start("generator", "4.0.2"));
+        // refused by AMD
+        assertTrue(guard.start("generator", "3.1.6"));
+        guard.prove();
+        guard.follow(false);
+        assertFalse(guard.start("swapchain", "3.1.7"), "a resize makes both again");
+        assertFalse(guard.start("generator", "3.1.6"));
+        assertFalse(Files.exists(mark));
+        assertTrue(guard.start("generator", "4.0.2"));
+        StartGuard next = new StartGuard(mark);
+        assertFalse(next.begin());
+        assertEquals("generator 4.0.2", next.left());
+    }
+
     /** The mark is there only where a crash would be Streamline's, so a crash in a menu turns nothing off. */
     @Test
     void theMarkIsHeldOnlyThroughStreamlinesOwnStretches(@TempDir Path folder) {

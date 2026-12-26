@@ -7,6 +7,7 @@ import com.google.gson.JsonParser;
 import net.chimera.config.ObjectMotion;
 import net.chimera.config.Upscaling;
 import net.chimera.dlss.Ngx;
+import net.chimera.framegen.FrameGenerationMethod;
 import net.chimera.framegen.FrameGenerationSettings;
 import net.chimera.framegen.ReflexMode;
 import net.chimera.fsr.FsrVersion;
@@ -20,8 +21,11 @@ import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** The Performance page offers every method, mode and model, each with a name and a tooltip. */
@@ -35,16 +39,12 @@ final class PerformancePageTest {
         assertEquals(FsrVersion.AUTO, FsrVersion.values()[0]);
     }
 
-    /**
-     * The page shows the saved setting even where Frame Generation can't run, so a setting left on can be seen and
-     * turned off, and never more frames than the GPU makes.
-     */
+    /** The page shows the saved multiplier, and never more frames than the GPU makes. */
     @Test
     void theFrameMultiplierShowsWhatIsSaved() {
         FrameGenerationSettings four = new FrameGenerationSettings(true, 4, ReflexMode.ON);
         assertEquals(4, FrameGenerationOptions.frames(four, 6));
         assertEquals(2, FrameGenerationOptions.frames(four, 2), "a GPU that makes one frame");
-        assertEquals(0, FrameGenerationOptions.frames(new FrameGenerationSettings(false, 4, ReflexMode.ON), 6));
     }
 
     /** Beside Frame Generation, which holds Reflex on, a saved Off shows as On; alone, Reflex shows as saved. */
@@ -138,6 +138,49 @@ final class PerformancePageTest {
         }
     }
 
+    @Test
+    void onlyAMethodThatCanRunIsOffered() {
+        FrameGenerationMethod off = FrameGenerationMethod.OFF;
+        FrameGenerationMethod dlss = FrameGenerationMethod.DLSS;
+        FrameGenerationMethod fsr = FrameGenerationMethod.FSR;
+        Map<FrameGenerationMethod, String> radeon = Map.of(dlss, "Needs an NVIDIA RTX 40 series card or newer.");
+        assertArrayEquals(new FrameGenerationMethod[] {off, fsr},
+                FrameGenerationOptions.choices(off, radeon::get, false));
+        Map<FrameGenerationMethod, String> bare = Map.of(dlss, "Needs an RTX 40.", fsr, "Needs AMD's FSR libraries.");
+        assertArrayEquals(new FrameGenerationMethod[] {off, fsr},
+                FrameGenerationOptions.choices(off, bare::get, true), "the row below it downloads them");
+        assertArrayEquals(new FrameGenerationMethod[] {off},
+                FrameGenerationOptions.choices(off, bare::get, false));
+        assertArrayEquals(new FrameGenerationMethod[] {off, dlss},
+                FrameGenerationOptions.choices(dlss, bare::get, false), "a saved one still turns off");
+    }
+
+    /** DLSS Frame Generation saved on a card that can't run it, or on another machine, leaves VSync to the player. */
+    @Test
+    void vsyncIsLockedOnlyWhereDlssRuns() {
+        assertTrue(VsyncLock.locks(FrameGenerationMethod.DLSS, null));
+        assertFalse(VsyncLock.locks(FrameGenerationMethod.DLSS, "Needs an NVIDIA RTX 40 series card or newer."));
+        assertFalse(VsyncLock.locks(FrameGenerationMethod.FSR, null));
+        assertFalse(VsyncLock.locks(FrameGenerationMethod.OFF, null));
+    }
+
+    @Test
+    void everyFrameGenerationChoiceExplainsItself() throws IOException {
+        JsonObject names = english();
+        String stem = "options.chimera.frameGeneration.";
+        for (FrameGenerationMethod method : FrameGenerationMethod.values()) {
+            assertTrue(names.has(stem + lower(method)) && names.has(stem + lower(method) + ".tooltip"), method.name());
+        }
+        for (FsrVersion version : FsrVersion.values()) {
+            assertTrue(names.has(stem + "version." + lower(version) + ".tooltip"), version.name());
+        }
+        for (String key : List.of("multiplier", "multiplier.tooltip", "restart", "restart.more", "vsync", "pack",
+                "hand", "interfaceMask", "interfaceMask.tooltip", "interfaceMask.fsr")) {
+            assertTrue(names.has(stem + key), key);
+        }
+        assertTrue(names.has("options.chimera.reflex.waits"));
+    }
+
     /** A good point, a bad one and a note each start a line, in their own colour. */
     @Test
     void everyPointHasItsColour() throws IOException {
@@ -157,7 +200,7 @@ final class PerformancePageTest {
     @Test
     void everyDownloadExplainsItself() throws IOException {
         JsonObject names = english();
-        for (String source : List.of("dlss", "frameGeneration", "fsr")) {
+        for (String source : List.of("dlss", "frameGeneration", "fsr", "frameGeneration.fsr")) {
             for (String part : List.of("", ".tooltip", ".download", ".downloading", ".retry", ".failed", ".terms",
                     ".accept", ".read")) {
                 String key = "options.chimera." + source + ".library" + part;

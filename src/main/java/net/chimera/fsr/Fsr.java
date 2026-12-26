@@ -72,8 +72,12 @@ public final class Fsr {
     public static String unavailable() {
         if (Platform.get() != Platform.WINDOWS) return "FSR needs Windows, the only system AMD's library is for.";
         if (!found) return "FSR needs AMD's FSR libraries.";
-        if (!queueFits()) return "FSR needs VulkanMod's Render queue size at " + MOST_QUEUED_FRAMES + " or less.";
-        return null;
+        return queueBlock();
+    }
+
+    /** Why AMD's libraries can't take the frames VulkanMod queues, for the player; null when they can. */
+    public static String queueBlock() {
+        return queueFits() ? null : "FSR needs VulkanMod's Render queue size at " + MOST_QUEUED_FRAMES + " or less.";
     }
 
     /** Whether the player can download AMD's libraries now. */
@@ -156,13 +160,14 @@ public final class Fsr {
     }
 
     /**
-     * Adds to {@code info} what FSR 4's shaders need, where the player had it picked and it can be; whether that is
-     * anything. A driver can crash over it, so a start mark is held until {@link #deviceMade}. {@code stack} must
-     * outlast vkCreateDevice.
+     * Adds to {@code info} what FSR 4's shaders need, where the player had it picked, here or for Frame Generation's
+     * {@code frames}, and it can be; whether that is anything. A driver can crash over it, so a start mark is held
+     * until {@link #deviceMade}. {@code stack} must outlast vkCreateDevice.
      */
-    public static boolean extendDevice(VkPhysicalDevice physical, VkDeviceCreateInfo info, MemoryStack stack) {
+    public static boolean extendDevice(VkPhysicalDevice physical, VkDeviceCreateInfo info, boolean frames,
+            MemoryStack stack) {
         boolean wanted = wantsFsr4(ChimeraConfig.get().upscale()) && findLibrary() && begin();
-        boolean added = Fsr4Device.enable(physical, info, wanted, stack);
+        boolean added = Fsr4Device.enable(physical, info, wanted, frames, stack);
         if (wanted && added) {
             guard.hold(DEVICE_MARK);
         } else if (wanted) {
@@ -296,17 +301,34 @@ public final class Fsr {
      */
     public static String standDown(ChimeraConfig config, String running) {
         config.setUpscaling(Upscaling.OFF);
-        boolean fsr4 = new FsrApi.Version(0, running).major() >= 4;
-        if (fsr4) config.setFsrVersion(FsrVersion.FSR3);
+        if (blamesFsr4(running)) config.setFsrVersion(FsrVersion.FSR3);
         LOGGER.warn("[chimera] FSR turned off: the game closed while it started, running '{}'", running);
-        return "Turned off: the game closed unexpectedly while FSR " + (fsr4 ? "4 started. Version is now FSR 3.1."
-                : "started.");
+        return closedOn(running);
+    }
+
+    /**
+     * Whether the start mark {@code left} was for an FSR 4 that ran. AMD's swapchain is marked from the title screen
+     * on, where another mod's crash is as likely, so its version stays.
+     */
+    public static boolean blamesFsr4(String left) {
+        return !left.startsWith(FsrGenerator.SWAPCHAIN) && new FsrApi.Version(0, left).major() >= 4;
+    }
+
+    /** What the player reads after a start that took the game down with the start mark {@code left}. */
+    public static String closedOn(String left) {
+        return "Turned off: the game closed unexpectedly while FSR "
+                + (blamesFsr4(left) ? "4 started. Version is now FSR 3.1." : "started.");
     }
 
     /** Why FSR 4 can't run on the game's {@code device}, for the player; null when it can. */
     static String fsr4Block(List<FsrApi.Version> versions, Fsr4Device.State device, List<String> missing) {
         if (device == Fsr4Device.State.OTHER_CARD) return NEEDS_RADEON;
         if (choose(versions, FsrVersion.FSR4, true).major() < 4) return "AMD's library has no FSR 4 for this card.";
+        return deviceBlock(device, missing);
+    }
+
+    /** What stands against an FSR 4 that AMD's library offers, on a Radeon's {@code device}; null for nothing. */
+    static String deviceBlock(Fsr4Device.State device, List<String> missing) {
         return switch (device) {
             case NOT_ASKED -> NEEDS_RESTART;
             case REFUSED -> "The graphics driver refused what FSR 4 needs.";

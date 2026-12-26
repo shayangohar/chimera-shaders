@@ -24,7 +24,7 @@ import static org.lwjgl.vulkan.VK10.VK_TIMEOUT;
 final class FsrSwapchain {
     /** Struct types. */
     static final long CREATE = 0x00040001;
-    private static final long FUNCTIONS = 0x00040005;
+    static final long FUNCTIONS = 0x00040005;
     private static final long WAIT_FOR_PRESENTS = 0x00040007;
     private static final long VERSION = 0x0004000a;
     /** FFX_FRAMEGENERATION_SWAPCHAIN_VK_VERSION, the header's 4.0.0, whatever version then runs. */

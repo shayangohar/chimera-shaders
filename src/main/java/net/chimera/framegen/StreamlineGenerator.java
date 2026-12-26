@@ -4,6 +4,7 @@ package net.chimera.framegen;
 
 import net.vulkanmod.vulkan.Vulkan;
 import net.vulkanmod.vulkan.framebuffer.SwapChain;
+import org.lwjgl.vulkan.KHRSwapchain;
 import org.lwjgl.vulkan.VkCommandBuffer;
 import org.lwjgl.vulkan.VkSwapchainCreateInfoKHR;
 import org.slf4j.Logger;
@@ -77,6 +78,11 @@ final class StreamlineGenerator implements FrameGenerator {
     }
 
     @Override
+    public FrameGenerationMethod method() {
+        return FrameGenerationMethod.DLSS;
+    }
+
+    @Override
     public int createSwapchain(VkSwapchainCreateInfoKHR createInfo, long swapchainOut, boolean generating) {
         tooSmall = false;
         int result = swapchain.create(calls, createInfo, swapchainOut, generating);
@@ -109,6 +115,11 @@ final class StreamlineGenerator implements FrameGenerator {
     @Override
     public int waitIdle() {
         return streamline.deviceWaitIdle(device);
+    }
+
+    @Override
+    public int presentLayout() {
+        return KHRSwapchain.VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
     }
 
     /** Reflex's wait, then the simulation. */

@@ -6,6 +6,7 @@ import org.lwjgl.system.Callback;
 import org.lwjgl.system.CallbackI;
 import org.lwjgl.system.libffi.FFICIF;
 import org.lwjgl.system.libffi.FFIType;
+import org.lwjgl.vulkan.VkSwapchainCreateInfoKHR;
 
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -35,7 +36,6 @@ import static org.lwjgl.vulkan.VK10.VK_SUCCESS;
  * does, and only the one who made it can end it.
  */
 final class FakeAmd implements FsrApi.Library, FsrGame, AutoCloseable {
-    static final long OLD = 0x10;
     /** AMD's swapchain, which is no Vulkan handle. */
     static final long AMDS = 0xA3D;
     private static final int REFUSED = 6;
@@ -79,6 +79,8 @@ final class FakeAmd implements FsrApi.Library, FsrGame, AutoCloseable {
     /** The one of AMD's calls to refuse, counted from 0, or -1; and how many there were. */
     int refuse = -1;
     int count;
+    /** The struct type refused. */
+    long lastRefused;
     /** What AMD's own present and acquire answer. */
     int presents = VK_SUCCESS;
     int acquires = VK_SUCCESS;
@@ -87,16 +89,21 @@ final class FakeAmd implements FsrApi.Library, FsrGame, AutoCloseable {
     /** Whether AMD's threads run, and how many of its contexts stand. */
     boolean generating;
     int contexts;
+    /** Whether AMD refused to switch generation off, after which only its swapchain's end stops the threads. */
+    private boolean stuck;
+    /** Whether the graphics card won't say its name. */
+    boolean nameless;
     /** What broke a rule of Vulkan's or AMD's. */
     final List<String> faults = new ArrayList<>();
-    private long handles = OLD;
+    /** The game's latest swapchain. */
+    private long handles = 0x10;
     /** The versions offered, the newest first. */
     private final String[] versions;
 
     private final Function create = Function.of(5, unused -> 0);
     private final Function destroy = Function.of(4, args -> {
         calls.add("amd ends its swapchain");
-        if (generating) faults.add("AMD's swapchain ended while it generates");
+        generating = stuck = false;
         holder = null;
         return 0;
     });
@@ -123,6 +130,8 @@ final class FakeAmd implements FsrApi.Library, FsrGame, AutoCloseable {
         if (type == 0x7) return 0;
         if (count++ == refuse) {
             calls.add("refused " + Long.toHexString(type));
+            lastRefused = type;
+            stuck = function.equals("ffxConfigure") && memGetByte(desc + 56) == 0;
             return REFUSED;
         }
         switch (function) {
@@ -186,7 +195,9 @@ final class FakeAmd implements FsrApi.Library, FsrGame, AutoCloseable {
 
     @Override
     public int createSwapchain(long createInfo, long swapchainOut) {
-        if (holder != null) {
+        // Vulkan's own takes over from the one it is given
+        if (holder != null && (!holder.equals("game")
+                || VkSwapchainCreateInfoKHR.create(createInfo).oldSwapchain() != handles)) {
             faults.add("a second swapchain on the window, beside " + holder + "'s");
             return VK_ERROR_NATIVE_WINDOW_IN_USE_KHR;
         }
@@ -199,7 +210,7 @@ final class FakeAmd implements FsrApi.Library, FsrGame, AutoCloseable {
     @Override
     public void destroySwapchain(long swapchain) {
         if (swapchain == AMDS || !"game".equals(holder)) faults.add("Vulkan was to end " + swapchain);
-        holder = null;
+        if (swapchain == handles) holder = null;
     }
 
     @Override
@@ -224,14 +235,20 @@ final class FakeAmd implements FsrApi.Library, FsrGame, AutoCloseable {
     @Override
     public int waitIdle() {
         // AMD's threads present on a queue of their own, which Vulkan's wait may not overlap
-        if (generating) faults.add("the device was waited for while AMD's threads run");
+        if (generating && !stuck) faults.add("the device was waited for while AMD's threads run");
         calls.add("idle");
         return VK_SUCCESS;
     }
 
     @Override
     public String card() {
+        if (nameless) throw new IllegalStateException("no name");
         return "no card";
+    }
+
+    @Override
+    public FsrApi.Device library() {
+        return new FsrApi.Device(1, 2, 3);
     }
 
     @Override

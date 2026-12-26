@@ -51,7 +51,9 @@ public final class Fsr4Device {
         /** The rest are for the RX 9000's 8-bit float model. */
         COOPERATIVE_MATRIX("VK_KHR_cooperative_matrix", "cooperativeMatrix", 1_000_506_000, 2, 0),
         FLOAT8_MATRIX("VK_EXT_shader_float8", "shaderFloat8CooperativeMatrix", 1_000_567_000, 2, 1),
-        MATRIX_CONVERSIONS("VK_NV_cooperative_matrix2", "cooperativeMatrixConversions", 1_000_593_000, 7, 3);
+        MATRIX_CONVERSIONS("VK_NV_cooperative_matrix2", "cooperativeMatrixConversions", 1_000_593_000, 7, 3),
+        /** For Frame Generation alone, and turned on only for it. */
+        IMAGE_ATOMICS("VK_EXT_shader_image_atomic_int64", "shaderImageInt64Atomics", 1_000_234_000, 2, 0);
 
         final String extension;
         final String feature;
@@ -108,6 +110,8 @@ public final class Fsr4Device {
     }
 
     private static State state = State.OTHER_CARD;
+    /** Whether {@link #state} is Frame Generation's too, which needs one feature more. */
+    private static boolean forFrames;
     /** What FSR 4 asks of the game's device by Vulkan's names, and whether each is on; empty but where ready. */
     private static Map<String, Boolean> features = Map.of();
 
@@ -123,10 +127,10 @@ public final class Fsr4Device {
         }
     }
 
-    private static Set<Extra> extras(VkPhysicalDevice device) {
+    private static Set<Extra> extras(VkPhysicalDevice device, boolean frames) {
         EnumSet<Extra> extras = EnumSet.noneOf(Extra.class);
         for (Extra extra : Extra.values()) {
-            if (extra.offered(device)) extras.add(extra);
+            if ((frames || extra != Extra.IMAGE_ATOMICS) && extra.offered(device)) extras.add(extra);
         }
         // the float model needs both, and the conversions are of its matrices
         if (!extras.contains(Extra.COOPERATIVE_MATRIX) || !extras.contains(Extra.FLOAT8_MATRIX)) {
@@ -137,15 +141,16 @@ public final class Fsr4Device {
 
     /**
      * Adds the features and their extensions to {@code info}, which already chains Chimera's own, where they are
-     * {@code wanted} and {@code device} is a Radeon; false where {@code info} stays as it is. {@code stack} must
-     * outlast vkCreateDevice.
+     * wanted for {@code upscaling} or for Frame Generation's {@code frames} and {@code device} is a Radeon; false
+     * where {@code info} stays as it is. {@code stack} must outlast vkCreateDevice.
      */
-    public static boolean enable(VkPhysicalDevice device, VkDeviceCreateInfo info, boolean wanted,
+    public static boolean enable(VkPhysicalDevice device, VkDeviceCreateInfo info, boolean upscaling, boolean frames,
             MemoryStack stack) {
-        state = !radeon(device) ? State.OTHER_CARD : wanted ? State.READY : State.NOT_ASKED;
+        state = !radeon(device) ? State.OTHER_CARD : upscaling || frames ? State.READY : State.NOT_ASKED;
         features = Map.of();
+        forFrames = frames;
         if (state != State.READY) return false;
-        Set<Extra> extras = extras(device);
+        Set<Extra> extras = extras(device, frames);
         nameExtensions(info, extras, stack);
         extras.forEach(extra -> extra.enable(info, stack));
         boolean float8 = extras.contains(Extra.FLOAT8_MATRIX);
@@ -156,12 +161,13 @@ public final class Fsr4Device {
         VkPhysicalDeviceVulkan12Features on12 = at12 == NULL ? VkPhysicalDeviceVulkan12Features.calloc(stack)
                 : VkPhysicalDeviceVulkan12Features.create(at12);
         if (float8) enableCore(device, on11, on12);
-        features = read(info, on11, on12, float8);
+        features = read(info, on11, on12, float8, frames);
         return true;
     }
 
     /** The driver made no device with the features: it returned the VkResult {@code result}. */
     public static void refused(int result) {
+        if (state != State.READY) return;
         state = State.REFUSED;
         features = Map.of();
         LOGGER.warn("[chimera] the graphics driver refused a device with FSR 4's features, Vulkan result {}; making it"
@@ -192,12 +198,13 @@ public final class Fsr4Device {
     }
 
     private static Map<String, Boolean> read(VkDeviceCreateInfo info, VkPhysicalDeviceVulkan11Features on11,
-            VkPhysicalDeviceVulkan12Features on12, boolean float8) {
+            VkPhysicalDeviceVulkan12Features on12, boolean float8, boolean frames) {
         Map<String, Boolean> read = new LinkedHashMap<>();
         read.put("shaderFloat16", on12.shaderFloat16());
         read.put("shaderInt8", on12.shaderInt8());
         read.put("computeDerivativeGroupLinear", ComputeDerivatives.on(info));
         for (Extra extra : Extra.values()) {
+            if (extra == Extra.IMAGE_ATOMICS && !frames) continue;
             if (float8 || extra == Extra.SHADER_INTEGER_DOT_PRODUCT) read.put(extra.feature, extra.on(info));
         }
         if (float8) {
@@ -212,6 +219,15 @@ public final class Fsr4Device {
         return state;
     }
 
+    /** Whether the device is made for FSR 4's generator. */
+    public static boolean readyForFrames() {
+        return stateForFrames() == State.READY;
+    }
+
+    static State stateForFrames() {
+        return state == State.READY && !forFrames ? State.NOT_ASKED : state;
+    }
+
     /** {@link #state}, with each feature by Vulkan's name, for the log. */
     static String describe() {
         return switch (state) {
@@ -223,8 +239,13 @@ public final class Fsr4Device {
         };
     }
 
-    /** What FSR 4 lacks on the game's device. AMD's own sample runs without the matrix conversions. */
+    /** What FSR 4's upscaler lacks on the game's device. */
     static List<String> missing() {
+        return missingForFrames().stream().filter(feature -> !feature.equals(Extra.IMAGE_ATOMICS.feature)).toList();
+    }
+
+    /** What FSR 4's frame generation lacks. AMD's own sample runs without the matrix conversions. */
+    static List<String> missingForFrames() {
         return features.entrySet().stream()
                 .filter(feature -> !feature.getValue() && !feature.getKey().equals(Extra.MATRIX_CONVERSIONS.feature))
                 .map(Map.Entry::getKey).toList();

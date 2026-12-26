@@ -166,8 +166,13 @@ public abstract class ChimeraDeviceFeaturesMixin {
                 Dlss.deviceReady() && chimera$offersBufferDeviceAddress);
         if (ProvokingVertex.last()) ProvokingVertex.enable(info, MemoryStack.stackGet());
         if (ComputeDerivatives.wanted(physical)) ComputeDerivatives.enable(info, MemoryStack.stackGet());
-        int result = DeviceRequest.create(info, () -> Fsr.extendDevice(physical, info, MemoryStack.stackGet()),
-                () -> FrameGeneration.createDevice(physical, info, device), Fsr4Device::refused);
+        int result = DeviceRequest.create(info,
+                () -> Fsr.extendDevice(physical, info, FrameGeneration.startsFsr4(), MemoryStack.stackGet())
+                        | FrameGeneration.extendDevice(physical, info, MemoryStack.stackGet()),
+                () -> FrameGeneration.createDevice(physical, info, device), refused -> {
+                    Fsr4Device.refused(refused);
+                    FrameGeneration.deviceRefused(refused);
+                });
         if (result == VK_SUCCESS) Fsr.deviceMade();
         return result;
     }

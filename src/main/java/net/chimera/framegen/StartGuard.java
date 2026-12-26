@@ -5,6 +5,10 @@ package net.chimera.framegen;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.Map;
+import java.util.Set;
 
 /**
  * A mark file held through the stretches where a crash would be a vendor library's, such as Streamline from its start
@@ -17,6 +21,9 @@ public final class StartGuard {
     /** What the mark says. */
     private String running = "";
     private String left = "";
+    /** The version each part runs now, and all that have shown themselves safe this session. */
+    private final Map<String, String> parts = new HashMap<>();
+    private final Set<String> proven = new HashSet<>();
 
     /** Guards with the file {@code mark}. */
     public StartGuard(Path mark) {
@@ -57,6 +64,20 @@ public final class StartGuard {
         } catch (IOException unwritable) {
             // with a mark that stays, the next start stands down
         }
+    }
+
+    /** Holds the mark for {@code part}'s {@code version}, which is about to run; false where that is proven. */
+    public boolean start(String part, String version) {
+        String next = part + " " + version;
+        parts.put(part, next);
+        if (proven.contains(next)) return false;
+        hold(next);
+        return true;
+    }
+
+    /** What runs now is safe, and starts without a mark for the rest of the session. */
+    public void prove() {
+        proven.addAll(parts.values());
     }
 
     /** Holds the mark, which says {@code running}, until {@link #follow} lets it go. */

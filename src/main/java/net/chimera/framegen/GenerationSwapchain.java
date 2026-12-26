@@ -69,7 +69,7 @@ public final class GenerationSwapchain {
     }
 
     /** Whether the plugin owns the swapchain made last. */
-    boolean loaded() {
+    public boolean loaded() {
         return loaded;
     }
 }

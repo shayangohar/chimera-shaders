@@ -266,8 +266,8 @@ final class PerformancePage {
         Upscaler.configure(ChimeraConfig.get().upscale());
         FrameGeneration.configure(ChimeraConfig.get().frameGeneration());
         Minecraft minecraft = Minecraft.getInstance();
-        if (ChimeraConfig.get().frameGeneration().enabled() && minecraft.options.enableVsync().get()) {
-            // nothing generates beside VSync; VsyncLock keeps it off from here
+        if (VsyncLock.locks() && minecraft.options.enableVsync().get()) {
+            // DLSS generates nothing beside VSync; VsyncLock keeps it off from here
             minecraft.options.enableVsync().set(false);
             minecraft.options.save();
             rebuild(minecraft.screen);

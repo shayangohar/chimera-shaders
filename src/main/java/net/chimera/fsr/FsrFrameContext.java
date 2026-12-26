@@ -23,6 +23,8 @@ import static org.lwjgl.system.libffi.LibFFI.ffi_type_uint32;
 final class FsrFrameContext implements AutoCloseable {
     /** Struct types. */
     static final long CREATE = 0x00020001;
+    /** FFX_API_EFFECT_ID_FRAMEGENERATION. */
+    static final long EFFECT = 0x00020000;
     private static final long CONFIGURE = 0x00020002;
     private static final long INTERFACELESS_FORMAT = 0x00020009;
     private static final long PREPARE = 0x0002000c;

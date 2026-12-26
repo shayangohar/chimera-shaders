@@ -72,8 +72,13 @@ final class FsrFrames {
         return generating;
     }
 
-    /** Presents with a generated frame. */
+    /** Presents with a generated frame since {@link #unproven}. */
     int shown() {
         return shown;
+    }
+
+    /** Counts {@link #shown} afresh, for a generator that has yet to show one. */
+    void unproven() {
+        shown = 0;
     }
 }

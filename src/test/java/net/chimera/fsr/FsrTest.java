@@ -158,6 +158,10 @@ final class FsrTest {
             assertArrayEquals(body, Files.readAllBytes(folder.resolve("one.dll")));
             assertArrayEquals(body, Files.readAllBytes(folder.resolve("two.dll")));
             assertEquals(6, progress.get());
+            // one already there may be in use, so it isn't fetched or written again
+            FsrLibraries.fetch("http://127.0.0.1:1/", List.of(new FsrLibraries.Library("one.dll", 3, ABC)), folder,
+                    progress::set);
+            assertEquals(3, progress.get());
             assertThrows(IOException.class, () -> FsrLibraries.fetch(source, List.of(
                     new FsrLibraries.Library("three.dll", 3, ABC.replace('b', 'c'))), folder, size -> { }));
             assertFalse(Files.exists(folder.resolve("three.dll")), "another file's bytes are dropped");

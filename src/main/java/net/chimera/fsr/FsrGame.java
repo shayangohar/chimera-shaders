@@ -44,6 +44,9 @@ public interface FsrGame {
     /** Its graphics card and driver, for the log. */
     String card();
 
+    /** The device as AMD's library takes it. */
+    FsrApi.Device library();
+
     /** On a real device. */
     static FsrGame of(VkDevice device, long queue, int family) {
         return new OnDevice(device, queue, family);
@@ -103,6 +106,11 @@ public interface FsrGame {
         @Override
         public String card() {
             return FsrReport.card(vulkan.getPhysicalDevice());
+        }
+
+        @Override
+        public FsrApi.Device library() {
+            return FsrApi.Device.of(vulkan);
         }
     }
 }

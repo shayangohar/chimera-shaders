@@ -127,7 +127,7 @@ final class FrameGenerationFeed implements AutoCloseable {
     }
 
     private boolean masked() {
-        return !maskFailed && ChimeraConfig.get().frameGenerationInterfaceMask();
+        return !maskFailed && FrameGeneration.takesMask() && ChimeraConfig.get().frameGenerationInterfaceMask();
     }
 
     /**

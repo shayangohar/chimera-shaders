@@ -478,13 +478,15 @@ public final class LegacyGlslConverter {
     static String stripUnreferencedSamplerDeclarations(String source) {
         if (source == null || source.isBlank()) return source;
         GlslTree tree = GlslTree.parse(source);
+        GlslResourceUsage.Analysis usage = GlslResourceUsage.analyze(source);
         // a trailing line comment still ends the span
         List<Span> unreferenced = new ArrayList<>();
         List<Span> samplers = lineSpans(source, tree, TAIL_SAMPLER, LegacyGlslConverter::isOpaqueUniform);
         for (Span span : onePerDeclaration(samplers)) {
             String checkSource = source.substring(0, span.start()) + source.substring(span.end());
-            if (declaratorNames(span).stream()
-                    .noneMatch(name -> name != null && GlslTokenRewriter.containsIdentifier(checkSource, name))) {
+            if (declaratorNames(span).stream().noneMatch(name -> name != null
+                    && (usage.declaredSamplers().contains(name) ? usage.referencedSamplers().contains(name)
+                    : GlslTokenRewriter.containsIdentifier(checkSource, name)))) {
                 unreferenced.add(span);
             }
         }

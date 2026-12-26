@@ -107,6 +107,25 @@ final class SmallPackTest {
         runs("gbuffers_entities", Map.of("gbuffers_entities.vsh", vertex, "gbuffers_entities.fsh", WORLD_FRAGMENT));
     }
 
+    /** A shared include declares a sampler the vertex stage never reads, and a member and a local of its name. */
+    @Test
+    void aVertexStageMayNameThingsLikeASampler() throws IOException {
+        runs("gbuffers_entities", Map.of("gbuffers_entities.fsh", WORLD_FRAGMENT, "gbuffers_entities.vsh", """
+                #version 120
+                uniform sampler2D specular;
+                struct Hit { vec4 specular; };
+                varying vec2 uv;
+                varying vec4 tint;
+                vec4 shine() { vec4 specular = vec4(0.5); return specular; }
+                void main() {
+                    Hit hit = Hit(shine());
+                    uv = gl_MultiTexCoord0.xy;
+                    tint = gl_Color * hit.specular;
+                    gl_Position = ftransform();
+                }
+                """));
+    }
+
     @Test
     void aGeometryStageMaySpaceItsLayoutAndSizeItsTypes() throws IOException {
         runs("shadow", Map.of("shadow.vsh", """

@@ -139,6 +139,30 @@ final class PassComputeSamplerTest {
         assertEquals(PackResourceStatus.GAME_RESOURCE, compute.textures().get(0).status());
     }
 
+    /** Iris compiles this in GL, which leaves the unread sampler inactive; a shadowcomp has no specular to bind. */
+    @Test
+    void aMemberNamedLikeASamplerReadsNone(@TempDir Path root) throws IOException {
+        Path shaders = Files.createDirectory(root.resolve("shaders"));
+        Files.writeString(shaders.resolve("composite.fsh"),
+                "#version 120\nvoid main() { gl_FragColor = vec4(1.0); }\n");
+        Files.writeString(shaders.resolve("shadowcomp1.csh"), """
+                #version 430
+                layout(local_size_x = 1) in;
+                const ivec3 workGroups = ivec3(1, 1, 1);
+                layout(rgba8) uniform image2D shadowcolorimg0;
+                uniform sampler2D specular;
+                struct Hit { vec4 specular; };
+                void main() {
+                    Hit hit = Hit(vec4(1.0));
+                    imageStore(shadowcolorimg0, ivec2(0), hit.specular);
+                }
+                """);
+        PassComputePlan.PassCompute compute = PassComputePlan.build(PackProbe.analyze(root).plan(), shaders)
+                .compute("shadowcomp1");
+        assertTrue(compute.supported(), compute.deviations().toString());
+        assertEquals(List.of(), compute.textures());
+    }
+
     /**
      * Iris binds a pass's computes as its program (CompositeRenderer.createComputes), so a target an earlier
      * pass wrote wins over the stage's texture of that name.

@@ -111,6 +111,7 @@ final class PlacedCheck {
     private record Placed(GraphicsPipeline pipeline, UBO report) {}
 
     private final String program;
+    /** The check's own. */
     private final LaneVariants variants;
     private final Findings findings = new Findings();
     private boolean wanted;
@@ -251,8 +252,8 @@ final class PlacedCheck {
         return reports[slot];
     }
 
-    /** The variants go with the pack's lanes. */
     void cleanUp() {
+        variants.cleanUp();
         for (GrownBuffer report : reports) if (report != null) report.free();
         reports = new GrownBuffer[0];
         measured = new int[0];

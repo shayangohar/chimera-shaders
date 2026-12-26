@@ -369,8 +369,9 @@ final class PackPipelineInstaller {
         }
         ChimeraTerrainPipelines.setGeometryOverride(terrain.pipeline());
         putTerrainVariants(ChimeraEntityBridge.Family.TERRAIN, name, programPlan);
+        // apart from the lane, as no frame should wait for what only measures
         pipelines.terrainDepthFirst = new DepthFirstPipelines(name, terrain, pass.terrainQueries,
-                pipelines.laneVariants.get(ChimeraEntityBridge.Family.TERRAIN), pipeline -> {
+                attachedVariants(name, false, terrainCompiler(programPlan), NO_WAIT), pipeline -> {
             String unattached = attachStorage(name, pipeline, terrain.imageBindings());
             if (unattached != null) throw new IllegalStateException(unattached);
         });
@@ -603,9 +604,7 @@ final class PackPipelineInstaller {
 
     /** {@code name}'s terrain or water program as other vertex stages draw it, for {@code lane}. */
     private void putTerrainVariants(ChimeraEntityBridge.Family lane, String name, PackProgramPlan programPlan) {
-        PackAdvancedResourcePlan advanced = advancedResources();
-        LaneVariants.Compiler compiler =
-                variant -> PackPipelines.compileTerrainVariant(programPlan, variant, advanced, storage);
+        LaneVariants.Compiler compiler = terrainCompiler(programPlan);
         pipelines.laneVariants.put(lane, attachedVariants(name, false, compiler));
         pipelines.batches.put(lane == ChimeraEntityBridge.Family.WATER ? ChimeraEntityBridge.Family.WATER_BATCH
                 : ChimeraEntityBridge.Family.TERRAIN_BATCH,
@@ -615,6 +614,11 @@ final class PackPipelineInstaller {
         // apart from the lane, whose builds go when Flywheel's shaders change
         pipelines.ships.put(lane == ChimeraEntityBridge.Family.WATER ? ShipLane.WATER : ShipLane.TERRAIN,
                 attachedVariants(name, false, compiler, NO_WAIT));
+    }
+
+    private LaneVariants.Compiler terrainCompiler(PackProgramPlan programPlan) {
+        PackAdvancedResourcePlan advanced = advancedResources();
+        return variant -> PackPipelines.compileTerrainVariant(programPlan, variant, advanced, storage);
     }
 
     private LaneVariants attachedVariants(String name, boolean layers, LaneVariants.Compiler compiler) {

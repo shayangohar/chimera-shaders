@@ -314,6 +314,31 @@ final class ComputePassTest {
         assertTrue(error == null, "the translated pass compute compiles: " + error + "\n" + compute.source());
     }
 
+    /** GL stores in the image's own format whatever size the layout names; a load would read other bits. */
+    @Test
+    void aComputeStoresThroughALayoutOfAnotherSize(@TempDir Path root) throws IOException {
+        Path shaders = Files.createDirectory(root.resolve("shaders"));
+        Files.writeString(shaders.resolve("composite.fsh"), "#version 120\nuniform sampler2D colortex0;\n"
+                + "const int colortex2Format = R11F_G11F_B10F;\n"
+                + "void main() {\n/* RENDERTARGETS: 0 */\n gl_FragData[0] = texture2D(colortex0, vec2(0.5));\n}\n");
+        String compute = """
+                #version 430
+                layout(local_size_x = 1) in;
+                layout(rgba16f) uniform image2D colorimg2;
+                void main() { imageStore(colorimg2, imageSize(colorimg2) - 1, %s); }
+                """;
+        Files.writeString(shaders.resolve("composite_a.csh"), compute.formatted("vec4(1.0)"));
+        Files.writeString(shaders.resolve("composite1_a.csh"), compute.formatted("imageLoad(colorimg2, ivec2(0))"));
+        PassComputePlan computes = PassComputePlan.build(PackProbe.analyze(root).plan(), shaders);
+        PassComputePlan.PassCompute stored = computes.compute("composite_a");
+        assertEquals(List.of(new PassComputePlan.Binding("colorimg2", 0, PassComputePlan.Kind.TARGET_IMAGE, 2,
+                "r11f_g11f_b10f", null)), stored.bindings(), stored.deviations().toString());
+        String error = PackCompileTest.compileComputeValues(stored.source(), PassComputePlan.VALUES_BLOCK, Map.of());
+        assertTrue(error == null, "the translated pass compute compiles: " + error + "\n" + stored.source());
+        assertEquals(List.of("PASS_COMPUTE_IMAGE_UNSUPPORTED:colorimg2"),
+                computes.compute("composite1_a").deviations());
+    }
+
     /**
      * A compute binds shadowcolorimgN in the target's format (IrisImages.addShadowColorImages) and
      * shadowcolorN, up to eight targets with HIGHER_SHADOWCOLOR and two without, as in Iris.

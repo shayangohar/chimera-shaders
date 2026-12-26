@@ -166,7 +166,7 @@ public final class Fsr {
         }
         turnedOff = null;
         try {
-            FsrApi loaded = FsrApi.load(folder(), Vulkan.getVkDevice());
+            FsrApi loaded = FsrApi.load(folder(), FsrLibraries.ALL, Vulkan.getVkDevice());
             List<FsrApi.Version> versions = loaded.versions();
             LOGGER.debug("[chimera] fsr: versions {}", versions);
             version = choose(versions);

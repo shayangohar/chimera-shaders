@@ -6,6 +6,7 @@ import com.sun.net.httpserver.HttpServer;
 import net.chimera.shaderpack.IrisColorFormats;
 import net.chimera.upscale.UpscaleQuality;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.CleanupMode;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.io.IOException;
@@ -119,6 +120,29 @@ final class FsrTest {
         } finally {
             server.stop(0);
         }
+    }
+
+    /** AMD's loader takes any library of an effect's name the process has, so another copy's is refused. */
+    @Test
+    void anotherCopyInTheProcessIsRefused(@TempDir(cleanup = CleanupMode.NEVER) Path folder) throws IOException {
+        Path sdk = FsrTestDevice.sdk().resolve("signedbin");
+        // the process holds the copy past the test's end, so the smallest
+        List<FsrLibraries.Library> loader = List.of(FsrLibraries.ALL.getFirst());
+        Files.copy(sdk.resolve(FsrLibraries.LOADER), folder.resolve(FsrLibraries.LOADER));
+        FsrApi.load(folder, loader, null);
+        FsrApi.load(folder, loader, null);
+        IOException refused = assertThrows(IOException.class, () -> FsrApi.load(sdk, loader, null));
+        assertTrue(refused.getMessage().contains("already runs another"), refused.getMessage());
+    }
+
+    /** A library Windows can't load is named without its path, which holds the player's name. */
+    @Test
+    void aBrokenLibraryIsNamedWithoutItsPath(@TempDir Path folder) throws IOException {
+        for (FsrLibraries.Library library : FsrLibraries.ALL) Files.writeString(folder.resolve(library.name()), "no");
+        IOException broken = assertThrows(IOException.class, () -> FsrApi.load(folder, FsrLibraries.ALL, null));
+        assertTrue(broken.getMessage().contains("amd_fidelityfx_upscaler_vk.dll"), broken.getMessage());
+        assertFalse(broken.getMessage().contains(folder.toString()), broken.getMessage());
+        assertNull(broken.getCause());
     }
 
     /** AMD's files from {@code -Pchimera.fsr.dir} are the pinned ones. */

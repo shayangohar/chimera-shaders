@@ -6,6 +6,7 @@ import net.chimera.dlss.NativeCall;
 import org.lwjgl.PointerBuffer;
 import org.lwjgl.system.MemoryStack;
 import org.lwjgl.system.SharedLibrary;
+import org.lwjgl.system.windows.WinBase;
 import org.lwjgl.vulkan.VkDevice;
 
 import java.io.IOException;
@@ -50,13 +51,31 @@ final class FsrApi {
         this.device = device;
     }
 
-    /** Loads AMD's libraries from {@code folder} for {@code device}. */
-    static FsrApi load(Path folder, VkDevice device) throws IOException {
+    /** Loads AMD's {@code libraries}, the loader first in the list, from {@code folder} for {@code device}. */
+    static FsrApi load(Path folder, List<FsrLibraries.Library> libraries, VkDevice device) throws IOException {
+        SharedLibrary loader = null;
+        for (FsrLibraries.Library library : libraries.reversed()) loader = load(folder.resolve(library.name()));
+        return new FsrApi(loader, device);
+    }
+
+    /**
+     * Loads {@code file}, and refuses where the process already has another library of its name: AMD's loader would
+     * take that one, or one beside the running program, before its neighbour, the only one that was checked.
+     */
+    private static SharedLibrary load(Path file) throws IOException {
+        String name = file.getFileName().toString();
+        SharedLibrary library;
         try {
-            return new FsrApi(apiCreateLibrary(folder.resolve(FsrLibraries.LOADER).toString()), device);
+            library = apiCreateLibrary(file.toString());
         } catch (UnsatisfiedLinkError failure) {
-            throw new IOException("the loader doesn't load: " + failure.getMessage(), failure);
+            // LWJGL names the whole path, and with it the player
+            throw new IOException(failure.getMessage().replace(file.toString(), name));
         }
+        if (WinBase.GetModuleHandle(name) != library.address()) {
+            library.free();
+            throw new IOException("the game already runs another " + name);
+        }
+        return library;
     }
 
     /** The upscalers that run on the device, the newest first. */

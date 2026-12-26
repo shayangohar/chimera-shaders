@@ -314,6 +314,36 @@ final class ComputePassTest {
         assertTrue(error == null, "the translated pass compute compiles: " + error + "\n" + compute.source());
     }
 
+    /** So does a layout of the same size, unless the image holds values of another type, as Alpha Piscium's do. */
+    @Test
+    void aComputeStoresInTheImagesOwnFormatWhenTheTypeAllows(@TempDir Path root) throws IOException {
+        Path shaders = Files.createDirectory(root.resolve("shaders"));
+        Files.writeString(shaders.resolve("composite.fsh"), """
+                #version 120
+                const int colortex2Format = RGBA16F;
+                const int colortex3Format = R32UI;
+                void main() { gl_FragData[0] = vec4(1.0); }
+                """);
+        Files.writeString(shaders.resolve("composite_a.csh"), """
+                #version 430
+                layout(local_size_x = 1) in;
+                layout(rgba16) uniform image2D colorimg2;
+                layout(rgba8) uniform image2D colorimg3;
+                void main() { imageStore(colorimg2, ivec2(0), vec4(2.0)); imageStore(colorimg3, ivec2(0), vec4(1.0)); }
+                """);
+        Files.writeString(shaders.resolve("composite1_a.csh"), """
+                #version 430
+                layout(local_size_x = 1) in;
+                layout(rgba16) uniform image2D colorimg2;
+                void main() { imageStore(colorimg2, ivec2(0), imageLoad(colorimg2, ivec2(1))); }
+                """);
+        PassComputePlan computes = PassComputePlan.build(PackProbe.analyze(root).plan(), shaders);
+        assertEquals(List.of("rgba16f", "rgba8"), computes.compute("composite_a").bindings().stream()
+                .map(PassComputePlan.Binding::format).toList());
+        assertEquals(List.of("rgba16"), computes.compute("composite1_a").bindings().stream()
+                .map(PassComputePlan.Binding::format).toList(), "a load reads what the layout names");
+    }
+
     /** GL stores in the image's own format whatever size the layout names; a load would read other bits. */
     @Test
     void aComputeStoresThroughALayoutOfAnotherSize(@TempDir Path root) throws IOException {
@@ -327,8 +357,11 @@ final class ComputePassTest {
                 layout(rgba16f) uniform image2D colorimg2;
                 void main() { imageStore(colorimg2, imageSize(colorimg2) - 1, %s); }
                 """;
-        Files.writeString(shaders.resolve("composite_a.csh"), compute.formatted("vec4(1.0)"));
-        Files.writeString(shaders.resolve("composite1_a.csh"), compute.formatted("imageLoad(colorimg2, ivec2(0))"));
+        // a store in a comment counts for nothing: neither against the first nor for the second
+        String comment = "/* imageStore(colorimg2, */ ";
+        Files.writeString(shaders.resolve("composite_a.csh"), compute.formatted(comment + "vec4(1.0)"));
+        Files.writeString(shaders.resolve("composite1_a.csh"),
+                compute.formatted(comment + "imageLoad(colorimg2, ivec2(0))"));
         PassComputePlan computes = PassComputePlan.build(PackProbe.analyze(root).plan(), shaders);
         PassComputePlan.PassCompute stored = computes.compute("composite_a");
         assertEquals(List.of(new PassComputePlan.Binding("colorimg2", 0, PassComputePlan.Kind.TARGET_IMAGE, 2,

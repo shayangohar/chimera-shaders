@@ -484,7 +484,8 @@ public final class PackTargetGraphPlan {
                 value = value.replace("${" + entry.getKey() + "}", entry.getValue());
             }
         }
-        String[] parts = value.split("[x,\\s]+");
+        // as Iris splits it: a tab, a comma or a second space leaves the target full size
+        String[] parts = value.split(" ");
         if (parts.length != 2) {
             deviations.add("POST_TARGET_SIZE_UNSUPPORTED:" + target);
             return new Size(renderWidth, renderHeight);

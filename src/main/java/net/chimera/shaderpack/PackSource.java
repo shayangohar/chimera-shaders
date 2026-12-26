@@ -593,7 +593,7 @@ public final class PackSource {
             ShaderSourcePreprocessor.Result prepared = ShaderSourcePreprocessor.prepare(
                     shadersRoot, path, source, initialMacros, lockedMacros);
             preparedSources.put(stage, new PreparedShaderSource(stage, relativePath(shadersRoot, path),
-                    LegacyShaderNormalizer.withExpressions(prepared.source()), prepared.dependencies(),
+                    LegacyShaderNormalizer.normalizeBetween(prepared.source()), prepared.dependencies(),
                     prepared.deviations()));
         });
     }

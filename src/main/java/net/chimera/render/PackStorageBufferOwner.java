@@ -31,6 +31,8 @@ import java.util.TreeSet;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentSkipListSet;
 import java.util.function.IntConsumer;
+import java.util.function.IntFunction;
+import java.util.function.Supplier;
 import java.util.stream.LongStream;
 
 import static org.lwjgl.vulkan.VK10.VK_SHADER_STAGE_FRAGMENT_BIT;
@@ -120,6 +122,13 @@ public final class PackStorageBufferOwner implements AutoCloseable {
      */
     public static PackStorageBufferOwner load(PackAdvancedResourcePlan plan, Path shadersDir, int screenWidth,
                                               int screenHeight, Set<Integer> computeBuffers) {
+        return load(plan, shadersDir, screenWidth, screenHeight, computeBuffers, PackStorageBuffer::new);
+    }
+
+    /** The same with buffers of each size from {@code allocate}. */
+    static PackStorageBufferOwner load(PackAdvancedResourcePlan plan, Path shadersDir, int screenWidth,
+                                       int screenHeight, Set<Integer> computeBuffers,
+                                       IntFunction<PackStorageBuffer> allocate) {
         PackStorageBufferOwner owner = new PackStorageBufferOwner(plan, screenWidth, screenHeight, computeBuffers);
         long maxRange = maxRange();
         for (Integer index : used(owner.plan, computeBuffers)) {
@@ -133,7 +142,7 @@ public final class PackStorageBufferOwner implements AutoCloseable {
             }
             try {
                 byte[] content = content(shadersDir, spec);
-                owner.buffers.put(index, new PackStorageBuffer((int) bytes));
+                owner.buffers.put(index, allocate.apply((int) bytes));
                 if (content.length > 0) owner.contents.put(index, content);
             } catch (IOException failure) {
                 ChimeraMod.LOGGER.warn("[chimera] storage buffer {}: {}", index, failure.toString());
@@ -348,11 +357,21 @@ public final class PackStorageBufferOwner implements AutoCloseable {
 
     /** Fills every buffer with its content, or zeros past it, once per session. */
     public boolean initialize(VkCommandBuffer commandBuffer) {
+        return initialize(commandBuffer, Vulkan::getStagingBuffer);
+    }
+
+    /** The same, with the contents staged in the buffer {@code staging} gives. */
+    boolean initialize(VkCommandBuffer commandBuffer, Supplier<StagingBuffer> staging) {
         if (commandBuffer == null || closed || initialized || buffers.isEmpty()) return false;
         for (Map.Entry<Integer, PackStorageBuffer> entry : buffers.entrySet()) {
             if (!plan.buffers().containsKey(entry.getKey())) return false;
             byte[] content = contents.remove(entry.getKey());
-            long filled = content == null ? 0L : upload(commandBuffer, entry.getValue(), content);
+            long filled = 0L;
+            if (content != null) {
+                filled = upload(commandBuffer, staging.get(), entry.getValue(), content);
+                ChimeraMod.LOGGER.debug("[chimera] storage buffer {} starts with the {} bytes of {}", entry.getKey(),
+                        content.length, plan.buffers().get(entry.getKey()).contentFile());
+            }
             if (filled < entry.getValue().getBufferSize()) {
                 vkCmdFillBuffer(commandBuffer, entry.getValue().getId(), filled, VK_WHOLE_SIZE, 0);
             }
@@ -363,12 +382,12 @@ public final class PackStorageBufferOwner implements AutoCloseable {
     }
 
     /** Copies {@code content} in, padded with zeros to the multiple of 4 a fill starts at; returns where it ends. */
-    private static long upload(VkCommandBuffer commandBuffer, PackStorageBuffer buffer, byte[] content) {
+    private static long upload(VkCommandBuffer commandBuffer, StagingBuffer staging, PackStorageBuffer buffer,
+                               byte[] content) {
         int size = Math.min((content.length + 3) & ~3, buffer.getBufferSize());
         ByteBuffer bytes = MemoryUtil.memCalloc(size);
         try (MemoryStack stack = MemoryStack.stackPush()) {
             bytes.put(content).rewind();
-            StagingBuffer staging = Vulkan.getStagingBuffer();
             staging.copyBuffer(size, bytes);
             VkBufferCopy.Buffer region = VkBufferCopy.calloc(1, stack).srcOffset(staging.getOffset()).size(size);
             vkCmdCopyBuffer(commandBuffer, staging.getId(), buffer.getId(), region);

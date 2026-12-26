@@ -354,9 +354,13 @@ public final class PassComputePlan {
                 String name = image.group(3);
                 image.appendReplacement(result, "");
                 if (GlslTokenRewriter.identifierCount(body, name) <= 1) continue;
-                ImageUse use = imageUse(name, image.group(1), work);
-                // GL stores a texel in the image's own format, whatever size the layout's format has
-                if (use != null && use.form() == null && onlyStored(body, name)) use = imageUse(name, "", work);
+                ImageUse use = null;
+                // GL stores a texel in the image's own format, whatever the layout names
+                if (onlyStored(body, name)) use = imageUse(name, "", work);
+                // a load reads the layout's format, and a store of another type needs one of its type
+                if (use == null || use.form() == null || !image.group(2).equals(use.form().type())) {
+                    use = imageUse(name, image.group(1), work);
+                }
                 StorageForm form = use == null ? null : use.form();
                 if (form == null || !image.group(2).equals(form.type())) {
                     work.fail("PASS_COMPUTE_IMAGE_UNSUPPORTED:" + name);
@@ -373,8 +377,8 @@ public final class PassComputePlan {
 
         /** Whether {@code body} names the image only to declare it, store to it or ask its size. */
         private static boolean onlyStored(String body, String name) {
-            long written = Pattern.compile("\\bimage(?:Store|Size)\\s*\\(\\s*" + name + "\\b").matcher(body)
-                    .results().count();
+            long written = Pattern.compile("\\bimage(?:Store|Size)\\s*\\(\\s*" + name + "\\b")
+                    .matcher(GlslLexer.stripComments(body)).results().count();
             return written == GlslTokenRewriter.identifierCount(body, name) - 1;
         }
 

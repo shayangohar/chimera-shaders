@@ -461,6 +461,21 @@ final class PackDirectivesTest {
                 "an unexpected value keeps Iris's default and is reported: " + malformed);
     }
 
+    /** Iris expands option names in the value, so an option can switch the rain. */
+    @Test
+    void anOptionMaySwitchTheWeather(@TempDir Path root) throws IOException {
+        Path shaders = Files.createDirectory(root.resolve("shaders"));
+        Files.writeString(shaders.resolve("shaders.properties"), "weather = RAIN SPLASHES\n");
+        Files.writeString(shaders.resolve("composite.fsh"), """
+                #version 120
+                #define RAIN true // [true false]
+                #define SPLASHES false // [true false]
+                void main() { gl_FragData[0] = vec4(RAIN && SPLASHES); }
+                """);
+        WeatherDirectives weather = PackProbe.analyze(root).plan().weatherDirectives();
+        assertTrue(weather.falls() && !weather.splashes(), weather.toString());
+    }
+
     private static ParticleDirectives particles(String... keyValues) {
         Map<String, String> properties = new LinkedHashMap<>();
         for (int index = 0; index + 1 < keyValues.length; index += 2) {

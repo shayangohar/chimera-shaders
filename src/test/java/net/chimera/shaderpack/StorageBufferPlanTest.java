@@ -983,6 +983,18 @@ final class StorageBufferPlanTest {
                 blocks.toString());
     }
 
+    /** The binding was missed behind a comment, which put every such block at 0. */
+    @Test
+    void aCommentInALayoutIsNoPartOfAnArgument() {
+        List<GlslStorageBufferParser.Block> blocks = GlslStorageBufferParser.scan("""
+                #version 430
+                layout(std430, /* lights, not (yet) shared */ binding = 3) buffer lights { vec4 colors[]; };
+                void main() {}
+                """);
+        assertEquals(3, blocks.get(0).originalBinding());
+        assertTrue(blocks.get(0).laidOut());
+    }
+
     /**
      * Iris's ShaderProperties skips a bufferObject value it cannot parse, such as three values or a size
      * or scale that is not a number, as it skips a reserved index: no buffer exists under that index.

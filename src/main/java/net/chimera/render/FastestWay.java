@@ -13,7 +13,7 @@ import java.util.Locale;
  * single frames of the other ways between those of the way in use, and gives up a way that is far slower at a glance.
  * The next one comes the later the more trials in a row change nothing, and leaves out what was clearly slower until
  * the scene is another. A way is a number; way 0 is always there to go back to, and isn't left while the GPU isn't what
- * frames wait for, since the others may cost the render thread more.
+ * frames wait for, since the others may cost the render thread more; no trial begins from it until they do.
  */
 final class FastestWay {
     /** The timed frames of a way after which it may be given up or taken, and after which it must be. */
@@ -28,9 +28,12 @@ final class FastestWay {
     static final int APART = 8;
     /** The frames a trial may take, as times that never come would keep it going. */
     static final int LONGEST_TRIAL = 2000;
-    /** The least share of a trial that frames wait for the GPU. */
+    /** The least share of the time that frames wait for the GPU, before a trial and in it. */
     static final double WAITING = 0.03;
     // in nanoseconds
+    static final long WAIT_MEMORY = 2_000_000_000L;
+    /** The stay after a trial in which frames didn't wait, as they may well do next. */
+    static final long SHORT_STAY = 3_000_000_000L;
     static final long SHORTEST_STAY = 30_000_000_000L;
     static final long LONGEST_STAY = 300_000_000_000L;
     static final long LOAD_MEMORY = 10_000_000_000L;
@@ -57,6 +60,9 @@ final class FastestWay {
     private long waited;
     private long lasted;
     private double waitedShare;
+    /** The share lately, in a trial or not; taken for all until some frames have been seen. */
+    private double waitedLately = 1;
+    private boolean held;
     /** How long to stay with the fastest before another trial, and how long it has been. */
     private long stay;
     private long stayed;
@@ -90,7 +96,7 @@ final class FastestWay {
         }
         if (!trying) {
             int others = ways & ~(1 << fastest) & ~slower;
-            if (others == 0 || stayed < stay) return fastest;
+            if (others == 0 || held || stayed < stay || fastest == 0 && waitedLately < WAITING) return fastest;
             begin(others);
         }
         rivals &= ways;
@@ -153,6 +159,12 @@ final class FastestWay {
         stay = 0;
     }
 
+    /** While {@code held}, no trial runs, as what it found wouldn't last, such as during a chunk reload. */
+    void hold(boolean held) {
+        this.held = held;
+        if (held) restart();
+    }
+
     /** The ways are others now, and way 0 the one in use. */
     void startOver() {
         fastest = 0;
@@ -195,6 +207,9 @@ final class FastestWay {
         waited += gpu;
         lasted += frame;
         stayed += frame;
+        if (frame > 0) {
+            waitedLately += ((double) gpu / frame - waitedLately) * Math.min(1, (double) frame / WAIT_MEMORY);
+        }
         load = load == 0 ? drawn : load + (drawn - load) * Math.min(1, (double) frame / LOAD_MEMORY);
         boolean another = load > loadThen * ANOTHER_SCENE || load < loadThen / ANOTHER_SCENE;
         if (!trying && another && stayed > SHORTEST_STAY) restart();
@@ -249,10 +264,11 @@ final class FastestWay {
         waitedShare = lasted == 0 ? 0 : (double) waited / lasted;
         // a way in use may itself be why frames no longer wait
         if (fastest == 0 && waitedShare < WAITING) {
-            best = 0;
-        } else if (clearlySlower(used, least)) {
-            slower |= 1 << fastest;
+            keep(0);
+            stay = SHORT_STAY;
+            return;
         }
+        if (clearlySlower(used, least)) slower |= 1 << fastest;
         keep(best);
     }
 

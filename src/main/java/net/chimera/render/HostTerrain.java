@@ -68,6 +68,7 @@ public final class HostTerrain {
     }
 
     private static void choose() {
+        WAYS.hold(ChunkReloadTimer.running());
         if (HiddenTerrain.takeCut()) WAYS.cut();
         boolean pays = HiddenTerrain.pays();
         way = WAYS.next(pays ? 1 | 1 << HIDDEN : 1);

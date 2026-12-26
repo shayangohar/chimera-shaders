@@ -61,6 +61,7 @@ final class DepthFirstPipelines implements DepthFirst.Pipelines, TerrainQueries.
         created = false;
         mode = off != null ? TerrainDepthFirst.OFF : wanted;
         placed.collect();
+        plan.ways.hold(ChunkReloadTimer.running());
         if (HiddenTerrain.takeCut()) plan.ways.cut();
         // a program that can't be drawn apart, such as one that writes its own depth, can't be tested either, but one
         // whose two pipelines round their positions apart can

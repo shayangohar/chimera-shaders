@@ -4,6 +4,7 @@ package net.chimera.mixin;
 
 import net.chimera.render.ChimeraMainPass;
 import net.chimera.render.ChimeraRenderer;
+import net.chimera.render.ChunkReloadTimer;
 import net.chimera.render.GpuTimer;
 import net.chimera.render.HostTerrain;
 import net.chimera.render.TerrainCpu;
@@ -48,9 +49,10 @@ public abstract class ChimeraFrameWaitsMixin {
         ChimeraMainPass pass = ChimeraRenderer.getMainPass();
         if (pass != null) pass.frameWaited(gpuWaitNanos);
         HostTerrain.frameWaited(gpuWaitNanos);
+        int built = workerBuildsCompleted.get();
+        ChunkReloadTimer.levelFrame(built, uploadedSections, uploadedBytes, readyRebuilds + delayedRebuilds);
         if (!GpuTimer.ENABLED) return;
         GpuTimer.frameWaits(fenceWaitNanos, gpuWaitNanos, presentWaitNanos);
-        GpuTimer.chunkWork(workerBuildsCompleted.get(), uploadedSections, uploadedBytes,
-                readyRebuilds + delayedRebuilds);
+        GpuTimer.chunkWork(built, uploadedSections, uploadedBytes);
     }
 }

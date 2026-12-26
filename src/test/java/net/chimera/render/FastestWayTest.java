@@ -139,6 +139,35 @@ final class FastestWayTest {
         assertEquals(3, ways.fastest(), "it may be why they no longer wait");
     }
 
+    /** As after a chunk reload, when the render thread is busiest. */
+    @Test
+    void framesThatComeToWaitForTheGpuGetATrialWithinSeconds() {
+        waiting = 0.01;
+        draw(60, ALL, 30, 25, 20, 15);
+        draw(3600, ALL, 30, 25, 20, 15);
+        assertEquals(0, others(), "a trial without use");
+        waiting = 0.5;
+        draw(10, ALL, 30, 25, 20, 15);
+        assertEquals(3, ways.fastest());
+    }
+
+    @Test
+    void aTrialWaitsWhileHeldAndTheWayInUseStays() {
+        ways.hold(true);
+        draw(60, ALL, 30, 25, 20, 15);
+        assertEquals(0, others());
+        ways.hold(false);
+        draw(10, ALL, 30, 25, 20, 15);
+        assertEquals(3, ways.fastest());
+        ways.hold(true);
+        draw(60, ALL, 3, 5, 5, 5);
+        assertEquals(3, ways.fastest(), "times that won't last");
+        assertEquals(0, others());
+        ways.hold(false);
+        draw(10, ALL, 3, 5, 5, 5);
+        assertEquals(0, ways.fastest());
+    }
+
     @Test
     void aWayNoLongerAllowedIsLeftAtOnce() {
         draw(10, ALL, 54, 40, 30, 25);

@@ -10,7 +10,6 @@ import net.chimera.dlss.NativeCall;
 import net.chimera.dlss.Ngx;
 import net.vulkanmod.vulkan.Renderer;
 import net.vulkanmod.vulkan.Vulkan;
-import net.vulkanmod.vulkan.framebuffer.SwapChain;
 import org.lwjgl.PointerBuffer;
 import org.lwjgl.glfw.GLFWNativeWin32;
 import org.lwjgl.glfw.GLFWVulkan;
@@ -59,21 +58,11 @@ public final class FrameGeneration {
     private static final int HARDWARE_SCHEDULING_OFF = 4;
     private static final int NO_SUPPORTED_ADAPTER = 6;
     private static final int ADAPTER_NOT_SUPPORTED = 7;
-    /** sl::DLSSGStatus::eFailResolutionTooLow: no fault, the window is under Streamline's least size. */
-    private static final int TOO_SMALL = 1;
-    /** Presents in a row a bad status may last before it counts as a failure, as one-offs do come. */
-    static final int STATUS_PATIENCE = 30;
-    /** sl::DLSSGStatus bits. */
-    private static final String[] STATUS = {"the window is too small", "Reflex isn't running",
-            "the HDR format isn't supported", "the camera constants are invalid",
-            "the back buffer index wasn't asked for"};
 
     private static FrameGenerationSettings settings = FrameGenerationSettings.DEFAULT;
     private static boolean started;
     /** Streamline from its start until it shuts down or is given up. */
     private static Streamline streamline;
-    private static GenerationSwapchain.Calls calls;
-    private static final GenerationSwapchain SWAPCHAIN = new GenerationSwapchain();
     /** Why Streamline, once tried this session, gave up, for the player; else null. */
     private static String unavailable;
     /** As {@link #unavailable}, for Reflex, which runs on more GPUs. */
@@ -83,18 +72,16 @@ public final class FrameGeneration {
     /** For the player, once the start guard has turned the setting off this session. */
     private static String turnedOff;
     private static boolean failed;
-    /** The game's frames through Streamline while the device is its; Streamline then takes every swapchain call. */
-    private static GenerationFrames frames;
+    /** What takes the swapchain's calls in Vulkan's place, once the device is made for it; else null. */
+    private static FrameGenerator generator;
+    /** The same, where it is NVIDIA's. */
+    private static StreamlineGenerator nvidia;
     private static long sleptNanos;
     private static StartGuard guard;
     /** Whether Streamline has presented a frame, and a generated one, this session. */
     private static boolean presented;
     private static boolean generated;
-    /** Presents in a row with a bad status. */
-    private static int badStatus;
     private static final PresentRate RATE = new PresentRate();
-    /** Whether Streamline found the window too small to generate for; a new swapchain may fit. */
-    private static boolean tooSmall;
 
     private FrameGeneration() {}
 
@@ -217,47 +204,19 @@ public final class FrameGeneration {
         }
         long device = deviceOut.get(deviceOut.position());
         Streamline active = streamline;
-        GenerationFrames game = new GenerationFrames(active);
-        frames = game;
-        calls = new GenerationSwapchain.Calls() {
-            @Override
-            public int create(long info, long swapchainOut) {
-                return active.createSwapchain(device, info, swapchainOut);
-            }
-
-            @Override
-            public void destroy(long swapchain) {
-                active.destroySwapchain(device, swapchain);
-            }
-
-            @Override
-            public void stop() {
-                if (game.generating() == 0) return;
-                game.stop();
-                // the frames Streamline still holds go out before the swapchain changes
-                active.deviceWaitIdle(device);
-            }
-
-            @Override
-            public int setLoaded(boolean loaded) {
-                // a GPU that generates no frames has no plugin to load or unload
-                if (!generationUp) return Streamline.OK;
-                // unloaded for good: what generation kept through its pauses goes too
-                if (!loaded) active.freeResources();
-                return active.setLoaded(Streamline.FRAME_GENERATION, loaded);
-            }
-        };
         generationUp = noGeneration == null;
+        StreamlineGenerator made = new StreamlineGenerator(active, device, generationUp);
+        generator = nvidia = made;
         if (!generationUp) {
             unavailable = noGeneration;
             if (settings.enabled()) LOGGER.warn("[chimera] Frame Generation off: {}", noGeneration);
         }
-        startPlugins(active);
+        startPlugins(active, made);
         return VK_SUCCESS;
     }
 
     /** A plugin that failed to start on the device is gone, whatever Streamline said of the GPU before. */
-    private static void startPlugins(Streamline active) {
+    private static void startPlugins(Streamline active, StreamlineGenerator made) {
         List<String> missing = active.missingReflexFunctions();
         if (!missing.isEmpty()) {
             // Frame Generation needs Reflex, so both are off
@@ -272,8 +231,8 @@ public final class FrameGeneration {
             fail("starting Frame Generation", "Streamline has no " + missing + lastError());
         } else if (generationUp) {
             // known from here, so the settings offer every multiplier before a frame has generated
-            frames.learnMax();
-            if (frames.maxKnown()) ChimeraConfig.get().rememberFrameGenerationMost(frames.maxGenerated() + 1);
+            made.learnMax();
+            if (made.maxKnown()) ChimeraConfig.get().rememberFrameGenerationMost(made.maxGenerated() + 1);
         }
     }
 
@@ -302,18 +261,15 @@ public final class FrameGeneration {
     public static int createSwapchain(VkDevice device, VkSwapchainCreateInfoKHR createInfo, LongBuffer out) {
         if (!active()) return KHRSwapchain.vkCreateSwapchainKHR(device, createInfo, null, out);
         boolean wanted = settings.enabled() && generationUp && !failed;
-        tooSmall = false;
-        int result = SWAPCHAIN.create(calls, createInfo, memAddress(out), wanted);
-        if (wanted && !SWAPCHAIN.loaded()) fail("loading the plugin", lastError());
-        LOGGER.debug("[chimera] frame generation: swapchain made, plugin {}",
-                SWAPCHAIN.loaded() ? "loaded" : "unloaded");
+        int result = generator.createSwapchain(createInfo, memAddress(out), wanted);
+        if (wanted && !generator.ready()) fail("loading the plugin", lastError());
         return result;
     }
 
     /** VulkanMod's vkDestroySwapchainKHR. */
     public static void destroySwapchain(VkDevice device, long swapchain) {
         if (active()) {
-            SWAPCHAIN.destroy(calls, swapchain);
+            generator.destroySwapchain(swapchain);
         } else {
             KHRSwapchain.vkDestroySwapchainKHR(device, swapchain, null);
         }
@@ -322,7 +278,7 @@ public final class FrameGeneration {
     /** VulkanMod's vkGetSwapchainImagesKHR. */
     public static int swapchainImages(VkDevice device, long swapchain, IntBuffer count, LongBuffer images) {
         if (!active()) return KHRSwapchain.vkGetSwapchainImagesKHR(device, swapchain, count, images);
-        return streamline.swapchainImages(device.address(), swapchain, memAddress(count),
+        return generator.swapchainImages(swapchain, memAddress(count),
                 images == null ? NULL : memAddress(images));
     }
 
@@ -330,20 +286,19 @@ public final class FrameGeneration {
     public static int acquire(VkDevice device, long swapchain, long timeout, long semaphore, long fence,
             IntBuffer index) {
         if (!active()) return KHRSwapchain.vkAcquireNextImageKHR(device, swapchain, timeout, semaphore, fence, index);
-        return streamline.acquireNextImage(device.address(), swapchain, timeout, semaphore, fence,
-                memAddress(index));
+        return generator.acquire(swapchain, timeout, semaphore, fence, memAddress(index));
     }
 
-    /** VulkanMod's vkDeviceWaitIdle: Streamline first flushes the frames it still holds. */
+    /** VulkanMod's vkDeviceWaitIdle: the frames a generator still holds go out first. */
     public static int waitIdle(VkDevice device) {
-        return active() ? streamline.deviceWaitIdle(device.address()) : VK10.vkDeviceWaitIdle(device);
+        return active() ? generator.waitIdle() : VK10.vkDeviceWaitIdle(device);
     }
 
     /** The start of the game's frame: Reflex's wait, then the simulation. */
     public static void frameStart() {
         if (!active()) return;
         long before = System.nanoTime();
-        frames.start();
+        generator.frameStart();
         sleptNanos += System.nanoTime() - before;
     }
 
@@ -356,33 +311,29 @@ public final class FrameGeneration {
 
     /** The game's ticks are done and its drawing starts. */
     public static void renderStart() {
-        if (active()) frames.renderStart();
+        if (nvidia != null) nvidia.renderStart();
     }
 
     /** Whether this frame's inputs would be used: frames may generate, and none came yet. */
     public static boolean wantsInputs() {
-        return mayGenerate() && frames.wantsInputs();
+        return mayGenerate() && generator.wantsInputs();
     }
 
-    /** Whether the plugin owns the swapchain and nothing keeps it from generating into it. */
+    /** Whether the swapchain shows generated frames and nothing keeps them from it. */
     private static boolean mayGenerate() {
-        return active() && SWAPCHAIN.loaded() && settings.enabled() && !failed && !tooSmall && !vsync();
+        return active() && generator.ready() && settings.enabled() && !failed && generator.blocked() == null;
     }
 
-    /** Hands Streamline this frame's camera and images, once, while {@code command} records the frame. */
+    /** Hands over this frame's camera and images, once, while {@code command} records the frame. */
     public static void inputs(VkCommandBuffer command, FrameInputs frameInputs) {
         if (!wantsInputs()) return;
-        int result = frames.inputs(command.address(), frameInputs.camera(), List.of(
-                new Streamline.Tag(Streamline.BUFFER_DEPTH, frameInputs.depth()),
-                new Streamline.Tag(Streamline.BUFFER_MOTION_VECTORS, frameInputs.motion()),
-                new Streamline.Tag(Streamline.BUFFER_HUDLESS_COLOUR, frameInputs.colour())));
-        if (result != Streamline.OK) fail("the frame's inputs", Streamline.result(result) + lastError());
+        String refused = generator.inputs(command, frameInputs);
+        if (refused != null) fail("the frame's inputs", refused);
     }
 
-    /** The interface's mask for the frame whose inputs went earlier; throws when Streamline won't take it. */
+    /** The interface's mask for the frame whose inputs went earlier; throws when it isn't taken. */
     public static void interfaceMask(VkCommandBuffer command, FrameInputs.Image mask) {
-        int result = frames.tagLate(command.address(), new Streamline.Tag(Streamline.BUFFER_UI_ALPHA, mask));
-        if (result != Streamline.OK) throw new IllegalStateException(Streamline.result(result) + lastError());
+        nvidia.interfaceMask(command, mask);
     }
 
     /** The frame's inputs couldn't be made: Frame Generation is off until restart. */
@@ -399,41 +350,30 @@ public final class FrameGeneration {
     /** VulkanMod's vkQueuePresentKHR, with Reflex's markers around it; frames generate only with inputs. */
     public static int present(VkQueue queue, VkPresentInfoKHR presentInfo) {
         if (!active()) return KHRSwapchain.vkQueuePresentKHR(queue, presentInfo);
-        int before = frames.generating();
-        int options = frames.beforePresent(mayGenerate() ? settings.multiplier() - 1 : 0);
-        if (options != Streamline.OK) {
-            fail("the Frame Generation options", Streamline.result(options) + lastError());
-        } else if (before == 0 && frames.generating() > 0) {
-            LOGGER.debug("[chimera] frame generation: {}x, Reflex {}", frames.generating() + 1, reflexMode());
+        int before = generator.generating();
+        String refused = generator.beforePresent(mayGenerate() ? settings.multiplier() - 1 : 0);
+        if (refused != null) {
+            fail("the Frame Generation options", refused);
+        } else if (before == 0 && generator.generating() > 0) {
+            LOGGER.debug("[chimera] frame generation: {}x, Reflex {}", generator.generating() + 1, reflexMode());
         }
         guard.follow(risky());
-        int result = streamline.present(queue.address(), presentInfo.address());
-        int status = frames.afterPresent();
-        RATE.present(frames.shown(), System.nanoTime());
-        followStatus(status);
+        int result = generator.present(queue.address(), presentInfo.address());
+        String fault = generator.afterPresent();
+        RATE.present(generator.shown(), System.nanoTime());
+        if (fault != null) fail("Frame Generation", fault);
         boolean shown = result == VK_SUCCESS || result == KHRSwapchain.VK_SUBOPTIMAL_KHR;
         if (shown) presented = true;
-        if (shown && status == 0 && frames.shown() > 1 && !generated) {
+        if (shown && generator.showsGenerated() && !generated) {
             generated = true;
-            LOGGER.info("[chimera] Frame Generation on: {}x, Reflex {}", frames.shown(), reflexMode());
+            LOGGER.info("[chimera] Frame Generation on: {}x, Reflex {}", generator.shown(), reflexMode());
         }
         guard.follow(risky());
         return result;
     }
 
-    /** Streamline's status after a present: a window too small pauses generation, a fault that lasts fails it. */
-    private static void followStatus(int status) {
-        if ((status & TOO_SMALL) != 0 && !tooSmall) {
-            tooSmall = true;
-            LOGGER.debug("[chimera] frame generation: the window is too small");
-        }
-        // a frame without generation has no status, and says nothing of the ones with
-        if (frames.generating() > 0) badStatus = (status & ~TOO_SMALL) == 0 ? 0 : badStatus + 1;
-        if (badStatus >= STATUS_PATIENCE) fail("Frame Generation", status(status & ~TOO_SMALL));
-    }
-
     private static boolean risky() {
-        return risky(presented, frames.generating() > 0, generated);
+        return risky(presented, generator.generating() > 0, generated);
     }
 
     /** Whether a crash now would be Streamline's: before its first present, or its first generated frame. */
@@ -443,23 +383,7 @@ public final class FrameGeneration {
 
     /** Ahead of a fullscreen change: generation stops and its frames go out before the window changes. */
     public static void windowChanging() {
-        if (active()) calls.stop();
-    }
-
-    private static boolean vsync() {
-        SwapChain host = Vulkan.getSwapChain();
-        return host != null && host.isVsync();
-    }
-
-    /** sl::DLSSGStatus in words. */
-    static String status(int bits) {
-        StringBuilder words = new StringBuilder();
-        for (int bit = 0; bit < Integer.SIZE; bit++) {
-            if ((bits & 1 << bit) == 0) continue;
-            if (!words.isEmpty()) words.append(", ");
-            words.append(bit < STATUS.length ? STATUS[bit] : "status bit " + bit);
-        }
-        return words.toString();
+        if (active()) generator.stop();
     }
 
     /** Takes the Performance page's settings; Streamline itself starts and stops only with the game. */
@@ -546,34 +470,33 @@ public final class FrameGeneration {
         if (failed) return "failed";
         if (unavailable() != null) return "off";
         if (!active()) return "restart needed";
-        if (tooSmall) return "window too small";
-        if (vsync()) return "VSync on";
+        if (generator.blocked() != null) return generator.blocked();
         return pack ? "idle" : "no shader pack";
     }
 
     /** The frames shown for each drawn one now; one while no frames generate. */
     public static int multiplier() {
-        return frames == null ? 1 : frames.shown();
+        return active() ? generator.shown() : 1;
     }
 
     /** The most frames this GPU shows for each drawn one, once Streamline has said; else NVIDIA's least. */
     public static int maxMultiplier() {
-        return frames == null ? FrameGenerationSettings.MIN_MULTIPLIER : frames.maxGenerated() + 1;
+        return nvidia != null ? nvidia.maxGenerated() + 1 : FrameGenerationSettings.MIN_MULTIPLIER;
     }
 
     /** Whether Streamline has said how many frames this GPU generates, which it does once frames generate. */
     public static boolean maxMultiplierKnown() {
-        return frames != null && frames.maxKnown();
+        return nvidia != null && nvidia.maxKnown();
     }
 
-    /** Whether the game presents through Streamline. */
+    /** Whether the game presents through a generator. */
     public static boolean active() {
-        return frames != null;
+        return generator != null;
     }
 
     /** Whether frames generate now. */
     public static boolean running() {
-        return frames != null && frames.generating() > 0;
+        return active() && generator.generating() > 0;
     }
 
     /** Frame Generation off until restart after {@code step} failed; a new swapchain unloads the plugin. */
@@ -589,8 +512,7 @@ public final class FrameGeneration {
     }
 
     private static String lastError() {
-        String error = StreamlineLog.INSTANCE.lastError();
-        return error == null ? "" : " (" + error + ")";
+        return StreamlineGenerator.lastError();
     }
 
     /** Streamline can't run on this machine: shut it down, and say why. */
@@ -619,7 +541,8 @@ public final class FrameGeneration {
     private static void close() {
         Streamline closing = streamline;
         streamline = null;
-        frames = null;
+        generator = null;
+        nvidia = null;
         if (closing == null) return;
         try {
             closing.close();

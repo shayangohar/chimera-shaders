@@ -89,10 +89,10 @@ class FrameGenerationTest {
 
     @Test
     void aStatusNamesEachOfItsFaults() {
-        assertEquals("Reflex isn't running", FrameGeneration.status(1 << 1));
+        assertEquals("Reflex isn't running", StreamlineGenerator.status(1 << 1));
         assertEquals("the window is too small, the camera constants are invalid",
-                FrameGeneration.status(1 | 1 << 3));
-        assertEquals("status bit 9", FrameGeneration.status(1 << 9));
+                StreamlineGenerator.status(1 | 1 << 3));
+        assertEquals("status bit 9", StreamlineGenerator.status(1 << 9));
     }
 
     @Test

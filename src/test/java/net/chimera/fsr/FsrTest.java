@@ -3,8 +3,10 @@
 package net.chimera.fsr;
 
 import com.sun.net.httpserver.HttpServer;
+import net.chimera.config.Upscaling;
 import net.chimera.shaderpack.IrisColorFormats;
 import net.chimera.upscale.UpscaleQuality;
+import net.chimera.upscale.UpscaleSettings;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.CleanupMode;
 import org.junit.jupiter.api.io.TempDir;
@@ -50,13 +52,55 @@ final class FsrTest {
         assertEquals(853, Fsr.renderSize(2560, UpscaleQuality.ULTRA_PERFORMANCE));
     }
 
-    /** FSR 4 needs a device Chimera doesn't make, and a driver's own FSR 3 is one nobody has tried. */
+    /** Auto takes the newest FSR 4, a driver's too, where it can run; a driver's own FSR 3 is one nobody has tried. */
     @Test
-    void theLibrarysNewestFsr3Runs() {
-        FsrApi.Version own = new FsrApi.Version(3, "3.1.6");
-        assertEquals(own, Fsr.choose(List.of(new FsrApi.Version(1, "4.1.2"), new FsrApi.Version(2, "3.1.7 *"), own,
-                new FsrApi.Version(4, "2.3.4"))));
-        assertNull(Fsr.choose(List.of(new FsrApi.Version(1, "4.1.2"), new FsrApi.Version(4, "2.3.4"))));
+    void theNewestVersionThatCanRunDoes() {
+        FsrApi.Version drivers = new FsrApi.Version(1, "FSR 4.1.3 *");
+        FsrApi.Version four = new FsrApi.Version(2, "4.1.2");
+        FsrApi.Version three = new FsrApi.Version(4, "3.1.6");
+        List<FsrApi.Version> all = List.of(new FsrApi.Version(0, "5.0.0 *"), drivers, four,
+                new FsrApi.Version(3, "3.1.7 *"), three, new FsrApi.Version(5, "2.3.4"));
+        assertEquals(drivers, Fsr.choose(all, FsrVersion.AUTO, true));
+        assertEquals(drivers, Fsr.choose(all, FsrVersion.FSR4, true));
+        assertEquals(three, Fsr.choose(all, FsrVersion.FSR3, true));
+        assertEquals(three, Fsr.choose(all, FsrVersion.AUTO, false), "a device without what FSR 4 needs");
+        assertEquals(three, Fsr.choose(all, FsrVersion.FSR4, false), "FSR 3.1 stands in");
+        assertNull(Fsr.choose(List.of(four, new FsrApi.Version(5, "2.3.4")), FsrVersion.AUTO, false));
+    }
+
+    /** The settings page gives one reason: the card, what AMD's library offers it, a restart, or the driver. */
+    @Test
+    void theReasonForNoFsr4IsNamed() {
+        FsrApi.Version three = new FsrApi.Version(4, "3.1.6");
+        List<FsrApi.Version> both = List.of(new FsrApi.Version(2, "4.1.2"), three);
+        assertTrue(Fsr.fsr4Block(both, Fsr4Device.State.OTHER_CARD, List.of()).contains("Radeon"));
+        for (Fsr4Device.State radeon : List.of(Fsr4Device.State.NOT_ASKED, Fsr4Device.State.READY)) {
+            assertTrue(Fsr.fsr4Block(List.of(three), radeon, List.of()).contains("this card"), "an older Radeon");
+        }
+        assertTrue(Fsr.fsr4Block(both, Fsr4Device.State.NOT_ASKED, List.of()).contains("restart"));
+        assertTrue(Fsr.fsr4Block(both, Fsr4Device.State.REFUSED, List.of()).contains("refused"));
+        assertTrue(Fsr.fsr4Block(both, Fsr4Device.State.READY, List.of("shaderInt8")).contains("driver"));
+        assertNull(Fsr.fsr4Block(both, Fsr4Device.State.READY, List.of()));
+    }
+
+    /** The device is made for FSR 4 only where the saved choice could run it. */
+    @Test
+    void onlyASavedChoiceOfFsr4AsksTheDeviceForIt() {
+        for (Upscaling method : Upscaling.values()) {
+            for (FsrVersion version : FsrVersion.values()) {
+                assertEquals(method == Upscaling.FSR && version != FsrVersion.FSR3, Fsr.wantsFsr4(new UpscaleSettings(
+                        method, null, null, version, 0, null, 0, true, false)), method + " " + version);
+            }
+        }
+    }
+
+    /** The log names AMD's return codes and the inputs its library asks for. */
+    @Test
+    void amdsAnswersReadByName() {
+        assertEquals("FFX_API_RETURN_NO_PROVIDER", FsrApi.result(4));
+        assertEquals("FfxApiReturnCodes 99", FsrApi.result(99));
+        assertEquals("colour, depth, motion", FsrApi.named(0b111));
+        assertEquals("nothing", FsrApi.named(0));
     }
 
     /** Of every format a pack can give a target, the ones FSR reads as they are; the rest go after final, copied. */

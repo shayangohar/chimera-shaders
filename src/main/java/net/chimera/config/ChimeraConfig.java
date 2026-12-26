@@ -4,6 +4,7 @@ package net.chimera.config;
 
 import net.chimera.ChimeraMod;
 import net.chimera.dlss.Ngx;
+import net.chimera.fsr.FsrVersion;
 import net.chimera.framegen.FrameGenerationSettings;
 import net.chimera.framegen.ReflexMode;
 import net.chimera.upscale.UpscaleMode;
@@ -33,6 +34,7 @@ public final class ChimeraConfig {
     private static final String UPSCALING = "upscaling";
     private static final String DLSS_MODE = "dlssMode";
     private static final String DLSS_MODEL = "dlssModel";
+    private static final String FSR_VERSION = "fsrVersion";
     private static final String DLSS_SHARPNESS = "dlssSharpness";
     private static final String DLSS_OBJECT_MOTION = "dlssObjectMotion";
     private static final String DLSS_MIP_BIAS = "dlssMipBias";
@@ -66,6 +68,7 @@ public final class ChimeraConfig {
     private volatile Upscaling upscaling = Upscaling.OFF;
     private volatile UpscaleMode dlssMode = UpscaleSettings.DEFAULT.mode();
     private volatile Ngx.Preset dlssModel = UpscaleSettings.DEFAULT.model();
+    private volatile FsrVersion fsrVersion = UpscaleSettings.DEFAULT.fsrVersion();
     private volatile int dlssSharpness = UpscaleSettings.DEFAULT.sharpness();
     private volatile ObjectMotion dlssObjectMotion = UpscaleSettings.DEFAULT.objectMotion();
     private volatile int dlssMipBias = UpscaleSettings.DEFAULT.mipBias();
@@ -119,6 +122,7 @@ public final class ChimeraConfig {
             config.upscaling = named(properties, UPSCALING, Upscaling.OFF, file);
             config.dlssMode = named(properties, DLSS_MODE, config.dlssMode, file);
             config.dlssModel = named(properties, DLSS_MODEL, config.dlssModel, file);
+            config.fsrVersion = named(properties, FSR_VERSION, config.fsrVersion, file);
             config.dlssSharpness = clamped(properties, DLSS_SHARPNESS, 0, 100, config.dlssSharpness, file);
             config.dlssObjectMotion = named(properties, DLSS_OBJECT_MOTION, config.dlssObjectMotion, file);
             config.dlssMipBias = clamped(properties, DLSS_MIP_BIAS, -UpscaleSettings.MIP_BIAS_RANGE,
@@ -215,7 +219,7 @@ public final class ChimeraConfig {
 
     /** Everything the upscaler reads; the keys named for DLSS serve every method. */
     public UpscaleSettings upscale() {
-        return new UpscaleSettings(upscaling, dlssMode, dlssModel, dlssSharpness, dlssObjectMotion,
+        return new UpscaleSettings(upscaling, dlssMode, dlssModel, fsrVersion, dlssSharpness, dlssObjectMotion,
                 dlssMipBias, dlssPackTaa, dlssFullResPost);
     }
 
@@ -247,6 +251,11 @@ public final class ChimeraConfig {
 
     public synchronized void setDlssModel(Ngx.Preset model) {
         this.dlssModel = model == null ? UpscaleSettings.DEFAULT.model() : model;
+        save();
+    }
+
+    public synchronized void setFsrVersion(FsrVersion version) {
+        this.fsrVersion = version == null ? UpscaleSettings.DEFAULT.fsrVersion() : version;
         save();
     }
 
@@ -458,6 +467,7 @@ public final class ChimeraConfig {
         properties.setProperty(UPSCALING, upscaling.name());
         properties.setProperty(DLSS_MODE, dlssMode.name());
         properties.setProperty(DLSS_MODEL, dlssModel.name());
+        properties.setProperty(FSR_VERSION, fsrVersion.name());
         properties.setProperty(DLSS_SHARPNESS, Integer.toString(dlssSharpness));
         properties.setProperty(DLSS_OBJECT_MOTION, dlssObjectMotion.name());
         properties.setProperty(DLSS_MIP_BIAS, Integer.toString(dlssMipBias));

@@ -47,8 +47,8 @@ final class FsrTestDevice implements AutoCloseable {
                     }
                 });
         try {
-            api = FsrApi.load(libraries, FsrLibraries.ALL, gpu.device());
-            version = Fsr.choose(api.versions());
+            api = FsrApi.load(libraries, FsrLibraries.ALL, FsrApi.Device.of(gpu.device()));
+            version = Fsr.choose(api.versions(), FsrVersion.AUTO, Fsr4Device.missing().isEmpty());
         } catch (IOException failure) {
             gpu.close();
             throw new UncheckedIOException(failure);

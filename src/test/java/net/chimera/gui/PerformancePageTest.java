@@ -9,6 +9,7 @@ import net.chimera.config.Upscaling;
 import net.chimera.dlss.Ngx;
 import net.chimera.framegen.FrameGenerationSettings;
 import net.chimera.framegen.ReflexMode;
+import net.chimera.fsr.FsrVersion;
 import net.chimera.shaderpack.DlssPackOverrides;
 import net.chimera.upscale.UpscaleMode;
 import org.junit.jupiter.api.Test;
@@ -31,6 +32,7 @@ final class PerformancePageTest {
         assertEquals(UpscaleMode.AUTO, UpscaleMode.values()[0]);
         assertEquals(List.of(Ngx.Preset.AUTO, Ngx.Preset.K, Ngx.Preset.M, Ngx.Preset.L),
                 List.of(Ngx.Preset.values()));
+        assertEquals(FsrVersion.AUTO, FsrVersion.values()[0]);
     }
 
     /**
@@ -96,6 +98,10 @@ final class PerformancePageTest {
         }
         for (Ngx.Preset model : Ngx.Preset.values()) {
             String key = "options.chimera.dlss.model." + lower(model);
+            assertTrue(names.has(key) && names.has(key + ".tooltip"), key);
+        }
+        for (FsrVersion version : FsrVersion.values()) {
+            String key = "options.chimera.fsr.version." + lower(version);
             assertTrue(names.has(key) && names.has(key + ".tooltip"), key);
         }
         for (ObjectMotion motion : ObjectMotion.values()) {

@@ -22,6 +22,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.stream.Collectors;
 
 import static org.lwjgl.system.MemoryUtil.NULL;
 import static org.lwjgl.system.MemoryUtil.memGetInt;
@@ -211,9 +212,15 @@ public final class Fsr4Device {
         return state;
     }
 
-    /** What FSR 4 asks of the game's device by Vulkan's names, and whether each is on; empty but where ready. */
-    static Map<String, Boolean> features() {
-        return features;
+    /** {@link #state}, with each feature by Vulkan's name, for the log. */
+    static String describe() {
+        return switch (state) {
+            case OTHER_CARD -> "not a Radeon, so nothing for FSR 4";
+            case NOT_ASKED -> "a Radeon, but FSR 4 wasn't picked as the game started";
+            case REFUSED -> "the driver refused what FSR 4 needs";
+            case READY -> features.entrySet().stream().map(feature -> feature.getKey()
+                    + (feature.getValue() ? " on" : " MISSING")).collect(Collectors.joining(", "));
+        };
     }
 
     /** What FSR 4 lacks on the game's device. AMD's own sample runs without the matrix conversions. */

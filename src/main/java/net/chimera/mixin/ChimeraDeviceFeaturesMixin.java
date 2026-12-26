@@ -2,10 +2,9 @@
 
 package net.chimera.mixin;
 
-import net.chimera.config.ChimeraConfig;
-import net.chimera.config.Upscaling;
 import net.chimera.dlss.Dlss;
 import net.chimera.framegen.FrameGeneration;
+import net.chimera.fsr.Fsr;
 import net.chimera.fsr.Fsr4Device;
 import net.chimera.render.ChimeraDevice;
 import net.chimera.render.ComputeDerivatives;
@@ -39,6 +38,7 @@ import java.util.Set;
 import java.util.TreeSet;
 
 import static org.lwjgl.vulkan.KHRDynamicRendering.VK_KHR_DYNAMIC_RENDERING_EXTENSION_NAME;
+import static org.lwjgl.vulkan.VK10.VK_SUCCESS;
 import static org.lwjgl.vulkan.VK11.vkGetPhysicalDeviceFeatures2;
 
 /**
@@ -166,9 +166,10 @@ public abstract class ChimeraDeviceFeaturesMixin {
                 Dlss.deviceReady() && chimera$offersBufferDeviceAddress);
         if (ProvokingVertex.last()) ProvokingVertex.enable(info, MemoryStack.stackGet());
         if (ComputeDerivatives.wanted(physical)) ComputeDerivatives.enable(info, MemoryStack.stackGet());
-        boolean fsr = ChimeraConfig.get().upscaling() == Upscaling.FSR;
-        return DeviceRequest.create(info, () -> Fsr4Device.enable(physical, info, fsr, MemoryStack.stackGet()),
+        int result = DeviceRequest.create(info, () -> Fsr.extendDevice(physical, info, MemoryStack.stackGet()),
                 () -> FrameGeneration.createDevice(physical, info, device), Fsr4Device::refused);
+        if (result == VK_SUCCESS) Fsr.deviceMade();
+        return result;
     }
 
     /**

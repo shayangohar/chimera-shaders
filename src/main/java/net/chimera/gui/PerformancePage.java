@@ -17,6 +17,7 @@ import net.chimera.framegen.FrameGenerationSettings;
 import net.chimera.framegen.ReflexMode;
 import net.chimera.framegen.StreamlineDownload;
 import net.chimera.fsr.Fsr;
+import net.chimera.fsr.FsrVersion;
 import net.chimera.render.ChimeraRenderer;
 import net.chimera.render.HiddenTerrain;
 import net.chimera.render.shader.ChimeraTerrainPipelines;
@@ -110,7 +111,7 @@ final class PerformancePage {
         return new OptionPage(name, blocks.toArray(OptionBlock[]::new));
     }
 
-    /** The picked method's own settings: its mode, DLSS's model, and the sharpness. */
+    /** The picked method's own settings: its mode, DLSS's model or FSR's version, and the sharpness. */
     private static OptionBlock upscalingBlock(ChimeraConfig config, Upscaling method) {
         String stem = "options.chimera." + key(method);
         CyclingOption<UpscaleMode> mode = new CyclingOption<>(Component.translatable(stem + ".mode"),
@@ -122,13 +123,18 @@ final class PerformancePage {
                 () -> config.upscale().model());
         model.setTranslator(next -> Component.translatable("options.chimera.dlss.model." + key(next)));
         model.setTooltip(PerformancePage::modelTooltip);
+        CyclingOption<FsrVersion> version = new CyclingOption<>(
+                Component.translatable("options.chimera.fsr.version"), FsrVersion.values(), config::setFsrVersion,
+                () -> config.upscale().fsrVersion());
+        version.setTranslator(next -> Component.translatable("options.chimera.fsr.version." + key(next)));
+        version.setTooltip(PerformancePage::versionTooltip);
         RangeOption sharpness = new RangeOption(
                 Component.translatable("options.chimera.dlss.sharpness"), 0, 100, 5,
                 PerformancePage::sharpnessText, config::setDlssSharpness, () -> config.upscale().sharpness());
         sharpness.setTooltip(Component.translatable(stem + ".sharpness.tooltip"));
         String title = Component.translatable("options.chimera.upscaling." + key(method)).getString();
         return new OptionBlock(title, method == Upscaling.DLSS ? new Option<?>[]{mode, model, sharpness}
-                : new Option<?>[]{mode, sharpness});
+                : new Option<?>[]{mode, version, sharpness});
     }
 
     private static OptionBlock optimisationsBlock(ChimeraConfig config) {
@@ -456,6 +462,19 @@ final class PerformancePage {
         if (model != Ngx.Preset.AUTO || gpu == null) return text;
         String picks = gpu.fp8() ? "options.chimera.dlss.model.auto.fp8" : "options.chimera.dlss.model.auto.older";
         return text.append("\n\n").append(Component.translatable(picks, gpu.name()).withStyle(ChatFormatting.GOLD));
+    }
+
+    /** Auto says what runs now and what a restart brings, and FSR 4 why it can't run. */
+    private static Component versionTooltip(FsrVersion version) {
+        MutableComponent text = Component.translatable("options.chimera.fsr.version." + key(version) + ".tooltip");
+        Component state = null;
+        if (version == FsrVersion.AUTO && Fsr.runs() != null) {
+            state = Component.translatable("options.chimera.fsr.version.auto.now"
+                    + (Fsr.fsr4AwaitsRestart() ? ".restart" : ""), Fsr.runs());
+        } else if (version == FsrVersion.FSR4 && Fsr.fsr4Unavailable() != null) {
+            state = Component.translatable("options.chimera.fsr.version.fsr4.unavailable", Fsr.fsr4Unavailable());
+        }
+        return state == null ? text : text.append("\n\n").append(state.copy().withStyle(ChatFormatting.GOLD));
     }
 
     private static Component sharpnessText(int percent) {

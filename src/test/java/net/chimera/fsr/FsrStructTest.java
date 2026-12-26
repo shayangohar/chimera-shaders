@@ -38,13 +38,17 @@ final class FsrStructTest {
         assertEquals(amd.size("ffxCreateBackendVKDesc"), FsrApi.BACKEND_BYTES);
         assertEquals(amd.size("ffxOverrideVersion"), FsrApi.OVERRIDE_BYTES);
         assertEquals(amd.size("ffxQueryDescGetVersions"), FsrApi.VERSIONS_BYTES);
+        assertEquals(amd.size("ffxQueryGetProviderVersion"), FsrApi.PROVIDER_BYTES);
+        assertEquals(amd.offset("ffxQueryGetProviderVersion", "versionName"), 24);
+        assertEquals(amd.size("ffxQueryDescUpscaleGetResourceRequirements"), FsrApi.REQUIREMENTS_BYTES);
+        assertEquals(amd.offset("ffxQueryDescUpscaleGetResourceRequirements", "optional_resources"), 24);
     }
 
     @Test
     void theContextsFieldsLandWhereAmdReadsThem() throws IOException {
         CHeader amd = headers();
         try (MemoryStack stack = MemoryStack.stackPush()) {
-            long at = new FsrContext(null, true, 1706, 960, 2560, 1440)
+            long at = new FsrContext(null, false, true, 1706, 960, 2560, 1440)
                     .creation(stack.ncalloc(8, 1, FsrContext.CREATE_BYTES), 77);
             assertEquals(77, memGetLong(at + amd.offset(CREATE, "header.pNext")));
             // FFX_UPSCALE_ENABLE_HIGH_DYNAMIC_RANGE and FFX_UPSCALE_ENABLE_AUTO_EXPOSURE
@@ -65,7 +69,7 @@ final class FsrStructTest {
                 image(14, VK_FORMAT_R16G16B16A16_SFLOAT, 2560), 0.1F, 0.2F, 0.3F, 0.4F, true, 0.5F,
                 new UpscaleFrame.View(0.6F, 0.7F, 0.8F, 0.9F));
         try (MemoryStack stack = MemoryStack.stackPush()) {
-            long at = new FsrContext(null, true, 1706, 960, 2560, 1440)
+            long at = new FsrContext(null, false, true, 1706, 960, 2560, 1440)
                     .dispatch(stack.ncalloc(8, 1, FsrContext.DISPATCH_BYTES), 99, frame);
             assertEquals(99, memGetLong(at + amd.offset(DISPATCH, "commandList")));
             // FFX_API_SURFACE_FORMAT_R8G8B8A8_UNORM, sampled in FFX_API_RESOURCE_STATE_COMPUTE_READ
@@ -114,7 +118,7 @@ final class FsrStructTest {
         try (MemoryStack stack = MemoryStack.stackPush()) {
             int[][] flags = new int[2][];
             for (int hdr = 0; hdr < 2; hdr++) {
-                FsrContext context = new FsrContext(null, hdr == 1, 16, 9, 32, 18);
+                FsrContext context = new FsrContext(null, false, hdr == 1, 16, 9, 32, 18);
                 long made = context.creation(stack.ncalloc(8, 1, FsrContext.CREATE_BYTES), 0);
                 long sent = context.dispatch(stack.ncalloc(8, 1, FsrContext.DISPATCH_BYTES), 99, frame);
                 flags[hdr] = new int[] {memGetInt(made + 16), memGetInt(sent + 428)};
@@ -126,6 +130,15 @@ final class FsrStructTest {
         }
     }
 
+    /** FSR 4 also finds its own exposure for encoded colour, and AMD's checks add nothing else. */
+    @Test
+    void fsr4FindsItsExposure() {
+        int own = 1 << 5;
+        assertEquals(FsrContext.flags(false, false, false) | own, FsrContext.flags(true, false, false));
+        assertEquals(FsrContext.flags(false, true, false), FsrContext.flags(true, true, false));
+        assertEquals(FsrContext.flags(true, false, false) | 1 << 7, FsrContext.flags(true, false, true));
+    }
+
     /** The offsets AMD's headers give, for a build without them. */
     @Test
     void aFramesLastFieldsKeepTheirPlaces() {
@@ -133,7 +146,7 @@ final class FsrStructTest {
         UpscaleFrame frame = new UpscaleFrame(image, image, image, image(14, VK_FORMAT_R8G8B8A8_UNORM, 16), 0.1F,
                 0.2F, 0.3F, 0.4F, true, 0.5F, new UpscaleFrame.View(0.6F, 0.7F, 0.8F, 0.9F));
         try (MemoryStack stack = MemoryStack.stackPush()) {
-            long at = new FsrContext(null, true, 16, 9, 32, 18)
+            long at = new FsrContext(null, false, true, 16, 9, 32, 18)
                     .dispatch(stack.ncalloc(8, 1, FsrContext.DISPATCH_BYTES), 99, frame);
             assertEquals(14, memGetLong(at + 312), "output");
             assertEquals(0.1F, memGetFloat(at + 360), "jitterOffset");

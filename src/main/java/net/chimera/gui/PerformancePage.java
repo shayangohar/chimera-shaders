@@ -18,6 +18,7 @@ import net.chimera.framegen.ReflexMode;
 import net.chimera.framegen.StreamlineDownload;
 import net.chimera.fsr.Fsr;
 import net.chimera.render.ChimeraRenderer;
+import net.chimera.render.HiddenTerrain;
 import net.chimera.render.shader.ChimeraTerrainPipelines;
 import net.chimera.render.shader.ShaderDiskCache;
 import net.chimera.shaderpack.DlssPackOverrides;
@@ -29,6 +30,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
+import net.vulkanmod.Initializer;
 import net.vulkanmod.config.gui.OptionBlock;
 import net.vulkanmod.config.option.CyclingOption;
 import net.vulkanmod.config.option.Option;
@@ -144,14 +146,6 @@ final class PerformancePage {
         depth.setTranslator(next -> Component.translatable("options.chimera.terrainDepthFirst." + key(next)));
         depth.setTooltip(Component.translatable("options.chimera.terrainDepthFirst.tooltip"));
         depth.setImpact(PerformanceImpact.HIGH);
-        // turned on, it reloads the chunks to measure them
-        SwitchOption hidden = new SwitchOption(Component.translatable("options.chimera.hiddenTerrainCulling"), on -> {
-            if (on == config.hiddenTerrainCulling()) return;
-            config.setHiddenTerrainCulling(on);
-            if (on) ChimeraTerrainPipelines.rebuildLiveLevel("hidden terrain culling turned on");
-        }, config::hiddenTerrainCulling);
-        hidden.setTooltip(Component.translatable("options.chimera.hiddenTerrainCulling.tooltip"));
-        hidden.setImpact(PerformanceImpact.MEDIUM);
         // reloads the chunks, as VulkanMod's own thread setting does, to start the new builder threads
         SwitchOption loading = new SwitchOption(Component.translatable("options.chimera.fastChunkLoading"), on -> {
             if (on == config.fastChunkLoading()) return;
@@ -161,7 +155,27 @@ final class PerformancePage {
         loading.setTooltip(Component.translatable("options.chimera.fastChunkLoading.tooltip"));
         loading.setImpact(PerformanceImpact.MEDIUM);
         String title = Component.translatable("options.chimera.optimizations").getString();
-        return new OptionBlock(title, new Option<?>[]{faces, shadows, depth, hidden, loading});
+        return new OptionBlock(title, new Option<?>[]{faces, shadows, depth, hiddenTerrain(config), loading});
+    }
+
+    /** Hidden Terrain Culling, which reads off and is greyed out where VulkanMod can't draw the way it needs. */
+    private static Option<Boolean> hiddenTerrain(ChimeraConfig config) {
+        String key = "options.chimera.hiddenTerrainCulling";
+        String missing = !HiddenTerrain.supported() ? ".card" : Initializer.CONFIG.indirectDraw ? null : ".indirect";
+        SwitchOption hidden = new LockableSwitchOption(Component.translatable(key), on -> {
+            if (missing != null || on == config.hiddenTerrainCulling()) return;
+            config.setHiddenTerrainCulling(on);
+            // it needs the chunks measured
+            if (on) ChimeraTerrainPipelines.rebuildLiveLevel("hidden terrain culling turned on");
+        }, () -> missing == null && config.hiddenTerrainCulling());
+        MutableComponent text = Component.translatable(key + ".tooltip");
+        if (missing != null) {
+            text.append("\n\n").append(Component.translatable(key + missing).withStyle(ChatFormatting.GOLD));
+        }
+        hidden.setTooltip(text);
+        hidden.setImpact(PerformanceImpact.MEDIUM);
+        hidden.setActivationFn(() -> missing == null);
+        return hidden;
     }
 
     /** The compiled shaders kept on disk: how much they may take up, and a button that deletes them. */

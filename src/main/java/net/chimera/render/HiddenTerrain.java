@@ -116,9 +116,16 @@ public final class HiddenTerrain {
         return ChimeraConfig.get().hiddenTerrainCulling() && !failed && drawsIndirect();
     }
 
-    /** As VulkanMod decides it, and that a draw read from a buffer may carry its section's place, as terrain's do. */
     private static boolean drawsIndirect() {
-        return Initializer.CONFIG.indirectDraw && DeviceManager.supportsFastIndirectDraw()
+        return Initializer.CONFIG.indirectDraw && supported();
+    }
+
+    /**
+     * Whether VulkanMod draws terrain from a buffer on this card, which it does on none of Intel's, and such a draw may
+     * carry its section's place.
+     */
+    public static boolean supported() {
+        return DeviceManager.supportsFastIndirectDraw()
                 && PackDevice.current().features().contains("drawIndirectFirstInstance");
     }
 

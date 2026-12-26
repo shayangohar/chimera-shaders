@@ -502,7 +502,15 @@ public final class ChimeraEntityBridge {
         if (family != null && pipelineFor(family, widenedFormat(family, format)) == null) {
             family = fallback(family, format);
         }
-        return family != null && pipelineFor(family, widenedFormat(family, format)) != null ? family : null;
+        return family != null && pipelineFor(family, widenedFormat(family, format)) != null
+                && batchReady(family, type) ? family : null;
+    }
+
+    /** False for a batch lane the driver still makes a pipeline for; the others' were made with the pack. */
+    private static boolean batchReady(Family family, RenderType type) {
+        if (family != Family.TERRAIN_BATCH && family != Family.WATER_BATCH) return true;
+        ChimeraMainPass pass = ChimeraRenderer.getMainPass();
+        return pass != null && pass.batchReady(family, type);
     }
 
     /** The pipelines that would draw {@code type} now, from an entity and from a block entity, by lane. */
@@ -756,7 +764,7 @@ public final class ChimeraEntityBridge {
         return family == Family.DAMAGED_BLOCK ? lanes.damagedBlock() : lanes.beaconBeam();
     }
 
-    /** Built at the first batch, so null until then: the host draws those before it. */
+    /** Null until the first batch has had it built. */
     private static GraphicsPipeline batchPipeline(Family family, VertexFormat format) {
         ChimeraMainPass pass = ChimeraRenderer.getMainPass();
         PackPipelines.RoutedPipeline built = pass == null || format != ChimeraVertexFormats.EXTENDED_BLOCK

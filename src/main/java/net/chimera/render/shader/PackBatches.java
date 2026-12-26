@@ -2,6 +2,7 @@
 
 package net.chimera.render.shader;
 
+import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.MeshData;
 import com.mojang.blaze3d.vertex.VertexFormat;
 import net.chimera.render.ChimeraMainPass;
@@ -23,7 +24,10 @@ public final class PackBatches {
     /** The format a batch of {@code type} starts in: the pack's if it would draw the batch now, else its own. */
     public static VertexFormat format(MultiBufferSource.BufferSource source, RenderType type) {
         VertexFormat host = type.format();
-        if (!ChimeraEntityBridge.routesWorldBuffers() || FamilyBufferSource.routes(source)) return host;
+        if (!RenderSystem.isOnRenderThread() || !ChimeraEntityBridge.routesWorldBuffers()
+                || FamilyBufferSource.routes(source)) {
+            return host;
+        }
         ChimeraMainPass pass = ChimeraRenderer.getMainPass();
         // Iris replaces shaders only while the main image is bound
         if (pass == null || !pass.drawsToWorld()) return host;

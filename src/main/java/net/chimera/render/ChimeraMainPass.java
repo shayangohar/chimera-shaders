@@ -446,8 +446,8 @@ public final class ChimeraMainPass implements MainPass {
      * targets and depth copies cannot all be bound this frame, as its own layer then falls back.
      */
     public LaneVariants laneVariants(ChimeraEntityBridge.Family lane) {
-        boolean water = lane == ChimeraEntityBridge.Family.WATER || lane == ChimeraEntityBridge.Family.WATER_BATCH;
-        if (water && (pipelines.waterRoute == null || !images.packTranslucentInputsReady(pipelines.waterRoute))) {
+        if (lane == ChimeraEntityBridge.Family.WATER && (pipelines.waterRoute == null
+                || !images.packTranslucentInputsReady(pipelines.waterRoute))) {
             return null;
         }
         return pipelines.laneVariants.get(lane);
@@ -455,11 +455,20 @@ public final class ChimeraMainPass implements MainPass {
 
     /** The program of TERRAIN_BATCH or WATER_BATCH; null for any other lane, and until its first use has built it. */
     public PackPipelines.RoutedPipeline batchProgram(ChimeraEntityBridge.Family lane) {
-        if (lane != ChimeraEntityBridge.Family.TERRAIN_BATCH && lane != ChimeraEntityBridge.Family.WATER_BATCH) {
-            return null;
-        }
-        LaneVariants variants = laneVariants(lane);
-        return variants == null ? null : BatchVariant.get(variants);
+        BatchProgram batches = batches(lane);
+        return batches == null ? null : batches.built();
+    }
+
+    /** Whether TERRAIN_BATCH or WATER_BATCH can draw a batch of {@code type} at once; the host draws until then. */
+    public boolean batchReady(ChimeraEntityBridge.Family lane, RenderType type) {
+        BatchProgram batches = batches(lane);
+        return batches != null && batches.ready(type, () -> laneRenderPass(lane));
+    }
+
+    private BatchProgram batches(ChimeraEntityBridge.Family lane) {
+        BatchProgram batches = pipelines.batches.get(lane);
+        boolean water = lane == ChimeraEntityBridge.Family.WATER_BATCH;
+        return batches != null && water && laneVariants(ChimeraEntityBridge.Family.WATER) == null ? null : batches;
     }
 
     /** The program Sable's ships draw {@code lane} with; null when the pack or Sable has none. */

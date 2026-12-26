@@ -139,6 +139,8 @@ final class WorldEntityAdapterTest {
             boolean seeThrough = type.startsWith("t");
             assertEquals(seeThrough ? Family.WATER_BATCH : Family.TERRAIN_BATCH,
                     IrisShaderKeys.worldFamily(shader, block, null), shader + " outside every entity");
+            assertEquals(type.startsWith("cutout") ? 0.1F : 0.0F, IrisShaderKeys.reference(shader,
+                    IrisShaderKeys.worldFamily(shader, block, null), false), shader + "'s alpha test");
         }
         assertEquals(null, IrisShaderKeys.worldFamily("rendertype_crumbling", block, Family.BLOCK),
                 "crumbling is no block entity's model");

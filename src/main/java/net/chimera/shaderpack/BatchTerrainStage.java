@@ -6,7 +6,7 @@ package net.chimera.shaderpack;
  * A converted terrain or water vertex stage made to draw the block batches a mod builds itself, on EXTENDED_BLOCK.
  * What it read from Chimera's terrain vertex it reads from globals ({@link InstancedTerrainStage}), which take the
  * batch's own values: the position already stands beside the camera. As in Iris, the batch has no block id, and
- * at_midBlock counts from the world's origin.
+ * at_midBlock counts from the camera.
  */
 public final class BatchTerrainStage {
     /** Unused once the position is the batch's own, and in front of all that reads the globals. */

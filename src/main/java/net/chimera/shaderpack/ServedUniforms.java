@@ -4,6 +4,7 @@ package net.chimera.shaderpack;
 
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -122,46 +123,64 @@ public final class ServedUniforms {
     /** A source whose initialised unset uniforms became constants, and their names. */
     record Initialized(String source, List<String> names) {}
 
-    /** Types the uniform block does not carry; one that is read though Iris never sets it becomes a constant. */
+    /** Types the uniform block does not carry. */
     private static final Pattern UNCARRIED_TYPE = Pattern.compile("uint|[ub]vec[234]|mat[23]|mat[234]x[234]");
 
     /**
-     * Rewrites each file-scope uniform Iris never sets and the source initialises as the constant GL reads, since
-     * a uniform no glUniform call reaches keeps its initialiser. An uninitialised one reads zero, through
-     * UniformRegistry.unsetDescriptor where the uniform block carries its type.
+     * Rewrites each file-scope uniform Iris never sets as the one constant GL reads: its initialiser, which no
+     * glUniform call replaces, or zero where the uniform block does not carry its type, and then nothing at all if
+     * it is never read. Any other reads zero through UniformRegistry.unsetDescriptor.
      */
     static Initialized readInitializers(String source, Predicate<String> irisSets) {
         if (source == null || !source.contains("uniform")) return new Initialized(source, List.of());
         GlslTree tree = GlslDeclarations.parseOrNull(source);
         if (tree == null) return new Initialized(source, List.of());
-        Map<GlslTree.Declaration, List<GlslDeclarations.Variable>> unset = new LinkedHashMap<>();
+        // a constant may be declared only once, so one stands for all of a name
+        Map<String, List<GlslDeclarations.Variable>> unset = new LinkedHashMap<>();
         for (GlslDeclarations.Variable variable : GlslDeclarations.variables(tree)) {
-            if (variable.qualified("uniform") && !irisSets.test(variable.name())
-                    && (variable.declarator().initializer() != null || readUncarried(source, variable))) {
-                unset.computeIfAbsent(variable.declaration(), key -> new ArrayList<>()).add(variable);
+            if (variable.qualified("uniform") && !irisSets.test(variable.name())) {
+                unset.computeIfAbsent(variable.name(), key -> new ArrayList<>()).add(variable);
             }
         }
-        if (unset.isEmpty()) return new Initialized(source, List.of());
-        List<GlslTree.Edit> edits = new ArrayList<>();
         List<String> names = new ArrayList<>();
-        unset.forEach((declaration, variables) -> {
-            List<String> constants = new ArrayList<>();
-            for (GlslDeclarations.Variable variable : variables) {
-                String type = tree.text(declaration.type().range());
-                String zero = variable.declarator().initializer() != null ? "" : " = " + type + "(0)";
-                constants.add("const " + type + " " + tree.text(variable.declarator().range()) + zero + ";");
-                names.add(variable.name());
-            }
+        Map<GlslTree.Declaration, List<GlslDeclarations.Variable>> replaced = new LinkedHashMap<>();
+        Map<GlslTree.Declaration, List<String>> constants = new HashMap<>();
+        unset.forEach((name, declared) -> {
+            String constant = unsetValue(source, tree, declared);
+            if (constant == null) return;
+            declared.forEach(variable -> replaced.computeIfAbsent(variable.declaration(), key -> new ArrayList<>())
+                    .add(variable));
+            if (constant.isEmpty()) return;
+            names.add(name);
+            constants.computeIfAbsent(declared.getFirst().declaration(), key -> new ArrayList<>()).add(constant);
+        });
+        if (replaced.isEmpty()) return new Initialized(source, List.of());
+        List<GlslTree.Edit> edits = new ArrayList<>();
+        replaced.forEach((declaration, variables) -> {
+            List<String> lines = new ArrayList<>(constants.getOrDefault(declaration, List.of()));
             String rest = without(tree, declaration, variables);
-            if (!rest.isEmpty()) constants.add(rest);
-            edits.add(new GlslTree.Edit(declaration.range(), String.join("\n", constants)));
+            if (!rest.isEmpty()) lines.add(rest);
+            edits.add(new GlslTree.Edit(declaration.range(), String.join("\n", lines)));
         });
         return new Initialized(tree.print(edits), List.copyOf(names));
     }
 
-    private static boolean readUncarried(String source, GlslDeclarations.Variable variable) {
-        return variable.declarator().arrays().isEmpty() && UNCARRIED_TYPE.matcher(variable.type()).matches()
-                && GlslTokenRewriter.identifierCount(source, variable.name()) > 1;
+    /**
+     * The constant for an unset uniform with all its declarations; empty when nothing reads it, and null for one that
+     * stays a uniform.
+     */
+    private static String unsetValue(String source, GlslTree tree, List<GlslDeclarations.Variable> declared) {
+        for (GlslDeclarations.Variable variable : declared) {
+            if (variable.declarator().initializer() != null) {
+                return "const " + tree.text(variable.declaration().type().range()) + " "
+                        + tree.text(variable.declarator().range()) + ";";
+            }
+        }
+        GlslDeclarations.Variable first = declared.getFirst();
+        if (!UNCARRIED_TYPE.matcher(first.type()).matches()) return null;
+        if (GlslTokenRewriter.identifierCount(source, first.name()) == declared.size()) return "";
+        return first.declarator().arrays().isEmpty()
+                ? "const " + first.type() + " " + first.name() + " = " + first.type() + "(0);" : null;
     }
 
     /** The declaration without the served declarator; empty when it declares only that. */

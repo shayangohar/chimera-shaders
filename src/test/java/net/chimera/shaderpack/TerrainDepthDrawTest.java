@@ -20,6 +20,7 @@ import java.util.Arrays;
 import java.util.Random;
 
 import static net.chimera.testing.HeadlessVulkan.ok;
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.lwjgl.vulkan.VK10.*;
@@ -67,17 +68,22 @@ final class TerrainDepthDrawTest {
         private final GpuDraw.Pipeline checkColours;
 
         Turns(HeadlessVulkan.Device gpu, GpuDraw target, String vertex, String depthFragment) {
+            this(gpu, target, vertex, depthFragment, false);
+        }
+
+        /** {@code blend} is for the colours alone, as the depth stage writes none. */
+        Turns(HeadlessVulkan.Device gpu, GpuDraw target, String vertex, String depthFragment, boolean blend) {
             this.gpu = gpu;
             this.target = target;
             target.depthTest(VK_COMPARE_OP_LESS_OR_EQUAL, true);
-            once = pipeline(target, VERTEX, FRAGMENT);
+            once = pipeline(target, VERTEX, FRAGMENT, blend);
             target.depthTest(VK_COMPARE_OP_LESS_OR_EQUAL, false);
-            depth = pipeline(target, vertex, depthFragment);
+            depth = pipeline(target, vertex, depthFragment, false);
             target.depthTest(VK_COMPARE_OP_EQUAL, true);
-            colours = pipeline(target, VERTEX, FRAGMENT);
+            colours = pipeline(target, VERTEX, FRAGMENT, blend);
             target.depthTest(VK_COMPARE_OP_LESS, false);
-            checkDepth = pipeline(target, vertex, depthFragment);
-            checkColours = pipeline(target, VERTEX, FRAGMENT);
+            checkDepth = pipeline(target, vertex, depthFragment, false);
+            checkColours = pipeline(target, VERTEX, FRAGMENT, blend);
         }
 
         boolean givesOnePicture() {
@@ -107,6 +113,22 @@ final class TerrainDepthDrawTest {
             assertTrue(shown > 50, shown + " colours show");
             assertTrue(turns.givesOnePicture());
             assertTrue(turns.depthPasses() && turns.coloursPass(), "a false alarm");
+        }
+    }
+
+    /** Of the enabled blends, only one that overwrites leaves out what lay behind. */
+    @Test
+    void anOverwritingBlendGivesThePictureOfOneDraw() {
+        HeadlessVulkan.assumeEnabled();
+        try (HeadlessVulkan.Device gpu = new HeadlessVulkan.Device("Chimera depth blend test", VK_QUEUE_GRAPHICS_BIT);
+             GpuDraw target = new GpuDraw(gpu, SIZE, SIZE)) {
+            Turns unblended = new Turns(gpu, target, VERTEX, depthStage());
+            target.blend(VK_BLEND_FACTOR_ONE, VK_BLEND_FACTOR_ZERO, VK_BLEND_FACTOR_ONE, VK_BLEND_FACTOR_ZERO);
+            Turns overwriting = new Turns(gpu, target, VERTEX, depthStage(), true);
+            assertTrue(overwriting.givesOnePicture());
+            assertArrayEquals(draw(gpu, target, unblended.once).picture, draw(gpu, target, overwriting.once).picture);
+            target.blend(VK_BLEND_FACTOR_ONE, VK_BLEND_FACTOR_ONE, VK_BLEND_FACTOR_ONE, VK_BLEND_FACTOR_ZERO);
+            assertFalse(new Turns(gpu, target, VERTEX, depthStage(), true).givesOnePicture(), "an adding blend");
         }
     }
 
@@ -149,9 +171,9 @@ final class TerrainDepthDrawTest {
         return BufferUtils.createByteBuffer(code.length).put(code).flip();
     }
 
-    private static GpuDraw.Pipeline pipeline(GpuDraw target, String vertex, String fragment) {
+    private static GpuDraw.Pipeline pipeline(GpuDraw target, String vertex, String fragment, boolean blend) {
         return target.pipeline(module(vertex, PackDevice.STAGE_VERTEX), module(fragment, PackDevice.STAGE_FRAGMENT),
-                12, new int[] {VK_FORMAT_R32G32B32_SFLOAT}, new int[] {0}, false);
+                12, new int[] {VK_FORMAT_R32G32B32_SFLOAT}, new int[] {0}, blend);
     }
 
     /** The same triangles with each of {@code pipelines} in turn. */

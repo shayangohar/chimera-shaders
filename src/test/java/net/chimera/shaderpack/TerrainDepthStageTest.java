@@ -93,9 +93,13 @@ final class TerrainDepthStageTest {
 
     @Test
     void refusesBlendsAndStagesInBetween() {
-        PackBlendPlan.Mode on = new PackBlendPlan.Mode(true, 1, 0, 1, 0);
-        assertEquals("it blends", refusal(VERTEX, FRAGMENT, BetweenStages.NONE, PackBlendPlan.Mode.OFF, null, on));
-        depth(VERTEX, FRAGMENT, BetweenStages.NONE, PackBlendPlan.Mode.OFF, null);
+        for (String blend : new String[] {"SRC_ALPHA ONE_MINUS_SRC_ALPHA ONE ZERO", "ONE ONE ONE ZERO",
+                "ONE ZERO ONE ONE"}) {
+            assertEquals("it blends", refusal(VERTEX, FRAGMENT, BetweenStages.NONE, PackBlendPlan.Mode.OFF, null,
+                    PackBlendPlan.parse(blend)), blend);
+        }
+        depth(VERTEX, FRAGMENT, BetweenStages.NONE, PackBlendPlan.Mode.OFF, null,
+                PackBlendPlan.parse("ONE ZERO ONE ZERO"));
         assertEquals("it has a geometry or tessellation stage",
                 refusal(VERTEX, FRAGMENT, new BetweenStages(null, null, "void main() {}")));
     }

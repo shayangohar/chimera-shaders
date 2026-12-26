@@ -39,7 +39,7 @@ final class FsrTestDevice implements AutoCloseable {
         HeadlessVulkan.assumeEnabled();
         Path libraries = sdk().resolve("signedbin");
         gpu = new HeadlessVulkan.Device(name, VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT, List.of(),
-                physical -> ComputeDerivatives.wanted(physical) ? List.of(ComputeDerivatives.EXTENSION) : List.of(),
+                FsrTestDevice::extensions,
                 new HeadlessVulkan.Creation() {
                     @Override
                     public int createDevice(VkPhysicalDevice physical, VkDeviceCreateInfo create, PointerBuffer out) {
@@ -65,6 +65,10 @@ final class FsrTestDevice implements AutoCloseable {
         return Path.of(folder);
     }
 
+    private static List<String> extensions(VkPhysicalDevice physical) {
+        return ComputeDerivatives.wanted(physical) ? List.of(ComputeDerivatives.EXTENSION) : List.of();
+    }
+
     /** With the features ChimeraDeviceFeaturesMixin turns on, less dynamic rendering, and no more. */
     private static int createAsTheGameDoes(VkPhysicalDevice physical, VkDeviceCreateInfo create, PointerBuffer out) {
         try (MemoryStack stack = MemoryStack.stackPush()) {
@@ -87,6 +91,7 @@ final class FsrTestDevice implements AutoCloseable {
                     .filter(feature -> feature.read().test(offered12)).map(ChimeraDevice.Feature::name).toList(),
                     false, false);
             if (ComputeDerivatives.wanted(physical)) ComputeDerivatives.enable(create, stack);
+            Fsr4Device.enable(physical, create, true, stack);
             return vkCreateDevice(physical, create, null, out);
         }
     }

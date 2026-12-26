@@ -132,6 +132,21 @@ final class PerformancePageTest {
         }
     }
 
+    /** A good point, a bad one and a note each start a line, in their own colour. */
+    @Test
+    void everyPointHasItsColour() throws IOException {
+        JsonObject names = english();
+        int points = 0;
+        for (String key : names.keySet()) {
+            for (String line : names.get(key).getAsString().split("\n")) {
+                if (!line.contains("[+]") && !line.contains("[-]") && !line.contains("[*]")) continue;
+                assertTrue(line.matches("\u00a7(a\\[\\+]|c\\[-]|e\\[\\*])\u00a7r \\S.*[^.]"), key + ": " + line);
+                points++;
+            }
+        }
+        assertTrue(points > 0);
+    }
+
     /** The download row and the licence screen build their keys from each source's stem. */
     @Test
     void everyDownloadExplainsItself() throws IOException {

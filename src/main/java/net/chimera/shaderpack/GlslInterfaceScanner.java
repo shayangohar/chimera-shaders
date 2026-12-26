@@ -499,6 +499,12 @@ public final class GlslInterfaceScanner {
         return constant;
     }
 
+    /** The locations each file-scope struct of {@code source} takes; none when the source doesn't parse. */
+    static Map<String, Integer> structSlots(String source) {
+        GlslTree tree = GlslDeclarations.parseOrNull(source);
+        return tree == null ? Map.of() : structSlots(tree, constants(tree));
+    }
+
     /**
      * Locations each file-scope {@code struct} occupies: the sum of its members, each a built-in
      * or an earlier struct, times any array length. A struct with a member this cannot size is

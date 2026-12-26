@@ -695,7 +695,7 @@ final class TerrainVertexBridge {
     /** The legacy attributes the extended terrain format backs, with the types each may be declared as. */
     private static final Map<String, Set<String>> TERRAIN_ATTRIBUTE_TYPES = Map.of(
             "mc_Entity", Set.of("float", "vec2", "vec3", "vec4"),
-            "mc_midTexCoord", Set.of("vec2", "vec4"),
+            "mc_midTexCoord", Set.of("float", "vec2", "vec3", "vec4"),
             "at_midBlock", Set.of("vec3", "vec4", "ivec3", "ivec4"),
             "at_tangent", Set.of("vec4"));
 
@@ -750,12 +750,7 @@ final class TerrainVertexBridge {
         for (TerrainDeclarations.Declaration attribute : TerrainDeclarations.keyword(source, "attribute")) {
             String type = attribute.type();
             String name = attribute.name();
-            if (name.equals("mc_midTexCoord")) {
-                replacements.put(name, type.equals("vec4")
-                        ? "vec4(chimeraMidTexCoordValue(), 0.0, 1.0)"
-                        : "chimeraMidTexCoordValue()");
-            }
-            if (name.equals("at_midBlock")) {
+            if (name.equals("mc_midTexCoord") || name.equals("at_midBlock")) {
                 String expression = modernTerrainInputExpression(type, name);
                 if (!expression.isBlank()) replacements.put(name, expression);
             }
@@ -815,12 +810,7 @@ final class TerrainVertexBridge {
                     case "vec4" -> "vec4(chimeraMcEntityValue(), 0.0, 1.0)";
                     default -> "";
                 };
-                case "mc_midTexCoord" -> switch (type) {
-                    case "vec2" -> "chimeraMidTexCoordValue()";
-                    case "vec4" -> "vec4(chimeraMidTexCoordValue(), 0.0, 1.0)";
-                    default -> "";
-                };
-                case "at_midBlock", "at_tangent" -> modernTerrainInputExpression(type, name);
+                case "mc_midTexCoord", "at_midBlock", "at_tangent" -> modernTerrainInputExpression(type, name);
                 default -> "";
             };
             if (!replacement.isBlank()) {

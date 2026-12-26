@@ -141,7 +141,7 @@ final class StorageBufferPlanTest {
         PackAdvancedResourcePlan.BufferSpec unnamed = plan.buffers().get(1);
         PackAdvancedResourcePlan.BufferSpec upper = plan.buffers().get(8);
         assertTrue(named != null && named.supported() && named.size() == 64
-                        && named.requestedName().equals("blockDataBuffer"),
+                        && named.contentFile().equals("blockDataBuffer"),
                 "named absolute buffer was not parsed");
         assertTrue(unnamed != null && unnamed.supported() && unnamed.size() == 32,
                 "unnamed absolute buffer was not parsed");
@@ -981,6 +981,18 @@ final class StorageBufferPlanTest {
                 """);
         assertTrue(blocks.get(0).laidOut() && blocks.get(1).laidOut() && !blocks.get(2).laidOut(),
                 blocks.toString());
+    }
+
+    /** The binding was missed behind a comment, which put every such block at 0. */
+    @Test
+    void aCommentInALayoutIsNoPartOfAnArgument() {
+        List<GlslStorageBufferParser.Block> blocks = GlslStorageBufferParser.scan("""
+                #version 430
+                layout(std430, /* lights, not (yet) shared */ binding = 3) buffer lights { vec4 colors[]; };
+                void main() {}
+                """);
+        assertEquals(3, blocks.get(0).originalBinding());
+        assertTrue(blocks.get(0).laidOut());
     }
 
     /**

@@ -366,6 +366,31 @@ final class PackSourceEdgesTest {
         }
     }
 
+    /**
+     * Iris's ShaderPack.getProgramSet: a dimension whose folder is missing reads world0 where the pack has one, not
+     * the pack root, and with a dimension.properties the folder that names *.
+     */
+    @Test
+    void aDimensionWithoutAFolderReadsTheOneIrisDoes(@TempDir Path root) throws IOException {
+        Path shaders = Files.createDirectories(root.resolve("shaders"));
+        String source = "#version 120\nvoid main() { gl_FragColor = vec4(1.0); }\n";
+        Files.writeString(shaders.resolve("final.fsh"), source);
+        Files.writeString(Files.createDirectories(shaders.resolve("world0")).resolve("final.fsh"), source);
+        try (PackSource.LoadResult loaded = PackSource.loadResult(root, "minecraft:the_nether")) {
+            assertEquals("world0", loaded.selectedVariantFolder());
+            assertTrue(loaded.deviations().contains("DIMENSION_SOURCE_FALLBACK_TO_WORLD0:minecraft:the_nether"),
+                    loaded.deviations().toString());
+            loaded.selectDimension("minecraft:the_end");
+            assertEquals("world0", loaded.selectedVariantFolder());
+        }
+        Files.writeString(Files.createDirectories(shaders.resolve("other")).resolve("final.fsh"), source);
+        Files.writeString(shaders.resolve("dimension.properties"),
+                "dimension.other=*\ndimension.gone=minecraft:the_end\n");
+        try (PackSource.LoadResult loaded = PackSource.loadResult(root, "minecraft:the_end")) {
+            assertEquals("other", loaded.selectedVariantFolder());
+        }
+    }
+
     @Test
     void preparedSourceEdges(@TempDir Path root) throws IOException {
         Path shaders = root.resolve("shaders");

@@ -209,25 +209,20 @@ public final class PackSource {
         public void selectDimension(String dimension) {
             String requested = dimension == null || dimension.isBlank()
                     ? "minecraft:overworld" : dimension;
-            String folder = selectedFolder(requested);
-            String chosen = folder;
-            List<PackProgram> selected = variant(folder);
+            String chosen = selectedFolder(requested);
+            List<PackProgram> selected = variant(chosen);
+            boolean missing = selected == null;
+            if (missing) {
+                chosen = baseFolder();
+                selected = variant(chosen);
+            }
             List<String> nextDeviations = new ArrayList<>(baseDeviations);
             boolean hasNestedVariants = rawVariants.keySet().stream()
                     .anyMatch(value -> !value.isBlank());
-
-            if (hasNestedVariants && folder.equals("world0") && fallsBackToWorld0(requested)) {
+            if (hasNestedVariants && !hasDimensionProperties && chosen.equals("world0") && !isOverworld(requested)) {
                 nextDeviations.add("DIMENSION_SOURCE_FALLBACK_TO_WORLD0:" + requested);
-            }
-
-            if (selected == null && hasNestedVariants) {
-                if (fallsBackToWorld0(requested)) {
-                    chosen = "world0";
-                    selected = variant("world0");
-                    nextDeviations.add("DIMENSION_SOURCE_FALLBACK_TO_WORLD0:" + requested);
-                } else {
-                    nextDeviations.add("DIMENSION_SOURCE_UNAVAILABLE:" + requested);
-                }
+            } else if (hasNestedVariants && missing) {
+                nextDeviations.add("DIMENSION_SOURCE_UNAVAILABLE:" + requested);
             }
             if (selected == null) {
                 selected = rawVariants.containsKey("") ? variant("") : List.of();
@@ -243,11 +238,12 @@ public final class PackSource {
         }
 
         /**
-         * A dimension other than the three standard ones reads the world0 sources when no
-         * dimension.properties names its folder and the pack has a world0 folder.
+         * The folder Iris reads for a dimension with no folder of its own: the one dimension.properties gives
+         * {@code *}, or without that file world0, else the pack root.
          */
-        private boolean fallsBackToWorld0(String requested) {
-            return !hasDimensionProperties && !isStandardDimension(requested) && rawVariants.containsKey("world0");
+        private String baseFolder() {
+            if (hasDimensionProperties) return explicitDimensionFolders.getOrDefault("*", "");
+            return rawVariants.containsKey("world0") ? "world0" : "";
         }
 
         private String selectedFolder(String dimension) {
@@ -862,9 +858,7 @@ public final class PackSource {
         return dimension.indexOf(':') < 0 ? "minecraft:" + dimension : dimension;
     }
 
-    private static boolean isStandardDimension(String dimension) {
-        return dimension.equals("minecraft:overworld") || dimension.equals("overworld")
-                || dimension.equals("minecraft:the_nether") || dimension.equals("the_nether")
-                || dimension.equals("minecraft:the_end") || dimension.equals("the_end");
+    private static boolean isOverworld(String dimension) {
+        return normalizeDimension(dimension).equals("minecraft:overworld");
     }
 }

@@ -179,7 +179,7 @@ final class GlslResourceUsage {
         }
     }
 
-    /** Declared resource names by kind, all of them together, and the name tokens that declare them. */
+    /** Declared resource names by kind, all of them together, and the name tokens that declare them or a member. */
     private record Declared(Resources names, Set<String> all, Set<Integer> tokens) {}
 
     /** What one stretch of source reads and calls. */
@@ -188,7 +188,7 @@ final class GlslResourceUsage {
     /** The injected samplers plus the file-scope resource declarations, every name of a declarator list included. */
     private static Declared declared(GlslTree tree, Set<String> injectedSamplers) {
         Resources names = new Resources();
-        Set<Integer> tokens = new HashSet<>();
+        Set<Integer> tokens = new HashSet<>(GlslScopedReferences.memberNames(tree));
         if (injectedSamplers != null) {
             injectedSamplers.stream().filter(value -> value != null && !value.isBlank())
                     .forEach(names.samplers()::add);

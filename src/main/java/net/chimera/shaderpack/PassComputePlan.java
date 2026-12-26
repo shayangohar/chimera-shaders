@@ -355,6 +355,8 @@ public final class PassComputePlan {
                 image.appendReplacement(result, "");
                 if (GlslTokenRewriter.identifierCount(body, name) <= 1) continue;
                 ImageUse use = imageUse(name, image.group(1), work);
+                // GL stores a texel in the image's own format, whatever size the layout's format has
+                if (use != null && use.form() == null && onlyStored(body, name)) use = imageUse(name, "", work);
                 StorageForm form = use == null ? null : use.form();
                 if (form == null || !image.group(2).equals(form.type())) {
                     work.fail("PASS_COMPUTE_IMAGE_UNSUPPORTED:" + name);
@@ -367,6 +369,13 @@ public final class PassComputePlan {
             }
             image.appendTail(result);
             return result.toString();
+        }
+
+        /** Whether {@code body} names the image only to declare it, store to it or ask its size. */
+        private static boolean onlyStored(String body, String name) {
+            long written = Pattern.compile("\\bimage(?:Store|Size)\\s*\\(\\s*" + name + "\\b").matcher(body)
+                    .results().count();
+            return written == GlslTokenRewriter.identifierCount(body, name) - 1;
         }
 
         /**

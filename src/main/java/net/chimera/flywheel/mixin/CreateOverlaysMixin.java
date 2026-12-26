@@ -3,6 +3,8 @@
 package net.chimera.flywheel.mixin;
 
 import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
+import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import net.chimera.render.ChimeraRenderer;
 import net.chimera.render.shader.PackBatches;
 import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
@@ -11,8 +13,6 @@ import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Pseudo;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
-import org.spongepowered.asm.mixin.injection.Inject;
-import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 /**
  * Has Create and Ponder draw their outlines, schematics, couplings and the symmetry wand's mirror with the block
@@ -47,8 +47,12 @@ abstract class CreateOverlaysMixin {
         return stage;
     }
 
-    @Inject(method = "onRenderWorld", at = @At("RETURN"))
-    private static void chimera$endEarly(RenderLevelStageEvent event, CallbackInfo callback) {
-        PackBatches.endEarly();
+    @WrapMethod(method = "onRenderWorld")
+    private static void chimera$endEarly(RenderLevelStageEvent event, Operation<Void> original) {
+        try {
+            original.call(event);
+        } finally {
+            PackBatches.endEarly();
+        }
     }
 }

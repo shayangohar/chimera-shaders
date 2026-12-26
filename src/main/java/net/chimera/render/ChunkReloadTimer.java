@@ -28,7 +28,6 @@ public final class ChunkReloadTimer {
         return LEVEL.runs();
     }
 
-    /** Adds a frame's work on the level's sections: built by the workers, uploaded, and still waiting. */
     public static void levelFrame(int built, int uploaded, long bytes, int waiting) {
         WorldRenderer terrain = WorldRenderer.getInstance();
         if (terrain == null) return;

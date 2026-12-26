@@ -66,7 +66,6 @@ final class HiddenTest implements AutoCloseable {
         }
     }
 
-    /** One frame slot's lists and buffers. */
     private static final class Slot {
         final HiddenLists lists = new HiddenLists();
         final GrownBuffer sections = new GrownBuffer(false);
@@ -74,7 +73,6 @@ final class HiddenTest implements AutoCloseable {
         /** {@link HiddenLists#WHOLE}, which only the GPU writes. */
         Storage whole;
         Storage found;
-        /** Whether the slot's last frame tested its lists. */
         boolean tested;
     }
 
@@ -105,10 +103,7 @@ final class HiddenTest implements AutoCloseable {
         return ChimeraShaderLoader.loadSource("hidden_terrain/" + name + ".comp");
     }
 
-    /**
-     * Notes in {@code history} what the slot's last frame saw, whose fence has passed. Returns how many quads belong to
-     * sections nothing showed of, drawn or not, or -1 when that frame tested none.
-     */
+    /** Notes what the slot's last frame saw. Returns the quads of sections nothing showed of, or -1 without a test. */
     int collect(HiddenHistory history) {
         Slot slot = slot();
         if (!slot.tested) return -1;
@@ -129,7 +124,6 @@ final class HiddenTest implements AutoCloseable {
         return hidden;
     }
 
-    /** The frame's lists, empty, with room for {@code sections}. */
     HiddenLists lists(int sections) {
         Slot slot = slot();
         slot.sections.ensure((long) Math.max(1024, sections) * HiddenLists.SECTION_BYTES);
@@ -174,7 +168,6 @@ final class HiddenTest implements AutoCloseable {
         }
     }
 
-    /** Draws {@code count} commands of {@code list} from its {@code start}. */
     void draw(VkCommandBuffer commands, int list, int start, int count) {
         if (count == 0) return;
         Slot slot = slot();
@@ -273,7 +266,6 @@ final class HiddenTest implements AutoCloseable {
         values.putInt(at + 64, view.whole ? 1 : 0).putInt(at + 68, view.culls ? 1 : 0);
     }
 
-    /** How many sections there are, and where the two lists that wait for the test start in the commands. */
     static void writeLists(ByteBuffer values, int sections, int rest, int cutout) {
         int at = PYRAMID_VALUES + 64;
         values.putInt(at + 28, sections).putInt(at + 56, rest).putInt(at + 60, cutout);
@@ -297,7 +289,6 @@ final class HiddenTest implements AutoCloseable {
         return slots[index];
     }
 
-    /** The counts since the last call. */
     Counts takeCounts() {
         Counts taken = counts;
         counts = new Counts();

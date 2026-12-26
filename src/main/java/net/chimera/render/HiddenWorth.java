@@ -3,9 +3,8 @@
 package net.chimera.render;
 
 /**
- * Whether enough terrain is hidden for leaving it out to be worth timing ({@link FastestWay}). Only a test can tell, so
- * until some have, and wherever they find too little, one frame in {@link #REST_FRAMES} is tested on the side, with
- * everything drawn in today's order.
+ * Whether enough terrain is hidden to be worth timing ({@link FastestWay}). Only a test can tell, so where too little
+ * is known or found, one frame in {@link #REST_FRAMES} is tested with everything drawn.
  */
 final class HiddenWorth {
     /**
@@ -22,7 +21,6 @@ final class HiddenWorth {
     private int differing;
     private int resting;
 
-    /** Whether leaving out what is hidden may pay. */
     boolean worth() {
         return worth;
     }
@@ -51,7 +49,6 @@ final class HiddenWorth {
         }
     }
 
-    /** Starts over with a test at the next frame. */
     void restart() {
         worth = false;
         differing = 0;

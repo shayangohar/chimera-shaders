@@ -2,15 +2,9 @@
 
 package net.chimera.render;
 
-/**
- * Which sections a view saw lately, by the number each notes when {@link HiddenTest} finds it seen. It only picks
- * what draws first; a wrong answer costs time, and most after a cut, as what is hidden now would all draw first.
- */
+/** Which sections a view saw lately. It only picks what draws first, so a wrong answer costs time alone. */
 final class HiddenHistory {
-    /**
-     * How long a section still draws first once hidden. One on the edge would else change lists with each frame's
-     * jitter, and the draw order with it, which shows where two sections share a depth.
-     */
+    /** How long a hidden section still draws first; else jitter would change the draw order at its edge. */
     private static final int FRAMES_FIRST = 16;
     /** A section that was never seen notes 0. */
     private int frame = FRAMES_FIRST;
@@ -31,7 +25,6 @@ final class HiddenHistory {
         return frame - seen < FRAMES_FIRST;
     }
 
-    /** Leaves no section seen lately. */
     void forget() {
         known = false;
         frame += FRAMES_FIRST;

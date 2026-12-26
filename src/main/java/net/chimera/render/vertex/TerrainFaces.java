@@ -9,10 +9,9 @@ import java.nio.ByteBuffer;
 import java.util.Arrays;
 
 /**
- * Sorts a section's quads into Sodium's facing groups as the worker copies its mesh, each from its nearest block edge
- * to its furthest. Whatever sees a facing, camera or light, has the edges furthest along it nearest, so one order
- * serves every view and less is shaded only to be hidden. Quads about one edge keep the mesh's order: from afar a
- * carpet's depth equals its floor's, and the later of two equals shows.
+ * Sorts a section's quads into Sodium's facing groups as the worker copies its mesh, each nearest block edge first, so
+ * less is shaded only to be hidden. One order serves every view that sees a facing. Quads about one edge keep the
+ * mesh's order: from afar a carpet's depth equals its floor's, and the later of two equals shows.
  */
 public final class TerrainFaces {
     public interface Source {
@@ -35,12 +34,10 @@ public final class TerrainFaces {
     /** Rounds a plane to a block edge; the cut is at 7.5 texels, so no rounding parts a surface from its cover. */
     private static final float TO_EDGE = 17 / 32f;
     private static final int MARGIN = 3;
-    /** Every group. */
     public static final int ALL = (1 << GROUPS) - 1;
     /**
-     * How far, as a cosine, a face must turn from the light to be left out. By default, the bend of a pack's shadow map
-     * turns a block's face back by 0.11 at most. A crop that sways far in the rain can turn further, and lose some
-     * shadow.
+     * How far, as a cosine, a face must turn from the light to be left out. A pack's shadow map bends a block's face
+     * back by 0.11 at most; a crop that sways far in the rain can lose some shadow.
      */
     private static final float TURNED = 0.2F;
     private final float[] positions = new float[12];

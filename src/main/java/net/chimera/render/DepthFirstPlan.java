@@ -8,10 +8,9 @@ import net.chimera.render.DepthFirst.Turn;
 import java.util.List;
 
 /**
- * Which turns each frame's terrain takes. First today's way with the depth pipeline checked against it, then today's
- * way over the depth, with the pipeline for colours checked; both show today's picture. Only a program that has passed
- * both draws depth first. The colours are then checked in part every few frames, and the depth once more in every other
- * view.
+ * Which turns each frame's terrain takes. Both pipelines are first checked while today's picture shows, and only a
+ * program that passes draws depth first. After that its colours are checked in part every few frames, and its depth
+ * again in every other view.
  */
 final class DepthFirstPlan {
     /** The draws that have to pass either check, and the most a layer may bring at once. */
@@ -45,9 +44,8 @@ final class DepthFirstPlan {
     }
 
     /**
-     * The turns of the frame about to be drawn. {@code first} says whether and when it may go depth first, and
-     * {@code hidden} whether it may leave out what is hidden. Another {@code view}, such as another resolution, is
-     * checked and timed anew.
+     * The turns of the frame about to be drawn, which may leave out what is {@code hidden}. Another {@code view}, such
+     * as another resolution, is checked and timed anew.
      */
     List<Turn> next(TerrainDepthFirst first, boolean hidden, Object view) {
         if (!view.equals(this.view)) {
@@ -87,12 +85,10 @@ final class DepthFirstPlan {
         return first && hidden ? allowed | 1 << (FIRST | HIDDEN) : allowed;
     }
 
-    /** The way of the frame {@link #next} was asked for. */
     int way() {
         return way;
     }
 
-    /** A frame drawn in {@code way} took {@code ticks}. */
     void timed(int way, long ticks) {
         // where depth first is always on, the choice is between the ways that are
         ways.timed(way & ~forced, ticks);

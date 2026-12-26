@@ -10,7 +10,6 @@ import java.util.List;
  * decides whether a pixel is thrown away.
  */
 final class TerrainDepthStage {
-    /** Compiles a stage to the SPIR-V its pipeline takes. */
     interface Compiler {
         /** {@code stage} is {@link PackDevice#STAGE_VERTEX} or {@link PackDevice#STAGE_FRAGMENT}. */
         byte[] compile(String source, int stage);

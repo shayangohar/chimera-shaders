@@ -37,11 +37,9 @@ import static org.lwjgl.opengl.GL11.GL_LEQUAL;
 import static org.lwjgl.vulkan.VK10.VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU;
 
 /**
- * Leaves the main view's opaque terrain undrawn where other terrain hides it, in the frames {@link #plan planned} so.
- * The first layer draws what was seen lately, tests every section against the depth that leaves ({@link HiddenTest}),
- * and draws the rest the test finds; the cutout layer follows the same test. Where the terrain goes depth first, both
- * draw depth alone, and the colours then come in one go. What is known from earlier frames only orders the work: a
- * section is left out for this frame's depth alone. Render thread only.
+ * Leaves out the main view's opaque terrain where other terrain hides it. The first layer draws what was seen lately,
+ * tests every section against that depth ({@link HiddenTest}), then draws the rest that shows; the cutout layer follows
+ * the same test. Earlier frames only order the work: this frame's depth alone leaves a section out. Render thread only.
  */
 public final class HiddenTerrain {
     /** The frames in a row before what earlier ones saw is of use. */
@@ -50,9 +48,8 @@ public final class HiddenTerrain {
     static final boolean ALWAYS = Boolean.getBoolean("chimera.hiddenTerrain.always");
 
     /**
-     * How a frame's terrain draws: with the pipeline {@code whole}, or {@code depth} for its depth alone, which may be
-     * null, and with the hidden left out if {@code culls}. {@code placed} measures a pack's program, for which a frame
-     * is tested where the program has to be measured again, or is null.
+     * A frame's pipelines, {@code depth} for its depth alone or null, and whether what is hidden is left out.
+     * {@code placed} measures a pack's program, or is null.
      */
     private record Plan(GraphicsPipeline whole, GraphicsPipeline depth, boolean culls, PlacedCheck placed) {}
 
@@ -63,7 +60,6 @@ public final class HiddenTerrain {
     private static boolean failed;
     /** Null while the frame's terrain draws as ever. */
     private static Plan plan;
-    /** The frame's opaque layers, once listed. */
     private static HiddenLists lists;
     /** Whether they leave anything out before the test. */
     private static boolean culled;
@@ -111,7 +107,6 @@ public final class HiddenTerrain {
         return DeviceManager.deviceProperties.deviceType() == VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU;
     }
 
-    /** Whether what is hidden is to be left out where that is possible and faster. */
     static boolean wanted() {
         return ChimeraConfig.get().hiddenTerrainCulling() && !failed && drawsIndirect();
     }
@@ -120,10 +115,7 @@ public final class HiddenTerrain {
         return Initializer.CONFIG.indirectDraw && supported();
     }
 
-    /**
-     * Whether VulkanMod draws terrain from a buffer on this card, which it does on none of Intel's, and such a draw may
-     * carry its section's place.
-     */
+    /** Whether VulkanMod draws terrain from a buffer here, which it doesn't on Intel, with each section's place. */
     public static boolean supported() {
         return DeviceManager.supportsFastIndirectDraw()
                 && PackDevice.current().features().contains("drawIndirectFirstInstance");
@@ -146,12 +138,10 @@ public final class HiddenTerrain {
         plan = new Plan(whole, depth, culls, placed);
     }
 
-    /** Whether the terrain drawn in this frame was left out where hidden. */
     static boolean culled() {
         return culled;
     }
 
-    /** Whether the frame's layers draw from lists here. */
     static boolean listed() {
         return lists != null;
     }
@@ -224,10 +214,7 @@ public final class HiddenTerrain {
                 && drawsToMainDepth();
     }
 
-    /**
-     * Whether the render pass open now can be left and entered again through the main pass, which then sets a viewport
-     * over the whole target: the test takes boxes to pixels by that.
-     */
+    /** Whether the open pass can be left and entered again over the whole target, by which the test places boxes. */
     private static boolean drawsToMainDepth() {
         Framebuffer bound = ChimeraMainPass.boundFramebuffer();
         MainPass main = Renderer.getInstance().getMainPass();
@@ -263,8 +250,7 @@ public final class HiddenTerrain {
         long since = TerrainCpu.now();
         int sections = 0;
         for (int i = 0; i < areas.size(); i++) sections += areas.get(i).sectionQueue.size();
-        // with nothing known all would be held back, be found seen, and then draw first for frames; and depth drawn
-        // apart needs the turn that brings what is held back
+        // with nothing known all would be held back and then draw first for frames; depth drawn apart needs its rest
         boolean culls = plan.culls && HISTORY.known()
                 && (DepthFirst.turn() == Turn.ONLY || DepthFirst.takes(Turn.REST));
         try {
@@ -403,7 +389,6 @@ public final class HiddenTerrain {
         return line;
     }
 
-    /** Lets go of the level's sections. */
     static void release() {
         layer = null;
         lists = null;

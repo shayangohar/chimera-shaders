@@ -10,11 +10,9 @@ import java.util.List;
 import java.util.Locale;
 
 /**
- * Which of several ways to draw the same picture is fastest, found by timing them so that nobody feels it. A trial puts
- * single frames of the other ways between those of the way in use, and gives up a way that is far slower at a glance.
- * The next one comes the later the more trials in a row change nothing, and leaves out what was clearly slower until
- * the scene is another. A way is a number; way 0 is always there to go back to, and isn't left while the GPU isn't what
- * frames wait for, since the others may cost the render thread more; no trial begins from it until they do.
+ * Which of several ways to draw one picture is fastest. A trial times single frames of the other ways between those of
+ * the way in use. Trials that change nothing come ever later, and what was clearly slower is left out until the scene
+ * changes. Way 0 is only left while frames wait for the GPU, as the others may cost the render thread more.
  */
 final class FastestWay {
     /** The timed frames of a way after which it may be given up or taken, and after which it must be. */
@@ -127,7 +125,6 @@ final class FastestWay {
         turnTo(fastest + 1);
     }
 
-    /** Tries the first rival from {@code way} on. */
     private void turnTo(int way) {
         tried = way % timed.length;
         while ((rivals >> tried & 1) == 0) tried = (tried + 1) % timed.length;
@@ -143,10 +140,7 @@ final class FastestWay {
         return Math.max(APART - 1, warmUps[fastest] + rows());
     }
 
-    /**
-     * Whether the time of the frame {@link #next} was asked for says anything; the others aren't to be given. Of the
-     * way in use it is the last frames before another's.
-     */
+    /** Whether the frame {@link #next} was asked for is timed: of the way in use, the last ones before another's. */
     boolean counts() {
         if (!trying) return false;
         int counted = rows() - warmUps[tried];
@@ -179,7 +173,6 @@ final class FastestWay {
         step = 0;
     }
 
-    /** The way kept since the last trial. */
     int fastest() {
         return fastest;
     }
@@ -201,7 +194,6 @@ final class FastestWay {
                 "; %.0f%% of the time waiting for the GPU", waitedShare * 100)).toString();
     }
 
-    /** A frame is over that lasted {@code frame} nanoseconds, {@code gpu} of them waiting for the GPU. */
     void frame(long gpu, long frame) {
         WorldRenderer terrain = WorldRenderer.getInstance();
         // before the first level VulkanMod has no sections to count
@@ -282,7 +274,6 @@ final class FastestWay {
         keep(best);
     }
 
-    /** Ends the trial and stays with {@code way}. */
     private void keep(int way) {
         stay = way != fastest ? SHORTEST_STAY : Math.clamp(stay * 2, SHORTEST_STAY, LONGEST_STAY);
         fastest = way;
@@ -302,7 +293,6 @@ final class FastestWay {
         return sorted[sorted.length / 2];
     }
 
-    /** The last times of {@code way}, in order. */
     private long[] sorted(int way) {
         long[] sorted = Arrays.copyOf(times[way], Math.min(timed[way], MOST));
         Arrays.sort(sorted);

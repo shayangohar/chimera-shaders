@@ -135,7 +135,6 @@ public final class GpuTimer {
         if (started && !stopped) PACING.addWaits(upload, frame, present);
     }
 
-    /** One frame's chunk sections from the same diagnostics: built by the workers, and uploaded. */
     public static void chunkWork(int built, int uploaded, long bytes) {
         if (started && !stopped) PACING.addChunks(built, uploaded, bytes);
     }

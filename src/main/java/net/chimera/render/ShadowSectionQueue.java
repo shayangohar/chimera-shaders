@@ -167,10 +167,7 @@ public final class ShadowSectionQueue {
         if (!section.isCompletelyEmpty()) enqueue(section.getChunkArea(), section);
     }
 
-    /**
-     * Fills {@link #columns} with those of the slab of equal z at {@code slab} that {@code culling} reaches, and
-     * returns how many. Most of a far grid is outside, and its sections are never read.
-     */
+    /** Fills {@link #columns} with those of the slab of equal z that {@code culling} reaches; returns how many. */
     private int columns(RenderSection[] grid, int slab, int width, int height, ShadowCullingFrustum culling,
                         double cameraX, double cameraY, double cameraZ) {
         if (this.columns.length < width) this.columns = new int[width];

@@ -27,7 +27,6 @@ final class HiddenLists {
     private static final int EARLY = 1 << 31;
 
     private final TerrainBatches[] lists = new TerrainBatches[LISTS];
-    /** Per list, where each area's draws start. */
     private final int[][] starts = new int[LISTS][64];
     private int areas;
     private int sections;
@@ -48,7 +47,6 @@ final class HiddenLists {
         if (owners.length < room) owners = new Object[room + room / 2];
     }
 
-    /** Lets go of the sections. */
     void release() {
         Arrays.fill(owners, 0, sections, null);
         sections = 0;
@@ -130,7 +128,6 @@ final class HiddenLists {
         return list == WHOLE ? starts[FIRST][area] + starts[REST][area] : starts[list][area];
     }
 
-    /** How many draws the area has in {@code list}. */
     int count(int list, int area) {
         return (area + 1 < areas ? start(list, area + 1) : count(list)) - start(list, area);
     }

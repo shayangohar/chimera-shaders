@@ -28,9 +28,8 @@ import static org.lwjgl.vulkan.VK10.VK_SHADER_STAGE_VERTEX_BIT;
 import static org.lwjgl.vulkan.VK10.vkCmdDrawIndexed;
 
 /**
- * Whether a pack's terrain program draws vertices where they stand, as {@link HiddenTerrain} finds what is hidden by
- * that. It is measured on the terrain about to be left out and the furthest, and goes on being measured for as long as
- * any is, since rain, the hour or a dimension may change it. Render thread only.
+ * Whether a pack's terrain program draws vertices where they stand, as {@link HiddenTerrain} assumes. It is measured
+ * for as long as anything is left out, since rain, the hour or a dimension may change it. Render thread only.
  */
 final class PlacedCheck {
     enum Verdict {
@@ -42,9 +41,7 @@ final class PlacedCheck {
 
     /** What the frames measured so far add up to. */
     static final class Findings {
-        /**
-         * How far beyond its blocks a section's box reaches: a little for swaying plants, or more where that won't do.
-         */
+        /** How far beyond its blocks a section's box reaches: a little for swaying plants, or more. */
         private static final float[] MARGINS = {0.5F, 1};
         /** The frames in which no vertex may be out of place before anything is left out. */
         static final int CLEAN_FRAMES = 30;
@@ -53,7 +50,6 @@ final class PlacedCheck {
         private int age = FRESH_FRAMES;
         private String refused;
 
-        /** Another frame begins. */
         void frame() {
             age = Math.min(age + 1, FRESH_FRAMES);
         }
@@ -85,7 +81,6 @@ final class PlacedCheck {
             return step;
         }
 
-        /** How far the program may move a vertex from its place, in blocks. */
         float margin() {
             return MARGINS[step];
         }
@@ -113,7 +108,6 @@ final class PlacedCheck {
     private static final float ALLOWED_PIXELS = 0.75F * HiddenTest.SLACK_PIXELS;
     private static final float ALLOWED_DEPTH = 0.5F * HiddenTest.SLACK_DEPTH;
 
-    /** The program that measures, with the buffer it reports to. */
     private record Placed(GraphicsPipeline pipeline, UBO report) {}
 
     private final String program;
@@ -162,7 +156,6 @@ final class PlacedCheck {
         ChimeraMod.LOGGER.info("[chimera] {} draws hidden terrain too, as {}", program, findings.refused());
     }
 
-    /** For the GPU timer. */
     String report() {
         return findings.refused() == null ? "" : "; hidden parts too, as " + findings.refused();
     }
@@ -288,7 +281,6 @@ final class PlacedCheck {
             return true;
         }
 
-        /** As the log names it. */
         @Override
         public String toString() {
             return "the check of where terrain is drawn";

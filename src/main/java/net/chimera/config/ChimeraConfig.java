@@ -78,8 +78,8 @@ public final class ChimeraConfig {
     private volatile boolean frameGenerationInterfaceMask = true;
     private volatile boolean terrainFaceCulling = true;
     private volatile boolean shadowTerrainCulling = true;
-    private volatile TerrainDepthFirst terrainDepthFirst = TerrainDepthFirst.OFF;
-    private volatile boolean hiddenTerrainCulling;
+    private volatile TerrainDepthFirst terrainDepthFirst = TerrainDepthFirst.AUTO;
+    private volatile boolean hiddenTerrainCulling = true;
     private volatile boolean fastChunkLoading = true;
     private volatile int shaderCacheMegabytes = 256;
     private volatile boolean flywheelInstancing = true;

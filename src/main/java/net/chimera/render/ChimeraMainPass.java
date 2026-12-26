@@ -413,7 +413,6 @@ public final class ChimeraMainPass implements MainPass {
         if (depthFirst != null) depthFirst.frameWaited(nanos + slept);
     }
 
-    /** For the GPU timer: how a pack's opaque terrain is drawn, where that is measured or chosen. */
     String terrainReport() {
         DepthFirstPipelines depthFirst = depthFirst();
         return depthFirst == null ? "" : depthFirst.report();

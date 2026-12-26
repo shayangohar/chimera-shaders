@@ -15,10 +15,7 @@ import org.lwjgl.vulkan.VkCommandBuffer;
 import java.util.List;
 import java.util.Locale;
 
-/**
- * Chooses how opaque terrain draws while no pack does it: as ever, or with what is hidden left out, whichever takes
- * the GPU less. A pack's is {@link DepthFirstPipelines}' to choose. Render thread only.
- */
+/** Chooses how opaque terrain draws without a pack: whole or without the hidden. Render thread only. */
 public final class HostTerrain {
     private static final int HIDDEN = 1;
     private static final List<String> NAMES = List.of("whole", "without the hidden");
@@ -41,7 +38,6 @@ public final class HostTerrain {
     };
 
     private static Object view;
-    /** Whether this frame's way was chosen here. */
     private static boolean chosen;
     private static int way;
     private static long frameEnd;
@@ -95,7 +91,6 @@ public final class HostTerrain {
         frameEnd = now;
     }
 
-    /** For the GPU timer. */
     static String report() {
         return chosen ? String.format(Locale.ROOT, "%n  opaque terrain drawn %s", WAYS.choice(NAMES)) : "";
     }

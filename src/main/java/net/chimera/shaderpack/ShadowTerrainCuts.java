@@ -59,10 +59,7 @@ public record ShadowTerrainCuts(String facesOff, String sectionsOff) {
         return null;
     }
 
-    /**
-     * Some packs have options that bend far ground, which turns its faces and moves its shadows. With them off, none of
-     * the names they use appears more than once.
-     */
+    /** Some packs can bend far ground, which moves its shadows. With that off, none of the names appears twice. */
     private static boolean bendsTheWorld(String vertex) {
         Set<String> declared = new HashSet<>();
         return GlslTokenRewriter.containsIdentifier(vertex, name -> {

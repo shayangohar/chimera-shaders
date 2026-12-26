@@ -28,7 +28,6 @@ public final class TerrainCpu {
         long commands;
         long calls;
 
-        /** Means over {@code frames}. */
         String line(String name, int frames) {
             long chosen = steps[Step.SECTIONS.ordinal()];
             StringBuilder out = new StringBuilder(String.format(Locale.ROOT, "\n  %s terrain: CPU %.3f ms (", name,
@@ -104,7 +103,6 @@ public final class TerrainCpu {
         if (GpuTimer.ENABLED) VIEWS[View.SHADOW.ordinal()].steps[Step.SECTIONS.ordinal()] += System.nanoTime() - since;
     }
 
-    /** VulkanMod walked its section graph for the main view. */
     public static void walkedGraph(long nanos) {
         graphNanos += nanos;
         graphWalks++;

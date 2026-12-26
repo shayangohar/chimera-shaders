@@ -10,13 +10,11 @@ import org.lwjgl.opengl.GL11;
 import java.util.List;
 
 /**
- * Draws an opaque terrain layer for its depth and then for its colours where the depth is equal, so a pack's fragment
- * stage works out only the surface that shows. The two pipelines share a vertex stage, but no driver promises to round
- * its positions alike in both, and a pixel is lost where it doesn't. Two more turns look for that: a depth that is
- * neither nearer nor farther in either pipeline makes the very picture one draw would. Render thread only.
+ * Draws an opaque terrain layer for its depth, then for its colours where the depth is equal, so a pack's fragment
+ * stage runs only for the surface that shows. No driver promises that both pipelines round positions alike, and a
+ * pixel is lost where they don't, so two more turns check that neither is nearer than the other. Render thread only.
  */
 public final class DepthFirst {
-    /** What the layer's draws going on now are for. */
     public enum Turn {
         /** Depth and colours at once, as without this. */
         ONLY,
@@ -33,7 +31,6 @@ public final class DepthFirst {
             return this == CHECK_COLOUR || this == CHECK_DEPTH;
         }
 
-        /** Whether the pipeline for depth draws it. */
         private boolean forDepth() {
             return this == DEPTH || this == REST || this == CHECK_DEPTH;
         }
@@ -59,7 +56,6 @@ public final class DepthFirst {
     /** Today's picture, unless the depth is nearer than it. */
     static final List<Turn> DEPTH_CHECKED = List.of(Turn.DEPTH, Turn.CHECK_COLOUR, Turn.ONLY);
 
-    /** One terrain program's pipelines. */
     interface Pipelines {
         /** The pipeline that draws depth and colours at once. */
         GraphicsPipeline whole();
@@ -72,13 +68,11 @@ public final class DepthFirst {
         /** Whether {@code pipeline} can draw in the state set now without waiting. */
         boolean ready(GraphicsPipeline pipeline);
 
-        /** Told before each turn's draws, and after them. */
         void begin(Turn turn);
 
         void end(Turn turn);
     }
 
-    /** The state a turn changes. */
     private record HostState(int depthFunction, boolean depthWrites, int colours) {
         static HostState now() {
             return new HostState(VRenderSystem.depthFun, VRenderSystem.depthMask, VRenderSystem.colorMask);
@@ -97,7 +91,6 @@ public final class DepthFirst {
     private static List<Turn> wanted;
     /** Null while the layer draws as without this. */
     private static Pipelines chosen;
-    /** What the turn's state replaced. */
     private static HostState replaced;
 
     private DepthFirst() {}
@@ -155,10 +148,7 @@ public final class DepthFirst {
         }
     }
 
-    /**
-     * The pipeline for the draws that follow, in place of {@code today}'s, with the turn's state set. The first call
-     * decides for the whole layer: by then its state is set, and nothing is recorded yet.
-     */
+    /** The pipeline for the draws that follow, the turn's state set. The first call decides for the whole layer. */
     public static GraphicsPipeline pipeline(GraphicsPipeline today) {
         Pipelines pipelines = offered;
         offered = null;

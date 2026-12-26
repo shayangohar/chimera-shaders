@@ -32,7 +32,6 @@ final class TerrainRedraw {
 
     private static final List<Drawn> DRAWN = new ArrayList<>();
     private static int kept;
-    /** The commands the turn draws. */
     private static int from;
     private static int to = Integer.MAX_VALUE;
 
@@ -42,7 +41,6 @@ final class TerrainRedraw {
         add(new Drawn(queue, kept, count, buffer, offset, null));
     }
 
-    /** Copies the {@code count} commands. */
     static void keep(StaticQueue<RenderSection> queue, int count, ByteBuffer commands) {
         ByteBuffer copy = ByteBuffer.allocate(count * TerrainBatches.STRIDE).order(commands.order());
         add(new Drawn(queue, kept, count, 0, 0, copy.put(commands.slice(0, copy.capacity()))));
@@ -66,12 +64,10 @@ final class TerrainRedraw {
         to = (int) ((long) kept * (part + 1) / parts);
     }
 
-    /** How many commands a turn draws. */
     static int commands() {
         return Math.min(kept, to) - from;
     }
 
-    /** Draws the area's commands that are the turn's. */
     static void draw(StaticQueue<RenderSection> queue) {
         for (Drawn drawn : DRAWN) {
             if (drawn.queue == queue && drawn.start() < drawn.end()) draw(drawn, drawn.start(), drawn.end());

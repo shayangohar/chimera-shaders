@@ -84,7 +84,6 @@ public final class TerrainBatches {
         return commands.position() / STRIDE;
     }
 
-    /** The same draws with twice the room. */
     TerrainBatches grown() {
         return new TerrainBatches(BufferUtils.createByteBuffer(2 * commands.capacity()).put(commands.flip()));
     }
@@ -166,7 +165,6 @@ public final class TerrainBatches {
         shadowFaces = mask;
     }
 
-    /** Whether there was anything to draw. */
     private static boolean submit(ByteBuffer commands, IndirectBuffer indirect, StaticQueue<RenderSection> queue) {
         int count = commands.position() / STRIDE;
         if (count == 0) return false;

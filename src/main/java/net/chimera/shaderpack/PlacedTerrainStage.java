@@ -7,10 +7,9 @@ import net.chimera.shaderpack.ObjectMotionOutput.Stages;
 import java.util.Map;
 
 /**
- * A converted terrain program made to tell whether it draws vertices where they stand, give or take a plant's sway and
- * a pixel of jitter. Hidden terrain is found by where it stands, so a program that bends the world, or draws it into
- * a corner of the target, has to draw all of it. The program's own code runs unchanged on real vertices; each is then
- * compared with its plain place, and none is drawn.
+ * A converted terrain program that tells whether it draws vertices where they stand, give or take a plant's sway and a
+ * pixel of jitter. The program's own code runs unchanged; each vertex is then compared with its plain place, and none
+ * is drawn. One that bends the world has to draw hidden terrain too.
  */
 public final class PlacedTerrainStage {
     /** What the storage buffer holds: what is allowed, then what was found. */

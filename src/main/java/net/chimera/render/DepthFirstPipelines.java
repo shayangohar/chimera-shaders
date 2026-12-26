@@ -21,9 +21,8 @@ import java.util.concurrent.FutureTask;
 import java.util.function.Consumer;
 
 /**
- * What {@link DepthFirst} draws a pack's terrain program with, and what is known of it. Workers compile it once a layer
- * first wants it. The program then draws as always until this driver has shown that both ways give one picture, and
- * goes on being checked now and then; one pixel that differs ends its use.
+ * A pack terrain program's pipelines for {@link DepthFirst}, compiled by workers once wanted. The program draws as
+ * always until this driver has shown that both ways give one picture, and one pixel that differs ends its use.
  */
 final class DepthFirstPipelines implements DepthFirst.Pipelines, TerrainQueries.Program {
     private static final String GPU_PASS = "depth first";
@@ -41,7 +40,6 @@ final class DepthFirstPipelines implements DepthFirst.Pipelines, TerrainQueries.
     private String off;
     private TerrainDepthFirst mode = TerrainDepthFirst.OFF;
     private List<Turn> turns = DepthFirst.TODAY;
-    /** Whether this frame has created a variant. */
     private boolean created;
     private long frameEnd;
 
@@ -62,8 +60,7 @@ final class DepthFirstPipelines implements DepthFirst.Pipelines, TerrainQueries.
         placed.collect();
         plan.ways.hold(ChunkReloadTimer.running());
         if (HiddenTerrain.takeCut()) plan.ways.cut();
-        // a program that can't be drawn apart, such as one that writes its own depth, can't be tested either, but one
-        // whose two pipelines round their positions apart can
+        // one that can't be drawn apart, such as with its own depth, can't be tested; one that rounds apart can
         boolean hideable = HiddenTerrain.wanted() && (off == null ? built() : depth != null)
                 && placed.verdict() != PlacedCheck.Verdict.REFUSED;
         boolean hidden = hideable && placed.verdict() == PlacedCheck.Verdict.ALLOWED && HiddenTerrain.pays()
@@ -75,7 +72,6 @@ final class DepthFirstPipelines implements DepthFirst.Pipelines, TerrainQueries.
         HiddenTerrain.plan(whole(), depth, culls && placed.fresh(), placed);
     }
 
-    /** Draws a layer the way the frame goes. */
     void draw(Runnable layer) {
         if (!queries.measures(this)) {
             layer.run();
@@ -136,14 +132,12 @@ final class DepthFirstPipelines implements DepthFirst.Pipelines, TerrainQueries.
         if (plan.ways.fastest() != before) ChimeraMod.LOGGER.debug("[chimera] {}: {}", program, choice());
     }
 
-    /** The way measured frames go, and the times that chose it. */
     private String choice() {
         return plan.ways.choice(mode == TerrainDepthFirst.ON
                 ? List.of("depth first", "", "depth first without the hidden")
                 : List.of("in one go", "depth first", "without the hidden", "depth first without the hidden"));
     }
 
-    /** For the GPU timer: how the terrain is drawn, and why. */
     String report() {
         String how;
         if (plan.proving(mode)) how = "in one go, being checked";

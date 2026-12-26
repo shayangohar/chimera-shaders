@@ -2,9 +2,11 @@
 
 package net.chimera.render;
 
+import java.util.Arrays;
+
 /**
- * Whether enough terrain is hidden to be worth timing ({@link FastestWay}). Only a test can tell, so where too little
- * is known or found, one frame in {@link #REST_FRAMES} is tested with everything drawn.
+ * Whether enough terrain is hidden to be worth timing ({@link FastestWay}). Only a test can tell, so while nothing is
+ * left out, one frame in {@link #REST_FRAMES} is tested with everything drawn.
  */
 final class HiddenWorth {
     /**
@@ -20,6 +22,8 @@ final class HiddenWorth {
     private boolean worth;
     private int differing;
     private int resting;
+    private final int[] lately = new int[AGREEING];
+    private int tests;
 
     boolean worth() {
         return worth;
@@ -27,7 +31,6 @@ final class HiddenWorth {
 
     /** Whether a frame that leaves nothing out is tested all the same; ask once for each. */
     boolean looks() {
-        if (worth) return false;
         if (resting > 0) {
             resting--;
             return false;
@@ -36,8 +39,16 @@ final class HiddenWorth {
         return true;
     }
 
+    /** The hidden quads that each of the last few tests found at least, so that a glance elsewhere tells nothing. */
+    int hidden() {
+        int least = lately[0];
+        for (int found : lately) least = Math.min(least, found);
+        return least;
+    }
+
     /** A test found {@code hidden} quads nothing showed of; less than {@code needed} will do to go on with it. */
     void found(int hidden, int needed) {
+        lately[tests++ % AGREEING] = hidden;
         boolean enough = hidden >= (worth ? needed * 2 / 3 : needed);
         differing = enough == worth ? 0 : differing + 1;
         if (differing == AGREEING) {
@@ -53,5 +64,6 @@ final class HiddenWorth {
         worth = false;
         differing = 0;
         resting = 0;
+        Arrays.fill(lately, 0);
     }
 }

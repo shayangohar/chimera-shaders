@@ -69,6 +69,7 @@ public final class HostTerrain {
     private static void choose() {
         WAYS.hold(ChunkReloadTimer.running());
         if (HiddenTerrain.takeCut()) WAYS.cut();
+        WAYS.gain(HiddenTerrain.hidden());
         boolean pays = HiddenTerrain.pays();
         way = WAYS.next(pays ? 1 | 1 << HIDDEN : 1);
         HiddenTerrain.plan(PipelineManager.getTerrainDirectShader(null), null,

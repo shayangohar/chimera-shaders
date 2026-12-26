@@ -127,6 +127,11 @@ public final class HiddenTerrain {
         return ALWAYS || WORTH.worth();
     }
 
+    /** The quads there are to leave out, by the last few tests. */
+    static int hidden() {
+        return WORTH.hidden();
+    }
+
     /** Whether the view became another since the last call. */
     static boolean takeCut() {
         boolean taken = cut;

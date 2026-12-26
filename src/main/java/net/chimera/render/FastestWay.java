@@ -39,6 +39,8 @@ final class FastestWay {
     static final long LOAD_MEMORY = 10_000_000_000L;
     /** How many times more or less there is to draw in another scene. */
     static final double ANOTHER_SCENE = 1.6;
+    /** How many times more a way that warms up has to gain than when it lost, for a scene to be another to it. */
+    static final double MORE_TO_GAIN = 1.5;
 
     private final int[] warmUps;
     /** The ways that have one, a bit each. */
@@ -74,6 +76,9 @@ final class FastestWay {
     private long clock;
     private double load;
     private double loadThen;
+    /** What the ways that warm up have to gain, and what it was when one of them last lost. */
+    private int gain;
+    private int gainThen;
 
     /** What the fields of these names hold for the way in use. */
     private record Standing(long stay, long settled, double load, double loadThen, int slower) {}
@@ -216,6 +221,13 @@ final class FastestWay {
         restart();
     }
 
+    /** The ways that warm up have so much to gain now, in any measure. One in use already needs no other trial. */
+    void gain(int gain) {
+        this.gain = gain;
+        boolean lost = (slower & warming) != 0 && (warming >> fastest & 1) == 0;
+        if (lost && !trying && gain > gainThen * MORE_TO_GAIN) restart();
+    }
+
     /** The ways are others now, and way 0 the one in use. */
     void startOver() {
         fastest = 0;
@@ -290,7 +302,7 @@ final class FastestWay {
                     || enough && other[0] > used[used.length - 1]) {
                 rivals &= ~(1 << way);
                 medians[way] = median(other);
-                if (clearlySlower(other, used)) slower |= 1 << way;
+                if (clearlySlower(other, used)) ruleOut(way);
             } else {
                 done &= enough && other[other.length - 1] < used[0] || timed[way] >= MOST;
             }
@@ -324,8 +336,13 @@ final class FastestWay {
             stay = again;
             return;
         }
-        if (clearlySlower(used, least)) slower |= 1 << fastest;
+        if (clearlySlower(used, least)) ruleOut(fastest);
         keep(best);
+    }
+
+    private void ruleOut(int way) {
+        slower |= 1 << way;
+        if ((warming >> way & 1) != 0) gainThen = gain;
     }
 
     private void keep(int way) {

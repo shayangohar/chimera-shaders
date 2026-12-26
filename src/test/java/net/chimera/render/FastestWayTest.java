@@ -114,6 +114,31 @@ final class FastestWayTest {
         assertEquals(0, ways.fastest());
     }
 
+    /** Hidden terrain on plains, then in a forest of as many sections. */
+    @Test
+    void aSlowerWayThatWarmsUpIsTriedAgainWithMoreToGain() {
+        ways = new FastestWay(0, 14);
+        ways.gain(30_000);
+        draw(60, 0b11, 15, 17);
+        assertEquals(0, ways.fastest());
+        ways.gain(40_000);
+        draw(3600, 0b11, 41, 33);
+        assertEquals(0, drawn[1], "little more than when it lost");
+        ways.gain(80_000);
+        draw(30, 0b11, 41, 33);
+        assertEquals(1, ways.fastest());
+    }
+
+    @Test
+    void withMoreToGainAWayInUseNeedsNoTrial() {
+        ways = new FastestWay(0, 0, 14, 14);
+        ways.gain(30_000);
+        draw(60, ALL, 25, 13, 26, 10);
+        ways.gain(80_000);
+        draw(3600, ALL, 25, 13, 26, 10);
+        assertEquals(0, drawn[2]);
+    }
+
     @Test
     void anotherSceneIsNoticed() {
         draw(60, 0b11, 54, 30);

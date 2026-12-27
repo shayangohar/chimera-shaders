@@ -435,7 +435,8 @@ public class ChimeraShadowMap {
         image.transitionImageLayout(stack, commandBuffer, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
     }
 
-    private static void copyDepth(MemoryStack stack, VkCommandBuffer commandBuffer,
+    /** Copies a depth image of the same size, and leaves the copy as an image to sample. */
+    static void copyDepth(MemoryStack stack, VkCommandBuffer commandBuffer,
             VulkanImage source, VulkanImage destination) {
         source.transitionImageLayout(stack, commandBuffer, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
         destination.transitionImageLayout(stack, commandBuffer, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);

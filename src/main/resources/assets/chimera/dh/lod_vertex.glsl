@@ -5,7 +5,9 @@
 //   CHIMERA_DH_MODELS   the model table, four uvec4 a model quad
 //   CHIMERA_DH_ORIGINS  each section's lowest corner relative to the camera, in blocks; w is unused
 // A draw's vertexOffset is four times its first quad's number in the buffer, its firstInstance the section's
-// number, and it has no vertex input. A stage without gl_VertexIndex defines CHIMERA_DH_NO_VERTEX_INDEX.
+// number, and it has no vertex input. A stage without gl_VertexIndex defines CHIMERA_DH_NO_VERTEX_INDEX. One that
+// defines CHIMERA_DH_FULL_FLUIDS gets fluids as high as their blocks, as Iris's packs know them: many lower water
+// themselves.
 
 layout(std430, binding = CHIMERA_DH_QUADS) readonly buffer ChimeraDhQuads {
     uvec4 chimera_dhQuads[];
@@ -119,6 +121,9 @@ ChimeraLodVertex chimera_lodVertexAt(int index, int section) {
     uint corner = uint(index & 3);
     uvec4 first = chimera_dhQuads[quad * 2];
     uvec4 second = chimera_dhQuads[quad * 2 + 1];
+#ifdef CHIMERA_DH_FULL_FLUIDS
+    second.y = 0u;
+#endif
     ChimeraLodVertex vertex;
     vertex.position = vec3(first.x & 0xFFFFu, first.x >> 16, first.y & 0xFFFFu);
     vertex.tile = first.y >> 16;

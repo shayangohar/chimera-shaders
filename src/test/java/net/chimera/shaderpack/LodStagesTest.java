@@ -10,6 +10,7 @@ import org.lwjgl.util.shaderc.Shaderc;
 
 import java.nio.ByteBuffer;
 import java.util.List;
+import java.util.function.Consumer;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -75,6 +76,23 @@ final class LodStagesTest {
         assertThrows(IllegalStateException.class, () -> LodStages.drawn("#version 460\nvoid main() {}\n", 1));
     }
 
+    /**
+     * Water on a wide column: Iris's format has its surface at the top of the block, from where some packs lower it
+     * themselves. Its sides fade as a grass block's do, whose foot is dirt.
+     */
+    @Test
+    void aFluidFillsItsBlockAndASideFades() {
+        HeadlessVulkan.assumeEnabled();
+        // four blocks wide and one high from (8, 0, 0), the surface half a block down
+        Consumer<ByteBuffer> side = quad -> quad.putInt(0, 2).putInt(4, 0).putInt(8, 1 | 1 << 16)
+                .putInt(12, 0x80FF0000).putInt(16, 0x800000FF).putInt(20, 0x80808080).putInt(24, 12 << 24)
+                .putInt(28, 14 | 5 << 4 | 3 << 8 | 2 << 16);
+        assertColour(0xFFFFFF, drawn("vec3(1.0)", 2.5F, 3.9F, side), "the surface is not lowered");
+        assertColour(0x000000, drawn("vec3(1.0)", 2.5F, 4.1F, side), "nothing above it");
+        assertColour(0xFFFFFF, drawn("vec3(1.0)", -0.9F, 3.3F, side), "as wide as its column");
+        assertColour(0x9F0060, drawn("gl_Color.rgb", 0.5F, 3.3F, side), "three eighths of the way up");
+    }
+
     private static int light(int block, int sky) {
         return Math.round((block + 0.5F) / 16 * 255) << 16 | Math.round((sky + 0.5F) / 16 * 255) << 8;
     }
@@ -84,6 +102,15 @@ final class LodStagesTest {
     }
 
     private static int drawn(String shown, float x, float y) {
+        return drawn(shown, x, y, LodStagesTest::southFace);
+    }
+
+    private static int drawn(String shown, float x, float y, Consumer<ByteBuffer> quad) {
+        return picture(LodStages.drawn(converted(shown), 1), x, y, quad, origins -> origins.putFloat(16, -9)
+                .putFloat(20, 3));
+    }
+
+    private static String converted(String shown) {
         String vertex = """
                 #version 330 compatibility
                 in vec4 mc_Entity;
@@ -94,13 +121,16 @@ final class LodStagesTest {
                     gl_Position = vec4(gl_Vertex.xy / 8.0, 0.5, 1.0);
                 }
                 """.formatted(shown.replace("DH_BLOCK_WATER", "12"));
-        String converted = TerrainVertexBridge.convertModernTerrainVertexOrThrow(
-                LodStages.served(vertex, true, false), null, "#version 330 compatibility\nin vec3 shown;\n",
-                LodStages.PREAMBLE, null, false, false, false).source();
-        ByteBuffer module = GlslCompiler.compile("lod", LodStages.drawn(converted, 1),
-                Shaderc.shaderc_glsl_vertex_shader, GlslCompiler.Settings.OPTIMIZED);
+        return TerrainVertexBridge.convertModernTerrainVertexOrThrow(LodStages.served(vertex, true, false), null,
+                "#version 330 compatibility\nin vec3 shown;\n", LodStages.PREAMBLE, null, false, false, false).source();
+    }
+
+    private static int picture(String stage, float x, float y, Consumer<ByteBuffer> records,
+                               Consumer<ByteBuffer> origins) {
+        ByteBuffer module = GlslCompiler.compile("lod", stage, Shaderc.shaderc_glsl_vertex_shader,
+                GlslCompiler.Settings.OPTIMIZED);
         return GpuQuad.colourAt(x, y, module, new GpuQuad.Layout(4, new int[0], new int[0]), corners -> { },
-                List.of(LodStagesTest::southFace, models -> { }, origins -> origins.putFloat(16, -9).putFloat(20, 3)));
+                List.of(records, models -> { }, origins));
     }
 
     /** The south side of the block at (10, 0, 0), one block wide and high. */

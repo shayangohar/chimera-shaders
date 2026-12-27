@@ -114,7 +114,8 @@ public final class LodStages {
     public static String drawn(String vertex, int firstBinding) {
         return GlslVertexPreambles.replaceOnce(vertex, INPUTS, "#define CHIMERA_DH_QUADS " + firstBinding
                 + "\n#define CHIMERA_DH_MODELS " + (firstBinding + 1)
-                + "\n#define CHIMERA_DH_ORIGINS " + (firstBinding + 2) + "\n"
+                + "\n#define CHIMERA_DH_ORIGINS " + (firstBinding + 2)
+                + "\n#define CHIMERA_DH_FULL_FLUIDS\n"
                 + ChimeraShaderLoader.loadAsset(DECODER) + DRAWN_INPUTS);
     }
 }

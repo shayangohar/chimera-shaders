@@ -93,6 +93,26 @@ final class LodStagesTest {
         assertColour(0x9F0060, drawn("gl_Color.rgb", 0.5F, 3.3F, side), "three eighths of the way up");
     }
 
+    /** dh_generic's: a cloud or a part of a beam, lit as its group is and without the shades of its faces. */
+    @Test
+    void aBoxIsReadAsIrisGivesIt() {
+        HeadlessVulkan.assumeEnabled();
+        // the south face of the second box, from (1, 0.5, 2) and two blocks a side
+        int south = 24 + 3 * 4;
+        Consumer<ByteBuffer> boxes = data -> data.putFloat(32, 10).putFloat(36, 0.5F).putFloat(40, 2)
+                .putInt(44, 0x80996633).putFloat(48, 2).putFloat(52, 2).putFloat(56, 2).putInt(60, MATERIAL);
+        for (float[] at : new float[][] {{1.5F, 4.5F}, {2.9F, 5.4F}, {1.1F, 3.6F}}) {
+            assertColour(0x336699, box("gl_Color.rgb", at[0], at[1], boxes, south), "colour, unshaded");
+        }
+        assertColour(0x000000, box("vec3(1.0)", 3.1F, 4.5F, boxes, south), "past its side");
+        assertColour(0x000000, box("vec3(1.0)", 1.5F, 3.4F, boxes, south), "below it");
+        assertColour(light(9, 15), box("vec3(gl_MultiTexCoord1.xy, 0.0)", 1.5F, 4.5F, boxes, south), "its group's");
+        assertColour(0x8080FF, box("gl_Normal * 0.5 + 0.5", 1.5F, 4.5F, boxes, south), "south");
+        assertColour(0x000000, box("vec3(1.0)", 1.5F, 4.5F, boxes, 24 + 2 * 4), "its north side is turned away");
+        assertColour(0xFFFFFF, box("vec3(dhMaterialId == %d, gl_Vertex.z == 4.0, gl_Color.a < 0.51)"
+                .formatted(MATERIAL), 1.5F, 4.5F, boxes, south), "material, depth and alpha");
+    }
+
     private static int light(int block, int sky) {
         return Math.round((block + 0.5F) / 16 * 255) << 16 | Math.round((sky + 0.5F) / 16 * 255) << 8;
     }
@@ -108,6 +128,14 @@ final class LodStagesTest {
     private static int drawn(String shown, float x, float y, Consumer<ByteBuffer> quad) {
         return picture(LodStages.drawn(converted(shown), 1), x, y, quad, origins -> origins.putFloat(16, -9)
                 .putFloat(20, 3));
+    }
+
+    /** From the vertex {@code first} on, as a draw's vertexOffset has it. */
+    private static int box(String shown, float x, float y, Consumer<ByteBuffer> boxes, int first) {
+        String stage = LodStages.drawnAsBoxes(converted(shown), 1).replace("gl_VertexIndex", "(gl_VertexIndex + "
+                + first + ")");
+        return picture(stage, x, y, boxes, origins -> origins.putFloat(16, -9).putFloat(20, 3)
+                .putFloat(28, 9 | 15 << 4));
     }
 
     private static String converted(String shown) {

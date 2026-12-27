@@ -13,13 +13,13 @@ import net.vulkanmod.vulkan.shader.descriptor.UBO;
 
 import static org.lwjgl.vulkan.VK10.VK_SHADER_STAGE_VERTEX_BIT;
 
-/**
- * Builds a pack's dh_* programs around Distant Horizons' records, which their draws bind as storage buffers. So does
- * dh_generic for now, whose boxes Distant Horizons keeps in instances of another layout.
- */
+/** Builds a pack's dh_* programs around Distant Horizons' records, which their draws bind as storage buffers. */
 public final class LodPipelines {
-    /** The records in place of a vertex layout. Their motion for DLSS is not the program's to write. */
-    private static final PackPipelines.VertexVariant RECORDS = new PackPipelines.VertexVariant() {
+    /**
+     * The records in place of a vertex layout: dh_generic's boxes, or quads. Their motion for DLSS is not the program's
+     * to write.
+     */
+    private record Records(boolean boxes) implements PackPipelines.VertexVariant {
         @Override
         public VertexFormat format() {
             return CustomVertexFormat.NONE;
@@ -27,28 +27,38 @@ public final class LodPipelines {
 
         @Override
         public ObjectMotionOutput.Stages stages(String boundVertex, String boundFragment, int firstBinding) {
-            return new ObjectMotionOutput.Stages(LodStages.drawn(boundVertex, firstBinding), boundFragment);
+            return new ObjectMotionOutput.Stages(boxes ? LodStages.drawnAsBoxes(boundVertex, firstBinding)
+                    : LodStages.drawn(boundVertex, firstBinding), boundFragment);
         }
 
         @Override
         public PackDescriptorLayout descriptors(PackDescriptorLayout program, int firstBinding) {
-            List<PackDescriptorLayout.StorageBuffer> storage = new ArrayList<>(program.storageBuffers());
-            for (int i = 0; i < LodStages.BUFFERS; i++) {
-                // no pack buffer has a negative index
-                storage.add(new PackDescriptorLayout.StorageBuffer(firstBinding + i, VK_SHADER_STAGE_VERTEX_BIT, 0,
-                        -1 - i));
-            }
-            return new PackDescriptorLayout(program.uniformBlocks(), storage, program.images(),
-                    program.pushConstants());
+            return LodPipelines.descriptors(program, firstBinding);
         }
 
         @Override
         public boolean writesMotion() {
             return false;
         }
-    };
+    }
 
     private LodPipelines() {}
+
+    /** {@code program}'s descriptors and the records'. */
+    static PackDescriptorLayout descriptors(PackDescriptorLayout program, int firstBinding) {
+        List<PackDescriptorLayout.StorageBuffer> storage = new ArrayList<>(program.storageBuffers());
+        for (int i = 0; i < LodStages.BUFFERS; i++) {
+            // no pack buffer has a negative index
+            storage.add(new PackDescriptorLayout.StorageBuffer(firstBinding + i, VK_SHADER_STAGE_VERTEX_BIT, 0,
+                    -1 - i));
+        }
+        return new PackDescriptorLayout(program.uniformBlocks(), storage, program.images(), program.pushConstants());
+    }
+
+    /** How {@code plan}'s program draws what is its own. */
+    static PackPipelines.VertexVariant records(PackProgramPlan plan) {
+        return new Records(LodProgram.forName(plan.name()) == LodProgram.GENERIC);
+    }
 
     /**
      * A pack's dh_* program, its stages compiled here, on any thread; the render thread creates the pipeline.
@@ -58,14 +68,17 @@ public final class LodPipelines {
     public static Supplier<? extends PackPipelines.RoutedPipeline> compile(PackProgramPlan plan,
             PackAdvancedResourcePlan advancedResources, PackStorageBufferOwner storageOwner) {
         return plan.familyAdapter().stage().shadowPass()
-                ? PackPipelines.compileShadowVariant(plan, RECORDS, advancedResources, storageOwner)
-                : PackPipelines.compileTerrainVariant(plan, RECORDS, advancedResources, storageOwner);
+                ? PackPipelines.compileShadowVariant(plan, records(plan), advancedResources, storageOwner)
+                : PackPipelines.compileTerrainVariant(plan, records(plan), advancedResources, storageOwner);
     }
 
-    /** The descriptors of {@code pipeline}'s quad records, block models and section origins, in that order. */
+    /** The descriptors of {@code pipeline}'s quad or box records, block models and origins, in that order. */
     public static List<UBO> buffers(GraphicsPipeline pipeline) {
-        // they have the highest bindings of its buffers
-        List<UBO> all = pipeline.getBuffers();
+        return buffers(pipeline.getBuffers());
+    }
+
+    /** Of all of a pipeline's buffers, which are in binding order; these have the highest bindings. */
+    static List<UBO> buffers(List<UBO> all) {
         return all.subList(all.size() - LodStages.BUFFERS, all.size());
     }
 }

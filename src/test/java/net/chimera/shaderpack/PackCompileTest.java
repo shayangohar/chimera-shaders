@@ -398,8 +398,8 @@ final class PackCompileTest {
             String error;
             try {
                 var layout = PackPipelines.prepareLayout(prepared, program.name(), resources);
-                String vertex = LodStages.drawn(PackPipelines.variantInput(prepared.vertex()),
-                        layout.descriptorBindings().size());
+                String vertex = LodPipelines.records(program).stages(PackPipelines.variantInput(prepared.vertex()),
+                        prepared.fragment(), layout.descriptorBindings().size()).vertex();
                 error = outcome(vertex, Shaderc.shaderc_glsl_vertex_shader, "pack.vsh").error();
                 if (error != null) error += " [" + dump(pack, program.name() + "-lod.vsh", vertex) + "]";
             } catch (RuntimeException failure) {

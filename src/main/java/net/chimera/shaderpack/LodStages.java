@@ -15,7 +15,8 @@ import net.chimera.render.shader.ChimeraShaderLoader;
 public final class LodStages {
     /** The storage buffers {@link #drawn} adds: quad records, block models and section origins. */
     public static final int BUFFERS = 3;
-    private static final String DECODER = "/assets/chimera/dh/lod_vertex.glsl";
+    private static final String QUADS = "/assets/chimera/dh/lod_vertex.glsl";
+    private static final String BOXES = "/assets/chimera/dh/lod_box.glsl";
     /** What the vertex stage reads, constant until {@link #drawn} puts Distant Horizons' records behind it. */
     private static final String INPUTS = """
             const vec3 chimeraLodPosition = vec3(0.0);
@@ -25,7 +26,7 @@ public final class LodStages {
             const int chimeraLodMaterial = 0;
             """;
     private static final String DRAWN_INPUTS = """
-            ChimeraLodVertex chimeraLod = chimera_lodVertex();
+            ChimeraLodVertex chimeraLod = %s();
             const vec3 CHIMERA_LOD_NORMALS[6] = vec3[6](vec3(0.0, -1.0, 0.0), vec3(0.0, 1.0, 0.0),
                     vec3(0.0, 0.0, -1.0), vec3(0.0, 0.0, 1.0), vec3(-1.0, 0.0, 0.0), vec3(1.0, 0.0, 0.0));
             vec3 chimeraLodPosition = chimeraLod.position;
@@ -106,16 +107,25 @@ public final class LodStages {
     }
 
     /**
-     * A converted LOD vertex stage that reads Distant Horizons' records from the storage buffers at
-     * {@code firstBinding} and the two after it.
+     * A converted LOD vertex stage that reads Distant Horizons' quads from the storage buffers at {@code firstBinding}
+     * and the two after it.
      *
      * @throws IllegalStateException when {@code vertex} is no converted LOD stage
      */
     public static String drawn(String vertex, int firstBinding) {
+        return drawn(vertex, firstBinding, "", "chimera_lodVertex");
+    }
+
+    /** The same for dh_generic's boxes, clouds and beacon beams among them, from the same three buffers. */
+    public static String drawnAsBoxes(String vertex, int firstBinding) {
+        return drawn(vertex, firstBinding, ChimeraShaderLoader.loadAsset(BOXES), "chimera_lodBoxVertex");
+    }
+
+    private static String drawn(String vertex, int firstBinding, String reader, String read) {
         return GlslVertexPreambles.replaceOnce(vertex, INPUTS, "#define CHIMERA_DH_QUADS " + firstBinding
                 + "\n#define CHIMERA_DH_MODELS " + (firstBinding + 1)
                 + "\n#define CHIMERA_DH_ORIGINS " + (firstBinding + 2)
                 + "\n#define CHIMERA_DH_FULL_FLUIDS\n"
-                + ChimeraShaderLoader.loadAsset(DECODER) + DRAWN_INPUTS);
+                + ChimeraShaderLoader.loadAsset(QUADS) + reader + DRAWN_INPUTS.formatted(read));
     }
 }

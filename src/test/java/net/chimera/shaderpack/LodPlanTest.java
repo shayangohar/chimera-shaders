@@ -2,6 +2,8 @@
 
 package net.chimera.shaderpack;
 
+import net.chimera.render.shader.HostPipelineLayout;
+import net.vulkanmod.vulkan.shader.descriptor.UBO;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -20,6 +22,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.lwjgl.vulkan.VK10.VK_SHADER_STAGE_VERTEX_BIT;
 
 /** Which of Distant Horizons' LODs a pack draws, and what a program of its own that fails costs it. */
 final class LodPlanTest {
@@ -80,6 +83,28 @@ final class LodPlanTest {
         for (LodProgram program : LodProgram.values()) {
             assertNotNull(LodPipelines.compile(plan.program(program.programName()), plan.advancedResources(), null),
                     program.programName());
+        }
+    }
+
+    /** The three come after all that is the program's own, storage buffers and images among it, whatever draws. */
+    @Test
+    void theRecordsAreTheLastOfItsBuffers() {
+        PackDescriptorLayout program = new PackDescriptorLayout(
+                List.of(new PackDescriptorLayout.UniformBlock(0, VK_SHADER_STAGE_VERTEX_BIT, 16, List.of())),
+                List.of(new PackDescriptorLayout.StorageBuffer(2, VK_SHADER_STAGE_VERTEX_BIT, 16, 0)),
+                List.of(new PackDescriptorLayout.ImageSlot(1, "sampler2D", "Sampler0", 0),
+                        new PackDescriptorLayout.ImageSlot(3, "sampler2D", "Sampler2", 2)), null);
+        PackDescriptorLayout around = LodPipelines.descriptors(program, 4);
+        List<UBO> all = HostPipelineLayout.uniformBuffers(around, HostPipelineLayout.UniformSource.HOST_ONLY);
+        assertEquals(List.of(0, 2, 4, 5, 6), all.stream().map(UBO::getBinding).toList());
+        assertEquals(List.of(4, 5, 6), LodPipelines.buffers(all).stream().map(UBO::getBinding).toList());
+        // no pack buffer has a negative index, so its owner leaves these to the draw
+        assertEquals(List.of(0, -1, -2, -3), around.storageBuffers().stream()
+                .map(PackDescriptorLayout.StorageBuffer::logicalIndex).toList());
+        String stage = LodStages.PREAMBLE + "void main() {}\n";
+        for (String drawn : List.of(LodStages.drawn(stage, 4), LodStages.drawnAsBoxes(stage, 4))) {
+            assertTrue(drawn.contains("#define CHIMERA_DH_QUADS 4\n#define CHIMERA_DH_MODELS 5\n"
+                    + "#define CHIMERA_DH_ORIGINS 6\n"), drawn);
         }
     }
 }

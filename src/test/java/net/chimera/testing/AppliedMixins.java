@@ -62,9 +62,14 @@ public final class AppliedMixins {
         phase.invoke(null, Phase.DEFAULT);
     }
 
+    /** {@code name}'s bytes with its mixins in them; throws where one can't be applied. */
+    public byte[] apply(String name) throws IOException {
+        return transformer.transformClassBytes(name, name, Service.bytes(name));
+    }
+
     /** {@code name} with its mixins, in a class loader of its own; everything it uses is shared with the test. */
     public Class<?> load(String name) throws ClassNotFoundException, IOException {
-        byte[] applied = transformer.transformClassBytes(name, name, Service.bytes(name));
+        byte[] applied = apply(name);
         return new ClassLoader(AppliedMixins.class.getClassLoader()) {
             @Override
             protected Class<?> loadClass(String wanted, boolean resolve) throws ClassNotFoundException {

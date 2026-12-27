@@ -93,7 +93,12 @@ public final class DistantHorizons {
                         System.nanoTime()));
     }
 
+    /** An error thrown at Distant Horizons here would stop the game from starting. */
     void start() {
+        guarded(this::takeOver);
+    }
+
+    private void takeOver() {
         if (DhApi.getApiMajorVersion() != API) {
             ChimeraMod.LOGGER.warn("[chimera] Distant Horizons {} has API {}, but Chimera draws its terrain through {}",
                     DhApi.getModVersion(), DhApi.getApiMajorVersion(), API);

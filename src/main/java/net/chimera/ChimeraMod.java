@@ -4,7 +4,6 @@ package net.chimera;
 
 import net.chimera.command.ChimeraCommands;
 import net.chimera.dh.DhMod;
-import net.chimera.dh.DistantHorizons;
 import net.chimera.flywheel.FlywheelBackend;
 import net.chimera.flywheel.FlywheelMod;
 import net.chimera.gui.ChimeraKeybinds;
@@ -55,11 +54,7 @@ public final class ChimeraMod {
         // Flywheel closes its backend registry when the first resource load begins
         if (FlywheelMod.installed()) FlywheelBackend.register();
         if (SableMod.supported()) Ships.register();
-        if (DhMod.supported()) DistantHorizons.register();
-        if (DhMod.outdated() != null) {
-            LOGGER.warn("[chimera] Distant Horizons {} loaded; its terrain needs {} or newer", DhMod.outdated(),
-                    DhMod.OLDEST);
-        }
+        DhMod.start();
         modBus.addListener(RegisterClientReloadListenersEvent.class, event -> {
             event.registerReloadListener(ChimeraMaterialReloadListener.live());
             if (FlywheelMod.installed()) event.registerReloadListener(FlywheelBackend.reloadListener());

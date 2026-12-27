@@ -2,6 +2,7 @@
 
 package net.chimera.dh.mixin;
 
+import net.chimera.dh.DhMod;
 import net.chimera.dh.DistantHorizons;
 import net.minecraft.client.Camera;
 import net.minecraft.client.DeltaTracker;
@@ -24,6 +25,7 @@ abstract class LodPassMixin {
     private void chimera$drawLods(DeltaTracker deltaTracker, boolean renderBlockOutline, Camera camera,
                                   GameRenderer gameRenderer, LightTexture lightTexture, Matrix4f modelView,
                                   Matrix4f projection, CallbackInfo ci) {
+        if (!DhMod.running()) return;
         DistantHorizons.drawLods(modelView, projection, deltaTracker.getGameTimeDeltaPartialTick(false));
     }
 }

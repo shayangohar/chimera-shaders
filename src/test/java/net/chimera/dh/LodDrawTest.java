@@ -31,6 +31,7 @@ import java.nio.ByteOrder;
 import java.util.ArrayList;
 import java.util.List;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.lwjgl.vulkan.VK10.*;
@@ -132,16 +133,23 @@ final class LodDrawTest {
         }
 
         Scene lods(byte[] quads, boolean blend, float... origin) {
-            return add("lods", quads, blend, 1, origin);
+            return add("lods", quads, null, blend, 1, origin);
+        }
+
+        /** Only what a frame with this view draws of them. */
+        Scene picked(byte[] quads, Matrix4f clip, boolean blend, float... origin) {
+            return add("lods", quads, LodFrameTest.runs(quads, clip, origin), blend, 1, origin);
         }
 
         Scene boxes(ByteBuffer boxes, float... group) {
             byte[] bytes = new byte[boxes.remaining()];
             boxes.get(bytes);
-            return add("boxes", bytes, true, 6, group);
+            return add("boxes", bytes, null, true, 6, group);
         }
 
-        private Scene add(String shader, byte[] records, boolean blend, int quadsEach, float... origins) {
+        /** @param runs first records and counts, or null for all */
+        private Scene add(String shader, byte[] records, List<int[]> runs, boolean blend, int quadsEach,
+                          float... origins) {
             int storage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT;
             // something before them, so that a draw has to find its own
             int skipped = 7;
@@ -166,8 +174,10 @@ final class LodDrawTest {
             pipeline.descriptors.writeBuffer(3, places);
             pipeline.descriptors.writeImage(4, light, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
             pipeline.descriptors.writeImage(5, atlas, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
-            draws.add(() -> pipeline.draw(stack, command, nothing, indices, records.length / 32 * quadsEach * 6, 1, 0,
-                    skipped * quadsEach * 4, 1));
+            for (int[] run : runs == null ? List.of(new int[]{0, records.length / 32}) : runs) {
+                draws.add(() -> pipeline.draw(stack, command, nothing, indices, run[1] * quadsEach * 6, 1, 0,
+                        (skipped + run[0]) * quadsEach * 4, 1));
+            }
             return this;
         }
 
@@ -333,6 +343,40 @@ final class LodDrawTest {
             Vector3f[][] picture = scene.view(projection(7.5F, 4000), 0, 20, settings(0, false), null)
                     .lods(ground(0xFF208040), false, -256, 40, -512).draw();
             for (Vector3f[] row : picture) for (Vector3f pixel : row) same(SKY, pixel, "from below");
+        }
+    }
+
+    /** Not a pixel changes for what a frame leaves out, wherever the camera stands. */
+    @Test
+    void whatIsLeftOutWouldNotShow() {
+        HeadlessVulkan.assumeEnabled();
+        // among the hills, over them, under the roof's edge, and beside, above and below it all
+        float[][] around = {{128, 50, 128}, {128, 90, 128}, {20, 150, 200}, {-90, 40, 128}, {300, 230, 300},
+                {128, 10, 128}};
+        compare(settings(0, true), around);
+        // on a globe, from outside and inside, of a mile across
+        compare(settings(8000, true), around);
+        compare(settings(-8000, true), around);
+    }
+
+    private static void compare(LodSettings settings, float[][] cameras) {
+        byte[] solid = Quads.compact(2, Quads.hills(20, 60, 200, 255, (byte) 0));
+        byte[] clear = Quads.compact(2, Quads.hills(20, 60, 200, 90, (byte) 0));
+        for (float[] camera : cameras) {
+            for (float pitch : new float[]{-0.7F, 0.1F, 0.8F}) {
+                Matrix4f clip = projection(0.5F, 1000).rotateX(pitch).rotateY(pitch * 4 + camera[0]);
+                float[] origin = {-camera[0], -camera[1], -camera[2]};
+                Vector3f[][][] pictures = new Vector3f[2][][];
+                for (int picked = 0; picked < 2; picked++) {
+                    try (Scene scene = new Scene(null)) {
+                        scene.view(clip, camera[1], 0.5F, settings, null);
+                        if (picked == 0) scene.lods(solid, false, origin).lods(clear, true, origin);
+                        else scene.picked(solid, clip, false, origin).picked(clear, clip, true, origin);
+                        pictures[picked] = scene.draw();
+                    }
+                }
+                for (int row = 0; row < SIZE; row++) assertArrayEquals(pictures[0][row], pictures[1][row]);
+            }
         }
     }
 

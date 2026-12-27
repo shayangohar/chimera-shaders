@@ -10,6 +10,7 @@ import com.seibel.distanthorizons.api.objects.math.DhApiVec3i;
 import com.seibel.distanthorizons.api.objects.render.DhApiRenderableBoxGroupShading;
 import java.util.Arrays;
 import net.minecraft.world.phys.Vec3;
+import org.joml.Vector3f;
 import org.lwjgl.system.MemoryUtil;
 
 /** What Distant Horizons asks to have drawn in one of its passes, gathered so that all of it can be drawn at once. */
@@ -17,15 +18,17 @@ final class LodFrame {
     static final int ORIGIN_BYTES = 16;
     static final int QUADS_PER_BOX = 6;
 
-    /** Near to far. */
-    final LodDraws solid = new LodDraws(1);
+    /** Near to far, without what is turned away. */
+    final LodDraws solid = new LodDraws(1, this::show);
     /** Clouds, beacon beams and other boxes, in the order they came. */
     final LodDraws boxes = new LodDraws(QUADS_PER_BOX);
     /** Near to far as well, to be drawn the other way round. */
-    final LodDraws water = new LodDraws(1);
+    final LodDraws water = new LodDraws(1, this::show);
     private float[] origins = new float[1024];
     private int entries;
     private Vec3 camera = Vec3.ZERO;
+    /** Where the frame is seen from, relative to the camera, as the view bobs; not finite where from no one point. */
+    private final Vector3f seenFrom = new Vector3f();
     DhApiRenderParam param;
     /** Null when Distant Horizons wants none. */
     DhApiFogRenderParam fog;
@@ -34,6 +37,22 @@ final class LodFrame {
         end();
         this.param = param;
         this.camera = camera;
+        LodFrameValues.clip(param.mcProjectionMatrix, param.dhProjectionMatrix, param.mcModelViewMatrix)
+                .perspectiveOrigin(seenFrom);
+    }
+
+    /** Has all of the sections drawn. */
+    void whole() {
+        seenFrom.set(Float.NaN);
+    }
+
+    /** Gives {@code run} what may show of a section's buffer. */
+    private void show(int section, LodFaces buffer, LodFaces.Run run) {
+        if (!seenFrom.isFinite()) {
+            run.add(0, buffer.quads());
+            return;
+        }
+        buffer.facing(seenFrom.x - origins[section * 4], seenFrom.z - origins[section * 4 + 2], run);
     }
 
     /** Lets go of the level and of ranges that may be freed. */

@@ -34,6 +34,7 @@ import java.util.Set;
 import net.chimera.render.ChimeraRenderer;
 import net.chimera.render.PackLods;
 import net.chimera.render.Uploads;
+import net.chimera.render.vertex.TerrainFaces;
 import net.chimera.shaderpack.LodPlan;
 import net.minecraft.client.Minecraft;
 import net.vulkanmod.vulkan.Renderer;
@@ -90,7 +91,11 @@ final class LodEngine extends AbstractDhApiRenderDefinition {
     private final IDhApiMetaRenderer pass = new IDhApiMetaRenderer() {
         @Override
         public void runRenderPassSetup(DhApiRenderParam param) {
-            guarded(() -> frame.begin(param, Minecraft.getInstance().gameRenderer.getMainCamera().getPosition()));
+            guarded(() -> {
+                frame.begin(param, Minecraft.getInstance().gameRenderer.getMainCamera().getPosition());
+                // the player's switch for the game's own terrain
+                if (!TerrainFaces.enabled()) frame.whole();
+            });
         }
 
         @Override

@@ -9,6 +9,7 @@ import com.seibel.distanthorizons.api.interfaces.config.client.IDhApiNoiseTextur
 
 /** The settings of Distant Horizons that its engines follow; each reads the live value. */
 record LodSettings(IDhApiConfigValue<Boolean> rendering, IDhApiConfigValue<Integer> chunkDistance,
+                   IDhApiConfigValue<Boolean> boxes, IDhApiConfigValue<Boolean> clouds,
                    IDhApiConfigValue<Integer> curvature, IDhApiConfigValue<Boolean> lodsOnly,
                    IDhApiConfigValue<Boolean> noise, IDhApiConfigValue<Integer> noiseSteps,
                    IDhApiConfigValue<Float> noiseStrength, IDhApiConfigValue<Integer> noiseEnd) {
@@ -17,6 +18,7 @@ record LodSettings(IDhApiConfigValue<Boolean> rendering, IDhApiConfigValue<Integ
         IDhApiGraphicsConfig graphics = DhApi.Delayed.configs.graphics();
         IDhApiNoiseTextureConfig noise = graphics.noiseTexture();
         return new LodSettings(graphics.renderingEnabled(), graphics.chunkRenderDistance(),
+                graphics.genericRendering().renderingEnabled(), graphics.genericRendering().cloudRenderingEnabled(),
                 graphics.earthCurvatureRatio(), graphics.lodOnlyMode(), noise.noiseEnabled(), noise.noiseSteps(),
                 noise.noiseIntensity(), noise.noiseDropoff());
     }

@@ -5,6 +5,8 @@
   "plugin": "net.chimera.dh.DhMixins",
   "compatibilityLevel": "JAVA_21",
   "client": [
+    "CloudOptionMixin",
+    "CloudsMixin",
     "LightMapCopyMixin",
     "LodPassMixin"
   ],

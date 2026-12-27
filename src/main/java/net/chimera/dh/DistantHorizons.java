@@ -54,6 +54,8 @@ public final class DistantHorizons {
     private long restedAt;
     /** Whether the frame has shown the game's own view; a mirror's or a camera's has targets of its own. */
     private boolean viewed;
+    /** Distant Horizons wanted the game's clouds gone, as they would cover the LODs. */
+    private boolean takesClouds;
     /** LODs found no room, and Distant Horizons takes them for uploaded. */
     private boolean missing;
     private boolean shortened;
@@ -157,7 +159,7 @@ public final class DistantHorizons {
             }
             rest(failed || pack, now);
             engine.tick(!inWorld || resting);
-            ResumedVariants.wantForLods(inWorld && !resting && settings.rendering().getValue());
+            ResumedVariants.wantForLods(inWorld && draws());
             if (inWorld) {
                 if (missing && (!shortened || now - shortenedAt >= SHORTEN_NANOS)) shorten(now);
                 return;
@@ -210,6 +212,33 @@ public final class DistantHorizons {
             if (level == null) return;
             DhApi.Delayed.renderProxy.renderLodPass(converted(view), converted(projection), partialTick, level, false);
         });
+    }
+
+    /** Whether Distant Horizons has this engine draw, or will once it can; its switch is held off while resting. */
+    private boolean draws() {
+        return started && engine != null && settings.rendering().getValue();
+    }
+
+    /**
+     * Distant Horizons turns the game's clouds off in the player's options, once and for good. Says whether to leave
+     * the option alone, as {@link #hidesClouds} sees to it.
+     */
+    public static boolean takeClouds() {
+        return LODS.cloudsTaken();
+    }
+
+    boolean cloudsTaken() {
+        takesClouds = started;
+        return started;
+    }
+
+    public static boolean hidesClouds() {
+        return LODS.cloudsHidden();
+    }
+
+    /** The game's clouds come back where Distant Horizons' own don't draw, such as under a shader pack. */
+    boolean cloudsHidden() {
+        return takesClouds && draws() && settings.boxes().getValue() && settings.clouds().getValue();
     }
 
     private void guarded(Runnable work) {

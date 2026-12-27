@@ -51,8 +51,8 @@ final class LodDrawTest {
 
     /** No noise, a flat world, and LODs from {@code nearPlane} and Distant Horizons' margin on. */
     static LodSettings settings(int curvature, boolean lodsOnly) {
-        return new LodSettings(set(true), set(64), set(curvature), set(lodsOnly), set(false), set(4), set(0.05F),
-                set(1024));
+        return new LodSettings(set(true), set(64), set(true), set(true), set(curvature), set(lodsOnly), set(false),
+                set(4), set(0.05F), set(1024));
     }
 
     private static Matrix4f projection(float near, float far) {

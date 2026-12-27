@@ -26,6 +26,7 @@ import java.util.Map;
 import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -109,6 +110,9 @@ final class MixinsTogetherTest {
         assertEquals(1, calls(changed.get("LightTexture"), "updateLightTexture", "updateLightTexture").size());
         // hooks into Distant Horizons itself may miss without an error, as a later version may differ
         assertEquals(1, calls(changed.get("LightMapWrapper_neoforge"), "uploadLightmap", "chimera$skipUpload").size());
+        assertEquals(1, calls(changed.get("MinecraftClientWrapper_neoforge"), "disableVanillaClouds",
+                "chimera$keepOption").size());
+        assertFalse(calls(changed.get("Options"), "getCloudsType", "chimera$hideClouds").isEmpty());
     }
 
     private static void lodsComeBeforeTerrain(ClassNode renderer) {

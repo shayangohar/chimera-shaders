@@ -32,9 +32,12 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 final class DistantHorizonsTest {
     private static final String RENDERING = "graphics.renderingEnabled";
     private static final String DISTANCE = "graphics.chunkRenderDistance";
+    private static final String BOXES = "graphics.genericRendering.renderingEnabled";
+    private static final String CLOUDS = "graphics.genericRendering.cloudRenderingEnabled";
 
     /** What the player chose, and what mods hold instead, by where the API has the setting. */
-    private final Map<String, Object> chosen = new HashMap<>(Map.of(RENDERING, true, DISTANCE, 256));
+    private final Map<String, Object> chosen = new HashMap<>(Map.of(RENDERING, true, DISTANCE, 256, BOXES, true,
+            CLOUDS, true));
     private final Map<String, Object> held = new HashMap<>();
     private final List<String> asked = new ArrayList<>();
     private final List<AbstractDhApiRenderDefinition> offered = new ArrayList<>();
@@ -170,6 +173,27 @@ final class DistantHorizonsTest {
         assertEquals(false, held.get(RENDERING));
         after(0.7, false, true);
         assertNull(held.get(RENDERING));
+    }
+
+    @Test
+    void theGamesCloudsGiveWayOnlyToOthers() {
+        assertFalse(new DistantHorizons().cloudsTaken(), "an engine of its own may turn the option off");
+        inPlace();
+        assertFalse(lods.cloudsHidden(), "Distant Horizons may leave the game's settings alone");
+        assertTrue(lods.cloudsTaken());
+        assertTrue(lods.cloudsHidden());
+        for (String setting : List.of(RENDERING, BOXES, CLOUDS)) {
+            chosen.put(setting, false);
+            assertFalse(lods.cloudsHidden(), setting);
+            chosen.put(setting, true);
+        }
+        after(1, true, true);
+        assertFalse(lods.cloudsHidden(), "a pack draws the world");
+        after(2, false, true);
+        assertTrue(lods.cloudsHidden());
+        ((LodEngine) offered.get(0)).owner.failed(new IllegalStateException("test"));
+        after(1, false, true);
+        assertFalse(lods.cloudsHidden());
     }
 
     private void outOfMemory() {

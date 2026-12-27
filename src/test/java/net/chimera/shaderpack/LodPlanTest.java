@@ -19,6 +19,7 @@ import static net.chimera.shaderpack.LodProgramsTest.FRAGMENT;
 import static net.chimera.shaderpack.LodProgramsTest.VERTEX;
 import static net.chimera.shaderpack.LodProgramsTest.pack;
 import static net.chimera.shaderpack.LodProgramsTest.write;
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -44,13 +45,15 @@ final class LodPlanTest {
     @Test
     void aPackDrawsWhatItHasProgramsFor(@TempDir Path root) throws IOException {
         Path shaders = pack(root, "dh_terrain");
-        assertEquals(new LodPlan(true, true, true, true, false, List.of()), lods(root));
+        assertEquals(new LodPlan(true, true, true, true, false, false, List.of()), lods(root));
         write(shaders, "dh_shadow", VERTEX, FRAGMENT);
-        assertEquals(new LodPlan(true, true, true, true, true, List.of()), lods(root));
+        assertEquals(new LodPlan(true, true, true, true, true, false, List.of()), lods(root));
+        Files.writeString(shaders.resolve("shaders.properties"), "dhShadow.enabled = true\n");
+        assertEquals(new LodPlan(true, true, true, true, true, true, List.of()), lods(root));
         Files.writeString(shaders.resolve("shaders.properties"), "dhShadow.enabled = false\n");
         assertFalse(lods(root).shadows(), "the pack switched them off");
         drawNone();
-        assertEquals(new LodPlan(false, false, false, false, false, List.of()), lods(root));
+        assertEquals(new LodPlan(false, false, false, false, false, false, List.of()), lods(root));
     }
 
     /** Iris leaves out Distant Horizons' clouds alone, and lets its own switch decide before the game's. */
@@ -85,7 +88,7 @@ final class LodPlanTest {
                 "uniform sampler3D volume;").replace("* dhFarPlane", "* texture(volume, vec3(0.0)).r"));
         PackProbe.Analysis analysis = PackProbe.analyze(root);
         assertTrue(analysis.plan().shouldAttempt("gbuffers_terrain"));
-        assertEquals(new LodPlan(true, false, false, false, false, List.of("dh_water")), analysis.plan().lods());
+        assertEquals(new LodPlan(true, false, false, false, false, false, List.of("dh_water")), analysis.plan().lods());
         assertFalse(SkippedPrograms.expected(analysis.report().program("dh_water")), "the player is told");
     }
 
@@ -122,6 +125,18 @@ final class LodPlanTest {
             assertNotNull(LodPipelines.compile(plan.program(program.programName()), plan.advancedResources(), null),
                     program.programName());
         }
+    }
+
+    /** Distant Horizons blends water into the shadow map and nothing else, unless the pack sets a blend. */
+    @Test
+    void onlyWaterBlendsIntoTheShadowMap(@TempDir Path root) throws IOException {
+        Path shaders = pack(root, "dh_terrain", "dh_shadow");
+        PackBlendPlan unset = PackProbe.analyze(root).plan().program("dh_shadow").blendPlan();
+        assertArrayEquals(new PackBlendPlan.Mode[2], unset.shadowAttachments(2, null), "as each draw has it");
+        Files.writeString(shaders.resolve("shaders.properties"), "blend.dh_shadow = off\n");
+        PackBlendPlan off = PackProbe.analyze(root).plan().program("dh_shadow").blendPlan();
+        assertArrayEquals(new PackBlendPlan.Mode[]{PackBlendPlan.Mode.OFF, PackBlendPlan.Mode.OFF},
+                off.shadowAttachments(2, null));
     }
 
     /** These compile after the load, so nothing else would tell the player. */

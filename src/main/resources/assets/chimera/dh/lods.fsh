@@ -1,6 +1,7 @@
 #version 460
 #include "lod_frame.glsl"
 #include "lod_fog.glsl"
+#include "lod_pattern.glsl"
 
 const uint WHOLE_TEXTURE = 1u;
 const float TILE = 16.0;
@@ -32,14 +33,6 @@ vec4 textured(vec4 base) {
     return base;
 }
 
-// a 4x4 ordered pattern, 0 to 15/16
-float pattern(uvec2 pixel) {
-    uint across = (pixel.x ^ pixel.y) & 3u;
-    uint down = pixel.y & 3u;
-    uint order = (across & 1u) << 3 | (down & 1u) << 2 | (across & 2u) | down >> 1;
-    return float(order) / 16.0;
-}
-
 float random(vec3 cell) {
     uvec3 bits = uvec3(ivec3(cell)) * uvec3(1597334677u, 3812015801u, 2798796415u);
     uint mixed = (bits.x ^ bits.y ^ bits.z) * 1103515245u;
@@ -56,10 +49,16 @@ vec3 grained(vec3 base, float opacity, float away) {
 
 void main() {
     float away = length(position);
-    // LODs fade in pixel by pixel beyond the near cut; the small step makes the last pixel in sixteen go too
-    if (smoothstep(nearCut, nearCut * 1.5, away) <= pattern(uvec2(gl_FragCoord.xy)) + 0.001) discard;
+    float left = beforeFarPlane(away);
+    // interpolation can leave a solid face just below 1
+    bool seeThrough = color.a < 254.5 / 255.0;
+    // LODs fade in pixel by pixel beyond the near cut, and solid ones out again; the small step makes the last pixel
+    // in sixteen go too
+    float shown = min(smoothstep(nearCut, nearCut * 1.5, away), seeThrough ? 1.0 : left);
+    if (shown <= pattern(uvec2(gl_FragCoord.xy)) + 0.001) discard;
     result = color;
     if (face.x != 0u) result = textured(result);
     else if (grain.w != 0.0) result.rgb = grained(result.rgb, result.a, away);
     result.rgb = fogged(result.rgb, position);
+    if (seeThrough) result.a *= left;
 }

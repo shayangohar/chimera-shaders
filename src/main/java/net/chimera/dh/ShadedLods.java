@@ -12,9 +12,9 @@ import net.chimera.render.GpuTimer;
 import net.chimera.render.GrownBuffer;
 import net.chimera.render.PackLods;
 import net.chimera.render.shader.ChimeraEntityBridge;
+import net.chimera.render.shader.ChimeraEntityBridge.Family;
 import net.chimera.render.shader.ExpectedDraws;
 import net.chimera.shaderpack.LodPipelines;
-import net.chimera.shaderpack.LodProgram;
 import net.minecraft.client.renderer.RenderType;
 import net.vulkanmod.render.chunk.TerrainRenderState;
 import net.vulkanmod.vulkan.Renderer;
@@ -42,12 +42,13 @@ final class ShadedLods {
         try {
             GrownBuffer places = places(frame, water);
             if (water) {
-                lods.drawWater(program -> record(program, LodProgram.WATER, models, places, frame.water::farToNear));
+                lods.drawWater(program -> record(program, true, Family.WATER, false, models, places,
+                        frame.water::farToNear));
                 return;
             }
-            PackLods.Draws solids = program -> record(program, LodProgram.TERRAIN, models, places,
+            PackLods.Draws solids = program -> record(program, false, Family.TERRAIN, false, models, places,
                     frame.solid::byPage);
-            PackLods.Draws boxes = program -> record(program, LodProgram.GENERIC, models, places,
+            PackLods.Draws boxes = program -> record(program, false, Family.TERRAIN, true, models, places,
                     frame.boxes::byPage);
             lods.drawOpaque(frame.solid.count() == 0 ? null : solids, frame.boxes.count() == 0 ? null : boxes);
         } catch (RuntimeException | LinkageError failure) {
@@ -55,6 +56,13 @@ final class ShadedLods {
         } finally {
             GpuTimer.pop("distant horizons", part);
         }
+    }
+
+    /** Draws what the frame's opaque pass gathered to cast shadows, in the shadow map's window. */
+    void cast(GraphicsPipeline pipeline, LodFrame frame, GrownBuffer models, boolean water) {
+        LodDraws casters = water ? frame.waterCasters : frame.casters;
+        record(pipeline, water, Family.SHADOW_TERRAIN, false, models, places(frame, false),
+                water ? casters::farToNear : casters::byPage);
     }
 
     private GrownBuffer places(LodFrame frame, boolean water) {
@@ -66,18 +74,15 @@ final class ShadedLods {
         return places;
     }
 
-    private static void record(GraphicsPipeline pipeline, LodProgram program, GrownBuffer models, GrownBuffer places,
-                               Consumer<LodDraws.Sink> draws) {
-        boolean water = program == LodProgram.WATER;
-        boolean boxes = program == LodProgram.GENERIC;
+    private static void record(GraphicsPipeline pipeline, boolean water, Family family, boolean boxes,
+                               GrownBuffer models, GrownBuffer places, Consumer<LodDraws.Sink> draws) {
         RenderType type = water ? RenderType.translucent() : RenderType.solid();
         TerrainRenderState.prepareWorldTerrainState();
         type.setupRenderState();
         VRenderSystem.setPrimitiveTopologyGL(GL11.GL_TRIANGLES);
         // Iris's for boxes; water stays culled, as Distant Horizons undoes Iris's own choice there
         VRenderSystem.depthFunc(boxes ? GL11.GL_LEQUAL : GL11.GL_LESS);
-        boolean open = ChimeraEntityBridge.beginDraw(water ? ChimeraEntityBridge.Family.WATER
-                : ChimeraEntityBridge.Family.TERRAIN, pipeline, 0);
+        boolean open = ChimeraEntityBridge.beginDraw(family, pipeline, 0);
         try {
             // the first frames go without while the driver makes the pipeline
             if (!open || !ExpectedDraws.ready(pipeline)) return;

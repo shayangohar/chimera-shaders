@@ -26,6 +26,7 @@ import com.seibel.distanthorizons.api.interfaces.render.renderDef.objects.IDhApi
 import com.seibel.distanthorizons.api.interfaces.render.renderDef.objects.IDhApiTerrainContainerUniformBufferWrapper;
 import com.seibel.distanthorizons.api.interfaces.render.renderDef.objects.IDhApiVertexBufferWrapper;
 import com.seibel.distanthorizons.api.methods.events.sharedParameterObjects.DhApiRenderParam;
+import com.seibel.distanthorizons.api.objects.math.DhApiVec3i;
 import com.seibel.distanthorizons.api.objects.render.IDebugBox;
 import com.seibel.distanthorizons.api.objects.util.IDhApiReadOnlyList;
 import java.nio.ByteBuffer;
@@ -33,10 +34,15 @@ import java.util.HashSet;
 import java.util.Set;
 import net.chimera.render.ChimeraRenderer;
 import net.chimera.render.PackLods;
+import net.chimera.render.ShadowCullingFrustum;
 import net.chimera.render.Uploads;
+import net.chimera.render.vertex.TerrainFaces;
 import net.chimera.shaderpack.LodPlan;
 import net.minecraft.client.Minecraft;
+import net.minecraft.world.level.LevelHeightAccessor;
+import net.minecraft.world.phys.Vec3;
 import net.vulkanmod.vulkan.Renderer;
+import net.vulkanmod.vulkan.shader.GraphicsPipeline;
 import org.joml.Matrix4f;
 
 /**
@@ -81,6 +87,9 @@ final class LodEngine extends AbstractDhApiRenderDefinition {
     final LodFrame frame = new LodFrame();
     private final PlainLods plain = new PlainLods();
     private final ShadedLods shaded = new ShadedLods();
+    private final LodCasters casters = new LodCasters();
+    /** Whether what Distant Horizons gives now is drawn later, by {@link #cast} and {@link #drawGathered}. */
+    private boolean gathering;
     /** Those that may have boxes in the pages. */
     private final Set<LodBoxBuffer> held = new HashSet<>();
     private int ticks;
@@ -90,13 +99,16 @@ final class LodEngine extends AbstractDhApiRenderDefinition {
     private final IDhApiMetaRenderer pass = new IDhApiMetaRenderer() {
         @Override
         public void runRenderPassSetup(DhApiRenderParam param) {
-            guarded(() -> frame.begin(param, Minecraft.getInstance().gameRenderer.getMainCamera().getPosition()));
+            guarded(() -> {
+                frame.begin(param, Minecraft.getInstance().gameRenderer.getMainCamera().getPosition());
+                // the player's switch for the game's own terrain
+                if (!TerrainFaces.enabled()) frame.whole();
+            });
         }
 
         @Override
         public void runRenderPassCleanup(DhApiRenderParam param) {
-            guarded(LodEngine.this::draw);
-            frame.end();
+            if (!gathering) drawGathered();
         }
 
         /** The LODs are in the world's image already. */
@@ -109,6 +121,10 @@ final class LodEngine extends AbstractDhApiRenderDefinition {
         }
     };
     private final IDhApiTerrainRenderer terrain = (param, part, sections) -> guarded(() -> collect(part, sections));
+    /** Comes amid the terrain, and applies to what came before. A pack has its own. */
+    private final IDhApiSsaoRenderer occlusion = param -> {
+        if (showing == PackLods.Showing.PLAIN) frame.occlude();
+    };
     /** Comes after the terrain it applies to, which is why nothing is drawn before the pass ends. */
     private final IDhApiFogRenderer fog = (param, wanted) -> frame.fog = wanted;
     private final IDhApiGenericRenderer boxes = new IDhApiGenericRenderer() {
@@ -129,6 +145,10 @@ final class LodEngine extends AbstractDhApiRenderDefinition {
         public void close() {
         }
     };
+    /** Not a part of a pass: {@link DistantHorizons#fade} has it called later in the frame. */
+    private final IDhApiVanillaFadeRenderer fade = param -> guarded(() -> {
+        if (showing == PackLods.Showing.PLAIN) plain.fade();
+    });
     private final IDhApiBlockTextureAtlas textures = new IDhApiBlockTextureAtlas() {
         @Override
         public void tryCreateOrResize(int width, int height) {
@@ -176,6 +196,11 @@ final class LodEngine extends AbstractDhApiRenderDefinition {
         plain.prepare();
     }
 
+    /** Before Distant Horizons is asked for the LODs of the frame's own view. */
+    void beginFrame() {
+        plain.beginFrame();
+    }
+
     void show(PackLods.Showing showing) {
         this.showing = showing;
         if (showing != PackLods.Showing.PLAIN) plain.rest();
@@ -195,6 +220,7 @@ final class LodEngine extends AbstractDhApiRenderDefinition {
         ticks++;
         held.removeIf(boxes -> boxes.unused(idle ? 0 : KEPT_TICKS));
         if (idle) pages.trim();
+        plain.tick(idle);
     }
 
     int ticks() {
@@ -239,29 +265,73 @@ final class LodEngine extends AbstractDhApiRenderDefinition {
         pages.free(range);
     }
 
+    /**
+     * Has {@code ask} make Distant Horizons give the frame's LODs, with those outside the view that cast shadows, to be
+     * drawn once it returns.
+     */
+    void gather(Runnable ask, ShadowCullingFrustum shadow, Vec3 camera, LevelHeightAccessor level) {
+        casters.begin(shadow, camera, level.getMinBuildHeight(), level.getMaxBuildHeight());
+        gathering = true;
+        try {
+            ask.run();
+        } finally {
+            gathering = false;
+        }
+    }
+
+    /** The view's LODs alone are wanted from now on. */
+    void gatherNone() {
+        casters.end();
+    }
+
+    /** Draws the gathered LODs that cast shadows, opaque ones or water, into the shadow map under way. */
+    void cast(GraphicsPipeline pipeline, boolean water) {
+        if ((water ? frame.waterCasters : frame.casters).count() == 0 || !Renderer.isRecording()) return;
+        upload();
+        shaded.cast(pipeline, frame, models.buffer(), water);
+    }
+
+    /** Draws the gathered LODs that the view shows, all but water under a pack. */
+    void drawGathered() {
+        guarded(this::draw);
+        frame.end();
+    }
+
     private void collect(EDhApiTerrainRenderPass part, IDhApiReadOnlyList<? extends IDhApiTerrainBufferContainer> all) {
-        LodDraws draws = part == EDhApiTerrainRenderPass.TRANSPARENT ? frame.water : frame.solid;
+        LodDraws draws = part == EDhApiTerrainRenderPass.TRANSPARENT ? frame.water : frame.solids();
         for (int i = 0; i < all.size(); i++) {
             IDhApiTerrainBufferContainer container = all.get(i);
+            DhApiVec3i corner = container.getMinCornerBlockPos();
             IDhApiVertexBufferWrapper[] buffers = switch (part) {
                 case TRANSPARENT -> container.getVboTransparentWrappers();
                 case OPAQUE_WITHOUT_SSAO -> container.getVboWithoutSsaoWrappers();
                 default -> container.getVboOpaqueWrappers();
             };
-            int section = -1;
-            for (IDhApiVertexBufferWrapper buffer : buffers) {
-                if (!(buffer instanceof LodBuffer held) || held.range() == null) continue;
-                if (section < 0) section = frame.section(container.getMinCornerBlockPos());
-                draws.add(held.range(), section);
+            int section = casters.seen(corner) ? collect(draws, buffers, corner, -1) : -1;
+            if (!gathering || !casters.casts(corner)) continue;
+            section = collect(frame.casters, buffers, corner, section);
+            // Distant Horizons gives water once the shadow map is long drawn
+            if (part == EDhApiTerrainRenderPass.OPAQUE) {
+                collect(frame.waterCasters, container.getVboTransparentWrappers(), corner, section);
             }
         }
+    }
+
+    /** Adds a section's buffers and returns the number their draws name it by, {@code section} unless that is -1. */
+    private int collect(LodDraws draws, IDhApiVertexBufferWrapper[] buffers, DhApiVec3i corner, int section) {
+        for (IDhApiVertexBufferWrapper buffer : buffers) {
+            if (!(buffer instanceof LodBuffer held) || held.range() == null) continue;
+            if (section < 0) section = frame.section(corner);
+            draws.add(held.range(), section);
+        }
+        return section;
     }
 
     private void collect(IDhApiRenderableBoxGroup group, IDhApiGenericObjectVertexBufferContainer container) {
         if (!(container instanceof LodBoxBuffer boxes) || !wanted(group)) return;
         LodPages.Range range = boxes.drawn();
         if (range != null) {
-            frame.boxes.add(range, frame.group(group, boxes.base()));
+            frame.boxes().add(range, frame.group(group, boxes.base()));
         } else if (boxes.takeMissing()) {
             group.triggerBoxChange();
         }
@@ -279,10 +349,7 @@ final class LodEngine extends AbstractDhApiRenderDefinition {
     private void draw() {
         boolean pack = showing == PackLods.Showing.PACK;
         if (frame.empty() || !pack && atlas.image() == null || !Renderer.isRecording()) return;
-        pages.submit();
-        // also makes sure that there is a table to bind
-        models.buffer().upload(uploads);
-        uploads.submit();
+        upload();
         if (pack) {
             shaded.draw(frame, models.buffer());
         } else {
@@ -290,12 +357,24 @@ final class LodEngine extends AbstractDhApiRenderDefinition {
         }
     }
 
+    private void upload() {
+        pages.submit();
+        // also makes sure that there is a table to bind
+        models.buffer().upload(uploads);
+        uploads.submit();
+    }
+
     private void drawPlain() {
         DhApiRenderParam param = frame.param;
         Matrix4f clip = LodFrameValues.clip(param.mcProjectionMatrix, param.dhProjectionMatrix,
                 param.mcModelViewMatrix);
-        plain.draw(new PlainLods.Inputs(frame, models.buffer(), atlas.image()), new LodFrameValues.View(clip,
-                (float) frame.cameraHeight(), param.nearClipPlane, settings.chunkDistance().getValue() * 16,
+        if (LodFrameValues.globe(settings) == 0) {
+            frame.place(clip, LodFrameValues.nearCut(param.nearClipPlane, settings), models.reach());
+        }
+        Matrix4f gameClip = LodFrameValues.gameClip(param.mcProjectionMatrix, param.mcModelViewMatrix);
+        plain.draw(new PlainLods.Inputs(frame, models.buffer(), atlas.image()), new LodFrameValues.View(clip, gameClip,
+                (float) frame.cameraHeight(), param.nearClipPlane, param.farClipPlane,
+                settings.chunkDistance().getValue() * 16,
                 param.clientLevelWrapper.getMaxHeight()), settings);
     }
 
@@ -375,25 +454,27 @@ final class LodEngine extends AbstractDhApiRenderDefinition {
         return new LodBoxBuffer(this);
     }
 
-    // not drawn yet
+    @Override
+    public IDhApiVanillaFadeRenderer getVanillaFadeRenderer() {
+        return fade;
+    }
 
     @Override
     public IDhApiSsaoRenderer getSsaoRenderer() {
-        return param -> { };
+        return occlusion;
     }
 
+    /** The LODs' own shaders see to it ({@code beforeFarPlane}). */
     @Override
     public IDhApiFarFadeRenderer getFarFadeRenderer() {
         return param -> { };
     }
 
+    // not drawn
+
+    /** Left out: two more passes and images for LODs alone, beside terrain of the game's that has none. */
     @Override
     public IDhApiAntiAliasRenderer getAntiAliasRenderer() {
-        return param -> { };
-    }
-
-    @Override
-    public IDhApiVanillaFadeRenderer getVanillaFadeRenderer() {
         return param -> { };
     }
 

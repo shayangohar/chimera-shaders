@@ -55,6 +55,8 @@ final class LodPages {
         /** In quads from the page's start. */
         final int start;
         final int quads;
+        /** Null where all quads are drawn, however the camera stands to them. */
+        LodFaces faces;
 
         Range(Page page, int start, int quads) {
             this.page = page;
@@ -110,6 +112,7 @@ final class LodPages {
         if (quads.remaining() > STAGING_BYTES || !quads.isDirect()) throw new IllegalArgumentException("" + quads);
         Range range = take(quads.remaining() / QUAD_BYTES, kind);
         if (range == null) return null;
+        if (kind != Kind.BOXES) range.faces = LodFaces.of(MemoryUtil.memAddress(quads), range.quads);
         int bytes = range.quads * QUAD_BYTES;
         long mapped = range.page.address();
         if (mapped != 0) {

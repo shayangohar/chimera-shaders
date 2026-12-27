@@ -64,6 +64,7 @@ public final class GpuDraw implements AutoCloseable {
     private long keptLayerPass;
     private long framebuffer;
     private int pushBytes;
+    private ByteBuffer geometry;
 
     public GpuDraw(HeadlessVulkan.Device gpu, int width, int height) {
         this(gpu, width, height, VK_FORMAT_R8G8B8A8_UNORM);
@@ -213,6 +214,11 @@ public final class GpuDraw implements AutoCloseable {
         pushBytes = bytes;
     }
 
+    /** Pipelines made after this have this geometry stage, or none, on a device made with geometryShader. */
+    public void geometry(ByteBuffer code) {
+        geometry = code;
+    }
+
     public Pipeline pipeline(ByteBuffer vertex, ByteBuffer fragment, int stride, int[] formats, int[] offsets,
             boolean blend, int... types) {
         Pipeline pipeline = new Pipeline(vertex, fragment, stride, formats, offsets, blend, types);
@@ -225,12 +231,14 @@ public final class GpuDraw implements AutoCloseable {
         public final GpuDescriptors descriptors;
         private long vertexShader;
         private long fragmentShader;
+        private long geometryShader;
         private long layout;
         private long pipeline;
 
         private Pipeline(ByteBuffer vertex, ByteBuffer fragment, int stride, int[] formats, int[] offsets,
                 boolean blend, int[] types) {
-            descriptors = new GpuDescriptors(gpu, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, types);
+            descriptors = new GpuDescriptors(gpu, geometry == null
+                    ? VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT : VK_SHADER_STAGE_ALL_GRAPHICS, types);
             try (MemoryStack stack = MemoryStack.stackPush()) {
                 LongBuffer handle = stack.mallocLong(1);
                 vertexShader = module(stack, vertex, handle);
@@ -243,11 +251,17 @@ public final class GpuDraw implements AutoCloseable {
                 }
                 ok(vkCreatePipelineLayout(device, create, null, handle));
                 layout = handle.get(0);
-                VkPipelineShaderStageCreateInfo.Buffer stages = VkPipelineShaderStageCreateInfo.calloc(2, stack);
+                VkPipelineShaderStageCreateInfo.Buffer stages =
+                        VkPipelineShaderStageCreateInfo.calloc(geometry == null ? 2 : 3, stack);
                 stages.get(0).sType$Default().stage(VK_SHADER_STAGE_VERTEX_BIT).module(vertexShader)
                         .pName(stack.UTF8("main"));
                 stages.get(1).sType$Default().stage(VK_SHADER_STAGE_FRAGMENT_BIT).module(fragmentShader)
                         .pName(stack.UTF8("main"));
+                if (geometry != null) {
+                    geometryShader = module(stack, geometry, handle);
+                    stages.get(2).sType$Default().stage(VK_SHADER_STAGE_GEOMETRY_BIT).module(geometryShader)
+                            .pName(stack.UTF8("main"));
+                }
                 VkVertexInputAttributeDescription.Buffer attributes =
                         VkVertexInputAttributeDescription.calloc(formats.length, stack);
                 for (int i = 0; i < formats.length; i++) {
@@ -336,6 +350,7 @@ public final class GpuDraw implements AutoCloseable {
             vkDestroyPipeline(device, pipeline, null);
             vkDestroyPipelineLayout(device, layout, null);
             vkDestroyShaderModule(device, fragmentShader, null);
+            vkDestroyShaderModule(device, geometryShader, null);
             vkDestroyShaderModule(device, vertexShader, null);
             descriptors.close();
         }

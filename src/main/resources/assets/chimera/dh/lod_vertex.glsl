@@ -32,7 +32,7 @@ struct ChimeraLodVertex {
     uint normalIndex; // 0 down, 1 up, 2 north, 3 south, 4 west, 5 east
     vec3 normal;
     uint tile; // in the block texture atlas, 256 a row; 0 for none
-    vec2 texCoord;
+    vec2 texCoord; // 0 without a tile, but on a model
     uint flags; // CHIMERA_DH_*
     uint blockId; // what Chimera's engine gave this block state
 };
@@ -42,8 +42,11 @@ const float CHIMERA_DH_WIDENING = 0.01;
 // how much nearer flat models lie than what is behind them
 const float CHIMERA_DH_FLAT_PULL = 0.001;
 
-// each face's corners, two bits a corner: the low one along its width, the high one along its height
-const uint CHIMERA_DH_CORNERS[6] = uint[6](0x2Du, 0x78u, 0x78u, 0x2Du, 0xB4u, 0x1Eu);
+// a face's corners, two bits a corner: the low one along its width, the high one along its height
+uint chimera_dhCorners(uint face) {
+    // AMD would read an array from memory, for each vertex
+    return (face < 4u ? 0x2D78782Du : 0x1EB4u) >> (face & 3u) * 8u;
+}
 
 int chimera_dhSigned(uint word, int start, int bits) {
     return bitfieldExtract(int(word), start, bits);
@@ -65,10 +68,19 @@ vec3 chimera_dhNormal(uint packedNormal) {
     return normalize(normal);
 }
 
+// as Minecraft lays a texture on a full block
+vec2 chimera_dhColumnTexture(uint face, vec2 along, vec3 position, bool whole) {
+    bool mirrored = face == 2u || face == 5u;
+    if (whole) return vec2(mirrored ? 1.0 - along.x : along.x, 1.0 - along.y);
+    if (face < 2u) return vec2(position.x, face == 0u ? 1.0 - position.z : position.z);
+    float across = face < 4u ? position.x : position.z;
+    return vec2(mirrored ? 1.0 - across : across, 1.0 - position.y);
+}
+
 // a face of a column, a section's own position in blocks
 void chimera_dhColumnQuad(inout ChimeraLodVertex vertex, uvec4 first, uvec4 second, uint corner) {
     uint face = vertex.normalIndex;
-    uint bits = CHIMERA_DH_CORNERS[face] >> (corner * 2u);
+    uint bits = chimera_dhCorners(face) >> (corner * 2u);
     vec2 along = vec2(bits & 1u, bits >> 1 & 1u);
     vec2 size = vec2(first.z & 0xFFFFu, first.z >> 16) * along;
     // columns are a power of two wide, and as tall as they are
@@ -79,17 +91,10 @@ void chimera_dhColumnQuad(inout ChimeraLodVertex vertex, uvec4 first, uvec4 seco
     position.y -= float(second.y >> (corner * 8u) & 255u) / 256.0;
     vertex.color = unpackUnorm4x8(along.y > 0.0 ? first.w : second.x);
     vertex.normal = chimera_dhFaceNormal(face);
-    // as Minecraft lays a texture on a full block
-    bool mirrored = face == 2u || face == 5u;
-    if ((second.w >> 8 & 16u) != 0u) {
-        vertex.flags = CHIMERA_DH_WHOLE_TEXTURE;
-        vertex.texCoord = vec2(mirrored ? 1.0 - along.x : along.x, 1.0 - along.y);
-    } else if (face < 2u) {
-        vertex.texCoord = vec2(position.x, face == 0u ? 1.0 - position.z : position.z);
-    } else {
-        float across = face < 4u ? position.x : position.z;
-        vertex.texCoord = vec2(mirrored ? 1.0 - across : across, 1.0 - position.y);
-    }
+    bool whole = (second.w >> 8 & 16u) != 0u;
+    vertex.flags = whole ? CHIMERA_DH_WHOLE_TEXTURE : 0u;
+    // most have none, being far away
+    if (vertex.tile != 0u) vertex.texCoord = chimera_dhColumnTexture(face, along, position, whole);
     vec2 outwards = along * 2.0 - 1.0;
     position.xz += CHIMERA_DH_WIDENING
             * (face < 2u ? outwards : face < 4u ? vec2(outwards.x, 0.0) : vec2(0.0, outwards.x));
@@ -132,13 +137,16 @@ ChimeraLodVertex chimera_lodVertexAt(int index, int section) {
     vertex.material = second.z >> 24;
     vertex.blockId = second.z & 0xFFFFFFu;
     vertex.flags = 0u;
+    vertex.texCoord = vec2(0.0);
+    vec3 origin = chimera_dhOrigins[section].xyz;
     if ((second.w >> 8 & 8u) != 0u) {
         chimera_dhModelQuad(vertex, first, second, corner);
+        vertex.position += origin;
+        if ((second.w >> 8 & 32u) != 0u) vertex.position *= 1.0 - CHIMERA_DH_FLAT_PULL;
     } else {
         chimera_dhColumnQuad(vertex, first, second, corner);
+        vertex.position += origin;
     }
-    vertex.position += chimera_dhOrigins[section].xyz;
-    if ((second.w >> 8 & 32u) != 0u) vertex.position *= 1.0 - CHIMERA_DH_FLAT_PULL;
     return vertex;
 }
 

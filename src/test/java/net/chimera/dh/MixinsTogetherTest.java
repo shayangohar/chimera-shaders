@@ -106,6 +106,7 @@ final class MixinsTogetherTest {
             changed.put(name.substring(name.lastIndexOf('.') + 1), node);
         }
         lodsComeBeforeTerrain(changed.get("LevelRenderer"));
+        terrainFadesOnceItIsDrawn(changed.get("LevelRenderer"));
         // it makes the light map's wrapper, without which it draws nothing
         assertEquals(1, calls(changed.get("LightTexture"), "updateLightTexture", "updateLightTexture").size());
         // hooks into Distant Horizons itself may miss without an error, as a later version may differ
@@ -124,6 +125,21 @@ final class MixinsTogetherTest {
         List<Integer> fog = calls(renderer, "renderLevel", "setupFog").stream().filter(at -> at < terrain.get(0))
                 .toList();
         assertTrue(fog.get(fog.size() - 1) < hook.get(0), "after the terrain's fog");
+    }
+
+    /** The three solid layers come first; then water and tripwire, whose calls differ by the graphics setting. */
+    private static void terrainFadesOnceItIsDrawn(ClassNode renderer) {
+        List<Integer> layers = calls(renderer, "renderLevel", "renderSectionLayer");
+        assertEquals(7, layers.size());
+        List<Integer> solid = calls(renderer, "renderLevel", "chimera$fadeTerrain");
+        assertEquals(1, solid.size());
+        assertTrue(layers.get(2) < solid.get(0));
+        assertTrue(solid.get(0) < layers.get(3));
+        List<Integer> water = calls(renderer, "renderLevel", "chimera$fadeWater");
+        assertEquals(2, water.size());
+        for (int i = 0; i < 2; i++) {
+            assertTrue(layers.get(3 + 2 * i) < water.get(i) && water.get(i) < layers.get(4 + 2 * i));
+        }
     }
 
     /**

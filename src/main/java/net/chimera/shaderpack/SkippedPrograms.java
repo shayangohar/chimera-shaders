@@ -18,7 +18,7 @@ public final class SkippedPrograms {
             "COLORWHEEL_GBUFFERS_MISSING:",  // Colorwheel runs none of its programs without clrwl_gbuffers
             "IRIS_FALLBACK_SOURCE_ONLY",     // Iris reads it only as another program's fallback source
             "TERRAIN_LAYER_MERGED_BY_HOST:", // the host draws the layer with gbuffers_terrain
-            "LOD_SHADOWS_LATER",             // LODs cast no shadows yet, whatever the pack
+            LodPlan.NO_SHADOWS,              // the pack switched the shadows of LODs off
             "MISSING_FRAGMENT_SOURCE",       // no fragment stage, so Iris builds no program from it
             PackProgramPlan.CLOUD_AUTHORED_NO_OUTPUT); // a cloud program that draws nothing, in Iris too
     /** Words of a deviation that says why a program could not run, the most telling first. */

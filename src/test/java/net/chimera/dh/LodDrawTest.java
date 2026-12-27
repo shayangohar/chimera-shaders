@@ -18,6 +18,8 @@ import net.chimera.testing.HeadlessVulkan;
 import net.chimera.testing.HostBuffer;
 import org.joml.Matrix4f;
 import org.joml.Vector3f;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.lwjgl.system.MemoryStack;
 import org.lwjgl.system.MemoryUtil;
@@ -31,6 +33,7 @@ import java.nio.ByteOrder;
 import java.util.ArrayList;
 import java.util.List;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.lwjgl.vulkan.VK10.*;
@@ -42,6 +45,21 @@ final class LodDrawTest {
     private static final Vector3f SKY = new Vector3f(1, 0, 1);
     /** How bright the light map is below full sky light. */
     private static final float DIM = 0.5F;
+
+    /** For every picture: a driver has crashed while many devices came and went. */
+    private static HeadlessVulkan.Device gpu;
+
+    @BeforeEach
+    void openDevice() {
+        HeadlessVulkan.assumeEnabled();
+        if (gpu == null) gpu = new HeadlessVulkan.Device("chimera-lod-draw", VK_QUEUE_GRAPHICS_BIT);
+    }
+
+    @AfterAll
+    static void closeDevice() {
+        if (gpu != null) gpu.close();
+        gpu = null;
+    }
 
     @SuppressWarnings("unchecked")
     private static <T> IDhApiConfigValue<T> set(T value) {
@@ -62,14 +80,13 @@ final class LodDrawTest {
         return projection.m22(depth).m32(depth * far);
     }
 
-    private static DhApiFogRenderParam fog(Color colour, float start, float end) {
+    static DhApiFogRenderParam fog(Color colour, float start, float end) {
         return new DhApiFogRenderParam(colour, EDhApiFogFalloff.LINEAR, start, end, 0, 1, 1, EDhApiFogFalloff.LINEAR,
                 EDhApiHeightFogMixMode.SPHERICAL, EDhApiHeightFogDirection.ABOVE_CAMERA, 0, 0, 1, 0, 1, 1);
     }
 
     /** One picture: draws added in order, then read back. */
     private static final class Scene implements AutoCloseable {
-        private final HeadlessVulkan.Device gpu = new HeadlessVulkan.Device("chimera-lod-draw", VK_QUEUE_GRAPHICS_BIT);
         private final GpuDraw target = new GpuDraw(gpu, SIZE, SIZE);
         private final List<AutoCloseable> memory = new ArrayList<>();
         private final HostBuffer values = host(LodFrameValues.BYTES, VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT);
@@ -126,22 +143,29 @@ final class LodDrawTest {
         }
 
         Scene view(Matrix4f clip, float cameraHeight, float nearPlane, LodSettings settings, DhApiFogRenderParam fog) {
-            LodFrameValues.write(MemoryUtil.memAddress(values.mapped), new LodFrameValues.View(clip, cameraHeight,
-                    nearPlane, 1024, 320), settings, fog);
+            LodFrameValues.write(MemoryUtil.memAddress(values.mapped), new LodFrameValues.View(clip, clip, cameraHeight,
+                    nearPlane, clip.m32() / clip.m22(), 1024, 320), settings, fog);
             return this;
         }
 
         Scene lods(byte[] quads, boolean blend, float... origin) {
-            return add("lods", quads, blend, 1, origin);
+            return add("lods", quads, null, blend, 1, origin);
+        }
+
+        /** Only what a frame with this view draws of them. */
+        Scene picked(byte[] quads, Matrix4f clip, float cut, boolean blend, float... origin) {
+            return add("lods", quads, LodFrameTest.runs(quads, clip, cut, origin), blend, 1, origin);
         }
 
         Scene boxes(ByteBuffer boxes, float... group) {
             byte[] bytes = new byte[boxes.remaining()];
             boxes.get(bytes);
-            return add("boxes", bytes, true, 6, group);
+            return add("boxes", bytes, null, true, 6, group);
         }
 
-        private Scene add(String shader, byte[] records, boolean blend, int quadsEach, float... origins) {
+        /** @param runs first records and counts, or null for all */
+        private Scene add(String shader, byte[] records, List<int[]> runs, boolean blend, int quadsEach,
+                          float... origins) {
             int storage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT;
             // something before them, so that a draw has to find its own
             int skipped = 7;
@@ -166,8 +190,10 @@ final class LodDrawTest {
             pipeline.descriptors.writeBuffer(3, places);
             pipeline.descriptors.writeImage(4, light, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
             pipeline.descriptors.writeImage(5, atlas, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
-            draws.add(() -> pipeline.draw(stack, command, nothing, indices, records.length / 32 * quadsEach * 6, 1, 0,
-                    skipped * quadsEach * 4, 1));
+            for (int[] run : runs == null ? List.of(new int[]{0, records.length / 32}) : runs) {
+                draws.add(() -> pipeline.draw(stack, command, nothing, indices, run[1] * quadsEach * 6, 1, 0,
+                        (skipped + run[0]) * quadsEach * 4, 1));
+            }
             return this;
         }
 
@@ -206,7 +232,6 @@ final class LodDrawTest {
                     throw new IllegalStateException(failure);
                 }
             }
-            gpu.close();
         }
     }
 
@@ -241,7 +266,6 @@ final class LodDrawTest {
 
     @Test
     void theGroundFadesInAndGoesUnderInFog() {
-        HeadlessVulkan.assumeEnabled();
         Vector3f base = new Vector3f(0x20, 0x80, 0x40).div(255);
         Vector3f haze = new Vector3f(0.8F, 0.8F, 1);
         float nearPlane = 100;
@@ -293,9 +317,54 @@ final class LodDrawTest {
         }
     }
 
+    /** Halfway through at 280 blocks, with the far plane at 400: solid ones pixel by pixel, others by their alpha. */
+    @Test
+    void lodsGiveWayToTheSkyBeforeTheFarPlane() {
+        Matrix4f projection = projection(7.5F, 400);
+        try (Scene scene = new Scene(null)) {
+            Vector3f[][] picture = scene.view(projection, 80, 20, settings(0, false), null)
+                    .lods(ground(0xFF208040), false, -256, -60, -512).draw();
+            Vector3f base = new Vector3f(0x20, 0x80, 0x40).div(255);
+            int halfway = 0;
+            int kept = 0;
+            int gone = 0;
+            for (int row = SIZE / 2 + 1; row < SIZE; row++) {
+                for (int column = 0; column < SIZE; column++) {
+                    Vector3f ray = ray(row, column);
+                    float away = ray.length() * 50 / -ray.y;
+                    if (Math.abs(ray.x) * 50 / -ray.y > 250) continue;
+                    boolean sky = SKY.distance(picture[row][column]) < 0.012F;
+                    if (!sky) same(base, picture[row][column], away + " away");
+                    if (away > 60 && away < 198) assertTrue(!sky, away + " away");
+                    if (away > 361) {
+                        assertTrue(sky, away + " away");
+                        gone++;
+                    }
+                    if (Math.abs(away - 280) > 12) continue;
+                    halfway++;
+                    if (!sky) kept++;
+                }
+            }
+            assertTrue(gone > 50 && halfway > 50, gone + " gone, " + halfway + " halfway");
+            assertEquals(0.5F, (float) kept / halfway, 0.15F, kept + " of " + halfway);
+        }
+        try (Scene scene = new Scene(null)) {
+            Vector3f[][] picture = scene.view(projection, 80, 20, settings(0, false), null)
+                    .lods(wall(0x80FFFFFF, 400, 15), true, -256, -100, -280).draw();
+            same(SKY.lerp(new Vector3f(1, 1, 1), 0.25F, new Vector3f()), picture[SIZE / 2][SIZE / 2], "water");
+        }
+        ByteBuffer cloud = ByteBuffer.allocateDirect(LodBoxBuffer.BOX_BYTES).order(ByteOrder.nativeOrder());
+        LodBoxBuffer.put(cloud, new DhApiRenderableBox(new DhApiVec3d(), new DhApiVec3d(100, 40, 100), Color.WHITE,
+                EDhApiBlockMaterial.UNKNOWN), new DhApiVec3d());
+        try (Scene scene = new Scene(null)) {
+            Vector3f[][] picture = scene.view(projection, 80, 20, settings(0, false), null)
+                    .boxes(cloud.flip(), -50, -20, -380, 15 | 15 << 4, 1, 1, 1, 1, 1, 1, 0, 0).draw();
+            same(SKY.lerp(new Vector3f(1, 1, 1), 0.5F, new Vector3f()), picture[SIZE / 2][SIZE / 2], "a cloud");
+        }
+    }
+
     @Test
     void theNearerWallHidesTheFartherWhateverTheOrder() {
-        HeadlessVulkan.assumeEnabled();
         Vector3f near = new Vector3f(1, 0.5F, 0).mul(DIM);
         for (boolean nearFirst : new boolean[]{true, false}) {
             try (Scene scene = new Scene(null)) {
@@ -314,7 +383,6 @@ final class LodDrawTest {
 
     @Test
     void waterBlendsOverWhatIsBehindIt() {
-        HeadlessVulkan.assumeEnabled();
         try (Scene scene = new Scene(null)) {
             scene.view(projection(7.5F, 4000), 80, 20, settings(0, false), null)
                     .lods(wall(0xFFFFFFFF, 400, 15), false, -256, -100, -300)
@@ -327,7 +395,6 @@ final class LodDrawTest {
 
     @Test
     void facesTurnedAwayAreNotDrawn() {
-        HeadlessVulkan.assumeEnabled();
         try (Scene scene = new Scene(null)) {
             // the ground from below
             Vector3f[][] picture = scene.view(projection(7.5F, 4000), 0, 20, settings(0, false), null)
@@ -336,10 +403,46 @@ final class LodDrawTest {
         }
     }
 
+    /** Not a pixel changes for what a frame leaves out, wherever the camera stands. */
+    @Test
+    void whatIsLeftOutWouldNotShow() {
+        // among the hills, over them, under the roof's edge, and beside, above and below it all
+        float[][] around = {{128, 50, 128}, {128, 90, 128}, {20, 150, 200}, {-90, 40, 128}, {300, 230, 300},
+                {128, 10, 128}};
+        compare(2, 0.5F, settings(0, true), around);
+        // on a globe, from outside and inside, of a mile across
+        compare(2, 0.5F, settings(8000, true), around);
+        compare(2, 0.5F, settings(-8000, true), around);
+        // where all or part of them is nearer than LODs show
+        compare(0, 60, settings(0, false), new float[][]{{32, 50, 32}, {30, 90, 34}, {60, 150, 10}, {32, 0, 32},
+                {-20, 60, 40}});
+    }
+
+    private static void compare(int detail, float nearPlane, LodSettings settings, float[][] cameras) {
+        byte[] solid = Quads.compact(detail, Quads.hills(20, 60, 200, 255, (byte) 0));
+        byte[] clear = Quads.compact(detail, Quads.hills(20, 60, 200, 90, (byte) 0));
+        float cut = LodFrameValues.globe(settings) == 0 ? LodFrameValues.nearCut(nearPlane, settings) : -1;
+        for (float[] camera : cameras) {
+            for (float pitch : new float[]{-0.7F, 0.1F, 0.8F}) {
+                Matrix4f clip = projection(0.5F, 1000).rotateX(pitch).rotateY(pitch * 4 + camera[0]);
+                float[] origin = {-camera[0], -camera[1], -camera[2]};
+                Vector3f[][][] pictures = new Vector3f[2][][];
+                for (int picked = 0; picked < 2; picked++) {
+                    try (Scene scene = new Scene(null)) {
+                        scene.view(clip, camera[1], nearPlane, settings, null);
+                        if (picked == 0) scene.lods(solid, false, origin).lods(clear, true, origin);
+                        else scene.picked(solid, clip, cut, false, origin).picked(clear, clip, cut, true, origin);
+                        pictures[picked] = scene.draw();
+                    }
+                }
+                for (int row = 0; row < SIZE; row++) assertArrayEquals(pictures[0][row], pictures[1][row]);
+            }
+        }
+    }
+
     /** Red to the right, green downwards, as a picture is seen; its clear corner is a hole in a model. */
     @Test
     void aTextureIsUprightAndTintsItsBlock() {
-        HeadlessVulkan.assumeEnabled();
         int[] tile = new int[256];
         for (int i = 0; i < 256; i++) {
             int across = i % 16;
@@ -368,7 +471,6 @@ final class LodDrawTest {
 
     @Test
     void aGlobeDropsTheHorizon() {
-        HeadlessVulkan.assumeEnabled();
         // 6371 blocks of radius: 400 blocks out the ground lies 12.5 lower
         int[] top = new int[2];
         for (int bent = 0; bent < 2; bent++) {
@@ -388,7 +490,6 @@ final class LodDrawTest {
 
     @Test
     void aCloudIsShadedByItsFaces() {
-        HeadlessVulkan.assumeEnabled();
         DhApiVec3d base = new DhApiVec3d(1000, 0, 1000);
         ByteBuffer boxes = ByteBuffer.allocateDirect(LodBoxBuffer.BOX_BYTES).order(ByteOrder.nativeOrder());
         LodBoxBuffer.put(boxes, new DhApiRenderableBox(new DhApiVec3d(1000, 0, 1000), new DhApiVec3d(1100, 40, 1100),

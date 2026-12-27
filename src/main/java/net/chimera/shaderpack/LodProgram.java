@@ -16,7 +16,7 @@ public enum LodProgram {
     WATER("dh_water", "gbuffers_water", PackBlendPlan.Mode.TRANSLUCENT),
     /** Clouds, beacons and the boxes other mods add, which Distant Horizons blends. */
     GENERIC("dh_generic", "gbuffers_terrain", PackBlendPlan.Mode.TRANSLUCENT),
-    SHADOW("dh_shadow", "shadow", PackBlendPlan.Mode.OFF);
+    SHADOW("dh_shadow", "shadow", null);
 
     private static final Map<String, LodProgram> BY_NAME = Arrays.stream(values())
             .collect(Collectors.toUnmodifiableMap(LodProgram::programName, Function.identity()));
@@ -53,7 +53,10 @@ public enum LodProgram {
         return this == SHADOW;
     }
 
-    /** The blend of its draws where the pack sets none: Distant Horizons' own, since Iris's ProgramId names none. */
+    /**
+     * The blend of its draws where the pack sets none: Distant Horizons' own, since Iris's ProgramId names none. Null
+     * for dh_shadow, with which it blends water alone.
+     */
     PackBlendPlan.Mode blend() {
         return blend;
     }

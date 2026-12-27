@@ -17,7 +17,7 @@ final class LodFrameValuesTest {
     private static final float FAR = 9000;
 
     /** Row by row, as Distant Horizons keeps them. */
-    private static DhApiMat4f converted(Matrix4f matrix) {
+    static DhApiMat4f converted(Matrix4f matrix) {
         return new DhApiMat4f(matrix.transpose(new Matrix4f()).get(new float[16]));
     }
 
@@ -26,12 +26,12 @@ final class LodFrameValuesTest {
     }
 
     /** The game's own, whose far plane VulkanMod puts at infinity. */
-    private static Matrix4f game() {
+    static Matrix4f game() {
         return new Matrix4f().perspective((float) Math.toRadians(70), 16 / 9F, 0.05F, Float.POSITIVE_INFINITY);
     }
 
     /** What Distant Horizons does to the game's projection. */
-    private static DhApiMat4f planes(Matrix4f projection) {
+    static DhApiMat4f planes(Matrix4f projection) {
         DhApiMat4f planes = converted(projection);
         RenderUtil.setClipPlanes(planes, FAR, NEAR, true);
         return planes;

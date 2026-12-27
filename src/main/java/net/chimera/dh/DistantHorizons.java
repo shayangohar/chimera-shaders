@@ -34,19 +34,21 @@ public final class DistantHorizons {
     /** Long enough for what is out of reach to be let go of. */
     private static final long SHORTEN_NANOS = 10_000_000_000L;
 
-    /** Set on the thread that starts mods. */
-    private static volatile boolean started;
-    private static LodSettings settings;
-    private static LodEngine engine;
-    private static int tries;
-    private static boolean asked;
-    private static boolean failed;
-    /** While a shader pack draws the world, or the engine failed, LODs are neither kept nor drawn. */
-    private static boolean resting;
-    private static boolean shortened;
-    private static long shortenedAt;
+    private static final DistantHorizons LODS = new DistantHorizons();
 
-    private static final LodEngine.Owner OWNER = new LodEngine.Owner() {
+    /** Set on the thread that starts mods. */
+    private volatile boolean started;
+    private LodSettings settings;
+    private LodEngine engine;
+    private int tries;
+    private boolean asked;
+    private boolean failed;
+    /** While a shader pack draws the world, or the engine failed, LODs are neither kept nor drawn. */
+    private boolean resting;
+    private boolean shortened;
+    private long shortenedAt;
+
+    private final LodEngine.Owner owner = new LodEngine.Owner() {
         @Override
         public void failed(Throwable failure) {
             fail(failure);
@@ -54,30 +56,31 @@ public final class DistantHorizons {
 
         @Override
         public void outOfMemory() {
-            shorten();
+            shorten(System.nanoTime());
         }
     };
 
-    private DistantHorizons() {
+    DistantHorizons() {
     }
 
     public static void register() {
         DhApi.events.bind(DhApiAfterDhInitEvent.class, new DhApiAfterDhInitEvent() {
             @Override
             public void afterDistantHorizonsInit(DhApiEventParam<Void> event) {
-                start();
+                LODS.start();
             }
         });
         DhApi.events.bind(DhApiBeforeRenderEvent.class, new DhApiBeforeRenderEvent() {
             @Override
             public void beforeRender(DhApiCancelableEventParam<DhApiRenderParam> event) {
-                if (!mayDraw(event.value.renderDefinition)) event.cancelEvent();
+                if (!LODS.mayDraw(event.value.renderDefinition)) event.cancelEvent();
             }
         });
-        NeoForge.EVENT_BUS.addListener(ClientTickEvent.Post.class, event -> tick());
+        NeoForge.EVENT_BUS.addListener(ClientTickEvent.Post.class,
+                event -> LODS.tick(ChimeraRenderer.loadedPack() != null, Minecraft.getInstance().level != null));
     }
 
-    private static void start() {
+    void start() {
         if (DhApi.getApiMajorVersion() != API) {
             ChimeraMod.LOGGER.warn("[chimera] Distant Horizons {} has API {}, but Chimera draws its terrain through {}",
                     DhApi.getModVersion(), DhApi.getApiMajorVersion(), API);
@@ -89,7 +92,7 @@ public final class DistantHorizons {
     }
 
     /** Until the engine is in place, Distant Horizons would ask its own to draw. */
-    private static boolean mayDraw(AbstractDhApiRenderDefinition wanted) {
+    boolean mayDraw(AbstractDhApiRenderDefinition wanted) {
         // with an API that Chimera leaves alone, whatever Distant Horizons does is its own affair
         if (!started) return true;
         if (resting) return false;
@@ -99,21 +102,21 @@ public final class DistantHorizons {
         return false;
     }
 
-    private static void tick() {
+    /** Once a client tick, on the render thread. */
+    void tick(boolean pack, boolean inWorld) {
         if (!started || engine == null && failed) return;
         guarded(() -> {
             if (engine == null) {
                 settings = LodSettings.read();
-                engine = new LodEngine(settings, OWNER);
+                engine = new LodEngine(settings, owner);
                 if (!ChimeraDevice.dynamicRendering()) {
                     throw new IllegalStateException("the graphics driver has no VK_KHR_dynamic_rendering");
                 }
                 offer();
             }
-            rest(failed || ChimeraRenderer.loadedPack() != null);
-            boolean left = Minecraft.getInstance().level == null;
-            if (left || resting) engine.trim();
-            if (left && shortened) {
+            rest(failed || pack);
+            if (!inWorld || resting) engine.trim();
+            if (!inWorld && shortened) {
                 settings.chunkDistance().clearValue();
                 shortened = false;
             }
@@ -121,7 +124,7 @@ public final class DistantHorizons {
     }
 
     /** Asks for the engine to be used, after Distant Horizons' own, which it queued as it started. */
-    private static void offer() {
+    private void offer() {
         if (tries++ == TRIES) {
             fail(new IllegalStateException("another mod keeps taking the engine's place"));
             return;
@@ -137,7 +140,7 @@ public final class DistantHorizons {
      * Turns Distant Horizons' rendering off or on again as its own switch does, with which the game's fog comes and
      * goes too. What was built meanwhile was not kept, so it is all built again.
      */
-    private static void rest(boolean rest) {
+    private void rest(boolean rest) {
         if (rest == resting) return;
         resting = rest;
         engine.rest(rest);
@@ -154,15 +157,15 @@ public final class DistantHorizons {
      * here; {@link #mayDraw} decides whether it draws.
      */
     public static void drawLods(Matrix4f view, Matrix4f projection, float partialTick) {
-        if (!started || engine == null || !DhApi.Delayed.worldProxy.worldLoaded()) return;
-        guarded(() -> {
+        if (!LODS.started || LODS.engine == null || !DhApi.Delayed.worldProxy.worldLoaded()) return;
+        LODS.guarded(() -> {
             IDhApiLevelWrapper level = DhApi.Delayed.worldProxy.getSinglePlayerLevel();
             if (level == null) return;
             DhApi.Delayed.renderProxy.renderLodPass(converted(view), converted(projection), partialTick, level, false);
         });
     }
 
-    private static void guarded(Runnable work) {
+    private void guarded(Runnable work) {
         try {
             work.run();
         } catch (RuntimeException | LinkageError failure) {
@@ -170,7 +173,7 @@ public final class DistantHorizons {
         }
     }
 
-    private static void fail(Throwable failure) {
+    private void fail(Throwable failure) {
         if (failed) return;
         failed = true;
         ChimeraMod.LOGGER.error("[chimera] Distant Horizons' terrain is off until the game restarts, after an error",
@@ -178,8 +181,7 @@ public final class DistantHorizons {
     }
 
     /** LODs no longer fit in memory: shows fewer until the player leaves the world. */
-    private static void shorten() {
-        long now = System.nanoTime();
+    void shorten(long now) {
         if (shortened && now - shortenedAt < SHORTEN_NANOS) return;
         int chunks = settings.chunkDistance().getValue();
         if (chunks <= LEAST_CHUNKS) return;

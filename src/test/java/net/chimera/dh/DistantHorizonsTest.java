@@ -4,35 +4,143 @@ package net.chimera.dh;
 
 import com.seibel.distanthorizons.api.DhApi;
 import com.seibel.distanthorizons.api.enums.rendering.EDhApiTerrainVertexFormat;
+import com.seibel.distanthorizons.api.interfaces.config.IDhApiConfig;
+import com.seibel.distanthorizons.api.interfaces.config.IDhApiConfigValue;
 import com.seibel.distanthorizons.api.interfaces.render.IDhApiRenderProxy;
-import com.seibel.distanthorizons.api.methods.events.abstractEvents.DhApiAfterDhInitEvent;
-import com.seibel.distanthorizons.api.methods.events.abstractEvents.DhApiBeforeRenderEvent;
-import com.seibel.distanthorizons.api.methods.events.sharedParameterObjects.DhApiRenderParam;
+import com.seibel.distanthorizons.api.interfaces.render.renderDef.AbstractDhApiRenderDefinition;
+import com.seibel.distanthorizons.api.objects.DhApiResult;
+import net.chimera.render.ChimeraDevice;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
+import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.Proxy;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.concurrent.CompletableFuture;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 
+/** When Chimera has Distant Horizons draw, with its API played by the test. */
 final class DistantHorizonsTest {
+    private static final String RENDERING = "graphics.renderingEnabled";
+    private static final String DISTANCE = "graphics.chunkRenderDistance";
+
+    /** What the player chose, and what mods hold instead, by where the API has the setting. */
+    private final Map<String, Object> chosen = new HashMap<>(Map.of(RENDERING, true, DISTANCE, 256));
+    private final Map<String, Object> held = new HashMap<>();
+    private final List<String> asked = new ArrayList<>();
+    private final List<AbstractDhApiRenderDefinition> offered = new ArrayList<>();
+    private CompletableFuture<DhApiResult<String>> answer;
+    private final DistantHorizons lods = new DistantHorizons();
+    private boolean dynamicRendering;
+
+    @BeforeEach
+    void distantHorizonsStarts() {
+        dynamicRendering = ChimeraDevice.dynamicRendering();
+        ChimeraDevice.setDynamicRendering(true);
+        DhApi.Delayed.configs = settings(IDhApiConfig.class, "");
+        DhApi.Delayed.renderProxy = played(IDhApiRenderProxy.class, (proxy, method, arguments) -> {
+            if (method.getName().equals("setRenderDefinitionOverrideAsync")) {
+                offered.add((AbstractDhApiRenderDefinition) arguments[0]);
+                answer = new CompletableFuture<>();
+                return answer;
+            }
+            asked.add(method.getName() + (arguments == null ? "" : Arrays.toString(arguments)));
+            return null;
+        });
+        lods.start();
+        assertEquals(List.of("setUseDhRenderInjections[false]"), asked);
+        asked.clear();
+    }
+
+    @AfterEach
+    void distantHorizonsGoes() {
+        ChimeraDevice.setDynamicRendering(dynamicRendering);
+        DhApi.Delayed.configs = null;
+        DhApi.Delayed.renderProxy = null;
+    }
+
+    private static <T> T played(Class<T> part, InvocationHandler by) {
+        return part.cast(Proxy.newProxyInstance(DistantHorizonsTest.class.getClassLoader(), new Class<?>[]{part}, by));
+    }
+
+    private <T> T settings(Class<T> group, String path) {
+        return played(group, (proxy, method, arguments) -> {
+            String name = path + method.getName();
+            return method.getReturnType() == IDhApiConfigValue.class ? setting(name)
+                    : settings(method.getReturnType(), name + ".");
+        });
+    }
+
+    private IDhApiConfigValue<?> setting(String name) {
+        return played(IDhApiConfigValue.class, (proxy, method, arguments) -> switch (method.getName()) {
+            case "getValue" -> held.getOrDefault(name, chosen.get(name));
+            case "setValue" -> held.put(name, arguments[0]) == null;
+            case "clearValue" -> held.remove(name) != null;
+            default -> throw new UnsupportedOperationException(method.getName());
+        });
+    }
+
+    private static FormatOnly otherEngine() {
+        return new FormatOnly(EDhApiTerrainVertexFormat.POS_META_COLOR_MATERIAL_NORMAL_TEXTURE);
+    }
+
+    private void inPlace() {
+        lods.tick(false, true);
+        answer.complete(DhApiResult.createSuccess());
+        assertEquals(1, offered.size());
+        assertEquals(Map.of(), held);
+    }
+
     /** VulkanMod drops the draws of Distant Horizons' own engine, and some of its set-up could fail. */
     @Test
     void anotherEngineIsNeverAskedToDraw() {
-        List<String> asked = new ArrayList<>();
-        DistantHorizons.register();
-        DhApi.Delayed.renderProxy = (IDhApiRenderProxy) Proxy.newProxyInstance(getClass().getClassLoader(),
-                new Class<?>[]{IDhApiRenderProxy.class}, (proxy, method, arguments) -> {
-                    asked.add(method.getName() + Arrays.toString(arguments));
-                    return null;
-                });
-        DhApi.events.fireAllEvents(DhApiAfterDhInitEvent.class, null);
-        assertEquals(List.of("setUseDhRenderInjections[false]"), asked);
-        DhApiRenderParam param = new DhApiRenderParam();
-        param.renderDefinition = new FormatOnly(EDhApiTerrainVertexFormat.POS_META_COLOR_MATERIAL_NORMAL_TEXTURE);
-        assertTrue(DhApi.events.fireAllEvents(DhApiBeforeRenderEvent.class, param), "cancelled");
+        assertFalse(lods.mayDraw(otherEngine()));
+        inPlace();
+        assertFalse(lods.mayDraw(otherEngine()));
+    }
+
+    @Test
+    void lostItsPlaceTheEngineIsPutBackAFewTimes() {
+        inPlace();
+        for (int offers = 2; offers <= 3; offers++) {
+            lods.mayDraw(otherEngine());
+            lods.mayDraw(otherEngine());
+            assertEquals(offers, offered.size(), "once until it is answered");
+            answer.complete(DhApiResult.createSuccess());
+        }
+        lods.mayDraw(otherEngine());
+        assertEquals(3, offered.size());
+        lods.tick(false, true);
+        assertEquals(false, held.get(RENDERING), "given up");
+    }
+
+    @Test
+    void refusedTheGameLooksAsWithoutLods() {
+        lods.tick(false, true);
+        answer.complete(DhApiResult.createFail("no"));
+        lods.tick(false, true);
+        assertEquals(false, held.get(RENDERING));
+        lods.tick(false, true);
+        assertEquals(List.of("clearRenderDataCache"), asked, "once");
+    }
+
+    @Test
+    void aPackTakesTheWorldOver() {
+        inPlace();
+        lods.tick(true, true);
+        lods.tick(true, true);
+        assertEquals(false, held.get(RENDERING));
+        assertEquals(List.of("clearRenderDataCache"), asked, "what was built was not kept");
+        lods.tick(false, true);
+        assertNull(held.get(RENDERING), "the player's own again");
+        assertEquals(2, asked.size());
     }
 }

@@ -181,12 +181,12 @@ final class FrameGenerationFeed implements AutoCloseable {
      */
     private FrameInputs record(MemoryStack stack, VkCommandBuffer command) {
         VulkanImage worldDepth = pass.depth.sampledHdrDepth(stack, command);
-        VulkanImage worldMotion = pass.upscale.frameMotion(stack, command, worldDepth);
+        PackFinalUpscale.View view = pass.upscale.frameView(stack, command, worldDepth);
         ComputeKernel turner = kernel();
-        if (worldMotion == null || turner == null) throw new IllegalStateException("a compute pass didn't build");
+        if (view == null || turner == null) throw new IllegalStateException("a compute pass didn't build");
         VulkanImage frame = pass.targets.compositeFramebuffer.getColorAttachment();
         boolean remade = prepare(worldDepth.width, worldDepth.height, frame);
-        turn(stack, command, turner, worldDepth, worldMotion);
+        turn(stack, command, turner, view.depth(), view.motion());
         copy(stack, command, frame);
         CameraPair camera = PackUniformProvider.cameraPair();
         long now = System.nanoTime();

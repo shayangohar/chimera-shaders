@@ -107,6 +107,11 @@ public final class PackLods {
         return plan;
     }
 
+    /** The frame's LOD depth, near 0 and far 1 by dhProjection, sampled; null when none are drawn. */
+    VulkanImage drawnDepth() {
+        return drawn ? depth : null;
+    }
+
     private boolean draws() {
         return plan != null && plan.drawn() && !failed && pass.pipelines.lods.containsKey(LodProgram.TERRAIN)
                 && pass.pipelines.lods.containsKey(LodProgram.WATER);

@@ -14,9 +14,12 @@ import com.seibel.distanthorizons.api.objects.math.DhApiMat4f;
 import net.chimera.ChimeraMod;
 import net.chimera.render.ChimeraDevice;
 import net.chimera.render.ChimeraRenderer;
+import net.chimera.render.HiddenTerrain;
 import net.minecraft.client.Minecraft;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
+import net.neoforged.neoforge.client.event.RenderFrameEvent;
 import net.neoforged.neoforge.common.NeoForge;
+import net.vulkanmod.gl.GlFramebuffer;
 import org.joml.Matrix4f;
 
 /**
@@ -48,6 +51,8 @@ public final class DistantHorizons {
     /** While a shader pack draws the world, or the engine failed, LODs are neither kept nor drawn. */
     private boolean resting;
     private long restedAt;
+    /** Whether the frame has shown the game's own view; a mirror's or a camera's has targets of its own. */
+    private boolean viewed;
     /** LODs found no room, and Distant Horizons takes them for uploaded. */
     private boolean missing;
     private boolean shortened;
@@ -81,6 +86,7 @@ public final class DistantHorizons {
                 if (!LODS.mayDraw(event.value.renderDefinition)) event.cancelEvent();
             }
         });
+        NeoForge.EVENT_BUS.addListener(RenderFrameEvent.Pre.class, event -> LODS.viewed = false);
         NeoForge.EVENT_BUS.addListener(ClientTickEvent.Post.class,
                 event -> LODS.tick(ChimeraRenderer.loadedPack() != null, Minecraft.getInstance().level != null,
                         System.nanoTime()));
@@ -97,10 +103,28 @@ public final class DistantHorizons {
         started = true;
     }
 
-    /** Until the engine is in place, Distant Horizons would ask its own to draw. */
-    boolean mayDraw(AbstractDhApiRenderDefinition wanted) {
+    private boolean mayDraw(AbstractDhApiRenderDefinition wanted) {
         // with an API that Chimera leaves alone, whatever Distant Horizons does is its own affair
         if (!started) return true;
+        try {
+            return inPlace(wanted) && opensMainView();
+        } catch (RuntimeException | LinkageError failure) {
+            fail(failure);
+            return false;
+        }
+    }
+
+    /** Once a frame, as the engine writes its buffers once. */
+    private boolean opensMainView() {
+        // what the next draw would do, after something closed the pass
+        GlFramebuffer.ensureDrawFramebufferRendering();
+        if (viewed || !HiddenTerrain.drawsToMainDepth()) return false;
+        viewed = true;
+        return true;
+    }
+
+    /** Until the engine is in place, Distant Horizons would ask its own to draw. */
+    boolean inPlace(AbstractDhApiRenderDefinition wanted) {
         if (resting) return false;
         if (wanted == engine) return true;
         // Distant Horizons puts an engine in place at the start of a frame

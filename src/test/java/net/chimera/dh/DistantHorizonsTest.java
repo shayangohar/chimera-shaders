@@ -26,6 +26,7 @@ import java.util.concurrent.CompletableFuture;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** When Chimera has Distant Horizons draw, with its API played by the test. */
 final class DistantHorizonsTest {
@@ -108,21 +109,31 @@ final class DistantHorizonsTest {
     /** VulkanMod drops the draws of Distant Horizons' own engine, and some of its set-up could fail. */
     @Test
     void anotherEngineIsNeverAskedToDraw() {
-        assertFalse(lods.mayDraw(otherEngine()));
+        assertFalse(lods.inPlace(otherEngine()));
         inPlace();
-        assertFalse(lods.mayDraw(otherEngine()));
+        assertFalse(lods.inPlace(otherEngine()));
+    }
+
+    @Test
+    void itsOwnEngineIsAskedUnlessItRests() {
+        inPlace();
+        assertTrue(lods.inPlace(offered.get(0)));
+        after(1, true, true);
+        assertFalse(lods.inPlace(offered.get(0)));
+        after(2, false, true);
+        assertTrue(lods.inPlace(offered.get(0)));
     }
 
     @Test
     void lostItsPlaceTheEngineIsPutBackAFewTimes() {
         inPlace();
         for (int offers = 2; offers <= 3; offers++) {
-            lods.mayDraw(otherEngine());
-            lods.mayDraw(otherEngine());
+            lods.inPlace(otherEngine());
+            lods.inPlace(otherEngine());
             assertEquals(offers, offered.size(), "once until it is answered");
             answer.complete(DhApiResult.createSuccess());
         }
-        lods.mayDraw(otherEngine());
+        lods.inPlace(otherEngine());
         assertEquals(3, offered.size());
         after(0.05, false, true);
         assertEquals(false, held.get(RENDERING), "given up");

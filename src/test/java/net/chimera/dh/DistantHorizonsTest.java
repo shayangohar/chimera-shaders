@@ -160,4 +160,54 @@ final class DistantHorizonsTest {
         after(0.7, false, true);
         assertNull(held.get(RENDERING));
     }
+
+    private void outOfMemory() {
+        ((LodEngine) offered.get(0)).owner.outOfMemory();
+    }
+
+    @Test
+    void withoutRoomTheDistanceShrinksUntilAllFits() {
+        inPlace();
+        outOfMemory();
+        assertEquals(Map.of(), held, "not in the middle of an upload");
+        after(0.05, false, true);
+        assertEquals(192, held.get(DISTANCE));
+        assertEquals(List.of("clearRenderDataCache"), asked, "so that what found no room comes again");
+        // still too many, some of them seconds later
+        after(3, false, true);
+        outOfMemory();
+        after(3, false, true);
+        assertEquals(192, held.get(DISTANCE));
+        after(4, false, true);
+        assertEquals(144, held.get(DISTANCE));
+        assertEquals(2, asked.size());
+        after(60, false, true);
+        assertEquals(144, held.get(DISTANCE), "all fits now");
+        after(1, false, false);
+        assertEquals(Map.of(), held, "another world may be smaller");
+    }
+
+    @Test
+    void underAPackNothingShrinks() {
+        inPlace();
+        outOfMemory();
+        after(0.05, false, true);
+        outOfMemory();
+        after(1, true, true);
+        after(60, true, true);
+        after(1, false, true);
+        assertEquals(192, held.get(DISTANCE), "all comes again after it");
+    }
+
+    @Test
+    void theDistanceStaysWorthDrawing() {
+        chosen.put(DISTANCE, 40);
+        inPlace();
+        for (int i = 0; i < 3; i++) {
+            outOfMemory();
+            after(20, false, true);
+        }
+        assertEquals(32, held.get(DISTANCE));
+        assertEquals(1, asked.size());
+    }
 }

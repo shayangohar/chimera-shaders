@@ -64,7 +64,7 @@ final class LodEngine extends AbstractDhApiRenderDefinition {
         void outOfMemory();
     }
 
-    private final Owner owner;
+    final Owner owner;
     private final LodSettings settings;
     private final LodPages pages;
     private final LodAtlas atlas = new LodAtlas();

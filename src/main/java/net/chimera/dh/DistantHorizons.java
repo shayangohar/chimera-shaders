@@ -48,6 +48,8 @@ public final class DistantHorizons {
     /** While a shader pack draws the world, or the engine failed, LODs are neither kept nor drawn. */
     private boolean resting;
     private long restedAt;
+    /** LODs found no room, and Distant Horizons takes them for uploaded. */
+    private boolean missing;
     private boolean shortened;
     private long shortenedAt;
 
@@ -59,7 +61,7 @@ public final class DistantHorizons {
 
         @Override
         public void outOfMemory() {
-            shorten(System.nanoTime());
+            missing = true;
         }
     };
 
@@ -120,10 +122,13 @@ public final class DistantHorizons {
             }
             rest(failed || pack, now);
             if (!inWorld || resting) engine.trim();
-            if (!inWorld && shortened) {
-                settings.chunkDistance().clearValue();
-                shortened = false;
+            if (inWorld) {
+                if (missing && (!shortened || now - shortenedAt >= SHORTEN_NANOS)) shorten(now);
+                return;
             }
+            missing = false;
+            if (shortened) settings.chunkDistance().clearValue();
+            shortened = false;
         });
     }
 
@@ -147,6 +152,7 @@ public final class DistantHorizons {
     private void rest(boolean rest, long now) {
         if (rest == resting || !rest && now - restedAt < HOLD_NANOS) return;
         resting = rest;
+        missing = false;
         engine.rest(rest);
         if (rest) {
             restedAt = now;
@@ -186,8 +192,8 @@ public final class DistantHorizons {
     }
 
     /** LODs no longer fit in memory: shows fewer until the player leaves the world. */
-    void shorten(long now) {
-        if (shortened && now - shortenedAt < SHORTEN_NANOS) return;
+    private void shorten(long now) {
+        missing = false;
         int chunks = settings.chunkDistance().getValue();
         if (chunks <= LEAST_CHUNKS) return;
         shortened = true;

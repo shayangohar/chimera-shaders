@@ -18,6 +18,7 @@ import static net.chimera.shaderpack.LodProgramsTest.pack;
 import static net.chimera.shaderpack.LodProgramsTest.write;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** Which of Distant Horizons' LODs a pack draws, and what a program of its own that fails costs it. */
@@ -69,5 +70,16 @@ final class LodPlanTest {
         assertTrue(analysis.plan().shouldAttempt("gbuffers_terrain"));
         assertEquals(new LodPlan(true, false, false, false, List.of("dh_water")), analysis.plan().lods());
         assertFalse(SkippedPrograms.expected(analysis.report().program("dh_water")), "the player is told");
+    }
+
+    /** The pipelines are laid out around the records the draws bind, without a device to create them on. */
+    @Test
+    void itsProgramsBuildAroundTheRecords(@TempDir Path root) throws IOException {
+        pack(root, "dh_terrain", "dh_water", "dh_generic", "dh_shadow");
+        PackPlan plan = PackProbe.analyze(root).plan();
+        for (LodProgram program : LodProgram.values()) {
+            assertNotNull(LodPipelines.compile(plan.program(program.programName()), plan.advancedResources(), null),
+                    program.programName());
+        }
     }
 }

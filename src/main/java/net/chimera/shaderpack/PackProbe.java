@@ -138,6 +138,9 @@ public final class PackProbe {
             PackPlan packPlan = new PackPlan(packConfig, initialPlan.programs(), entityIds.resolver(),
                     settingsPlan, resolution, resourcePlan, advancedPlan);
             addPackDeviations();
+            if (PackEngineDefines.distantHorizons() && !packPlan.lods().shipped()) {
+                globalDeviations.add(LodPlan.MISSING);
+            }
             ConformanceReport report = conformanceReport();
             inventoryAliases(packPlan);
             PassComputePlan passComputes = PassComputePlan.build(packPlan, shadersDir);

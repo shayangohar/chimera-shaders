@@ -54,6 +54,11 @@ public record PackPlan(
                 ? PackAdvancedResourcePlan.empty() : advancedResources;
     }
 
+    /** Which of Distant Horizons' LODs the pack draws; none while it does not see Distant Horizons. */
+    public LodPlan lods() {
+        return LodPlan.of(this);
+    }
+
     /** Whether the pack asks for Flywheel's see-through parts in depth order. */
     public boolean instancesInDepthOrder() {
         return settings.colorwheel().depthOrder();

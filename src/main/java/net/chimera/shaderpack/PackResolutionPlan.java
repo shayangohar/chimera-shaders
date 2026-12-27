@@ -68,8 +68,7 @@ record PackResolutionPlan(
             List<String> chain = FALLBACKS.getOrDefault(requested, List.of(requested));
             int depth = selectedDepth(chain, shipped, actualSettings, folder);
             boolean authoredEnabled = actualSettings.enabled(folder, requested);
-            boolean enabled = authoredEnabled || depth >= 0 && (requested.startsWith("gbuffers_")
-                    || requested.equals("shadow") || LodProgram.isLod(requested));
+            boolean enabled = authoredEnabled || depth >= 0 && standsInWhenDisabled(requested);
             List<String> programDeviations = new ArrayList<>();
             if (!authoredEnabled) {
                 disabled.add(requested);
@@ -191,6 +190,11 @@ record PackResolutionPlan(
     /** Whether {@code name} is an Iris ProgramId name or a shader key that resolves through them. */
     static boolean isIrisProgram(String name) {
         return FALLBACKS.containsKey(name);
+    }
+
+    /** Whether a fallback draws for {@code program} where the pack turned its own off. */
+    private static boolean standsInWhenDisabled(String program) {
+        return program.startsWith("gbuffers_") || program.equals("shadow") || LodProgram.isLod(program);
     }
 
     static Map<String, List<String>> fallbackTable() {

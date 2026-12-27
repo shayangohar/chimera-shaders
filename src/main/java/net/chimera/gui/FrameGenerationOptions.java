@@ -87,10 +87,15 @@ final class FrameGenerationOptions {
         CyclingOption<FsrVersion> version = new CyclingOption<>(Component.translatable("options.chimera.fsr.version"),
                 FsrVersion.values(), config::setFrameGenerationFsrVersion,
                 () -> config.frameGeneration().fsrVersion());
-        version.setTranslator(next ->
-                Component.translatable("options.chimera.fsr.version." + PerformancePage.key(next)));
+        version.setTranslator(FrameGenerationOptions::versionName);
         version.setTooltip(FrameGenerationOptions::versionTooltip);
         return version;
+    }
+
+    /** AMD numbers its FSR 4 generator 4.0 and its upscaler 4.1, so they don't share that name. */
+    private static Component versionName(FsrVersion version) {
+        return Component.translatable((version == FsrVersion.FSR4 ? KEY : "options.chimera.fsr") + ".version."
+                + PerformancePage.key(version));
     }
 
     private static Component versionTooltip(FsrVersion version) {

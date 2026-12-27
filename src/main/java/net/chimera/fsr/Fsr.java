@@ -37,7 +37,7 @@ public final class Fsr {
     private static final int MIN_OUTPUT = 32;
     /** FSR 4's upscales before a crash is no longer taken for its own: the longest queue has then finished one. */
     private static final int PROVING_UPSCALES = MOST_QUEUED_FRAMES + 2;
-    private static final String NEEDS_RADEON = "FSR 4 needs a Radeon RX 6000 or newer, or a recent Ryzen AI or Z2.";
+    private static final String NEEDS_RADEON = "FSR 4.1 needs a Radeon RX 6000 or newer, or a recent Ryzen AI or Z2.";
     /** The start mark while the device is made, which names FSR 4 as its version does. */
     public static final String DEVICE_MARK = "FSR 4's device";
     private static final String NEEDS_RESTART = "FSR 4 takes effect after a restart.";
@@ -244,7 +244,7 @@ public final class Fsr {
         proving = 0;
         guard.follow(false);
         if (failure instanceof FsrApi.Refusal && version().major() >= 4) {
-            fsr4Block = "FSR 4 failed. Restart the game to retry.";
+            fsr4Block = "FSR 4.1 failed. Restart the game to retry.";
             LOGGER.warn("[chimera] FSR 4 off until restart, FSR 3.1 runs: {}", failure.getMessage());
             return;
         }
@@ -323,7 +323,7 @@ public final class Fsr {
     /** Why FSR 4 can't run on the game's {@code device}, for the player; null when it can. */
     static String fsr4Block(List<FsrApi.Version> versions, Fsr4Device.State device, List<String> missing) {
         if (device == Fsr4Device.State.OTHER_CARD) return NEEDS_RADEON;
-        if (choose(versions, FsrVersion.FSR4, true).major() < 4) return "AMD's library has no FSR 4 for this card.";
+        if (choose(versions, FsrVersion.FSR4, true).major() < 4) return "AMD's library has no FSR 4.1 for this card.";
         return deviceBlock(device, missing);
     }
 

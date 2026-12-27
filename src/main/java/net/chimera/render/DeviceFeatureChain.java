@@ -62,7 +62,7 @@ public final class DeviceFeatureChain {
     }
 
     /** The address of the first struct of {@code sType} in the chain from {@code next}, or NULL. */
-    static long find(long next, int sType) {
+    public static long find(long next, int sType) {
         VkBaseOutStructure at = next == NULL ? null : VkBaseOutStructure.create(next);
         while (at != null) {
             if (at.sType() == sType) return at.address();

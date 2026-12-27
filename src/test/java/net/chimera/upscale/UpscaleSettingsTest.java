@@ -5,6 +5,7 @@ package net.chimera.upscale;
 import net.chimera.config.ObjectMotion;
 import net.chimera.config.Upscaling;
 import net.chimera.dlss.Ngx;
+import net.chimera.fsr.FsrVersion;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
@@ -44,10 +45,12 @@ final class UpscaleSettingsTest {
                 "sharper");
         assertTrue(settings(Upscaling.OFF, UpscaleMode.QUALITY, Ngx.Preset.AUTO, 0).rebuildsFrom(quality), "off");
         assertTrue(settings(Upscaling.DLSS, UpscaleMode.DLAA, Ngx.Preset.AUTO, 0).rebuildsFrom(quality), "mode");
-        assertTrue(new UpscaleSettings(Upscaling.DLSS, UpscaleMode.QUALITY, Ngx.Preset.AUTO, 0, ObjectMotion.ALL, 0,
-                true, true).rebuildsFrom(quality), "post effects move to window size");
+        assertTrue(new UpscaleSettings(Upscaling.DLSS, UpscaleMode.QUALITY, Ngx.Preset.AUTO, FsrVersion.AUTO, 0,
+                ObjectMotion.ALL, 0, true, true).rebuildsFrom(quality), "post effects move to window size");
         assertFalse(settings(Upscaling.DLSS, UpscaleMode.QUALITY, Ngx.Preset.K, 0).rebuildsFrom(quality),
                 "a model only remakes the instance");
+        assertFalse(new UpscaleSettings(Upscaling.DLSS, UpscaleMode.QUALITY, Ngx.Preset.AUTO, FsrVersion.FSR3, 0,
+                ObjectMotion.ALL, 0, true, false).rebuildsFrom(quality), "as a version does");
         assertEquals(100, settings(Upscaling.DLSS, UpscaleMode.QUALITY, Ngx.Preset.AUTO, 300).sharpness(), "held");
     }
 

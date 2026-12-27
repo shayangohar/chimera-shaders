@@ -9,6 +9,7 @@ import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** What the passes after the split read from before it, and what they hand back for the next frame. */
@@ -36,6 +37,16 @@ final class DlssSplitPlanTest {
                 "2 and 6 read before written; 7 written first; 4 drawn by the world; 9 cleared each frame");
         assertEquals(Set.of(2, 6, 9), DlssSplitPlan.carried(Set.of(9), target -> true, head, tail, Set.of(4)),
                 "a world read of a kept target comes back too");
+    }
+
+    /** An upscaler with no name for the target's format runs after final instead of failing; DLSS reads them all. */
+    @Test
+    void aColourTheUpscalerCantReadStaysAfterFinal() {
+        DlssSplitPlan plan = new DlssSplitPlan("composite6", 1, List.of("final"), Set.of(1), Set.of(), Set.of(),
+                null);
+        assertEquals("AMD FSR can't read colortex1", plan.colourRefusal("AMD FSR", false, false, List.of(), null));
+        assertNull(plan.colourRefusal("AMD FSR", true, false, List.of(), null));
+        assertNull(plan.colourRefusal("NVIDIA DLSS", true, true, List.of(), null));
     }
 
     /** FSR upscales no alpha, so it stays after final where a pass picks the colour's. */

@@ -23,7 +23,6 @@ import org.lwjgl.vulkan.VkPhysicalDeviceVulkan11Features;
 import org.lwjgl.vulkan.VkPhysicalDeviceVulkan12Features;
 import org.lwjgl.vulkan.VkPresentInfoKHR;
 import org.lwjgl.vulkan.VkSemaphoreCreateInfo;
-import org.lwjgl.vulkan.VkSubmitInfo;
 import org.lwjgl.vulkan.VkSurfaceCapabilitiesKHR;
 import org.lwjgl.vulkan.VkSurfaceFormatKHR;
 import org.lwjgl.vulkan.VkSwapchainCreateInfoKHR;
@@ -329,14 +328,7 @@ final class StreamlineWindow implements AutoCloseable {
     /** Submits the frame behind the acquire, and waits for the GPU, as one frame in flight does. */
     void submit() {
         try (MemoryStack stack = MemoryStack.stackPush()) {
-            ok(vkEndCommandBuffer(gpu.command()));
-            ok(vkResetFences(gpu.device(), gpu.fence()));
-            ok(vkQueueSubmit(gpu.queue(), VkSubmitInfo.calloc(stack).sType$Default()
-                    .waitSemaphoreCount(1).pWaitSemaphores(stack.longs(acquired))
-                    .pWaitDstStageMask(stack.ints(VK_PIPELINE_STAGE_ALL_COMMANDS_BIT))
-                    .pCommandBuffers(stack.pointers(gpu.command().address()))
-                    .pSignalSemaphores(stack.longs(rendered)), gpu.fence()));
-            ok(vkWaitForFences(gpu.device(), gpu.fence(), true, 10_000_000_000L));
+            gpu.submitAndWait(stack, acquired, rendered);
         }
     }
 

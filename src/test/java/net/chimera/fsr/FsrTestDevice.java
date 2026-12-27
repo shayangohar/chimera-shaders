@@ -17,10 +17,12 @@ import org.lwjgl.vulkan.VkPhysicalDeviceVulkan12Features;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
+import static org.lwjgl.system.APIUtil.apiCreateLibrary;
 import static org.lwjgl.vulkan.VK10.VK_QUEUE_COMPUTE_BIT;
 import static org.lwjgl.vulkan.VK10.VK_QUEUE_GRAPHICS_BIT;
 import static org.lwjgl.vulkan.VK10.vkCreateDevice;
@@ -39,7 +41,7 @@ final class FsrTestDevice implements AutoCloseable {
         HeadlessVulkan.assumeEnabled();
         Path libraries = sdk().resolve("signedbin");
         gpu = new HeadlessVulkan.Device(name, VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT, List.of(),
-                physical -> ComputeDerivatives.wanted(physical) ? List.of(ComputeDerivatives.EXTENSION) : List.of(),
+                FsrTestDevice::extensions,
                 new HeadlessVulkan.Creation() {
                     @Override
                     public int createDevice(VkPhysicalDevice physical, VkDeviceCreateInfo create, PointerBuffer out) {
@@ -47,8 +49,8 @@ final class FsrTestDevice implements AutoCloseable {
                     }
                 });
         try {
-            api = FsrApi.load(libraries, gpu.device());
-            version = Fsr.choose(api.versions());
+            api = FsrApi.load(libraries, FsrLibraries.ALL, FsrApi.Device.of(gpu.device()));
+            version = Fsr.choose(api.versions(), FsrVersion.AUTO, Fsr4Device.missing().isEmpty());
         } catch (IOException failure) {
             gpu.close();
             throw new UncheckedIOException(failure);
@@ -65,30 +67,44 @@ final class FsrTestDevice implements AutoCloseable {
         return Path.of(folder);
     }
 
-    /** With the features ChimeraDeviceFeaturesMixin turns on, less dynamic rendering, and no more. */
+    /** Puts AMD's frame generation in the process, where its loader finds it; skips the test without it. */
+    static void loadFrames() {
+        Path library = sdk().resolve("framegeneration").resolve("amd_fidelityfx_framegeneration_vk.dll");
+        assumeTrue(Files.exists(library), "AMD's frame generation library is in framegeneration");
+        apiCreateLibrary(library.toString());
+    }
+
+    static List<String> extensions(VkPhysicalDevice physical) {
+        return ComputeDerivatives.wanted(physical) ? List.of(ComputeDerivatives.EXTENSION) : List.of();
+    }
+
     private static int createAsTheGameDoes(VkPhysicalDevice physical, VkDeviceCreateInfo create, PointerBuffer out) {
         try (MemoryStack stack = MemoryStack.stackPush()) {
-            VkPhysicalDeviceVulkan12Features offered12 = VkPhysicalDeviceVulkan12Features.calloc(stack)
-                    .sType$Default();
-            VkPhysicalDeviceVulkan11Features offered11 = VkPhysicalDeviceVulkan11Features.calloc(stack)
-                    .sType$Default().pNext(offered12.address());
-            VkPhysicalDeviceFeatures2 offered = VkPhysicalDeviceFeatures2.calloc(stack).sType$Default()
-                    .pNext(offered11.address());
-            vkGetPhysicalDeviceFeatures2(physical, offered);
-            VkPhysicalDeviceFeatures core = VkPhysicalDeviceFeatures.calloc(stack);
-            ChimeraDevice.CORE_FEATURES.stream().filter(feature -> feature.read().test(offered.features()))
-                    .forEach(feature -> feature.write().accept(core, true));
-            VkPhysicalDeviceVulkan11Features vulkan11 = VkPhysicalDeviceVulkan11Features.calloc(stack)
-                    .sType$Default();
-            ChimeraDevice.VULKAN11_FEATURES.stream().filter(feature -> feature.read().test(offered11))
-                    .forEach(feature -> feature.write().accept(vulkan11, true));
-            create.pEnabledFeatures(core).pNext(vulkan11);
-            DeviceFeatureChain.apply(create, stack, ChimeraDevice.VULKAN12_FEATURES.stream()
-                    .filter(feature -> feature.read().test(offered12)).map(ChimeraDevice.Feature::name).toList(),
-                    false, false);
-            if (ComputeDerivatives.wanted(physical)) ComputeDerivatives.enable(create, stack);
+            enableAsTheGameDoes(physical, create, stack);
             return vkCreateDevice(physical, create, null, out);
         }
+    }
+
+    /** The features ChimeraDeviceFeaturesMixin turns on, less dynamic rendering, and no more, on {@code stack}. */
+    static void enableAsTheGameDoes(VkPhysicalDevice physical, VkDeviceCreateInfo create, MemoryStack stack) {
+        VkPhysicalDeviceVulkan12Features offered12 = VkPhysicalDeviceVulkan12Features.calloc(stack).sType$Default();
+        VkPhysicalDeviceVulkan11Features offered11 = VkPhysicalDeviceVulkan11Features.calloc(stack).sType$Default()
+                .pNext(offered12.address());
+        VkPhysicalDeviceFeatures2 offered = VkPhysicalDeviceFeatures2.calloc(stack).sType$Default()
+                .pNext(offered11.address());
+        vkGetPhysicalDeviceFeatures2(physical, offered);
+        VkPhysicalDeviceFeatures core = VkPhysicalDeviceFeatures.calloc(stack);
+        ChimeraDevice.CORE_FEATURES.stream().filter(feature -> feature.read().test(offered.features()))
+                .forEach(feature -> feature.write().accept(core, true));
+        VkPhysicalDeviceVulkan11Features vulkan11 = VkPhysicalDeviceVulkan11Features.calloc(stack).sType$Default();
+        ChimeraDevice.VULKAN11_FEATURES.stream().filter(feature -> feature.read().test(offered11))
+                .forEach(feature -> feature.write().accept(vulkan11, true));
+        create.pEnabledFeatures(core).pNext(vulkan11);
+        DeviceFeatureChain.apply(create, stack, ChimeraDevice.VULKAN12_FEATURES.stream()
+                .filter(feature -> feature.read().test(offered12)).map(ChimeraDevice.Feature::name).toList(),
+                false, false);
+        if (ComputeDerivatives.wanted(physical)) ComputeDerivatives.enable(create, stack);
+        Fsr4Device.enable(physical, create, true, true, stack);
     }
 
     @Override

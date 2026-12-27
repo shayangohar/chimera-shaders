@@ -2,7 +2,7 @@
 
 package net.chimera.render;
 
-import net.chimera.framegen.Streamline;
+import net.chimera.framegen.FrameInputs;
 import net.chimera.render.shader.CameraPair;
 import org.joml.Matrix4f;
 import org.joml.Vector3f;
@@ -19,7 +19,7 @@ final class FrameGenerationCamera {
      * The constants for a frame whose motion is {@code motionWidth} x {@code motionHeight} pixels in the window's
      * row order. The jitter is DLSS's, in render pixels and GL's rows, so its y turns over with the rows.
      */
-    static Streamline.Constants constants(CameraPair camera, float jitterX, float jitterY, int motionWidth,
+    static FrameInputs.Camera constants(CameraPair camera, float jitterX, float jitterY, int motionWidth,
             int motionHeight, boolean reset) {
         Matrix4f viewToClip = camera.projection();
         Matrix4f clipToView = new Matrix4f(viewToClip).invert();
@@ -31,7 +31,7 @@ final class FrameGenerationCamera {
         Vector3f right = viewToPlayer.transformDirection(new Vector3f(1, 0, 0)).normalize();
         Vector3f up = viewToPlayer.transformDirection(new Vector3f(0, 1, 0)).normalize();
         Vector3f forward = viewToPlayer.transformDirection(new Vector3f(0, 0, -1)).normalize();
-        return new Streamline.Constants(viewToClip.get(new float[16]), clipToView.get(new float[16]),
+        return new FrameInputs.Camera(viewToClip.get(new float[16]), clipToView.get(new float[16]),
                 clipToPrevious.get(new float[16]), previousToClip.get(new float[16]), jitterX, -jitterY,
                 1.0F / motionWidth, 1.0F / motionHeight,
                 new float[] {(float) camera.x(), (float) camera.y(), (float) camera.z()},

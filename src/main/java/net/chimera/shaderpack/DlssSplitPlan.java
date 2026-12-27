@@ -162,6 +162,17 @@ public record DlssSplitPlan(String stage, int colour, List<String> tail, Set<Int
         return carried;
     }
 
+    /**
+     * Why {@code upscaler} can't take the colour at the split, or null: without {@code reads} it has
+     * no name for the target's format, and without {@code keepsAlpha} it drops one that a pass after it reads.
+     */
+    public String colourRefusal(String upscaler, boolean reads, boolean keepsAlpha, List<PackProgramPlan> programs,
+                                PackResourcePlan resources) {
+        if (!reads) return upscaler + " can't read colortex" + colour;
+        String reader = keepsAlpha ? null : alphaReader(programs, resources);
+        return reader == null ? null : reader + " reads colortex" + colour + "'s alpha, which " + upscaler + " drops";
+    }
+
     /** The first pass of the tail that picks the alpha out of the upscaled colour, or null. */
     public String alphaReader(List<PackProgramPlan> programs, PackResourcePlan resources) {
         for (PackProgramPlan program : programs) {

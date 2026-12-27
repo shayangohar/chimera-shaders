@@ -53,7 +53,6 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.function.Consumer;
 
-import static org.lwjgl.vulkan.KHRSwapchain.VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
 import static org.lwjgl.vulkan.VK10.*;
 
 /**
@@ -626,8 +625,14 @@ public final class ChimeraMainPass implements MainPass {
         }
         // slot 0 may still hold hdrColor, and the next world target rebuild would hand the host a dead image
         VTextureSelector.bindTexture(VTextureSelector.getWhiteTexture());
-        trace("presentSrc", "swapchain", swapChain.getColorAttachment(), VK_IMAGE_LAYOUT_PRESENT_SRC_KHR);
-        swapChain.getColorAttachment().transitionImageLayout(stack, commandBuffer, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR);
+        releaseToPresent(stack, commandBuffer, swapChain.getColorAttachment());
+    }
+
+    /** Leaves the swapchain's image as what presents it reads it. */
+    private static void releaseToPresent(MemoryStack stack, VkCommandBuffer commandBuffer, VulkanImage image) {
+        int layout = FrameGeneration.presentLayout();
+        trace("presentSrc", "swapchain", image, layout);
+        image.transitionImageLayout(stack, commandBuffer, layout);
     }
 
     /**
@@ -681,9 +686,7 @@ public final class ChimeraMainPass implements MainPass {
         }
         Renderer.getInstance().endRenderPass(commandBuffer);
 
-        trace("presentSrc", "swapchain", swapChain.getColorAttachment(), VK_IMAGE_LAYOUT_PRESENT_SRC_KHR);
-        swapChain.getColorAttachment().transitionImageLayout(stack, commandBuffer,
-                VK_IMAGE_LAYOUT_PRESENT_SRC_KHR);
+        releaseToPresent(stack, commandBuffer, swapChain.getColorAttachment());
     }
 
     void drawFullscreen(VkCommandBuffer commandBuffer, GraphicsPipeline pipeline) {

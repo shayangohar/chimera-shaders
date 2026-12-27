@@ -2,7 +2,7 @@
 
 package net.chimera.render;
 
-import net.chimera.framegen.Streamline;
+import net.chimera.framegen.FrameInputs;
 import net.chimera.render.shader.CameraPair;
 import org.joml.Matrix4f;
 import org.joml.Vector4f;
@@ -41,7 +41,7 @@ class FrameGenerationCameraTest {
         Matrix4f modelView = new Matrix4f().rotateY(0.3F).rotateX(-0.1F);
         Matrix4f previous = new Matrix4f().rotateY(0.1F);
         // the camera moved two blocks east and half a block up since last frame
-        Streamline.Constants constants = FrameGenerationCamera.constants(camera(modelView, previous, 2, 0.5F, 0),
+        FrameInputs.Camera constants = FrameGenerationCamera.constants(camera(modelView, previous, 2, 0.5F, 0),
                 0, 0, 640, 360, false);
         // a point around this frame's camera, which last frame's camera saw further off by the camera's move
         Vector4f point = new Vector4f(1.5F, -0.75F, -12, 1);
@@ -59,7 +59,7 @@ class FrameGenerationCameraTest {
 
     @Test
     void theProjectionGoesToStreamlineByRowsWithYUp() {
-        Streamline.Constants constants = FrameGenerationCamera.constants(
+        FrameInputs.Camera constants = FrameGenerationCamera.constants(
                 camera(new Matrix4f(), new Matrix4f(), 0, 0, 0), 0, 0, 640, 360, false);
         Vector4f clip = throughRows(constants.viewToClip(), new Vector4f(0, 1, -10, 1));
         assertTrue(clip.y > 0, "a point above the camera stays above: the window's first row is the top");
@@ -84,7 +84,7 @@ class FrameGenerationCameraTest {
     @Test
     void theCamerasAxesAreTheWorlds() {
         // Minecraft's model view turns the world against the camera: a quarter turn looks down -x
-        Streamline.Constants constants = FrameGenerationCamera.constants(
+        FrameInputs.Camera constants = FrameGenerationCamera.constants(
                 camera(new Matrix4f().rotateY((float) Math.toRadians(-90)), new Matrix4f(), 0, 0, 0), 0, 0, 640,
                 360, true);
         assertEquals(-1, constants.forward()[0], 1e-5F);
@@ -98,7 +98,7 @@ class FrameGenerationCameraTest {
 
     @Test
     void jitterAndMotionAreInTheWindowsRows() {
-        Streamline.Constants constants = FrameGenerationCamera.constants(
+        FrameInputs.Camera constants = FrameGenerationCamera.constants(
                 camera(new Matrix4f(), new Matrix4f(), 0, 0, 0), 0.25F, -0.375F, 640, 360, false);
         assertEquals(0.25F, constants.jitterX());
         assertEquals(0.375F, constants.jitterY(), "GL's rows run the other way");

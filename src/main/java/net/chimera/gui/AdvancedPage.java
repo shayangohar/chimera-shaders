@@ -6,8 +6,11 @@ import net.chimera.config.ChimeraConfig;
 import net.chimera.config.ObjectMotion;
 import net.chimera.config.Upscaling;
 import net.chimera.framegen.FrameGeneration;
+import net.chimera.framegen.FrameGenerationMethod;
 import net.chimera.upscale.UpscaleSettings;
+import net.minecraft.ChatFormatting;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.MutableComponent;
 import net.vulkanmod.config.gui.OptionBlock;
 import net.vulkanmod.config.option.CyclingOption;
 import net.vulkanmod.config.option.Option;
@@ -52,12 +55,18 @@ final class AdvancedPage {
         Option<?>[] options = {motion, mipBias, packTaa, post};
         for (Option<?> option : options) option.setActivationFn(upscales);
         // Frame Generation reads the same motion
-        motion.setActivationFn(() -> upscales.get() || PerformancePage.generating());
-        SwitchOption interfaceMask = new SwitchOption(
+        motion.setActivationFn(() -> upscales.get() || FrameGenerationOptions.generating());
+        SwitchOption interfaceMask = new LockableSwitchOption(
                 Component.translatable("options.chimera.frameGeneration.interfaceMask"),
                 config::setFrameGenerationInterfaceMask, config::frameGenerationInterfaceMask);
-        interfaceMask.setTooltip(Component.translatable("options.chimera.frameGeneration.interfaceMask.tooltip"));
-        interfaceMask.setActivationFn(() -> FrameGeneration.unavailable() == null);
+        boolean amd = FrameGenerationOptions.shown() == FrameGenerationMethod.FSR;
+        MutableComponent mask = Component.translatable("options.chimera.frameGeneration.interfaceMask.tooltip");
+        if (amd) {
+            mask.append("\n\n").append(Component.translatable("options.chimera.frameGeneration.interfaceMask.fsr")
+                    .withStyle(ChatFormatting.GOLD));
+        }
+        interfaceMask.setTooltip(mask);
+        interfaceMask.setActivationFn(() -> !amd && FrameGeneration.unavailable() == null);
         String title = Component.translatable("options.chimera.upscaling").getString();
         String generation = Component.translatable("options.chimera.frameGeneration").getString();
         String name = Component.translatable("options.chimera.page.advanced").getString();

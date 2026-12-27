@@ -27,6 +27,46 @@ class FrameGenerationTest {
         assertTrue(new StartGuard(mark).begin(), "having stood down once, the next start tries again");
     }
 
+    /** The next session can say what the last was doing when it closed. */
+    @Test
+    void theMarkNamesWhatRan(@TempDir Path folder) {
+        Path mark = folder.resolve("starting");
+        StartGuard crashed = new StartGuard(mark);
+        assertTrue(crashed.begin());
+        crashed.hold("4.1.2");
+        StartGuard next = new StartGuard(mark);
+        assertFalse(next.begin());
+        assertEquals("4.1.2", next.left());
+        next.hold("3.1.6");
+        next.follow(false);
+        assertFalse(Files.exists(mark), "let go once it ran");
+        next.follow(true);
+        StartGuard third = new StartGuard(mark);
+        assertFalse(third.begin());
+        assertEquals("3.1.6", third.left(), "a menu came between its first frames");
+    }
+
+    /** A version is safe once it has shown its frames, not once another has in its place. */
+    @Test
+    void onlyWhatShowedFramesIsProven(@TempDir Path folder) {
+        Path mark = folder.resolve("starting");
+        StartGuard guard = new StartGuard(mark);
+        assertTrue(guard.begin());
+        assertTrue(guard.start("swapchain", "3.1.7"));
+        assertTrue(guard.start("generator", "4.0.2"));
+        // refused by AMD
+        assertTrue(guard.start("generator", "3.1.6"));
+        guard.prove();
+        guard.follow(false);
+        assertFalse(guard.start("swapchain", "3.1.7"), "a resize makes both again");
+        assertFalse(guard.start("generator", "3.1.6"));
+        assertFalse(Files.exists(mark));
+        assertTrue(guard.start("generator", "4.0.2"));
+        StartGuard next = new StartGuard(mark);
+        assertFalse(next.begin());
+        assertEquals("generator 4.0.2", next.left());
+    }
+
     /** The mark is there only where a crash would be Streamline's, so a crash in a menu turns nothing off. */
     @Test
     void theMarkIsHeldOnlyThroughStreamlinesOwnStretches(@TempDir Path folder) {
@@ -70,10 +110,10 @@ class FrameGenerationTest {
 
     @Test
     void aStatusNamesEachOfItsFaults() {
-        assertEquals("Reflex isn't running", FrameGeneration.status(1 << 1));
+        assertEquals("Reflex isn't running", StreamlineGenerator.status(1 << 1));
         assertEquals("the window is too small, the camera constants are invalid",
-                FrameGeneration.status(1 | 1 << 3));
-        assertEquals("status bit 9", FrameGeneration.status(1 << 9));
+                StreamlineGenerator.status(1 | 1 << 3));
+        assertEquals("status bit 9", StreamlineGenerator.status(1 << 9));
     }
 
     @Test

@@ -37,7 +37,7 @@ public final class PackLodInputs {
     }
 
     /** Whether a pack loaded now would see Distant Horizons. */
-    static boolean followed() {
+    public static boolean followed() {
         return followed;
     }
 

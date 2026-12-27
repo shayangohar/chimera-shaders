@@ -8,8 +8,10 @@ import java.util.List;
 import java.util.function.Supplier;
 import net.chimera.render.PackStorageBufferOwner;
 import net.vulkanmod.render.vertex.CustomVertexFormat;
+import net.vulkanmod.vulkan.device.DeviceManager;
 import net.vulkanmod.vulkan.shader.GraphicsPipeline;
 import net.vulkanmod.vulkan.shader.descriptor.UBO;
+import org.lwjgl.vulkan.VkPhysicalDeviceProperties;
 
 import static org.lwjgl.vulkan.VK10.VK_SHADER_STAGE_VERTEX_BIT;
 
@@ -52,11 +54,16 @@ public final class LodPipelines {
             storage.add(new PackDescriptorLayout.StorageBuffer(firstBinding + i, VK_SHADER_STAGE_VERTEX_BIT, 0,
                     -1 - i));
         }
+        VkPhysicalDeviceProperties device = DeviceManager.deviceProperties;
+        if (device != null && storage.size() > device.limits().maxDescriptorSetStorageBuffersDynamic()) {
+            throw new IllegalStateException("the pack's program and LODs need " + storage.size() + " storage buffers a "
+                    + "draw; the device binds " + device.limits().maxDescriptorSetStorageBuffersDynamic());
+        }
         return new PackDescriptorLayout(program.uniformBlocks(), storage, program.images(), program.pushConstants());
     }
 
     /** How {@code plan}'s program draws what is its own. */
-    static PackPipelines.VertexVariant records(PackProgramPlan plan) {
+    public static PackPipelines.VertexVariant records(PackProgramPlan plan) {
         return new Records(LodProgram.forName(plan.name()) == LodProgram.GENERIC);
     }
 

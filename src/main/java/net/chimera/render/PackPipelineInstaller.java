@@ -13,6 +13,8 @@ import net.chimera.shaderpack.ColorwheelProgram;
 import net.chimera.shaderpack.ConformanceReport;
 import net.chimera.shaderpack.FamilyAdapterPlan;
 import net.chimera.shaderpack.FamilyAdapterRegistry;
+import net.chimera.shaderpack.LodPipelines;
+import net.chimera.shaderpack.LodPlan;
 import net.chimera.shaderpack.LodProgram;
 import net.chimera.shaderpack.PackAdvancedResourcePlan;
 import net.chimera.shaderpack.PackPipelines;
@@ -70,6 +72,7 @@ final class PackPipelineInstaller {
 
     /** Builds every program the plan admits, those that bind pack images first, then by name. */
     void installPrograms() {
+        pass.lods().load(plan);
         List<PackProgram> pipelinePrograms = new ArrayList<>(programs);
         if (plan != null) {
             pipelinePrograms.sort(Comparator
@@ -174,8 +177,7 @@ final class PackPipelineInstaller {
         if (ColorwheelProgram.isColorwheel(name)) {
             installColorwheel(name, programPlan);
         } else if (LodProgram.isLod(name)) {
-            // not from the game's draws
-            markFamilyPipelineFallback(name, "LOD_DRAW_UNSUPPORTED");
+            installLod(name, programPlan);
         } else if (FamilyAdapterRegistry.isShadowTerrain(name)) {
             installShadow(name, programPlan);
         } else if (FamilyAdapterRegistry.isShadowEntityFamily(name)) {
@@ -192,6 +194,21 @@ final class PackPipelineInstaller {
             installCloud(name, programPlan);
         } else {
             installFamilyProgram(name, programPlan);
+        }
+    }
+
+    /** A dh_* program, which only Distant Horizons' records are drawn with. The pack starts while it compiles. */
+    private void installLod(String name, PackProgramPlan programPlan) {
+        LodProgram program = LodProgram.forName(name);
+        if (program.shadow() || !plan.lods().drawn()) {
+            markFamilyPipelineFallback(name, program.shadow() ? "LOD_SHADOWS_LATER" : LodPlan.MISSING);
+            return;
+        }
+        LaneVariants variants = attachedVariants(name, false, terrainCompiler(programPlan), NO_WAIT);
+        pipelines.lods.put(program, variants);
+        variants.start(program, LodPipelines.records(programPlan));
+        if (report != null) {
+            report.markRuntime(name, ConformanceReport.RuntimeDisposition.INSTALLED, "LOD_COMPILES_MEANWHILE:" + name);
         }
     }
 

@@ -45,7 +45,7 @@ public final class PackResourcePlan {
     public static final String KEY_CONFLICT = "PACK_RESOURCE_KEY_CONFLICT";
     /** The resource dhDepthTex and its alias dhDepthTex0 read; dhDepthTex1 is Iris's other registration. */
     static final String DH_DEPTH = "dhDepthTex";
-    private static final String OPAQUE_DH_DEPTH = "dhDepthTex1";
+    public static final String OPAQUE_DH_DEPTH = "dhDepthTex1";
     private static final Pattern DH_DEPTH_NAME = Pattern.compile("dhDepthTex[01]?");
     private static final int DEFAULT_NOISE_RESOLUTION = PackDirectives.DEFAULTS.noiseTextureResolution();
 

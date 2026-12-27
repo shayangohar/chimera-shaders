@@ -341,6 +341,11 @@ public final class ChimeraRenderer {
         return packProjectionActive() && !chimeraPass.packRuntimeRejected();
     }
 
+    /** Whether a loaded pack draws nothing until another load, as it failed. */
+    static boolean packFailed() {
+        return !chimeraEnabled || chimeraPass != null && chimeraPass.packRuntimeRejected();
+    }
+
     /** True while Chimera's shadow pass records (ChimeraShadowProjectionMixin). */
     public static boolean shadowPassActive() {
         return chimeraPass != null && chimeraPass.shadowPass.shadowPassActive;

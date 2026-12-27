@@ -19,7 +19,7 @@ import java.util.stream.Stream;
  */
 public record LodPlan(boolean shipped, boolean drawn, boolean generic, boolean clouds, boolean shadows,
                       List<String> refused) {
-    static final String MISSING = "LOD_PROGRAMS_MISSING";
+    public static final String MISSING = "LOD_PROGRAMS_MISSING";
     private static final LodPlan NONE = new LodPlan(false, false, false, false, false, List.of());
 
     static LodPlan of(PackPlan plan) {
@@ -53,5 +53,22 @@ public record LodPlan(boolean shipped, boolean drawn, boolean generic, boolean c
 
     private static boolean runs(PackPlan plan, LodProgram program) {
         return plan.shouldAttempt(program.programName());
+    }
+
+    /**
+     * Whether a program that can run after the LODs' water reads their depth without it (dhDepthTex1). Until then both
+     * depths are the same image, and no copy is needed.
+     */
+    public static boolean readsOpaqueDepth(PackPlan plan) {
+        return plan.resources().bindings().entrySet().stream().anyMatch(program -> followsWater(program.getKey())
+                && program.getValue().stream().anyMatch(binding -> binding.kind() == PackResourceKind.LOD_DEPTH
+                && binding.resourceKey().equals(PackResourcePlan.OPAQUE_DH_DEPTH)));
+    }
+
+    /** Whether {@code pass} can run between the LODs' water and the next frame's opaque LODs, or draws that water. */
+    public static boolean followsWater(String pass) {
+        LodProgram lod = LodProgram.forName(pass);
+        return lod != null ? lod == LodProgram.WATER
+                : !pass.startsWith("deferred") && !pass.startsWith("gbuffers_terrain");
     }
 }

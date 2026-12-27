@@ -4,6 +4,7 @@ package net.chimera.render;
 
 import net.chimera.shaderpack.ComputeValueBlock;
 import net.chimera.shaderpack.IrisColorFormats;
+import net.chimera.shaderpack.LodPlan;
 import net.chimera.shaderpack.PackConfig;
 import net.chimera.shaderpack.PackResourceBinding;
 import net.chimera.shaderpack.PackResourcePlan;
@@ -113,6 +114,13 @@ final class PackPassComputes implements AutoCloseable {
     /** Whether a loaded compute runs in the post chain; shadowcomp computes run with the shadow pass. */
     boolean runInPostChain() {
         return loaded.stream().anyMatch(compute -> !PassComputePlan.isShadowcomp(compute.plan().pass()));
+    }
+
+    /** Whether one that can run after the LODs' water reads their depth without it (LodPlan.readsOpaqueDepth). */
+    boolean readsOpaqueLodDepth() {
+        return loaded.stream().map(Loaded::plan).anyMatch(compute -> LodPlan.followsWater(compute.pass())
+                && compute.bindings().stream().anyMatch(binding -> binding.kind() == PassComputePlan.Kind.LOD_DEPTH
+                && binding.resource().equals(PackResourcePlan.OPAQUE_DH_DEPTH)));
     }
 
     /** The depth snapshots read by each frame pass's computes. */

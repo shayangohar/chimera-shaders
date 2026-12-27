@@ -190,10 +190,15 @@ public record PackBlendPlan(Mode program, Map<Integer, Mode> buffers, List<Strin
 
     /** One mode per shadowcolor attachment: the pack's directives over Iris's default of no blending. */
     public Mode[] shadowAttachments(int count) {
+        return shadowAttachments(count, Mode.OFF);
+    }
+
+    /** The same over {@code unset}, or over each draw's own blend where that is null. */
+    Mode[] shadowAttachments(int count, Mode unset) {
         Mode[] result = new Mode[count];
         for (int i = 0; i < count; i++) {
             Mode buffer = buffers.get(i);
-            result[i] = buffer != null ? buffer : program != null ? program : Mode.OFF;
+            result[i] = buffer != null ? buffer : program != null ? program : unset;
         }
         return result;
     }

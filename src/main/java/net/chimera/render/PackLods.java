@@ -18,6 +18,7 @@ import org.lwjgl.vulkan.VkCommandBuffer;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.Supplier;
 
 import static org.lwjgl.vulkan.VK10.VK_FORMAT_D32_SFLOAT;
 import static org.lwjgl.vulkan.VK10.VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
@@ -48,6 +49,15 @@ public final class PackLods {
         void record(GraphicsPipeline pipeline);
     }
 
+    /** Draws LODs into a shadow map, which comes before the rest of the world. */
+    public interface Shadows {
+        /** Has the frame's LODs gathered early, with those that {@code casting} lets through to cast. */
+        void gather(ShadowCullingFrustum casting);
+
+        /** Records their draws with dh_shadow: the opaque ones or, after shadowtex1 is copied, water. */
+        void cast(GraphicsPipeline pipeline, boolean water);
+    }
+
     private record Part(RoutedPipeline program, Draws draws) {
         GeometryOutputPlan outputs() {
             return program.outputPlan() != null ? program.outputPlan() : GeometryOutputPlan.empty("lods");
@@ -55,11 +65,15 @@ public final class PackLods {
     }
 
     private static Runnable water;
+    private static Shadows shadows;
 
     private final ChimeraMainPass pass;
     /** The last loaded pack's; null before the first. */
     private LodPlan plan;
     private boolean failed;
+    private boolean shadowsFailed;
+    /** dh_shadow while a shadow map is drawn that LODs cast into. */
+    private GraphicsPipeline casting;
     /** Whether anything reads {@link #opaque}. */
     private boolean keepsOpaque;
     /** Every LOD drawn so far. */
@@ -76,6 +90,10 @@ public final class PackLods {
     /** {@code draw} runs before the game's water, once the deferred passes are done. */
     public static void onWater(Runnable draw) {
         water = draw;
+    }
+
+    public static void onShadows(Shadows draws) {
+        shadows = draws;
     }
 
     public static void beforeWater() {
@@ -98,6 +116,7 @@ public final class PackLods {
     void load(PackPlan pack) {
         plan = pack.lods();
         failed = false;
+        shadowsFailed = false;
         keepsOpaque = plan.drawn() && (LodPlan.readsOpaqueDepth(pack)
                 || pass.packPassComputes != null && pass.packPassComputes.readsOpaqueLodDepth());
     }
@@ -107,9 +126,46 @@ public final class PackLods {
         return plan;
     }
 
-    private boolean draws() {
+    /** The frame's LOD depth, near 0 and far 1 by dhProjection, sampled; null when none are drawn. */
+    VulkanImage drawnDepth() {
+        return drawn ? depth : null;
+    }
+
+    /** Whether the pack draws LODs, once Distant Horizons has any. */
+    boolean draws() {
         return plan != null && plan.drawn() && !failed && pass.pipelines.lods.containsKey(LodProgram.TERRAIN)
                 && pass.pipelines.lods.containsKey(LodProgram.WATER);
+    }
+
+    /**
+     * Before the shadow map is drawn, in the world's window: has the frame's LODs gathered if any are to cast shadows,
+     * as {@code culling} lets them. A pack without such LODs costs nothing here.
+     */
+    void gatherShadows(Supplier<ShadowCullingFrustum> culling) {
+        casting = null;
+        if (shadows == null || shadowsFailed || !draws() || !plan.shadows()) return;
+        RoutedPipeline program = built(LodProgram.SHADOW);
+        if (program == null) return;
+        shadows.gather(culling.get());
+        casting = program.pipeline();
+    }
+
+    /** Draws the LODs that cast into the shadow map under way, before the game's own terrain of the same kind. */
+    void castShadows(boolean water) {
+        if (casting == null) return;
+        GpuTimer.push("distant horizons");
+        try {
+            // may leave the shadow map's window
+            pass.prepareProgramImages(casting);
+            pass.rebindMainTarget();
+            shadows.cast(casting, water);
+        } catch (RuntimeException | LinkageError failure) {
+            casting = null;
+            shadowsFailed = true;
+            note("the shadows of Distant Horizons' terrain", failure);
+        } finally {
+            GpuTimer.pop("distant horizons");
+        }
     }
 
     /** Before Distant Horizons is asked for the frame's LODs, which it may not have yet. */
@@ -237,12 +293,16 @@ public final class PackLods {
         if (failed) return;
         failed = true;
         cleanUp();
+        note("Distant Horizons' terrain", failure);
+    }
+
+    private static void note(String part, Throwable failure) {
         String pack = PackFailureNotices.currentPack();
-        ChimeraMod.LOGGER.warn("[chimera] {} goes on without Distant Horizons' terrain, after an error", pack, failure);
-        PackFailureNotices.record(new PackFailureNotices.Failure(pack, "Distant Horizons' terrain", "runtime",
+        ChimeraMod.LOGGER.warn("[chimera] {} goes on without {}, after an error", pack, part, failure);
+        PackFailureNotices.record(new PackFailureNotices.Failure(pack, part, "runtime",
                 PackFailureNotices.Outcome.SKIPPED, failure.getClass().getSimpleName() + ": " + failure.getMessage(),
-                "Chimera stopped drawing Distant Horizons' terrain in " + pack + ": it threw while recording.\n"
-                        + failure, failure));
+                "Chimera stopped drawing " + part + " in " + pack + ": it threw while recording.\n" + failure,
+                failure));
         PackFailureNotices.publish();
     }
 

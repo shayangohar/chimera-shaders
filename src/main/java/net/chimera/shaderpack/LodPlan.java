@@ -15,24 +15,32 @@ import java.util.stream.Stream;
  * @param generic whether beacons, other mods' boxes and, where {@code clouds} says so, clouds do, with dh_generic
  * @param clouds whether Distant Horizons' clouds do: neither the pack nor its choice for the game's switches them off
  * @param shadows whether the LODs cast shadows, with dh_shadow, which a pack may switch off
+ * @param farShadows whether all that may cast is culled by a view as long as the LODs', which Iris does only for a pack
+ *     that asks for their shadows outright
  * @param refused the programs the pack ships and enables that do not run
  */
 public record LodPlan(boolean shipped, boolean drawn, boolean generic, boolean clouds, boolean shadows,
-                      List<String> refused) {
+                      boolean farShadows, List<String> refused) {
     public static final String MISSING = "LOD_PROGRAMS_MISSING";
-    private static final LodPlan NONE = new LodPlan(false, false, false, false, false, List.of());
+    /** dh_shadow, in a pack that draws no LODs or has them cast none. */
+    public static final String NO_SHADOWS = "LOD_SHADOWS_OFF";
+    private static final LodPlan NONE = new LodPlan(false, false, false, false, false, false, List.of());
 
     static LodPlan of(PackPlan plan) {
         if (!PackEngineDefines.distantHorizons()) return NONE;
         boolean shipped = resolved(plan, LodProgram.TERRAIN) || resolved(plan, LodProgram.WATER);
         boolean drawn = runs(plan, LodProgram.TERRAIN) && runs(plan, LodProgram.WATER);
-        boolean castsShadows = PackBooleanDirective.read(plan.settings().propertyValues(), "dhShadow.enabled", true,
-                new ArrayList<>(), "");
+        boolean shadows = drawn && dhShadow(plan, true) && runs(plan, LodProgram.SHADOW);
         boolean generic = drawn && runs(plan, LodProgram.GENERIC);
-        return new LodPlan(shipped, drawn, generic, generic && drawsClouds(plan),
-                drawn && castsShadows && runs(plan, LodProgram.SHADOW),
+        return new LodPlan(shipped, drawn, generic, generic && drawsClouds(plan), shadows,
+                shadows && dhShadow(plan, false),
                 Stream.of(LodProgram.values()).filter(program -> resolved(plan, program) && !runs(plan, program))
                         .map(LodProgram::programName).toList());
+    }
+
+    private static boolean dhShadow(PackPlan plan, boolean unset) {
+        return PackBooleanDirective.read(plan.settings().propertyValues(), "dhShadow.enabled", unset,
+                new ArrayList<>(), "");
     }
 
     /** Iris's DHCompatInternal.avoidRenderingClouds, turned round. */

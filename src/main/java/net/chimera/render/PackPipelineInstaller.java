@@ -200,11 +200,14 @@ final class PackPipelineInstaller {
     /** A dh_* program, which only Distant Horizons' records are drawn with. The pack starts while it compiles. */
     private void installLod(String name, PackProgramPlan programPlan) {
         LodProgram program = LodProgram.forName(name);
-        if (program.shadow() || !plan.lods().drawn()) {
-            markFamilyPipelineFallback(name, program.shadow() ? "LOD_SHADOWS_LATER" : LodPlan.MISSING);
+        if (!(program.shadow() ? plan.lods().shadows() : plan.lods().drawn())) {
+            markFamilyPipelineFallback(name, program.shadow() ? LodPlan.NO_SHADOWS : LodPlan.MISSING);
             return;
         }
-        LaneVariants variants = attachedVariants(name, false, terrainCompiler(programPlan), NO_WAIT);
+        PackAdvancedResourcePlan advanced = advancedResources();
+        LaneVariants variants = attachedVariants(name, false, program.shadow()
+                ? variant -> PackPipelines.compileShadowVariant(programPlan, variant, advanced, storage)
+                : terrainCompiler(programPlan), NO_WAIT);
         pipelines.lods.put(program, variants);
         variants.start(program, LodPipelines.records(programPlan));
         if (report != null) {

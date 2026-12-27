@@ -61,6 +61,14 @@ final class FsrConventionTest {
         }
     }
 
+    @Test
+    void aJoinedDepthReadsAsTheWorlds() {
+        try (FsrTestDevice device = new FsrTestDevice("fsr-joined"); UpscaleBench bench = bench(device,
+                VK_FORMAT_R8G8B8A8_UNORM, false)) {
+            bench.assertJoinedDepthReadsAsTheWorlds();
+        }
+    }
+
     /** The error in a band around the moving square's edges. */
     private static double squareError(UpscaleBench bench, boolean turned) {
         Scene scene = (frame, x, y, sample) -> {

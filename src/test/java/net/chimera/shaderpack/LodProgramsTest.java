@@ -224,11 +224,13 @@ final class LodProgramsTest {
     /** DLSS upscales the LODs with the rest of the world, whose jitter they take. */
     @Test
     void lodsTakeTheJitter(@TempDir Path root) throws IOException {
-        pack(root, "dh_terrain", "dh_shadow");
+        pack(root, "dh_terrain", "dh_water", "dh_generic", "dh_shadow");
         WorldJitter.setEnabled(true);
         try {
             PackProbe.Analysis analysis = PackProbe.analyze(root);
-            assertEquals(1, WorldJitter.count(analysis.plan().program("dh_terrain").convertedVertex()));
+            for (String program : List.of("dh_terrain", "dh_water", "dh_generic")) {
+                assertEquals(1, WorldJitter.count(analysis.plan().program(program).convertedVertex()), program);
+            }
             assertEquals(0, WorldJitter.count(analysis.plan().program("dh_shadow").convertedVertex()));
             assertEquals(List.of(), PackCompileTest.run(root, analysis).failures());
         } finally {

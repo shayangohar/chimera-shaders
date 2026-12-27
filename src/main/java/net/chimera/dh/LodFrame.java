@@ -28,6 +28,9 @@ final class LodFrame {
     final LodDraws lateBoxes = new LodDraws(QUADS_PER_BOX);
     /** Whether {@link #solid} and {@link #boxes} get ambient occlusion, before the rest is drawn. */
     private boolean occluded;
+    /** What casts shadows, in the view or not: opaque LODs, and water. */
+    final LodDraws casters = new LodDraws(1);
+    final LodDraws waterCasters = new LodDraws(1);
     private float[] origins = new float[1024];
     private int entries;
     private Vec3 camera = Vec3.ZERO;
@@ -49,6 +52,8 @@ final class LodFrame {
         lateSolid.clear();
         lateBoxes.clear();
         occluded = false;
+        casters.clear();
+        waterCasters.clear();
         entries = 0;
         param = null;
         fog = null;

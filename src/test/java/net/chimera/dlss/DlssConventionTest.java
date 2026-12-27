@@ -33,6 +33,13 @@ final class DlssConventionTest {
         }
     }
 
+    @Test
+    void aJoinedDepthReadsAsTheWorlds(@TempDir Path data) {
+        try (NgxTestDevice device = new NgxTestDevice("dlss-depth", data); UpscaleBench bench = bench(device)) {
+            bench.assertJoinedDepthReadsAsTheWorlds();
+        }
+    }
+
     private static UpscaleBench bench(NgxTestDevice device) {
         Ngx.RenderSize size = device.ngx.renderSize(DISPLAY_WIDTH, DISPLAY_HEIGHT, UpscaleQuality.PERFORMANCE);
         assertEquals(RENDER_WIDTH, size.width());

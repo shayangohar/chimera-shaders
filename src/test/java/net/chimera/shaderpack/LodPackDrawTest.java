@@ -52,4 +52,26 @@ final class LodPackDrawTest {
         assertEquals(1, failures.size(), "its water takes the other branch");
         assertTrue(failures.get(0).startsWith("pack dh_terrain on the GPU: "), failures.toString());
     }
+
+    /** Both programs bend the map the same way, or the LODs' shadows would fall somewhere else than terrain's. */
+    @Test
+    void shadowsFallWhereTerrainsDo(@TempDir Path root) throws IOException {
+        Path shaders = Files.createDirectories(root.resolve("shaders"));
+        String shadow = """
+                #version 330 compatibility
+                void main() {
+                    gl_Position = gl_ProjectionMatrix * gl_ModelViewMatrix * gl_Vertex;
+                    gl_Position.xy /= abs(gl_Position.xy) * 0.8 + 0.2;
+                    gl_Position.z *= 0.5;
+                }
+                """;
+        String fragment = "#version 330 compatibility\nvoid main() { gl_FragData[0] = vec4(1.0); }\n";
+        write(shaders, "shadow", shadow, fragment);
+        write(shaders, "dh_shadow", shadow, fragment);
+        assertEquals(List.of(), check(root, VERTEX));
+        write(shaders, "dh_shadow", shadow.replace("0.8 + 0.2", "0.7 + 0.3"), fragment);
+        List<String> failures = check(root, VERTEX);
+        assertEquals(1, failures.size(), failures.toString());
+        assertTrue(failures.get(0).startsWith("pack dh_shadow on the GPU: "), failures.toString());
+    }
 }

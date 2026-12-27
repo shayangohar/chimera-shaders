@@ -239,9 +239,7 @@ final class PackShadowPass {
         VRenderSystem.applyModelViewMatrix(this.shadowMap.getLightView());
         VRenderSystem.calculateMVP();
         beginShadowSections(frame.cameraX(), frame.cameraY(), frame.cameraZ(), packShadow);
-        Vector3f light = packShadow && pass.session.shadowCuts.faces() && ChimeraConfig.get().shadowTerrainCulling()
-                ? this.shadowMap.lightDirection() : null;
-        int faces = light == null ? TerrainFaces.ALL : TerrainFaces.towards(light);
+        int faces = facesTowardsLight(packShadow && pass.session.shadowCuts.faces());
         TerrainBatches.drawShadowFaces(faces);
         if (packShadow && ShadowSectionQueue.active() && TerrainCpu.wantsShadowTally()) {
             TerrainCpu.tallyShadow(ShadowSectionQueue.tally(shadowCullingFrustum(ShadowCullingPlan::terrain), faces,
@@ -252,6 +250,12 @@ final class PackShadowPass {
         if (packShadow) {
             PackUniformProvider.updateDrawAlphaReference(SHADOW_CUTOUT_ALPHA);
         }
+    }
+
+    /** The groups of faces the light may reach, or all where the pack or the player has none left out. */
+    private int facesTowardsLight(boolean cuts) {
+        Vector3f light = cuts && ChimeraConfig.get().shadowTerrainCulling() ? this.shadowMap.lightDirection() : null;
+        return light == null ? TerrainFaces.ALL : TerrainFaces.towards(light);
     }
 
     /**
@@ -503,7 +507,8 @@ final class PackShadowPass {
 
         VkCommandBuffer cmd = Renderer.getCommandBuffer();
         if (usePackShadowRuntime()) {
-            pass.lods().gatherShadows(() -> shadowCullingFrustum(ShadowCullingPlan::terrain));
+            pass.lods().gatherShadows(() -> shadowCullingFrustum(ShadowCullingPlan::terrain),
+                    () -> facesTowardsLight(pass.session.shadowCuts.lods()));
         }
         InterruptedGeometry interrupted = InterruptedGeometry.capture();
         GpuTimer.push("shadow");

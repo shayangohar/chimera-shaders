@@ -2,6 +2,8 @@
 
 package net.chimera.dh;
 
+import net.chimera.render.vertex.TerrainFaces;
+import org.joml.Vector3f;
 import org.junit.jupiter.api.Test;
 import org.lwjgl.system.MemoryUtil;
 
@@ -134,5 +136,30 @@ public final class LodFacesTest {
         while (hills[last * 32 + 29] == 1) last++;
         records.put(0, hills).put(first * 32, hills, last * 32 - 32, 32);
         assertNull(facing(mixed, 0, 0), "a plane after a higher one");
+    }
+
+    /** The runs of {@code records} on the sides that a far light may reach, as first quads and counts. */
+    public static List<int[]> towards(byte[] records, Vector3f light) {
+        ByteBuffer copy = ByteBuffer.allocateDirect(records.length).put(records).flip();
+        List<int[]> runs = new ArrayList<>();
+        LodFaces.of(MemoryUtil.memAddress(copy), records.length / 32).towards(TerrainFaces.towards(light),
+                (first, quads) -> runs.add(new int[]{first, quads}));
+        return runs;
+    }
+
+    @Test
+    void sidesTurnedFromTheLightAreLeftOut() {
+        byte[] hills = Quads.compact(0, Quads.hills(40, 100, 200, 255, (byte) 0));
+        int quads = hills.length / 32;
+        Vector3f[] normals = {new Vector3f(0, -1, 0), new Vector3f(0, 1, 0), new Vector3f(0, 0, -1),
+                new Vector3f(0, 0, 1), new Vector3f(-1, 0, 0), new Vector3f(1, 0, 0)};
+        for (Vector3f light : List.of(new Vector3f(0, 0.8F, 0.6F), new Vector3f(-0.6F, 0.7F, -0.4F).normalize(),
+                new Vector3f(0.9F, 0.1F, 0).normalize())) {
+            boolean[] drawn = drawn(towards(hills, light), quads);
+            for (int quad = 0; quad < quads; quad++) {
+                float facing = normals[hills[quad * 32 + 29] & 7].dot(light);
+                assertEquals(facing > -0.2F, drawn[quad], "quad " + quad + " towards " + light);
+            }
+        }
     }
 }

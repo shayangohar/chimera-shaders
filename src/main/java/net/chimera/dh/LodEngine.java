@@ -268,12 +268,15 @@ final class LodEngine extends AbstractDhApiRenderDefinition {
     /**
      * Has {@code ask} make Distant Horizons give the frame's LODs, with those outside the view that cast shadows, to be
      * drawn once it returns.
+     *
+     * @param faces the sides that may face the light, or all where the pack needs whatever Iris draws
      */
-    void gather(Runnable ask, ShadowCullingFrustum shadow, Vec3 camera, LevelHeightAccessor level) {
+    void gather(Runnable ask, ShadowCullingFrustum shadow, int faces, Vec3 camera, LevelHeightAccessor level) {
         casters.begin(shadow, camera, level.getMinBuildHeight(), level.getMaxBuildHeight());
         gathering = true;
         try {
             ask.run();
+            if (faces != TerrainFaces.ALL) frame.light(shadow, faces);
         } finally {
             gathering = false;
         }
@@ -368,8 +371,12 @@ final class LodEngine extends AbstractDhApiRenderDefinition {
         DhApiRenderParam param = frame.param;
         Matrix4f clip = LodFrameValues.clip(param.mcProjectionMatrix, param.dhProjectionMatrix,
                 param.mcModelViewMatrix);
-        if (LodFrameValues.globe(settings) == 0) {
+        float globe = LodFrameValues.globe(settings);
+        if (globe == 0) {
             frame.place(clip, LodFrameValues.nearCut(param.nearClipPlane, settings), models.reach());
+        } else if (param.farClipPlane > 2 * Math.abs(globe)) {
+            // halfway round it sides turn over, and sooner high up in a hollow one
+            frame.whole();
         }
         Matrix4f gameClip = LodFrameValues.gameClip(param.mcProjectionMatrix, param.mcModelViewMatrix);
         plain.draw(new PlainLods.Inputs(frame, models.buffer(), atlas.image()), new LodFrameValues.View(clip, gameClip,

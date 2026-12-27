@@ -3,6 +3,8 @@
 package net.chimera.dh;
 
 import java.util.Arrays;
+import net.chimera.render.vertex.TerrainFaces;
+import net.minecraft.core.Direction;
 import org.lwjgl.system.MemoryUtil;
 
 /**
@@ -137,6 +139,19 @@ final class LodFaces {
             end = to;
         }
         if (end > first) run.add(first, end - first);
+    }
+
+    /** The quads on the sides that {@code faces} has ({@link TerrainFaces}), and the block models. */
+    void towards(int faces, Run run) {
+        int first = 0;
+        for (int direction = 0; direction < DIRECTIONS; direction++) {
+            // Distant Horizons numbers them as the game does
+            if (TerrainFaces.has(faces, Direction.from3DDataValue(direction))) continue;
+            int from = firsts[directions[direction]];
+            if (from > first) run.add(first, from - first);
+            first = firsts[directions[direction + 1]];
+        }
+        if (quads > first) run.add(first, quads - first);
     }
 
     /** The first of the planes from low to high that lies farther along than {@code at}. */

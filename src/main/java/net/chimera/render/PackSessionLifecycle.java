@@ -666,8 +666,9 @@ final class PackSessionLifecycle {
                 shadowUse.deviations().isEmpty() ? "" : " " + shadowUse.deviations());
         ShadowTerrainCuts cuts = ShadowTerrainCuts.of(pass.packPlan, pass.session.passComputes);
         pass.session.shadowCuts = cuts;
-        LOGGER.debug("[chimera] shadow terrain may skip faces turned away: {}; sections shading past the view: {}",
-                cuts.faces() ? "yes" : "no, " + cuts.facesOff(), cuts.sections() ? "yes" : "no, " + cuts.sectionsOff());
+        LOGGER.debug("[chimera] shadow terrain may skip faces turned away: {}; sections shading past the view: {}; "
+                + "parts of LODs: {}", cuts.faces() ? "yes" : "no, " + cuts.facesOff(),
+                cuts.sections() ? "yes" : "no, " + cuts.sectionsOff(), cuts.lods() ? "yes" : "no, " + cuts.lodsOff());
         ChimeraTerrainPipelines.setMaterialPlan(pass.packPlan.terrainMaterial());
         TerrainShadingDirectives shading = pass.packPlan.terrainShading();
         LOGGER.debug("[chimera] pack terrain shading: oldLighting={}, separateAo={}, voxelizeLightBlocks={}{}",

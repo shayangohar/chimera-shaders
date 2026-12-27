@@ -22,6 +22,7 @@ import com.seibel.distanthorizons.coreapi.DependencyInjection.OverrideInjector;
 import com.seibel.distanthorizons.coreapi.interfaces.dependencyInjection.IOverrideInjector;
 import net.chimera.render.PackLods;
 import net.chimera.render.ShadowCullingFrustum;
+import net.chimera.render.vertex.TerrainFaces;
 import net.chimera.shaderpack.ShadowCullingPlan;
 import net.minecraft.world.level.LevelHeightAccessor;
 import net.minecraft.world.phys.Vec3;
@@ -286,7 +287,8 @@ final class LodEngineTest {
                 engine.getTerrainRenderer().render(null, EDhApiTerrainRenderPass.OPAQUE, list(sections));
                 engine.getMetaRenderer().runRenderPassCleanup(null);
             }, new ShadowCullingFrustum(new ShadowCullingPlan.Culler(ShadowCullingPlan.Mode.DISTANCE, 200, 0),
-                    new Matrix4f(), new Vector3f(0, 1, 0)), camera, LevelHeightAccessor.create(-64, 384));
+                    new Matrix4f(), new Vector3f(0, 1, 0)), TerrainFaces.ALL, camera,
+                    LevelHeightAccessor.create(-64, 384));
             assertEquals(List.of(2, 2, 2, 0), counts(), "kept for later");
             engine.frame.begin(new DhApiRenderParam(), camera);
             engine.getTerrainRenderer().render(null, EDhApiTerrainRenderPass.TRANSPARENT, list(sections));

@@ -111,6 +111,9 @@ final class LodPackDraw implements AutoCloseable {
             if (!analysis.plan().shouldAttempt("dh_shadow") || SHADELESS.contains(pack)) return;
             draw.storedLight = STORED_LIGHT.getOrDefault(pack, draw.storedLight);
             String failure = draw.checkShadow(analysis.plan());
+            if (failure == null && ShadowTerrainCuts.of(analysis.plan(), analysis.passComputes()).lods()) {
+                failure = draw.checkLit(analysis.plan());
+            }
             if (failure != null) failures.add(pack + " dh_shadow on the GPU: " + failure);
         }
     }
@@ -192,6 +195,18 @@ final class LodPackDraw implements AutoCloseable {
         if (covered < 3000) return "the map shows too little: " + covered + " pixels";
         return game.length - right <= 0.02F * covered ? null
                 : right + " of " + game.length + " pixels as terrain's" + wrong;
+    }
+
+    /** Null when hills cast the same shadow without the sides that turn from the light. */
+    private String checkLit(PackPlan plan) {
+        byte[] hills = Quads.compact(3, Quads.hills(10, 80, 200, 0xFF, EDhApiBlockMaterial.STONE.index));
+        Placing program = placing(plan, "dh_shadow");
+        float[] whole = draw(program, hills, GROUND - 10, null);
+        float[] lit = draw(program, hills, GROUND - 10, LodFacesTest.towards(hills,
+                new Vector3f(light.m02(), light.m12(), light.m22()).normalize()));
+        int differing = 0;
+        for (int i = 0; i < whole.length; i++) if (whole[i] != lit[i]) differing++;
+        return differing == 0 ? null : "sides turned from the light show in " + differing + " pixels";
     }
 
     private float[] shadow(Placing program, byte[] ground) {

@@ -143,8 +143,10 @@ final class LodDrawTest {
         }
 
         Scene view(Matrix4f clip, float cameraHeight, float nearPlane, LodSettings settings, DhApiFogRenderParam fog) {
+            // whichever way the view is turned
+            float farPlane = clip.m32() / new Vector3f(clip.m02(), clip.m12(), clip.m22()).length();
             LodFrameValues.write(MemoryUtil.memAddress(values.mapped), new LodFrameValues.View(clip, clip, cameraHeight,
-                    nearPlane, clip.m32() / clip.m22(), 1024, 320), settings, fog);
+                    nearPlane, farPlane, 1024, 320), settings, fog);
             return this;
         }
 

@@ -1087,7 +1087,7 @@ final class PackFrontEndTest {
         assertTrue(rewritten.equals(source), "a user-defined texture2DShadow was rewritten:\n" + rewritten);
         String legacy = "uniform sampler2DShadow shadow;\nvoid main() { gl_FragColor = shadow2D(shadow, vec3(0.0)); }";
         assertTrue(GlslTokenRewriter.rewriteShadowCalls(legacy, Map.of("shadow", "sampler2DShadow"))
-                .contains("vec4(texture(shadow, vec3(0.0)))"), "the built-in shadow2D is still rewritten");
+                .contains("vec4(texture(shadow, chimeraShadowDepth(vec3(0.0))))"), "the built-in shadow2D is still rewritten");
     }
 
     @Test

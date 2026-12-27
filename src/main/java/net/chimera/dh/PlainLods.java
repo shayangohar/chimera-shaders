@@ -34,6 +34,7 @@ import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.VertexFormat;
 import java.util.ArrayList;
 import java.util.List;
+import net.chimera.render.ChimeraRasterOrientation;
 import net.chimera.render.ChimeraRenderingPass;
 import net.chimera.render.ChimeraTextures;
 import net.chimera.render.GpuTimer;
@@ -108,8 +109,8 @@ final class PlainLods {
                 HostPipelineLayout.UniformSource.HOST_ONLY, false);
     }
 
-    private static RenderPass pass(VulkanImage colour) {
-        return ChimeraRenderingPass.of(new int[]{colour.format}, VK_FORMAT_D32_SFLOAT, false);
+    private static RenderPass pass(VulkanImage colour, boolean bottomUp) {
+        return ChimeraRenderingPass.of(new int[]{colour.format}, VK_FORMAT_D32_SFLOAT, bottomUp);
     }
 
     /** Makes the pipelines, in each state that {@link #record} binds them in. */
@@ -117,7 +118,8 @@ final class PlainLods {
         if (lods != null) return;
         lods = pipeline("lods", true);
         boxes = pipeline("boxes", false);
-        RenderPass pass = pass(Renderer.getInstance().getMainPass().getColorAttachment());
+        RenderPass pass = pass(Renderer.getInstance().getMainPass().getColorAttachment(),
+                ChimeraRasterOrientation.boundPassGlOriented());
         HostPipelineState state = HostPipelineState.capture();
         int compare = VRenderSystem.depthFun;
         try {
@@ -150,13 +152,15 @@ final class PlainLods {
         HostPipelineState state = HostPipelineState.capture();
         int compare = VRenderSystem.depthFun;
         LightTexture light = Minecraft.getInstance().gameRenderer.lightTexture();
+        // the image of a pack that failed, which still holds the world, has its rows as OpenGL does
+        boolean bottomUp = ChimeraRasterOrientation.boundPassGlOriented();
         GpuTimer.push("distant horizons");
         renderer.endRenderPass(commands);
         try {
             bindLight(light);
             VTextureSelector.bindTexture(ATLAS_UNIT, inputs.atlas);
-            begin(commands, colour, inputs.atlas);
-            renderer.setBoundRenderPass(pass(colour));
+            begin(commands, colour, inputs.atlas, bottomUp);
+            renderer.setBoundRenderPass(pass(colour, bottomUp));
             try {
                 record(inputs, slot);
             } finally {
@@ -185,7 +189,7 @@ final class PlainLods {
     }
 
     /** Opens a window over the world's image with the LODs' depth cleared to the far plane, which is 0. */
-    private void begin(VkCommandBuffer commands, VulkanImage colour, VulkanImage atlas) {
+    private void begin(VkCommandBuffer commands, VulkanImage colour, VulkanImage atlas, boolean bottomUp) {
         if (depth == null || depth.width != colour.width || depth.height != colour.height) {
             rest();
             depth = VulkanImage.createDepthImage(VK_FORMAT_D32_SFLOAT, colour.width, colour.height,
@@ -208,8 +212,8 @@ final class PlainLods {
                     .layerCount(1).pColorAttachments(colourAttachment(stack, colour))
                     .pDepthAttachment(depthAttachment(stack)));
             // set raw, as the main target's own viewport comes back when it is bound again
-            vkCmdSetViewport(commands, 0, VkViewport.calloc(1, stack).y(colour.height).width(colour.width)
-                    .height(-colour.height).maxDepth(1));
+            vkCmdSetViewport(commands, 0, VkViewport.calloc(1, stack).y(bottomUp ? 0 : colour.height)
+                    .width(colour.width).height(bottomUp ? colour.height : -colour.height).maxDepth(1));
             vkCmdSetScissor(commands, 0, area);
         }
     }

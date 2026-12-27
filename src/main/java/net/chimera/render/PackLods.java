@@ -33,10 +33,10 @@ import static org.lwjgl.vulkan.VK10.VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
 public final class PackLods {
     /** Who draws the LODs. */
     public enum Showing {
-        /** No pack is loaded. */
+        /** No pack draws the world, or the one that did failed. */
         PLAIN,
         PACK,
-        /** The pack has no programs for them, or one that does not run, or failed altogether. */
+        /** The pack has no programs for them, or one that does not run. */
         NONE
     }
 
@@ -78,8 +78,8 @@ public final class PackLods {
 
     public static Showing showing() {
         ChimeraMainPass pass = ChimeraRenderer.getMainPass();
-        if (pass == null || !pass.packLoaded()) return Showing.PLAIN;
-        return !ChimeraRenderer.packFailed() && pass.lods().draws() ? Showing.PACK : Showing.NONE;
+        if (pass == null || !pass.packLoaded() || ChimeraRenderer.packFailed()) return Showing.PLAIN;
+        return pass.lods().draws() ? Showing.PACK : Showing.NONE;
     }
 
     /** Lets go of what a pack that no longer draws LODs has. */

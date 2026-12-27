@@ -50,8 +50,10 @@ import net.minecraft.client.renderer.LightTexture;
 import net.vulkanmod.render.vertex.CustomVertexFormat;
 import net.vulkanmod.vulkan.Renderer;
 import net.vulkanmod.vulkan.VRenderSystem;
+import net.vulkanmod.vulkan.framebuffer.RenderPass;
 import net.vulkanmod.vulkan.pass.MainPass;
 import net.vulkanmod.vulkan.shader.GraphicsPipeline;
+import net.vulkanmod.vulkan.shader.PipelineState;
 import net.vulkanmod.vulkan.shader.descriptor.UBO;
 import net.vulkanmod.vulkan.texture.VTextureSelector;
 import net.vulkanmod.vulkan.texture.VulkanImage;
@@ -111,12 +113,33 @@ final class PlainLods {
                 HostPipelineLayout.UniformSource.HOST_ONLY, false);
     }
 
+    private static RenderPass pass(VulkanImage colour) {
+        return ChimeraRenderingPass.of(new int[]{colour.format}, VK_FORMAT_D32_SFLOAT, false);
+    }
+
+    /** Makes the pipelines, in each state that {@link #record} binds them in. */
+    void prepare() {
+        if (lods != null) return;
+        lods = pipeline("lods", true);
+        boxes = pipeline("boxes", false);
+        RenderPass pass = pass(Renderer.getInstance().getMainPass().getColorAttachment());
+        HostPipelineState state = HostPipelineState.capture();
+        int compare = VRenderSystem.depthFun;
+        try {
+            setSolid();
+            lods.getHandle(PipelineState.getCurrentPipelineState(pass));
+            setBlended();
+            lods.getHandle(PipelineState.getCurrentPipelineState(pass));
+            boxes.getHandle(PipelineState.getCurrentPipelineState(pass));
+        } finally {
+            state.restore();
+            VRenderSystem.depthFunc(compare);
+        }
+    }
+
     /** Draws the frame, and leaves VulkanMod's main pass open again. */
     void draw(Inputs inputs, LodFrameValues.View view, LodSettings settings) {
-        if (lods == null) {
-            lods = pipeline("lods", true);
-            boxes = pipeline("boxes", false);
-        }
+        prepare();
         Slot slot = slot();
         slot.values.ensure(LodFrameValues.BYTES);
         LodFrameValues.write(slot.values.address(), view, settings, inputs.frame.fog);
@@ -138,7 +161,7 @@ final class PlainLods {
             bindLight(light);
             VTextureSelector.bindTexture(ATLAS_UNIT, inputs.atlas);
             begin(commands, colour, inputs.atlas);
-            renderer.setBoundRenderPass(ChimeraRenderingPass.of(new int[]{colour.format}, depth.format, false));
+            renderer.setBoundRenderPass(pass(colour));
             try {
                 record(commands, inputs, slot);
             } finally {
@@ -219,7 +242,7 @@ final class PlainLods {
                                 | VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT), null, null);
     }
 
-    private void record(VkCommandBuffer commands, Inputs inputs, Slot slot) {
+    private static void setSolid() {
         VRenderSystem.setPrimitiveTopology(VertexFormat.Mode.TRIANGLES);
         VRenderSystem.setPolygonModeGL(GL11.GL_FILL);
         VRenderSystem.enableCull();
@@ -228,13 +251,21 @@ final class PlainLods {
         VRenderSystem.depthMask(true);
         VRenderSystem.colorMask(true, true, true, true);
         VRenderSystem.disableBlend();
+    }
+
+    private static void setBlended() {
+        VRenderSystem.enableBlend();
+        VRenderSystem.blendFuncSeparate(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA, GL11.GL_ONE,
+                GL11.GL_ONE_MINUS_SRC_ALPHA);
+    }
+
+    private void record(VkCommandBuffer commands, Inputs inputs, Slot slot) {
+        setSolid();
         vkCmdBindIndexBuffer(commands, Renderer.getDrawer().getQuadsIndexBuffer().getIndexBuffer().getId(), 0,
                 VK_INDEX_TYPE_UINT16);
         LodFrame frame = inputs.frame;
         frame.solid.byPage(sink(commands, lods, inputs, slot, 1));
-        VRenderSystem.enableBlend();
-        VRenderSystem.blendFuncSeparate(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA, GL11.GL_ONE,
-                GL11.GL_ONE_MINUS_SRC_ALPHA);
+        setBlended();
         frame.boxes.byPage(sink(commands, boxes, inputs, slot, LodFrame.QUADS_PER_BOX));
         frame.water.farToNear(sink(commands, lods, inputs, slot, 1));
     }

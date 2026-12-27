@@ -47,4 +47,23 @@ final class ResumedVariantsTest {
         draw(ResumedVariants.SETTLED_FRAMES, true);
         assertTrue(ResumedVariants.settled());
     }
+
+    @Test
+    void lodsAloneWantThemToo() {
+        ResumedVariants.beginFrame(false, pass);
+        ResumedVariants.wantForLods(true);
+        try {
+            for (int i = 0; i <= ResumedVariants.SETTLED_FRAMES; i++) {
+                assertFalse(ResumedVariants.settled());
+                ResumedVariants.beginFrame(false, pass);
+                ResumedVariants.drawsTerrain();
+            }
+            ResumedVariants.beginFrame(false, pass);
+            assertTrue(ResumedVariants.settled());
+        } finally {
+            ResumedVariants.wantForLods(false);
+        }
+        ResumedVariants.beginFrame(false, pass);
+        assertFalse(ResumedVariants.settled());
+    }
 }

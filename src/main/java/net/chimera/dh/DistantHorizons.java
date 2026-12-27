@@ -15,6 +15,7 @@ import net.chimera.ChimeraMod;
 import net.chimera.render.ChimeraDevice;
 import net.chimera.render.ChimeraRenderer;
 import net.chimera.render.HiddenTerrain;
+import net.chimera.render.ResumedVariants;
 import net.minecraft.client.Minecraft;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.client.event.RenderFrameEvent;
@@ -114,13 +115,18 @@ public final class DistantHorizons {
         }
     }
 
-    /** Once a frame, as the engine writes its buffers once. */
+    /**
+     * Once a frame, as the engine writes its buffers once. The first LODs wait some frames for the pipelines that what
+     * follows them needs, as they break the main pass.
+     */
     private boolean opensMainView() {
         // what the next draw would do, after something closed the pass
         GlFramebuffer.ensureDrawFramebufferRendering();
         if (viewed || !HiddenTerrain.drawsToMainDepth()) return false;
         viewed = true;
-        return true;
+        if (ResumedVariants.settled()) return true;
+        engine.prepare();
+        return false;
     }
 
     /** Until the engine is in place, Distant Horizons would ask its own to draw. */
@@ -146,6 +152,7 @@ public final class DistantHorizons {
             }
             rest(failed || pack, now);
             engine.tick(!inWorld || resting);
+            ResumedVariants.wantForLods(inWorld && !resting && settings.rendering().getValue());
             if (inWorld) {
                 if (missing && (!shortened || now - shortenedAt >= SHORTEN_NANOS)) shorten(now);
                 return;

@@ -167,6 +167,11 @@ final class LodEngine extends AbstractDhApiRenderDefinition {
         this.pages = new LodPages(memory);
     }
 
+    /** Makes what the first frame with LODs would otherwise wait for. */
+    void prepare() {
+        plain.prepare();
+    }
+
     void rest(boolean resting) {
         this.resting = resting;
         if (resting) plain.rest();

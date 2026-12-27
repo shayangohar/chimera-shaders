@@ -41,7 +41,7 @@ final class LodFadeTest {
     }
 
     private static int[] faded(Vector3f[] lods, Vector3f[] game, boolean lodsOnly, boolean bottomUp) {
-        LodFrameValues.View view = new LodFrameValues.View(Ground.LODS, Ground.GAME, 143, NEAR, 4096, 320);
+        LodFrameValues.View view = new LodFrameValues.View(Ground.LODS, Ground.GAME, 143, NEAR, 9000, 4096, 320);
         ScreenDraw.Image behind = image(Ground.depths(lods, Ground.LODS, 0));
         ScreenDraw.Image before = image(Ground.depths(game, Ground.GAME, 1));
         try (ScreenDraw screen = new ScreenDraw()) {

@@ -49,10 +49,16 @@ vec3 grained(vec3 base, float opacity, float away) {
 
 void main() {
     float away = length(position);
-    // LODs fade in pixel by pixel beyond the near cut; the small step makes the last pixel in sixteen go too
-    if (smoothstep(nearCut, nearCut * 1.5, away) <= pattern(uvec2(gl_FragCoord.xy)) + 0.001) discard;
+    float left = beforeFarPlane(away);
+    // interpolation can leave a solid face just below 1
+    bool seeThrough = color.a < 254.5 / 255.0;
+    // LODs fade in pixel by pixel beyond the near cut, and solid ones out again; the small step makes the last pixel
+    // in sixteen go too
+    float shown = min(smoothstep(nearCut, nearCut * 1.5, away), seeThrough ? 1.0 : left);
+    if (shown <= pattern(uvec2(gl_FragCoord.xy)) + 0.001) discard;
     result = color;
     if (face.x != 0u) result = textured(result);
     else if (grain.w != 0.0) result.rgb = grained(result.rgb, result.a, away);
     result.rgb = fogged(result.rgb, position);
+    if (seeThrough) result.a *= left;
 }

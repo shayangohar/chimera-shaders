@@ -43,7 +43,7 @@ final class LodOcclusionTest {
         ScreenDraw.Image depth = ScreenDraw.Image.depth(Ground.WIDTH, Ground.HEIGHT,
                 Ground.depths(lods, Ground.LODS, 0));
         ScreenDraw.Image read = bottomUp ? depth.turnedOver() : depth;
-        LodFrameValues.View view = new LodFrameValues.View(Ground.LODS, Ground.GAME, 80, 7.5F, 4096, 320);
+        LodFrameValues.View view = new LodFrameValues.View(Ground.LODS, Ground.GAME, 80, 7.5F, 9000, 4096, 320);
         LongConsumer frame = to -> {
             LodFrameValues.write(to, view, LodDrawTest.settings(0, false), fog);
             LodFrameValues.writePixel(to + LodFrameValues.PIXEL, Ground.WIDTH, Ground.HEIGHT, bottomUp);

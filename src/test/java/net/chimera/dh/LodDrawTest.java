@@ -127,7 +127,7 @@ final class LodDrawTest {
 
         Scene view(Matrix4f clip, float cameraHeight, float nearPlane, LodSettings settings, DhApiFogRenderParam fog) {
             LodFrameValues.write(MemoryUtil.memAddress(values.mapped), new LodFrameValues.View(clip, clip, cameraHeight,
-                    nearPlane, 1024, 320), settings, fog);
+                    nearPlane, clip.m32() / clip.m22(), 1024, 320), settings, fog);
             return this;
         }
 
@@ -290,6 +290,53 @@ final class LodDrawTest {
             assertTrue(drawn > 1500, drawn + " drawn");
             assertTrue(kept > fading / 4 && kept < fading * 3 / 4, kept + " of " + fading + " fading in");
             assertEquals(0.5F, (float) keptHalfway / halfway, 0.12F, keptHalfway + " of " + halfway + " halfway");
+        }
+    }
+
+    /** Halfway through at 280 blocks, with the far plane at 400: solid ones pixel by pixel, others by their alpha. */
+    @Test
+    void lodsGiveWayToTheSkyBeforeTheFarPlane() {
+        HeadlessVulkan.assumeEnabled();
+        Matrix4f projection = projection(7.5F, 400);
+        try (Scene scene = new Scene(null)) {
+            Vector3f[][] picture = scene.view(projection, 80, 20, settings(0, false), null)
+                    .lods(ground(0xFF208040), false, -256, -60, -512).draw();
+            Vector3f base = new Vector3f(0x20, 0x80, 0x40).div(255);
+            int halfway = 0;
+            int kept = 0;
+            int gone = 0;
+            for (int row = SIZE / 2 + 1; row < SIZE; row++) {
+                for (int column = 0; column < SIZE; column++) {
+                    Vector3f ray = ray(row, column);
+                    float away = ray.length() * 50 / -ray.y;
+                    if (Math.abs(ray.x) * 50 / -ray.y > 250) continue;
+                    boolean sky = SKY.distance(picture[row][column]) < 0.012F;
+                    if (!sky) same(base, picture[row][column], away + " away");
+                    if (away > 60 && away < 198) assertTrue(!sky, away + " away");
+                    if (away > 361) {
+                        assertTrue(sky, away + " away");
+                        gone++;
+                    }
+                    if (Math.abs(away - 280) > 12) continue;
+                    halfway++;
+                    if (!sky) kept++;
+                }
+            }
+            assertTrue(gone > 50 && halfway > 50, gone + " gone, " + halfway + " halfway");
+            assertEquals(0.5F, (float) kept / halfway, 0.15F, kept + " of " + halfway);
+        }
+        try (Scene scene = new Scene(null)) {
+            Vector3f[][] picture = scene.view(projection, 80, 20, settings(0, false), null)
+                    .lods(wall(0x80FFFFFF, 400, 15), true, -256, -100, -280).draw();
+            same(SKY.lerp(new Vector3f(1, 1, 1), 0.25F, new Vector3f()), picture[SIZE / 2][SIZE / 2], "water");
+        }
+        ByteBuffer cloud = ByteBuffer.allocateDirect(LodBoxBuffer.BOX_BYTES).order(ByteOrder.nativeOrder());
+        LodBoxBuffer.put(cloud, new DhApiRenderableBox(new DhApiVec3d(), new DhApiVec3d(100, 40, 100), Color.WHITE,
+                EDhApiBlockMaterial.UNKNOWN), new DhApiVec3d());
+        try (Scene scene = new Scene(null)) {
+            Vector3f[][] picture = scene.view(projection, 80, 20, settings(0, false), null)
+                    .boxes(cloud.flip(), -50, -20, -380, 15 | 15 << 4, 1, 1, 1, 1, 1, 1, 0, 0).draw();
+            same(SKY.lerp(new Vector3f(1, 1, 1), 0.5F, new Vector3f()), picture[SIZE / 2][SIZE / 2], "a cloud");
         }
     }
 

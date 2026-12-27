@@ -8,5 +8,5 @@ layout(location = 1) in vec4 color;
 layout(location = 0) out vec4 result;
 
 void main() {
-    result = vec4(fogged(color.rgb, position), color.a);
+    result = vec4(fogged(color.rgb, position), color.a * beforeFarPlane(length(position)));
 }

@@ -17,6 +17,9 @@ final class LodFrameValues {
     private static final float EARTH = 6_371_000;
     /** Keeps the near cut's circle clear of the near plane, as Distant Horizons does. */
     private static final float CUT_MARGIN = 16;
+    /** In parts of the way to the far plane, as Distant Horizons has them. */
+    private static final float FAR_FADE_START = 0.5F;
+    private static final float FAR_FADE_END = 0.9F;
 
     private LodFrameValues() {
     }
@@ -26,8 +29,8 @@ final class LodFrameValues {
      *
      * @param gameClip the same for the game's own terrain
      */
-    record View(Matrix4f clip, Matrix4f gameClip, float cameraHeight, float nearPlane, int blockDistance,
-                int worldHeight) {}
+    record View(Matrix4f clip, Matrix4f gameClip, float cameraHeight, float nearPlane, float farPlane,
+                int blockDistance, int worldHeight) {}
 
     /** Up to where LODs give way entirely to the game's terrain; half as far again they are whole. */
     static float nearCut(View view) {
@@ -47,6 +50,8 @@ final class LodFrameValues {
         put(at + 16, settings.noiseSteps().getValue(), settings.noiseStrength().getValue(),
                 settings.noiseEnd().getValue(), settings.noise().getValue() ? 1 : 0);
         writeInverse(at + 32, view.clip);
+        MemoryUtil.memPutFloat(at + 104, view.farPlane * FAR_FADE_START);
+        MemoryUtil.memPutFloat(at + 108, view.farPlane * FAR_FADE_END);
     }
 
     private static void writeFog(long to, View view, DhApiFogRenderParam fog) {

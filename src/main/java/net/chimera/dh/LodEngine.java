@@ -310,7 +310,8 @@ final class LodEngine extends AbstractDhApiRenderDefinition {
                 param.mcModelViewMatrix);
         Matrix4f gameClip = LodFrameValues.gameClip(param.mcProjectionMatrix, param.mcModelViewMatrix);
         plain.draw(new PlainLods.Inputs(frame, models.buffer(), atlas.image()), new LodFrameValues.View(clip, gameClip,
-                (float) frame.cameraHeight(), param.nearClipPlane, settings.chunkDistance().getValue() * 16,
+                (float) frame.cameraHeight(), param.nearClipPlane, param.farClipPlane,
+                settings.chunkDistance().getValue() * 16,
                 param.clientLevelWrapper.getMaxHeight()), settings);
     }
 
@@ -400,13 +401,15 @@ final class LodEngine extends AbstractDhApiRenderDefinition {
         return occlusion;
     }
 
-    // not drawn yet
-
+    /** The LODs' own shaders see to it ({@code beforeFarPlane}). */
     @Override
     public IDhApiFarFadeRenderer getFarFadeRenderer() {
         return param -> { };
     }
 
+    // not drawn
+
+    /** Left out: two more passes and images for LODs alone, beside terrain of the game's that has none. */
     @Override
     public IDhApiAntiAliasRenderer getAntiAliasRenderer() {
         return param -> { };

@@ -29,6 +29,11 @@ float fogThickness(vec3 position) {
     }
 }
 
+// how much of an LOD is left at a distance: it gives way to the sky before the far plane would cut it off
+float beforeFarPlane(float away) {
+    return 1.0 - smoothstep(farFade.x, farFade.y, away);
+}
+
 vec3 fogged(vec3 base, vec3 position) {
     if (fogColor.a == 0.0) return base;
     return mix(base, fogColor.rgb, clamp(fogThickness(position), 0.0, 1.0));

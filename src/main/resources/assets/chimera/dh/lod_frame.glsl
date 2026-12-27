@@ -13,4 +13,5 @@ layout(std140, binding = 0) uniform LodFrame {
     vec4 grain; // steps a block, strength, distance it is gone at or 0, and 1 when on
     mat4 unclip; // the way back from clip
     vec2 pixel; // one's size in clip space, its y below 0 where rows go down
+    vec2 farFade; // where LODs begin to give way to the sky, and where they are gone
 };

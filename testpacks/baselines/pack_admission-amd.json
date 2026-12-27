@@ -155,6 +155,7 @@
     "gbuffers_textured_lit",
     "physics_ocean"
   ],
+  "Phoxel Beta 0.6 Prerelease 1.zip": [],
   "Pixel-Perfect-1-5-2a.zip": [
     "dh_terrain",
     "dh_water",
@@ -208,11 +209,25 @@
     "gbuffers_clouds",
     "gbuffers_textured_lit"
   ],
+  "Sundial Lite v1.3.0.zip": [
+    "dh_terrain",
+    "dh_water",
+    "gbuffers_clouds",
+    "gbuffers_entities_glowing",
+    "physics_ocean_shadow_v2",
+    "physics_ocean_v2"
+  ],
   "VanillaPlus_v3.3.zip": [
     "gbuffers_clouds",
     "gbuffers_textured_lit"
   ],
   "Visual-Vibrance-v0.3.5a.zip": [
+    "dh_terrain",
+    "dh_water",
+    "gbuffers_textured_lit"
+  ],
+  "exposa 5 release new.zip": [
+    "dh_shadow",
     "dh_terrain",
     "dh_water",
     "gbuffers_textured_lit"
@@ -227,6 +242,7 @@
     "shadow_solid",
     "shadow_voxels"
   ],
+  "relumination-v0.8.zip": [],
   "rethinking-voxels_r0.1-beta9.zip": [
     "dh_terrain",
     "dh_water",

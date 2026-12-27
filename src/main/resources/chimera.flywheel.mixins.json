@@ -8,9 +8,12 @@
     "BakedModelBuffererMixin",
     "ChainConveyorRendererMixin",
     "ChainConveyorVisualMixin",
+    "CreateOverlaysMixin",
     "MeshEmitterMixin",
     "NeoforgeMeshEmitterMixin",
+    "SchematicSidesMixin",
     "SignRendererMixin",
+    "SuperByteBufferMixin",
     "VisualizationManagerMixin"
   ],
   "injectors": {

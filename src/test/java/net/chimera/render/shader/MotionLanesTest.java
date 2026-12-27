@@ -53,6 +53,8 @@ final class MotionLanesTest {
         assertSame(moving(EXTENDED_BLOCK), widened(Family.MOVING_BLOCK, DefaultVertexFormat.BLOCK));
         assertSame(EXTENDED_BLOCK, widened(Family.BEACON_BEAM, DefaultVertexFormat.BLOCK), "its UV scrolls");
         assertSame(EXTENDED_BLOCK, widened(Family.DAMAGED_BLOCK, DefaultVertexFormat.BLOCK), "no depth");
+        assertSame(EXTENDED_BLOCK, widened(Family.TERRAIN_BATCH, DefaultVertexFormat.BLOCK), "a mod's own batch");
+        assertSame(EXTENDED_BLOCK, widened(Family.WATER_BATCH, DefaultVertexFormat.BLOCK));
         assertSame(EXTENDED_ENTITY, widened(Family.SPIDER_EYES, DefaultVertexFormat.NEW_ENTITY), "no depth");
         assertSame(EXTENDED_ENTITY, widened(Family.SHADOW_ENTITIES, DefaultVertexFormat.NEW_ENTITY));
         assertSame(EXTENDED_BLOCK, widened(Family.SHADOW_BLOCK, DefaultVertexFormat.BLOCK));

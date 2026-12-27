@@ -13,8 +13,8 @@ import org.spongepowered.asm.mixin.extensibility.IMixinConfigPlugin;
 import org.spongepowered.asm.mixin.extensibility.IMixinInfo;
 
 /**
- * Gates the optional baking, separate AO and shadow-frame hooks to the Flywheel internals they were written for, and
- * the chain conveyor hooks to Create's as well.
+ * Gates the optional hooks into Flywheel and into Create's own drawing to the Flywheel they were written for, and the
+ * chain conveyor hooks to Create's version as well.
  */
 public final class BakingMixins implements IMixinConfigPlugin {
     private static final Logger LOGGER = LoggerFactory.getLogger("chimera");
@@ -31,7 +31,8 @@ public final class BakingMixins implements IMixinConfigPlugin {
         if (version == null) return;
         apply = LoadedMods.within(version, WRITTEN_FOR);
         if (!apply) {
-            LOGGER.warn("[chimera] Flywheel {} loaded; instanced block ids, separate AO and shadows need Flywheel {}",
+            LOGGER.warn("[chimera] Flywheel {} loaded; instanced block ids, separate AO, shadows and "
+                    + "Create's outlines and schematics under a pack need Flywheel {}",
                     version, WRITTEN_FOR);
         }
         ArtifactVersion create = LoadedMods.version("create");

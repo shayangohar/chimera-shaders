@@ -58,6 +58,23 @@ public record PackPlan(
         return settings.colorwheel().depthOrder();
     }
 
+    /**
+     * Whether the pack blends a see-through entity, by the blend its program's first output gets. A program that
+     * writes data there for later passes turns blending off, as it would spoil the data, and so draws a mod's
+     * see-through faces solid. True without a program, as the host then draws.
+     */
+    public boolean blendsSeeThroughEntities() {
+        PackProgramPlan entities = program("gbuffers_entities_translucent");
+        // a program whose planning failed has no outputs
+        if (entities == null || !entities.executable()) return true;
+        return firstOutputBlends(entities.blendPlan(), entities.geometryOutputPlan().targetSlots());
+    }
+
+    static boolean firstOutputBlends(PackBlendPlan blend, List<Integer> targets) {
+        PackBlendPlan.Mode[] modes = blend.attachments(targets);
+        return modes == null || modes.length == 0 || modes[0] == null || modes[0].enabled();
+    }
+
     public PackProgramPlan program(String name) {
         for (PackProgramPlan program : programs) {
             if (program.name().equals(name)) {

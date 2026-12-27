@@ -10,6 +10,7 @@ import net.chimera.render.shader.ChimeraEntityBridge;
 import net.chimera.render.shader.ChimeraPostPipelines;
 import net.chimera.render.shader.ChimeraTerrainPipelines;
 import net.chimera.render.shader.ExpectedDraws;
+import net.chimera.render.shader.PackBatches;
 import net.chimera.render.shader.PackGeometryContext;
 import net.chimera.shaderpack.ConformanceReport;
 import net.chimera.shaderpack.CullingDirectives;
@@ -429,7 +430,8 @@ public final class ChimeraMainPass implements MainPass {
      * writes only target 0, or the shadow pass owns the attachments.
      */
     public GeometryOutputPlan laneWindowOutputs(ChimeraEntityBridge.Family lane) {
-        GeometryOutputPlan outputs = pipelines.laneOutputs(lane);
+        PackPipelines.RoutedPipeline batches = batchProgram(lane);
+        GeometryOutputPlan outputs = batches == null ? pipelines.laneOutputs(lane) : batches.outputPlan();
         return outputs != null && outputs.requiresDynamicAttachments() && !shadowPass.shadowPassActive
                 ? outputs : null;
     }
@@ -450,6 +452,25 @@ public final class ChimeraMainPass implements MainPass {
             return null;
         }
         return pipelines.laneVariants.get(lane);
+    }
+
+    /** The program of TERRAIN_BATCH or WATER_BATCH; null for any other lane, and until its first use has built it. */
+    public PackPipelines.RoutedPipeline batchProgram(ChimeraEntityBridge.Family lane) {
+        BatchProgram batches = batches(lane);
+        return batches == null ? null : batches.built();
+    }
+
+    /** Whether TERRAIN_BATCH or WATER_BATCH can draw a batch of {@code type} at once; the host draws until then. */
+    public boolean batchReady(ChimeraEntityBridge.Family lane, RenderType type) {
+        BatchProgram batches = batches(lane);
+        return batches != null && batches.ready(type, () -> laneRenderPass(lane));
+    }
+
+    private BatchProgram batches(ChimeraEntityBridge.Family lane) {
+        // what starts early draws once the frame's depth copies are made
+        boolean needsInputs = lane == ChimeraEntityBridge.Family.WATER_BATCH && !PackBatches.drawingEarly();
+        return needsInputs && laneVariants(ChimeraEntityBridge.Family.WATER) == null ? null
+                : pipelines.batches.get(lane);
     }
 
     /** The program Sable's ships draw {@code lane} with; null when the pack or Sable has none. */

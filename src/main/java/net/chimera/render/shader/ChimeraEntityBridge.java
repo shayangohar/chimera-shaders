@@ -9,11 +9,14 @@ import net.chimera.mixin.ChimeraCompositeRenderTypeAccessor;
 import net.chimera.mixin.ChimeraCompositeStateAccessor;
 import net.chimera.mixin.ChimeraShaderStateShardAccessor;
 import net.chimera.render.ChimeraHandRenderer;
+import net.chimera.render.ChimeraMainPass;
+import net.chimera.render.ChimeraRenderer;
 import net.chimera.render.ChimeraTextureBindingState;
 import net.chimera.render.vertex.ChimeraVertexFormats;
 import net.chimera.render.vertex.ObjectMotionHistory;
 import net.chimera.shaderpack.ColorwheelProgram;
 import net.chimera.shaderpack.PackEntityIdResolver;
+import net.chimera.shaderpack.PackPipelines;
 import net.chimera.shaderpack.PackRenderingPhase;
 import net.chimera.shaderpack.SelectorNamespace;
 import net.minecraft.client.Minecraft;
@@ -59,6 +62,10 @@ public final class ChimeraEntityBridge {
         TERRAIN,
         /** Instanced see-through block geometry with gbuffers_water. */
         WATER,
+        /** Block batches outside every entity, a mod's, with gbuffers_terrain (Iris TERRAIN_SOLID, TERRAIN_CUTOUT). */
+        TERRAIN_BATCH,
+        /** See-through block batches outside every entity with gbuffers_water (Iris TERRAIN_TRANSLUCENT). */
+        WATER_BATCH,
         DAMAGED_BLOCK,
         HAND,
         HAND_WATER,
@@ -481,6 +488,11 @@ public final class ChimeraEntityBridge {
         return familyFor(type, null);
     }
 
+    /** Whether Iris draws {@code type} from a mod's own source with the pack's water program. */
+    static boolean seeThroughBlocks(RenderType type) {
+        return worldTypeFamily(shaderOf(type), type.format(), null) == Family.WATER_BATCH;
+    }
+
     private static Family familyFor(RenderType type, Family context) {
         if (!enabled || drawActive || type == null) return null;
         VertexFormat format = type.format();
@@ -495,7 +507,15 @@ public final class ChimeraEntityBridge {
         if (family != null && pipelineFor(family, widenedFormat(family, format)) == null) {
             family = fallback(family, format);
         }
-        return family != null && pipelineFor(family, widenedFormat(family, format)) != null ? family : null;
+        return family != null && pipelineFor(family, widenedFormat(family, format)) != null
+                && batchReady(family, type) ? family : null;
+    }
+
+    /** False for a batch lane the driver still makes a pipeline for; the others' were made with the pack. */
+    private static boolean batchReady(Family family, RenderType type) {
+        if (family != Family.TERRAIN_BATCH && family != Family.WATER_BATCH) return true;
+        ChimeraMainPass pass = ChimeraRenderer.getMainPass();
+        return pass != null && pass.batchReady(family, type);
     }
 
     /** The pipelines that would draw {@code type} now, from an entity and from a block entity, by lane. */
@@ -563,6 +583,7 @@ public final class ChimeraEntityBridge {
             // as PackPipelines.writesMoves builds them
             case SPIDER_EYES, DAMAGED_BLOCK, BEACON_BEAM, HAND, HAND_WATER, SHADOW_ENTITIES, SHADOW_BLOCK ->
                     widened(format, false);
+            case TERRAIN_BATCH, WATER_BATCH -> format == DefaultVertexFormat.BLOCK ? widened(format, false) : format;
             default -> format;
         };
     }
@@ -733,6 +754,7 @@ public final class ChimeraEntityBridge {
                     ? lanes.blockTranslucentText() : lanes.blockTranslucent();
             case MOVING_BLOCK -> lanes.movingBlock();
             case DAMAGED_BLOCK, BEACON_BEAM -> widenedBlockPipeline(family, format);
+            case TERRAIN_BATCH, WATER_BATCH -> batchPipeline(family, format);
             case HAND, HAND_WATER -> handPipeline(family, format);
             case PARTICLE -> lanes.particle();
             case PARTICLE_TRANSLUCENT -> lanes.translucentParticle();
@@ -745,6 +767,14 @@ public final class ChimeraEntityBridge {
     private static GraphicsPipeline widenedBlockPipeline(Family family, VertexFormat format) {
         if (format != ChimeraVertexFormats.EXTENDED_BLOCK) return null;
         return family == Family.DAMAGED_BLOCK ? lanes.damagedBlock() : lanes.beaconBeam();
+    }
+
+    /** Null until the first batch has had it built. */
+    private static GraphicsPipeline batchPipeline(Family family, VertexFormat format) {
+        ChimeraMainPass pass = ChimeraRenderer.getMainPass();
+        PackPipelines.RoutedPipeline built = pass == null || format != ChimeraVertexFormats.EXTENDED_BLOCK
+                ? null : pass.batchProgram(family);
+        return built == null ? null : built.pipeline();
     }
 
     /** A shadow caster family's pipeline for {@code format}; null outside the caster window. */

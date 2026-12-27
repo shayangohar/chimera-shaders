@@ -265,16 +265,33 @@ final class LodProgramsTest {
         }
     }
 
+    /**
+     * Any other program reads the depth it names. One that draws LODs draws into the first of them, which Iris leaves
+     * it to read as it is written, so it reads the copy from before the water.
+     */
     @Test
     void theDepthNamesReadTheLodsDepth(@TempDir Path root) throws IOException {
-        pack(root, "dh_terrain");
-        PackPlan plan = PackProbe.analyze(root).plan();
-        PackResourceBinding depth = plan.resources().binding("dh_terrain", "dhDepthTex1");
-        assertEquals(PackResourceKind.LOD_DEPTH, depth.kind());
-        assertEquals("dhDepthTex1", depth.resourceKey());
-        assertEquals("nearest", depth.filter());
-        assertTrue(ProgramImageBindingManifest.from(plan.advancedResources().bindingLayout("dh_terrain"),
-                        plan.advancedResources().ordinaryContract("dh_terrain")).entries().stream()
-                .anyMatch(entry -> entry.kind() == ProgramImageBindingManifest.Kind.LOD_DEPTH));
+        Path shaders = pack(root);
+        String composite = """
+                #version 330 compatibility
+                uniform sampler2D %s;
+                /* RENDERTARGETS: 0 */
+                layout(location = 0) out vec4 color;
+                void main() { color = texelFetch(%s, ivec2(gl_FragCoord.xy), 0); }
+                """;
+        for (String name : List.of("dhDepthTex", "dhDepthTex0", "dhDepthTex1")) {
+            for (String program : List.of("dh_terrain", "dh_shadow")) {
+                write(shaders, program, VERTEX, FRAGMENT.replace("dhDepthTex1", name));
+            }
+            Files.writeString(shaders.resolve("composite.fsh"), composite.formatted(name, name));
+            PackPlan plan = PackProbe.analyze(root).plan();
+            String own = "LOD_DEPTH " + (name.equals("dhDepthTex1") ? name : "dhDepthTex");
+            assertEquals(own, bound(plan, "composite", name));
+            assertEquals(own, bound(plan, "dh_shadow", name), "it draws into the shadow map");
+            for (String program : List.of("dh_terrain", "dh_water", "dh_generic")) {
+                assertEquals("LOD_DEPTH dhDepthTex1", bound(plan, program, name), program + " " + name);
+            }
+            assertEquals("nearest", plan.resources().binding("composite", name).filter());
+        }
     }
 }

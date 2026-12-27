@@ -45,6 +45,7 @@ public final class PackResourcePlan {
     public static final String KEY_CONFLICT = "PACK_RESOURCE_KEY_CONFLICT";
     /** The resource dhDepthTex and its alias dhDepthTex0 read; dhDepthTex1 is Iris's other registration. */
     static final String DH_DEPTH = "dhDepthTex";
+    private static final String OPAQUE_DH_DEPTH = "dhDepthTex1";
     private static final Pattern DH_DEPTH_NAME = Pattern.compile("dhDepthTex[01]?");
     private static final int DEFAULT_NOISE_RESOLUTION = PackDirectives.DEFAULTS.noiseTextureResolution();
 
@@ -466,11 +467,16 @@ public final class PackResourcePlan {
                 PackResourceStatus.UNSUPPORTED, deviations);
     }
 
-    /** Distant Horizons' depth while it draws, else a texture nothing filled. */
+    /**
+     * Distant Horizons' depth while it draws, else a texture nothing filled. A LOD program draws into the depth of all
+     * LODs, so under any name it reads the one without water, where Iris reads what is being written.
+     */
     private static PackResourceBinding lodDepthBinding(String program, String name, String canonical, int slot,
                                                        List<String> deviations) {
         if (PackEngineDefines.distantHorizons()) {
-            return new PackResourceBinding(program, name, canonical, PackResourceKind.LOD_DEPTH, "", slot,
+            LodProgram lod = LodProgram.forName(program);
+            String depth = lod == null || lod.shadow() ? canonical : OPAQUE_DH_DEPTH;
+            return new PackResourceBinding(program, name, depth, PackResourceKind.LOD_DEPTH, "", slot,
                     "nearest", "clamp", PackResourceStatus.HOST_ALIAS, deviations);
         }
         deviations.add("DH_DEPTH_UNBOUND:" + name);

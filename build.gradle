@@ -101,6 +101,10 @@ dependencies {
     sable "maven.modrinth:sable:${project.sable_version}"
     compileOnly fileTree(layout.buildDirectory.dir('sable')) { builtBy sableLibraries }
 
+    // Distant Horizons, whose terrain Chimera draws; optional too, and the tests check against its own classes
+    compileOnly "maven.modrinth:distanthorizons:${project.distant_horizons_version}"
+    testImplementation "maven.modrinth:distanthorizons:${project.distant_horizons_version}"
+
     // the game has it from inside NeoForge's loader; tests that apply mixins need it as they run
     testRuntimeOnly files({ configurations.testCompileClasspath.filter { it.name.startsWith('mixinextras-') } })
 

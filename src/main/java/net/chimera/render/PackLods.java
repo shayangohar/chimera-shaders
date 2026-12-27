@@ -18,6 +18,7 @@ import org.lwjgl.vulkan.VkCommandBuffer;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.IntSupplier;
 import java.util.function.Supplier;
 
 import static org.lwjgl.vulkan.VK10.VK_FORMAT_D32_SFLOAT;
@@ -51,8 +52,12 @@ public final class PackLods {
 
     /** Draws LODs into a shadow map, which comes before the rest of the world. */
     public interface Shadows {
-        /** Has the frame's LODs gathered early, with those that {@code casting} lets through to cast. */
-        void gather(ShadowCullingFrustum casting);
+        /**
+         * Has the frame's LODs gathered early, with those that {@code casting} lets through to cast.
+         *
+         * @param faces the sides that may face the light ({@code TerrainFaces}), or all where none may be left out
+         */
+        void gather(ShadowCullingFrustum casting, int faces);
 
         /** Records their draws with dh_shadow: the opaque ones or, after shadowtex1 is copied, water. */
         void cast(GraphicsPipeline pipeline, boolean water);
@@ -139,14 +144,14 @@ public final class PackLods {
 
     /**
      * Before the shadow map is drawn, in the world's window: has the frame's LODs gathered if any are to cast shadows,
-     * as {@code culling} lets them. A pack without such LODs costs nothing here.
+     * as {@code culling} and {@code faces} let them. A pack without such LODs costs nothing here.
      */
-    void gatherShadows(Supplier<ShadowCullingFrustum> culling) {
+    void gatherShadows(Supplier<ShadowCullingFrustum> culling, IntSupplier faces) {
         casting = null;
         if (shadows == null || shadowsFailed || !draws() || !plan.shadows()) return;
         RoutedPipeline program = built(LodProgram.SHADOW);
         if (program == null) return;
-        shadows.gather(culling.get());
+        shadows.gather(culling.get(), faces.getAsInt());
         casting = program.pipeline();
     }
 

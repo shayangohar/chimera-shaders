@@ -14,9 +14,10 @@ import java.util.Set;
  *
  * @param facesOff    why quads turned away from the light, which the pipelines cull, are still sent
  * @param sectionsOff why sections whose shadow falls past the last terrain in view are still drawn
+ * @param lodsOff     why Distant Horizons' LODs are drawn whole, turned away or not and whatever their heights
  */
-public record ShadowTerrainCuts(String facesOff, String sectionsOff) {
-    public static final ShadowTerrainCuts NONE = new ShadowTerrainCuts("no pack", "no pack");
+public record ShadowTerrainCuts(String facesOff, String sectionsOff, String lodsOff) {
+    public static final ShadowTerrainCuts NONE = new ShadowTerrainCuts("no pack", "no pack", "no pack");
 
     public boolean faces() {
         return facesOff == null;
@@ -24,6 +25,10 @@ public record ShadowTerrainCuts(String facesOff, String sectionsOff) {
 
     public boolean sections() {
         return sectionsOff == null;
+    }
+
+    public boolean lods() {
+        return lodsOff == null;
     }
 
     public static ShadowTerrainCuts of(PackPlan plan, PassComputePlan computes) {
@@ -37,7 +42,10 @@ public record ShadowTerrainCuts(String facesOff, String sectionsOff) {
         String sections = faces;
         if (sections == null && drawn(plan, "shadow_water")) sections = beyondTheMap(plan, "shadow_water");
         if (sections == null && runsShadowcomp(plan, computes)) sections = "shadowcomp reads the whole map";
-        return new ShadowTerrainCuts(faces, sections);
+        String lods = !plan.lods().shadows() ? "they cast none"
+                : all != null ? all : beyondTheMap(plan, LodProgram.SHADOW.programName());
+        if (lods == null && runsShadowcomp(plan, computes)) lods = "shadowcomp reads the whole map";
+        return new ShadowTerrainCuts(faces, sections, lods);
     }
 
     private static boolean drawn(PackPlan plan, String program) {

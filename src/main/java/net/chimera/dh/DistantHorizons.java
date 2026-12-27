@@ -130,8 +130,8 @@ public final class DistantHorizons {
         PackLods.onWater(LODS::drawWater);
         PackLods.onShadows(new PackLods.Shadows() {
             @Override
-            public void gather(ShadowCullingFrustum casting) {
-                LODS.guarded(() -> LODS.gatherLods(casting));
+            public void gather(ShadowCullingFrustum casting, int faces) {
+                LODS.guarded(() -> LODS.gatherLods(casting, faces));
             }
 
             @Override
@@ -307,12 +307,12 @@ public final class DistantHorizons {
     }
 
     /** Asks for the frame's LODs before the shadow map, once for both, as the pack has them cast shadows. */
-    private void gatherLods(ShadowCullingFrustum casting) {
+    private void gatherLods(ShadowCullingFrustum casting, int faces) {
         if (showing != PackLods.Showing.PACK || viewed) return;
         Pass pass = level.get();
         Minecraft minecraft = Minecraft.getInstance();
         if (pass == null || minecraft.level == null) return;
-        engine.gather(() -> pass.ask(false), casting, minecraft.gameRenderer.getMainCamera().getPosition(),
+        engine.gather(() -> pass.ask(false), casting, faces, minecraft.gameRenderer.getMainCamera().getPosition(),
                 minecraft.level);
         // asked again after the sky, if this came too early to draw
         if (viewed) gathered = pass;

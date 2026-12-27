@@ -5,6 +5,9 @@ package net.chimera.dh;
 import com.seibel.distanthorizons.api.methods.events.sharedParameterObjects.DhApiRenderParam;
 import com.seibel.distanthorizons.api.objects.math.DhApiMat4f;
 import com.seibel.distanthorizons.api.objects.math.DhApiVec3i;
+import net.chimera.render.ShadowCullingFrustum;
+import net.chimera.render.vertex.TerrainFaces;
+import net.chimera.shaderpack.ShadowCullingPlan;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix4f;
 import org.joml.Vector3f;
@@ -175,5 +178,31 @@ final class LodFrameTest {
             casters.add(stored(HILLS), section);
             assertEquals(HILLS.length / 32, runs(casters).stream().mapToInt(run -> run[1]).sum());
         }
+    }
+
+    /** A caster goes without what turns from the light, and wholly once nothing of its own height reaches the view. */
+    @Test
+    void castersGoWithoutWhatShadesNothing() {
+        Vector3f light = new Vector3f(0.6F, 0.7F, 0.4F).normalize();
+        // level, from above the hills
+        Matrix4f clip = new Matrix4f().perspective(1.2F, 16 / 9F, 0.05F, 400);
+        ShadowCullingFrustum shadow = new ShadowCullingFrustum(new ShadowCullingPlan.Culler(
+                ShadowCullingPlan.Mode.ADVANCED, Double.POSITIVE_INFINITY, 0), clip, light);
+        int all = HILLS.length / 32;
+        int lit = LodFacesTest.towards(HILLS, light).stream().mapToInt(run -> run[1]).sum();
+        assertTrue(lit < all * 19 / 20, lit + " of " + all);
+        for (int height : new int[]{150, 900}) {
+            LodFrame frame = new LodFrame();
+            Vec3 camera = new Vec3(WIDTH / 2.0, height, 300);
+            frame.begin(seen(clip, new Matrix4f()), camera);
+            frame.casters.add(stored(HILLS), frame.section(new DhApiVec3i(0, 0, 0)));
+            assertEquals(all, count(runs(frame.casters)), "nothing may be left out");
+            frame.light(shadow, TerrainFaces.towards(light));
+            assertEquals(height == 150 ? lit : 0, count(runs(frame.casters)), "from " + height + " up");
+        }
+    }
+
+    private static int count(List<int[]> runs) {
+        return runs.stream().mapToInt(run -> run[1]).sum();
     }
 }

@@ -9,6 +9,7 @@ import com.seibel.distanthorizons.api.objects.math.DhApiVec3d;
 import com.seibel.distanthorizons.api.objects.math.DhApiVec3i;
 import com.seibel.distanthorizons.api.objects.render.DhApiRenderableBoxGroupShading;
 import java.util.Arrays;
+import net.chimera.render.ShadowCullingFrustum;
 import net.minecraft.world.phys.Vec3;
 import org.joml.FrustumIntersection;
 import org.joml.Matrix4f;
@@ -31,8 +32,8 @@ final class LodFrame {
     final LodDraws lateBoxes = new LodDraws(QUADS_PER_BOX);
     /** Whether {@link #solid} and {@link #boxes} get ambient occlusion, before the rest is drawn. */
     private boolean occluded;
-    /** What casts shadows, in the view or not and whichever way it faces: opaque LODs, and water. */
-    final LodDraws casters = new LodDraws(1);
+    /** What casts shadows, in the view or not: opaque LODs, less what {@link #light} rules out, and water. */
+    final LodDraws casters = new LodDraws(1, this::shade);
     final LodDraws waterCasters = new LodDraws(1);
     private float[] origins = new float[1024];
     private int entries;
@@ -48,6 +49,9 @@ final class LodFrame {
     private final FrustumIntersection view = new FrustumIntersection();
     private float cut;
     private float modelReach;
+    /** What lets casters through, and the sides that may face the light; null to draw all of each caster. */
+    private ShadowCullingFrustum shadow;
+    private int lit;
     DhApiRenderParam param;
     /** Null when Distant Horizons wants none. */
     DhApiFogRenderParam fog;
@@ -81,6 +85,26 @@ final class LodFrame {
         view.set(clip, false);
         this.cut = cut;
         this.modelReach = modelReach;
+    }
+
+    /** The opaque casters may go without what turns from the light and what {@code shadow} has no use for. */
+    void light(ShadowCullingFrustum shadow, int faces) {
+        this.shadow = shadow;
+        lit = faces;
+    }
+
+    /** Gives {@code run} what of a section's buffer may shade the view. */
+    private void shade(int section, LodFaces buffer, LodFaces.Run run) {
+        if (shadow == null || buffer.models()) {
+            run.add(0, buffer.quads());
+            return;
+        }
+        // as in blank
+        float west = origins[section * 4] - 1;
+        float bottom = origins[section * 4 + 1] - 1;
+        float north = origins[section * 4 + 2] - 1;
+        if (shadow.visible(west, bottom + buffer.low(), north, west + buffer.width() + 2, bottom + buffer.high() + 2,
+                north + buffer.width() + 2)) buffer.towards(lit, run);
     }
 
     /** Gives {@code run} what may show of a section's buffer. */
@@ -126,6 +150,7 @@ final class LodFrame {
         waterCasters.clear();
         entries = 0;
         placed = false;
+        shadow = null;
         param = null;
         fog = null;
     }

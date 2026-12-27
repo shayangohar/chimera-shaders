@@ -268,12 +268,15 @@ final class LodEngine extends AbstractDhApiRenderDefinition {
     /**
      * Has {@code ask} make Distant Horizons give the frame's LODs, with those outside the view that cast shadows, to be
      * drawn once it returns.
+     *
+     * @param faces the sides that may face the light, or all where the pack needs whatever Iris draws
      */
-    void gather(Runnable ask, ShadowCullingFrustum shadow, Vec3 camera, LevelHeightAccessor level) {
+    void gather(Runnable ask, ShadowCullingFrustum shadow, int faces, Vec3 camera, LevelHeightAccessor level) {
         casters.begin(shadow, camera, level.getMinBuildHeight(), level.getMaxBuildHeight());
         gathering = true;
         try {
             ask.run();
+            if (faces != TerrainFaces.ALL) frame.light(shadow, faces);
         } finally {
             gathering = false;
         }

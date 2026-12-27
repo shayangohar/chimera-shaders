@@ -12,6 +12,7 @@ import net.vulkanmod.render.vertex.TerrainRenderType;
 import net.vulkanmod.vulkan.Renderer;
 import net.vulkanmod.vulkan.texture.VTextureSelector;
 import net.vulkanmod.vulkan.texture.VulkanImage;
+import org.lwjgl.system.MemoryStack;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -109,6 +110,41 @@ final class PackFamilyWindows {
     }
 
     /**
+     * Runs {@code draw} as {@link #drawInWindow} does, but against {@code depth}, cleared to the far plane first where
+     * {@code clear} says so, and never in the host's pass. The depth is left as an image to sample.
+     */
+    boolean drawAgainst(VulkanImage depth, boolean clear, Runnable prepare, GeometryOutputPlan outputs,
+                        Runnable draw) {
+        boolean family = outputs.requiresDynamicAttachments();
+        try {
+            prepare.run();
+            if (family ? !beginPackFamilyWindow(outputs) : !beginWorldWindow()) return false;
+            try {
+                // what was copied for the draw to read
+                PackVulkanBarriers.afterStorageBufferTransfer(Renderer.getCommandBuffer());
+                PackGeometryContext.useDepth(depth, clear);
+                draw.run();
+            } finally {
+                closeWindow(family ? outputs.targetSlots() : List.of(), depth);
+            }
+            return true;
+        } finally {
+            pass.images.releaseWorldStorage();
+        }
+    }
+
+    /** Opens a window on colortex0 alone, as the world's image. */
+    private boolean beginWorldWindow() {
+        if (PackGeometryContext.active() || pass.shadowPass.shadowPassActive || pass.targets.hdrFramebuffer == null) {
+            return false;
+        }
+        Renderer.getInstance().endRenderPass();
+        PackGeometryContext.beginGeometry(List.of(pass.targets.hdrFramebuffer.getColorAttachment()),
+                pass.targets.hdrFramebuffer.getDepthAttachment());
+        return true;
+    }
+
+    /**
      * Opens the pack's attachment window around a geometry family draw, binding its declared targets with the
      * shared depth. True only when this call opened it; the caller closes exactly what it opened.
      */
@@ -173,11 +209,23 @@ final class PackFamilyWindows {
                 || !PackGeometryContext.active() || pass.shadowPass.shadowPassActive) {
             return;
         }
+        closeWindow(outputs.targetSlots(), null);
+    }
+
+    /** Closes a window on {@code targets}, and leaves {@code sampled} as an image to sample unless it is null. */
+    private void closeWindow(List<Integer> targets, VulkanImage sampled) {
         try {
             Renderer.getInstance().endRenderPass();
             PackGeometryContext.close();
-            pass.packPostTargets.commitGeometry(outputs.targetSlots(),
-                    pass.targets.hdrFramebuffer.getColorAttachment());
+            if (sampled != null) {
+                try (MemoryStack stack = MemoryStack.stackPush()) {
+                    new ImageLayoutBatch(stack, 1).add(sampled, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL)
+                            .record(Renderer.getCommandBuffer());
+                }
+            }
+            if (!targets.isEmpty()) {
+                pass.packPostTargets.commitGeometry(targets, pass.targets.hdrFramebuffer.getColorAttachment());
+            }
             pass.currentFramebuffer = pass.targets.hdrFramebuffer;
             pass.rebindMainTarget();
         } catch (RuntimeException failure) {

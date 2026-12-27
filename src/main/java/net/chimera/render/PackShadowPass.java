@@ -521,7 +521,8 @@ final class PackShadowPass {
         boolean drawn = shadowPassObserved();
         if (this.shadowMap.isInitialized()) {
             this.shadowMap.updateLight(PackUniformProvider.currentShadowLightRotation(),
-                    cameraX, cameraY, cameraZ, Minecraft.getInstance().options.getEffectiveRenderDistance());
+                    cameraX, cameraY, cameraZ, PackLodInputs.renderDistance(
+                            Minecraft.getInstance().options.getEffectiveRenderDistance()));
             this.shadowFrameReady = prepareShadowForSampling(cameraX, cameraY, cameraZ);
             if (this.shadowFrameReady && !drawn) {
                 // no map is drawn, but Iris recomputes the shadow matrices every frame (MatrixUniforms)

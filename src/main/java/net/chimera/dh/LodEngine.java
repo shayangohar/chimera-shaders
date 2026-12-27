@@ -1,0 +1,421 @@
+// SPDX-License-Identifier: LGPL-3.0-only
+
+package net.chimera.dh;
+
+import com.seibel.distanthorizons.api.enums.config.EDhApiDepthDirection;
+import com.seibel.distanthorizons.api.enums.config.EDhApiDepthRange;
+import com.seibel.distanthorizons.api.enums.config.EDhApiRenderingApi;
+import com.seibel.distanthorizons.api.enums.rendering.EDhApiTerrainRenderPass;
+import com.seibel.distanthorizons.api.enums.rendering.EDhApiTerrainVertexFormat;
+import com.seibel.distanthorizons.api.interfaces.render.IDhApiRenderableBoxGroup;
+import com.seibel.distanthorizons.api.interfaces.render.renderDef.AbstractDhApiRenderDefinition;
+import com.seibel.distanthorizons.api.interfaces.render.renderDef.IDhApiAntiAliasRenderer;
+import com.seibel.distanthorizons.api.interfaces.render.renderDef.IDhApiBlockTextureAtlas;
+import com.seibel.distanthorizons.api.interfaces.render.renderDef.IDhApiDebugWireframeRenderer;
+import com.seibel.distanthorizons.api.interfaces.render.renderDef.IDhApiFarFadeRenderer;
+import com.seibel.distanthorizons.api.interfaces.render.renderDef.IDhApiFogRenderer;
+import com.seibel.distanthorizons.api.interfaces.render.renderDef.IDhApiGenericRenderer;
+import com.seibel.distanthorizons.api.interfaces.render.renderDef.IDhApiMetaRenderer;
+import com.seibel.distanthorizons.api.interfaces.render.renderDef.IDhApiModelTable;
+import com.seibel.distanthorizons.api.interfaces.render.renderDef.IDhApiSsaoRenderer;
+import com.seibel.distanthorizons.api.interfaces.render.renderDef.IDhApiTerrainRenderer;
+import com.seibel.distanthorizons.api.interfaces.render.renderDef.IDhApiTestTriangleRenderer;
+import com.seibel.distanthorizons.api.interfaces.render.renderDef.IDhApiVanillaFadeRenderer;
+import com.seibel.distanthorizons.api.interfaces.render.renderDef.objects.IDhApiGenericObjectVertexBufferContainer;
+import com.seibel.distanthorizons.api.interfaces.render.renderDef.objects.IDhApiTerrainBufferContainer;
+import com.seibel.distanthorizons.api.interfaces.render.renderDef.objects.IDhApiTerrainContainerUniformBufferWrapper;
+import com.seibel.distanthorizons.api.interfaces.render.renderDef.objects.IDhApiVertexBufferWrapper;
+import com.seibel.distanthorizons.api.methods.events.sharedParameterObjects.DhApiRenderParam;
+import com.seibel.distanthorizons.api.objects.render.IDebugBox;
+import com.seibel.distanthorizons.api.objects.util.IDhApiReadOnlyList;
+import java.nio.ByteBuffer;
+import java.util.HashSet;
+import java.util.Set;
+import net.chimera.render.ChimeraRenderer;
+import net.chimera.render.PackLods;
+import net.chimera.render.Uploads;
+import net.chimera.shaderpack.LodPlan;
+import net.minecraft.client.Minecraft;
+import net.vulkanmod.vulkan.Renderer;
+import org.joml.Matrix4f;
+
+/**
+ * Distant Horizons' rendering engine on VulkanMod. Distant Horizons builds the terrain and says what to draw; this
+ * keeps it on the GPU and draws it.
+ *
+ * <p>Distant Horizons calls the renderers, the atlas, the model table and the buffers on the render thread.
+ * {@link #getTerrainVertexFormat}, {@link #getBlockId}, {@link #createLodContainerUniformWrapper} and
+ * {@link LodBoxBuffer#updateCpuSideVertexData} are called on its workers.
+ */
+final class LodEngine extends AbstractDhApiRenderDefinition {
+    /** Nothing goes with a section but its place, which {@link LodFrame#section} keeps. */
+    private static final IDhApiTerrainContainerUniformBufferWrapper NOTHING =
+            new IDhApiTerrainContainerUniformBufferWrapper() {
+                @Override
+                public void tryUpload(IDhApiTerrainBufferContainer container) {
+                }
+
+                @Override
+                public void close() {
+                }
+            };
+
+    /** A minute. */
+    static final int KEPT_TICKS = 1200;
+
+    /** What the engine tells its owner. */
+    interface Owner {
+        /** An error the engine can't go on after. */
+        void failed(Throwable failure);
+
+        /** LODs that found no room are missing. */
+        void outOfMemory();
+    }
+
+    final Owner owner;
+    private final LodSettings settings;
+    private final LodPages pages;
+    private final LodAtlas atlas = new LodAtlas();
+    private final LodModels models = new LodModels();
+    private final Uploads uploads = new Uploads();
+    final LodFrame frame = new LodFrame();
+    private final PlainLods plain = new PlainLods();
+    private final ShadedLods shaded = new ShadedLods();
+    /** Those that may have boxes in the pages. */
+    private final Set<LodBoxBuffer> held = new HashSet<>();
+    private int ticks;
+    /** For NONE nothing is kept: a shader pack has no LODs, or the engine failed. */
+    private PackLods.Showing showing = PackLods.Showing.PLAIN;
+
+    private final IDhApiMetaRenderer pass = new IDhApiMetaRenderer() {
+        @Override
+        public void runRenderPassSetup(DhApiRenderParam param) {
+            guarded(() -> frame.begin(param, Minecraft.getInstance().gameRenderer.getMainCamera().getPosition()));
+        }
+
+        @Override
+        public void runRenderPassCleanup(DhApiRenderParam param) {
+            guarded(LodEngine.this::draw);
+            frame.end();
+        }
+
+        /** The LODs are in the world's image already. */
+        @Override
+        public void copyToMcTexture(DhApiRenderParam param) {
+        }
+
+        @Override
+        public void clearDhDepthAndColorTextures(DhApiRenderParam param) {
+        }
+    };
+    private final IDhApiTerrainRenderer terrain = (param, part, sections) -> guarded(() -> collect(part, sections));
+    /** Comes after the terrain it applies to, which is why nothing is drawn before the pass ends. */
+    private final IDhApiFogRenderer fog = (param, wanted) -> frame.fog = wanted;
+    private final IDhApiGenericRenderer boxes = new IDhApiGenericRenderer() {
+        @Override
+        public void preRender(DhApiRenderParam param) {
+        }
+
+        @Override
+        public void render(DhApiRenderParam param, IDhApiRenderableBoxGroup group) {
+            guarded(() -> collect(group, group.getRenderVertexBufferContainer()));
+        }
+
+        @Override
+        public void postRender(DhApiRenderParam param) {
+        }
+
+        @Override
+        public void close() {
+        }
+    };
+    private final IDhApiBlockTextureAtlas textures = new IDhApiBlockTextureAtlas() {
+        @Override
+        public void tryCreateOrResize(int width, int height) {
+            guarded(() -> atlas.resize(width, height));
+        }
+
+        @Override
+        public void beforeWriteToTexture() {
+        }
+
+        @Override
+        public void writeToTexture(ByteBuffer pixels, int x, int y, int width, int height) {
+            guarded(() -> atlas.write(pixels, x, y, width, height));
+        }
+
+        @Override
+        public void afterWriteToTexture() {
+            guarded(atlas::upload);
+        }
+    };
+    private final IDhApiModelTable table = new IDhApiModelTable() {
+        @Override
+        public void tryCreateOrResize(int entries) {
+            guarded(() -> models.resize(entries));
+        }
+
+        @Override
+        public void writeEntries(ByteBuffer entries, int first, int count) {
+            guarded(() -> models.write(entries, first, count));
+        }
+    };
+
+    LodEngine(LodSettings settings, Owner owner) {
+        this(settings, owner, new LodMemory());
+    }
+
+    LodEngine(LodSettings settings, Owner owner, LodPages.Memory memory) {
+        this.settings = settings;
+        this.owner = owner;
+        this.pages = new LodPages(memory);
+    }
+
+    /** Makes what the first frame with LODs would otherwise wait for. */
+    void prepare() {
+        plain.prepare();
+    }
+
+    void show(PackLods.Showing showing) {
+        this.showing = showing;
+        if (showing != PackLods.Showing.PLAIN) plain.rest();
+    }
+
+    private boolean resting() {
+        return showing == PackLods.Showing.NONE;
+    }
+
+    /**
+     * Once a client tick, whether anything draws or not. Distant Horizons lets go of boxes without a word, such as a
+     * left world's clouds. Those in use can be missing from many frames too: it leaves out clouds behind the camera.
+     *
+     * @param idle whether nothing is to be drawn, so that all boxes and empty pages can go
+     */
+    void tick(boolean idle) {
+        ticks++;
+        held.removeIf(boxes -> boxes.unused(idle ? 0 : KEPT_TICKS));
+        if (idle) pages.trim();
+    }
+
+    int ticks() {
+        return ticks;
+    }
+
+    /** Passes a failure on instead of throwing it: Distant Horizons would switch its rendering off. */
+    private void guarded(Runnable work) {
+        if (resting()) return;
+        try {
+            work.run();
+        } catch (RuntimeException | LinkageError failure) {
+            owner.failed(failure);
+        }
+    }
+
+    /** Null while resting, or without room. See-through quads are known by the first one's colour. */
+    LodPages.Range store(ByteBuffer quads) {
+        boolean water = quads.remaining() >= LodPages.QUAD_BYTES && quads.get(quads.position() + 15) != -1;
+        return store(quads, water ? LodPages.Kind.WATER : LodPages.Kind.SOLID);
+    }
+
+    /** The same for boxes, which {@link #tick} gives back once they are not drawn any more. */
+    LodPages.Range store(ByteBuffer quads, LodBoxBuffer boxes) {
+        held.add(boxes);
+        return store(quads, LodPages.Kind.BOXES);
+    }
+
+    private LodPages.Range store(ByteBuffer quads, LodPages.Kind kind) {
+        if (resting() || quads.remaining() < LodPages.QUAD_BYTES) return null;
+        try {
+            LodPages.Range range = pages.store(quads, kind);
+            if (range == null) owner.outOfMemory();
+            return range;
+        } catch (RuntimeException | LinkageError failure) {
+            owner.failed(failure);
+            return null;
+        }
+    }
+
+    void free(LodPages.Range range) {
+        pages.free(range);
+    }
+
+    private void collect(EDhApiTerrainRenderPass part, IDhApiReadOnlyList<? extends IDhApiTerrainBufferContainer> all) {
+        LodDraws draws = part == EDhApiTerrainRenderPass.TRANSPARENT ? frame.water : frame.solid;
+        for (int i = 0; i < all.size(); i++) {
+            IDhApiTerrainBufferContainer container = all.get(i);
+            IDhApiVertexBufferWrapper[] buffers = switch (part) {
+                case TRANSPARENT -> container.getVboTransparentWrappers();
+                case OPAQUE_WITHOUT_SSAO -> container.getVboWithoutSsaoWrappers();
+                default -> container.getVboOpaqueWrappers();
+            };
+            int section = -1;
+            for (IDhApiVertexBufferWrapper buffer : buffers) {
+                if (!(buffer instanceof LodBuffer held) || held.range() == null) continue;
+                if (section < 0) section = frame.section(container.getMinCornerBlockPos());
+                draws.add(held.range(), section);
+            }
+        }
+    }
+
+    private void collect(IDhApiRenderableBoxGroup group, IDhApiGenericObjectVertexBufferContainer container) {
+        if (!(container instanceof LodBoxBuffer boxes) || !wanted(group)) return;
+        LodPages.Range range = boxes.drawn();
+        if (range != null) {
+            frame.boxes.add(range, frame.group(group, boxes.base()));
+        } else if (boxes.takeMissing()) {
+            group.triggerBoxChange();
+        }
+    }
+
+    /** Whether the pack that draws the world, if any, has these boxes drawn. */
+    private boolean wanted(IDhApiRenderableBoxGroup group) {
+        if (showing != PackLods.Showing.PACK) return true;
+        LodPlan plan = ChimeraRenderer.getMainPass().lods().plan();
+        // by the name Iris goes by (LodRendererEvents)
+        return plan.generic() && (plan.clouds() || !group.getResourceLocationPath().equalsIgnoreCase("Clouds"));
+    }
+
+    /** Draws what one of Distant Horizons' passes asked for: all at once, or under a pack in two passes. */
+    private void draw() {
+        boolean pack = showing == PackLods.Showing.PACK;
+        if (frame.empty() || !pack && atlas.image() == null || !Renderer.isRecording()) return;
+        pages.submit();
+        // also makes sure that there is a table to bind
+        models.buffer().upload(uploads);
+        uploads.submit();
+        if (pack) {
+            shaded.draw(frame, models.buffer());
+        } else {
+            drawPlain();
+        }
+    }
+
+    private void drawPlain() {
+        DhApiRenderParam param = frame.param;
+        Matrix4f clip = LodFrameValues.clip(param.mcProjectionMatrix, param.dhProjectionMatrix,
+                param.mcModelViewMatrix);
+        plain.draw(new PlainLods.Inputs(frame, models.buffer(), atlas.image()), new LodFrameValues.View(clip,
+                (float) frame.cameraHeight(), param.nearClipPlane, settings.chunkDistance().getValue() * 16,
+                param.clientLevelWrapper.getMaxHeight()), settings);
+    }
+
+    @Override
+    public String getName() {
+        return "Chimera (VulkanMod)";
+    }
+
+    @Override
+    public EDhApiDepthDirection getDepthDirection() {
+        return EDhApiDepthDirection.REVERSE_Z;
+    }
+
+    @Override
+    public EDhApiDepthRange getDepthRange() {
+        return EDhApiDepthRange.ZERO_TO_POS_ONE;
+    }
+
+    /** What Distant Horizons believes the game uses; it takes no engine that says otherwise. */
+    @Override
+    public EDhApiRenderingApi getRenderApi() {
+        return EDhApiRenderingApi.OPEN_GL;
+    }
+
+    @Override
+    public boolean isNativeRenderer() {
+        return false;
+    }
+
+    @Override
+    public EDhApiTerrainVertexFormat getTerrainVertexFormat() {
+        return EDhApiTerrainVertexFormat.INDEXED_POS_TEXTURE_SIZE_COLORS_OFFSET_BLOCK_MATERIAL_META;
+    }
+
+    @Override
+    public IDhApiMetaRenderer getMetaRenderer() {
+        return pass;
+    }
+
+    @Override
+    public IDhApiTerrainRenderer getTerrainRenderer() {
+        return terrain;
+    }
+
+    @Override
+    public IDhApiFogRenderer getFogRenderer() {
+        return fog;
+    }
+
+    @Override
+    public IDhApiGenericRenderer getGenericRenderer() {
+        return boxes;
+    }
+
+    @Override
+    public IDhApiBlockTextureAtlas getTextureAtlasWrapper() {
+        return textures;
+    }
+
+    @Override
+    public IDhApiModelTable getModelTableWrapper() {
+        return table;
+    }
+
+    @Override
+    public IDhApiVertexBufferWrapper createVboWrapper(String name) {
+        return new LodBuffer(this);
+    }
+
+    @Override
+    public IDhApiTerrainContainerUniformBufferWrapper createLodContainerUniformWrapper() {
+        return NOTHING;
+    }
+
+    @Override
+    public IDhApiGenericObjectVertexBufferContainer createGenericObjectVboContainer() {
+        return new LodBoxBuffer(this);
+    }
+
+    // not drawn yet
+
+    @Override
+    public IDhApiSsaoRenderer getSsaoRenderer() {
+        return param -> { };
+    }
+
+    @Override
+    public IDhApiFarFadeRenderer getFarFadeRenderer() {
+        return param -> { };
+    }
+
+    @Override
+    public IDhApiAntiAliasRenderer getAntiAliasRenderer() {
+        return param -> { };
+    }
+
+    @Override
+    public IDhApiVanillaFadeRenderer getVanillaFadeRenderer() {
+        return param -> { };
+    }
+
+    @Override
+    public IDhApiTestTriangleRenderer getTestTriangleRenderer() {
+        return param -> { };
+    }
+
+    @Override
+    public IDhApiDebugWireframeRenderer getDebugWireframeRenderer() {
+        return new IDhApiDebugWireframeRenderer() {
+            @Override
+            public void beginRenderBatch(DhApiRenderParam param) {
+            }
+
+            @Override
+            public void renderBox(IDebugBox box) {
+            }
+
+            @Override
+            public void endRenderBatch(DhApiRenderParam param) {
+            }
+        };
+    }
+}

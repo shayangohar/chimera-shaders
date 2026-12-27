@@ -25,6 +25,10 @@ config = "chimera.flywheel.mixins.json"
 [[mixins]]
 config = "chimera.sable.mixins.json"
 
+# draws Distant Horizons' terrain, applied only with a version it can draw for (DhMixins)
+[[mixins]]
+config = "chimera.dh.mixins.json"
+
 [[dependencies.chimera]]
 modId = "neoforge"
 type = "required"

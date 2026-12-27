@@ -73,6 +73,7 @@ public final class ChimeraMainPass implements MainPass {
     final PackPipelineLoad load = new PackPipelineLoad(this);
     final OpaqueDepthCapture depth = new OpaqueDepthCapture(this);
     private final DepthLayers depthLayers = new DepthLayers(this);
+    private final PackLods lods = new PackLods(this);
     final MaterialMapRuntime materials = new MaterialMapRuntime();
     final PackFamilyWindows windows = new PackFamilyWindows(this);
     final PackFinalUpscale upscale = new PackFinalUpscale(this);
@@ -498,6 +499,11 @@ public final class ChimeraMainPass implements MainPass {
     /** Where see-through instances draw in depth order. */
     public DepthLayers depthLayers() {
         return depthLayers;
+    }
+
+    /** Where Distant Horizons' LODs draw. */
+    public PackLods lods() {
+        return lods;
     }
 
     /** Drops every lane's builds for other vertex stages, as when the shaders those were built from change. */

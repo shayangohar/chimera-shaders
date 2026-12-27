@@ -171,6 +171,7 @@ final class PackImageBindings {
             case TARGET_IMAGE -> pass.packPostTargets.storageSource(Renderer.getCommandBuffer(),
                     PackResourcePlan.targetIndex(entry.resourceKey()));
             case CENTER_DEPTH -> pass.packCenterDepth == null ? null : pass.packCenterDepth.image();
+            case LOD_DEPTH -> PackLodInputs.depth(entry.resourceKey());
             case MATERIAL_MAP -> throw new AssertionError();
             case HOST_TEXTURE -> throw new AssertionError();
         };

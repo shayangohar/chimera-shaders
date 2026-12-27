@@ -35,7 +35,8 @@ public final class SelectorNamespace {
     public static final int PACK_EXTENDED_COUNT = 32;
     /**
      * dhDepthTex (alias dhDepthTex0), then dhDepthTex1, which Iris registers with the render targets. Without
-     * Distant Horizons Iris binds texture 0 to both; Chimera reports {@code DH_DEPTH_UNBOUND}.
+     * Distant Horizons Iris binds texture 0 to both; Chimera reports {@code DH_DEPTH_UNBOUND}. With it they read
+     * the LODs' depth (PackLodInputs).
      */
     public static final int DH_DEPTH_SLOT = PACK_EXTENDED_FIRST + PACK_EXTENDED_COUNT;
     public static final int DH_DEPTH1_SLOT = DH_DEPTH_SLOT + 1;

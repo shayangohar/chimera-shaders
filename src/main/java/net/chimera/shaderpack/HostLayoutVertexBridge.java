@@ -8,6 +8,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Predicate;
 
 import static net.chimera.shaderpack.GlslLexer.stripComments;
 
@@ -168,17 +169,22 @@ final class HostLayoutVertexBridge {
 
     private static final Set<String> MATERIAL_ATTRIBUTES = Set.of("mc_midTexCoord", "at_tangent");
 
-    /**
-     * {@code source} with mc_midTexCoord and at_tangent read as Iris reads them on a host layout without them:
-     * GL's unbound default cut to the declared type. A parameter or local of the same name keeps its own.
-     */
+    /** {@code source} with mc_midTexCoord and at_tangent read as Iris reads them on a host layout without them. */
     static String unboundMaterialAttributes(String source) {
+        return unboundAttributes(source, MATERIAL_ATTRIBUTES::contains);
+    }
+
+    /**
+     * {@code source} with each attribute {@code unfed} accepts read as GL's unbound default cut to the declared type.
+     * A parameter or local of the same name keeps its own.
+     */
+    static String unboundAttributes(String source, Predicate<String> unfed) {
         GlslTree tree = GlslTree.parse(source);
         Map<String, String> defaults = new HashMap<>();
         List<GlslDeclarations.TextEdit> removals = new ArrayList<>();
         for (GlslDeclarations.Variable variable : GlslDeclarations.variables(tree)) {
             String unbound = UnboundAttributes.defaultValue(variable.type());
-            if (!MATERIAL_ATTRIBUTES.contains(variable.name()) || unbound == null || !variable.plain()
+            if (!unfed.test(variable.name()) || unbound == null || !variable.plain()
                     || !variable.qualified("attribute") && !variable.qualified("in")) {
                 continue;
             }

@@ -1,0 +1,16 @@
+{
+  "required": false,
+  "minVersion": "0.8",
+  "package": "net.chimera.dh.mixin",
+  "plugin": "net.chimera.dh.DhMixins",
+  "compatibilityLevel": "JAVA_21",
+  "client": [
+    "CloudOptionMixin",
+    "CloudsMixin",
+    "LightMapCopyMixin",
+    "LodPassMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

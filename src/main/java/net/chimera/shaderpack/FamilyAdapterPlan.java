@@ -67,6 +67,8 @@ public record FamilyAdapterPlan(
         TEXTURED,
         /** textured_color: position_tex_color world draws on gbuffers_textured's chain (Iris TEXTURED_COLOR). */
         TEXTURED_COLOR,
+        /** dh_*: Distant Horizons' LODs (LodProgram). */
+        LOD,
         SPECIAL,
         POST,
         UNKNOWN
@@ -103,6 +105,8 @@ public record FamilyAdapterPlan(
         SKY_POSITION_COLOR_UV,
         /** Vanilla's cloud mesh, DefaultVertexFormat.POSITION_TEX_COLOR_NORMAL. */
         CLOUD_POSITION_UV_COLOR_NORMAL,
+        /** No vertex input: a LOD's records are pulled from storage buffers (LodVertexStage). */
+        LOD,
         FULLSCREEN,
         HOST_FALLBACK;
 

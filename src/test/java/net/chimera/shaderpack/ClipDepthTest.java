@@ -89,8 +89,9 @@ final class ClipDepthTest {
         if (total > 1) return total + " conversions";
         if (total == 1 && ClipDepth.count(chain.get(chain.size() - 1)) != 1) return "converted before the last stage";
         // recognised by the projection the stages carry, never by the wrapper that converts
-        boolean glRange = stage.shadowPass() || chain.stream().anyMatch(source -> source.contains("chimeraGlClip(")
-                || source.contains("chimeraHandProjection(") || source.contains("chimeraSkyProjection("));
+        boolean glRange = stage.shadowPass() || LodProgram.isLod(plan.name()) || chain.stream().anyMatch(source ->
+                source.contains("chimeraGlClip(") || source.contains("chimeraHandProjection(")
+                        || source.contains("chimeraSkyProjection("));
         if (glRange && total != 1) return "works in GL's range and converts " + total + " times";
         if (FamilyAdapterRegistry.isGlintFamily(plan.name())
                 && plan.convertedVertex().contains(GlslVertexPreambles.GLINT_VERTEX_PREAMBLE)) {

@@ -7,6 +7,7 @@ import net.chimera.render.shader.ExpectedDraws;
 import net.chimera.render.shader.HostLayoutLane;
 import net.chimera.render.shader.InstalledLanes;
 import net.chimera.shaderpack.GeometryOutputPlan;
+import net.chimera.shaderpack.LodProgram;
 import net.chimera.shaderpack.PackEntityIdResolver;
 import net.chimera.shaderpack.PackPipelines;
 import net.vulkanmod.vulkan.shader.GraphicsPipeline;
@@ -95,6 +96,8 @@ final class PackPipelineSet {
             new EnumMap<>(ChimeraEntityBridge.Family.class);
     /** The programs Sable's ships draw with; none without Sable, and none for shadows a pack does not draw. */
     final EnumMap<ShipLane, LaneVariants> ships = new EnumMap<>(ShipLane.class);
+    /** The programs Distant Horizons' LODs draw with, each once compiled; none unless the pack draws them. */
+    final EnumMap<LodProgram, LaneVariants> lods = new EnumMap<>(LodProgram.class);
     /** Programs of the installed host-layout lanes, such as weather, lines, glint and lightning. */
     final EnumMap<ChimeraEntityBridge.Family, PackPipelines.PackParticle> hostLayout =
             new EnumMap<>(ChimeraEntityBridge.Family.class);
@@ -133,6 +136,8 @@ final class PackPipelineSet {
         batches.clear();
         ships.values().forEach(LaneVariants::cleanUp);
         ships.clear();
+        lods.values().forEach(LaneVariants::cleanUp);
+        lods.clear();
         Stream.of(shadowEntities, shadowMovingBlock, shadowBlock, entity, translucentEntity, spiderEyes, block,
                         blockTranslucent, movingBlock, damagedBlock, translucentEntityText, blockTranslucentText)
                 .filter(Objects::nonNull).forEach(value -> value.pipeline().cleanUp());

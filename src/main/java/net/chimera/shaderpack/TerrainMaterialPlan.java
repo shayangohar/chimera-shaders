@@ -46,6 +46,8 @@ public record TerrainMaterialPlan(
             String fragmentSource,
             boolean jittered
     ) {
+        // a LOD's inputs are its own (LodStages), whatever its sources look like
+        if (LodProgram.isLod(name)) return new TerrainMaterialPlan(true, Set.of(), List.of("LOD_VERTEX_INPUTS"));
         String lane = FamilyAdapterRegistry.laneProgram(name);
         if (!lane.equals("gbuffers_terrain") && !lane.equals("gbuffers_water") && !lane.equals("shadow")) {
             return legacy();

@@ -68,7 +68,8 @@ record PackResolutionPlan(
             List<String> chain = FALLBACKS.getOrDefault(requested, List.of(requested));
             int depth = selectedDepth(chain, shipped, actualSettings, folder);
             boolean authoredEnabled = actualSettings.enabled(folder, requested);
-            boolean enabled = authoredEnabled || (depth >= 0 && requested.startsWith("gbuffers_"));
+            boolean enabled = authoredEnabled || depth >= 0
+                    && (requested.startsWith("gbuffers_") || LodProgram.isLod(requested));
             List<String> programDeviations = new ArrayList<>();
             if (!authoredEnabled) {
                 disabled.add(requested);

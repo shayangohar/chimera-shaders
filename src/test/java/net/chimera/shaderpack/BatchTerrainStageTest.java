@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.lwjgl.vulkan.VK10.*;
 
 import java.nio.ByteBuffer;
+import java.util.List;
 import net.chimera.render.shader.GlslCompiler;
 import net.chimera.render.vertex.ChimeraVertexFormats;
 import net.chimera.testing.GpuQuad;
@@ -73,7 +74,7 @@ final class BatchTerrainStageTest {
                 """.formatted(shown));
         return GpuQuad.colourAt(x, y, compiled(vertex), LAYOUT, vertices -> {
             for (int corner = 0; corner < 4; corner++) corner(vertices, corner);
-        }, records -> { });
+        }, List.of());
     }
 
     /** A face of the block at (1, 3, 0) that looks along z, with its texture's u along x. */

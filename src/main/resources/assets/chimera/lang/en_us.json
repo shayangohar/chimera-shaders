@@ -35,6 +35,8 @@
   "options.chimera.shadowDistance.locked": "The loaded shader pack sets its own shadow distance: %s.",
   "options.chimera.colorSpace": "Color Space",
   "options.chimera.colorSpace.tooltip": "Converts the shader pack's image for a wide-gamut display. Choose your display's color space; sRGB leaves the image unchanged.",
+  "options.chimera.distantHorizons": "Distant Horizons",
+  "options.chimera.distantHorizons.outdated": "Distant terrain needs Distant Horizons %s or newer. You have %s.",
   "options.chimera.page.performance": "Performance",
   "options.chimera.optimizations": "Optimizations",
   "options.chimera.shadowTerrainCulling": "Shadow Terrain Culling",

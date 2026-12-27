@@ -77,6 +77,8 @@ public final class PackResourceOwner implements AutoCloseable {
                     ? loadPackFile(binding, shadersDir)
                     : PackResourcePlan.GENERATED_UNBOUND.equals(binding.source())
                     ? PackNoiseTexture.unbound("chimera_pack_" + key)
+                    : PackResourcePlan.GENERATED_WHITE.equals(binding.source())
+                    ? PackNoiseTexture.white("chimera_pack_" + key)
                     : PackNoiseTexture.generated(
                             PackResourcePlan.generatedNoiseSize(binding.source()), "chimera_pack_" + key);
             if (texture == null) {
@@ -123,7 +125,8 @@ public final class PackResourceOwner implements AutoCloseable {
                     || binding.kind() == PackResourceKind.SHADOW_COLOR
                     || binding.kind() == PackResourceKind.ADVANCED_IMAGE
                     || binding.kind() == PackResourceKind.MATERIAL_MAP
-                    || binding.kind() == PackResourceKind.CENTER_DEPTH) {
+                    || binding.kind() == PackResourceKind.CENTER_DEPTH
+                    || binding.kind() == PackResourceKind.LOD_DEPTH) {
                 continue;
             }
             String key = binding.resourceKey();

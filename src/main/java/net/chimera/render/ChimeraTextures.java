@@ -32,8 +32,12 @@ public final class ChimeraTextures {
         VulkanImage image = image(texture);
         if (image == null) {
             upload.run();
-            return;
+        } else {
+            uploadInBatch(image, upload);
         }
+    }
+
+    public static void uploadInBatch(VulkanImage image, Runnable upload) {
         TextureUploadBatch<VulkanImage> batch = new TextureUploadBatch<>(TextureUploadBatch.GRAPHICS_QUEUE);
         batch.open();
         try {

@@ -119,6 +119,8 @@ public record DlssSplitPlan(String stage, int colour, List<String> tail, Set<Int
             for (PackResourceBinding binding : resources.bindings(step.programName())) {
                 String name = step.programName();
                 if (binding.kind() == PackResourceKind.ADVANCED_IMAGE) return name + " reads a custom image";
+                // the window has no copy of it, and it is read at the size the world is drawn at
+                if (binding.kind() == PackResourceKind.LOD_DEPTH) return name + " reads the LODs' depth";
                 if (binding.kind() == PackResourceKind.DEPTH) depthSeeds.add(binding.resourceKey());
             }
             String fixed = fixedFetch(byName.get(step.programName()), seeds, resources);

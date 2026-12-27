@@ -120,7 +120,7 @@ final class PackCompileTest {
         if (analysis.plan() == null) return new Result(0, List.of());
         int compiled = 0;
         List<String> failures = new ArrayList<>();
-        var compiler = new ProgramCompiler(pack, analysis.plan(), failures, snapshot);
+        var compiler = new ProgramCompiler(pack, analysis.plan(), failures, snapshot, true);
         for (PackProgramPlan program : analysis.plan().activePrograms()) {
             // the runtime also admits by the report, so compiling alone cannot prove a program runs
             if (analysis.plan().shouldAttempt(program.name())
@@ -162,8 +162,14 @@ final class PackCompileTest {
      * the pack's listed defects.
      */
     static List<String> compilePrograms(Path pack, PackProbe.Analysis analysis, Predicate<String> selected) {
+        return compilePrograms(pack, analysis, selected, true);
+    }
+
+    /** The same, each program's other builds, such as for instances, only with {@code variants}. */
+    static List<String> compilePrograms(Path pack, PackProbe.Analysis analysis, Predicate<String> selected,
+                                        boolean variants) {
         List<String> failures = new ArrayList<>();
-        var compiler = new ProgramCompiler(pack, analysis.plan(), failures, null);
+        var compiler = new ProgramCompiler(pack, analysis.plan(), failures, null, variants);
         for (PackProgramPlan program : analysis.plan().activePrograms()) {
             if (selected.test(program.name()) && compilable(analysis.plan(), program)) compiler.compiles(program);
         }
@@ -211,13 +217,16 @@ final class PackCompileTest {
         private final boolean separateAo;
         private final List<String> failures;
         private final ConvertedOutputSnapshot snapshot;
+        private final boolean variants;
 
-        ProgramCompiler(Path pack, PackPlan plan, List<String> failures, ConvertedOutputSnapshot snapshot) {
+        ProgramCompiler(Path pack, PackPlan plan, List<String> failures, ConvertedOutputSnapshot snapshot,
+                        boolean variants) {
             this.pack = pack;
             this.resources = plan.advancedResources();
             this.separateAo = plan.terrainShading().separateAo();
             this.failures = failures;
             this.snapshot = snapshot;
+            this.variants = variants;
         }
 
         /** Compiles one prepared stage and records it under {@code key}; returns the error, or null. */
@@ -253,7 +262,8 @@ final class PackCompileTest {
             String fragmentError = check(program.name() + ".fsh", prepared.fragment(), false);
             boolean betweenCompiles = prepared.between().present().stream()
                     .map(between -> checkBetween(program.name(), between)).toList().stream().allMatch(ok -> ok);
-            boolean variantsCompile = compileInputVariants(program, stage)
+            boolean variantsCompile = LodProgram.isLod(program.name()) ? compileOnLods(program, prepared)
+                    : !variants || compileInputVariants(program, stage)
                     & compileObjectMotion(program, stage, "object motion", prepared, movingLayout(program, stage))
                     & compileTerrainMotion(program, stage, prepared)
                     & compileDepthFirst(program, stage, "", prepared.vertex(), prepared.fragment());
@@ -381,6 +391,22 @@ final class PackCompileTest {
                 failures.add(program.name() + " instanced: " + failure);
             }
             return failures.size() == before;
+        }
+
+        /** The program as it draws Distant Horizons' LODs, its descriptors checked as its pipeline is built. */
+        private boolean compileOnLods(PackProgramPlan program, PackPipelines.PreparedPipeline prepared) {
+            String error;
+            try {
+                var layout = PackPipelines.prepareLayout(prepared, program.name(), resources);
+                String vertex = LodPipelines.records(program).stages(PackPipelines.variantInput(prepared.vertex()),
+                        prepared.fragment(), layout.descriptorBindings().size()).vertex();
+                error = outcome(vertex, Shaderc.shaderc_glsl_vertex_shader, "pack.vsh").error();
+                if (error != null) error += " [" + dump(pack, program.name() + "-lod.vsh", vertex) + "]";
+            } catch (RuntimeException failure) {
+                error = failure.toString();
+            }
+            if (error != null) failures.add(program.name() + " on LODs: " + error);
+            return error == null;
         }
 
         /** The program as it draws the block batches mods write themselves. */
@@ -523,6 +549,9 @@ final class PackCompileTest {
                 compiles = !refusal.getMessage().contains("doesn't parse")
                         && !pack.getFileName().toString().startsWith("BSL_");
                 if (!compiles) failures.add(program.name() + label + " depth first: " + refusal.getMessage());
+            } catch (HostPipelineLayout.ShaderCompilationFailure failure) {
+                // the program's own stages, whose failure is recorded already
+                return false;
             }
             System.out.printf("[chimera] depth first %s %s%s: %s%n", pack.getFileName(), program.name(), label, result);
             return compiles;

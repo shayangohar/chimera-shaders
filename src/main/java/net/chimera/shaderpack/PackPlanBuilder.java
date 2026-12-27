@@ -244,6 +244,10 @@ public final class PackPlanBuilder {
                 eachStage((programStage, source) -> ColorwheelStages.withIds(ColorwheelStages.withTextures(source)));
                 fragment = ColorwheelStages.withOverlay(fragment);
             }
+            if (LodProgram.isLod(name)) {
+                eachStage((programStage, source) -> LodStages.served(source,
+                        programStage == GlslInterfaceScanner.Stage.VERTEX, stage.shadowPass()));
+            }
             prepareHostLayout();
             renameHostNameCollisions();
             repairStageInterfaces();
@@ -813,9 +817,14 @@ public final class PackPlanBuilder {
             }
         }
 
-        /** The shadow, modern terrain or legacy terrain vertex bridge, throwing its first concrete failure. */
+        /** The LOD, shadow, modern terrain or legacy terrain vertex bridge, throwing its first concrete failure. */
         private LegacyGlslConverter.TerrainVertexConversion terrainVertexOrThrow() {
             UniformRegistry.ProgramInterface vertexInterface = interfacePlan.project("vertex", stage);
+            if (LodProgram.isLod(name)) {
+                return TerrainVertexBridge.convertModernTerrainVertexOrThrow(vertex, vertexFile(), vertexConsumer(),
+                        LodStages.PREAMBLE, vertexInterface, stage.shadowPass(), false, allowStorageBuffers,
+                        tessellationRuns() || geometryStageRuns());
+            }
             if (FamilyAdapterRegistry.isShadowTerrain(name)) {
                 return TerrainVertexBridge.convertModernTerrainVertexOrThrow(vertex, vertexFile(), vertexConsumer(),
                         GlslVertexPreambles.MODERN_SHADOW_VERTEX_PREAMBLE, vertexInterface, true, false,
@@ -1048,6 +1057,8 @@ public final class PackPlanBuilder {
             PackBlendPlan blendPlan = ColorwheelProgram.isColorwheel(directiveProgram)
                     ? settings().colorwheel().blend(directiveProgram)
                     : PackBlendPlan.forProgram(directiveProgram, settings()).withIrisDefault(directiveProgram);
+            LodProgram lod = LodProgram.forName(name);
+            if (lod != null) blendPlan = blendPlan.withDefault(lod.blend());
             if (stage == UniformRegistry.Stage.POST) {
                 blendPlan = blendPlan.forFullscreenPass(name);
             } else if (blendPlan.overridesAnything() && geometryOutputPlan == null && !stage.shadowPass()) {

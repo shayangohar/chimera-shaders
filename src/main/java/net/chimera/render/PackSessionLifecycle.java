@@ -592,6 +592,7 @@ final class PackSessionLifecycle {
         if (fresh) {
             PackEngineDefines.setMipmapLevel(Minecraft.getInstance().options.mipmapLevels().get());
             PackEngineDefines.setColorwheel(FlywheelMod.drawsCreate());
+            PackEngineDefines.setDistantHorizons(PackLodInputs.followed());
             WorldJitter.setEnabled(Upscaler.on());
             DlssPackOverrides.setEnabled(Upscaler.changesPackTaa());
             ObjectMotionScope.set(Upscaler.objectMotion().entities(), Upscaler.objectMotion().terrain());

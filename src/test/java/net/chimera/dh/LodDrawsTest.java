@@ -29,7 +29,7 @@ final class LodDrawsTest {
         final String name;
 
         Named(String name) {
-            super(LodPages.SOLID_PAGE, false);
+            super(LodPages.Kind.SOLID.pageBytes, LodPages.Kind.SOLID);
             this.name = name;
         }
 

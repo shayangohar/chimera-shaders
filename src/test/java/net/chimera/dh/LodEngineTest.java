@@ -3,22 +3,28 @@
 package net.chimera.dh;
 
 import com.seibel.distanthorizons.api.enums.config.EDhApiRenderingApi;
+import com.seibel.distanthorizons.api.enums.rendering.EDhApiBlockMaterial;
 import com.seibel.distanthorizons.api.enums.rendering.EDhApiTerrainRenderPass;
+import com.seibel.distanthorizons.api.interfaces.render.IDhApiRenderableBoxGroup;
 import com.seibel.distanthorizons.api.interfaces.render.renderDef.AbstractDhApiRenderDefinition;
 import com.seibel.distanthorizons.api.interfaces.render.renderDef.objects.IDhApiTerrainBufferContainer;
 import com.seibel.distanthorizons.api.interfaces.render.renderDef.objects.IDhApiTerrainContainerUniformBufferWrapper;
 import com.seibel.distanthorizons.api.interfaces.render.renderDef.objects.IDhApiVertexBufferWrapper;
 import com.seibel.distanthorizons.api.methods.events.sharedParameterObjects.DhApiRenderParam;
+import com.seibel.distanthorizons.api.objects.math.DhApiVec3d;
 import com.seibel.distanthorizons.api.objects.math.DhApiVec3i;
+import com.seibel.distanthorizons.api.objects.render.DhApiRenderableBox;
 import com.seibel.distanthorizons.api.objects.util.IDhApiReadOnlyList;
 import com.seibel.distanthorizons.coreapi.DependencyInjection.OverrideInjector;
 import net.minecraft.world.phys.Vec3;
 import org.junit.jupiter.api.Test;
 import org.lwjgl.system.MemoryUtil;
 
+import java.awt.Color;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
+import java.lang.reflect.Proxy;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.util.ArrayList;
@@ -203,10 +209,85 @@ final class LodEngineTest {
         assertEquals(-64F, places.getFloat(4));
     }
 
+    /** Clouds as Distant Horizons draws them each frame: a group that holds one buffer, and builds when told to. */
+    private final class Clouds {
+        final LodBoxBuffer boxes = (LodBoxBuffer) engine.createGenericObjectVboContainer();
+        int builds;
+        final IDhApiRenderableBoxGroup group = (IDhApiRenderableBoxGroup) Proxy.newProxyInstance(
+                LodEngineTest.class.getClassLoader(), new Class<?>[]{IDhApiRenderableBoxGroup.class},
+                (proxy, method, arguments) -> switch (method.getName()) {
+                    case "getRenderVertexBufferContainer" -> boxes;
+                    case "getOriginBlockPos" -> new DhApiVec3d();
+                    case "getSkyLight", "getBlockLight" -> 15;
+                    case "getShading" -> null;
+                    case "triggerBoxChange" -> {
+                        builds++;
+                        yield null;
+                    }
+                    default -> throw new UnsupportedOperationException(method.getName());
+                });
+
+        void build() {
+            boxes.updateCpuSideVertexData(List.of(new DhApiRenderableBox(new DhApiVec3d(), new DhApiVec3d(1, 1, 1),
+                    Color.WHITE, EDhApiBlockMaterial.UNKNOWN)));
+            boxes.uploadDataToGpu();
+        }
+
+        /** How many buffers of boxes the frame draws. */
+        int draw() {
+            engine.frame.begin(new DhApiRenderParam(), Vec3.ZERO);
+            engine.getGenericRenderer().render(null, group);
+            return engine.frame.boxes.count();
+        }
+    }
+
+    /** Distant Horizons never closes a group's buffers, and builds a group's boxes only when they change. */
+    @Test
+    void unusedBoxesAreGivenBackAndBuiltAgain() {
+        Clouds clouds = new Clouds();
+        clouds.build();
+        assertEquals(1, clouds.draw());
+        // behind the camera for a while
+        for (int tick = 0; tick < LodEngine.KEPT_TICKS - 1; tick++) engine.tick(false);
+        assertEquals(1, clouds.draw());
+        // a shader pack draws the world, or there is none
+        engine.tick(true);
+        memory.finishFrames();
+        engine.tick(true);
+        assertEquals(1, memory.destroyed.size(), "their page is free too");
+        assertEquals(0, clouds.draw() + clouds.draw());
+        assertEquals(1, clouds.builds, "asked for once");
+        clouds.build();
+        assertEquals(1, clouds.draw());
+        // the level was left for another
+        for (int tick = 0; tick <= LodEngine.KEPT_TICKS; tick++) engine.tick(false);
+        assertEquals(0, clouds.draw());
+        assertEquals(2, clouds.builds);
+        assertEquals(List.of(), owner.failures);
+    }
+
+    @Test
+    void boxesWithoutRoomAreTriedAgainLater() {
+        memory.room = 0;
+        Clouds clouds = new Clouds();
+        clouds.build();
+        for (int tick = 0; tick < 100; tick++) {
+            assertEquals(0, clouds.draw());
+            engine.tick(false);
+        }
+        assertEquals(0, clouds.builds, "not each frame");
+        memory.room = 1;
+        for (int tick = 0; tick < 200; tick++) engine.tick(false);
+        clouds.draw();
+        assertEquals(1, clouds.builds);
+        clouds.build();
+        assertEquals(1, clouds.draw());
+    }
+
     @Test
     void waterIsKnownByItsColour() {
-        assertFalse(uploaded(SOLID).range().page.water);
-        assertTrue(uploaded(WATER).range().page.water);
+        assertEquals(LodPages.Kind.SOLID, uploaded(SOLID).range().page.kind);
+        assertEquals(LodPages.Kind.WATER, uploaded(WATER).range().page.kind);
     }
 
     @Test
@@ -217,7 +298,7 @@ final class LodEngineTest {
         buffer.uploadVertexBuffer(ByteBuffer.allocateDirect(SOLID.length).put(SOLID).flip(), 4);
         assertEquals(0, buffer.getVertexCount());
         memory.finishFrames();
-        engine.trim();
+        engine.tick(true);
         assertEquals(1, memory.destroyed.size(), "nothing holds on to the page");
     }
 

@@ -51,10 +51,10 @@ final class LodPagesTest {
         int awaited;
 
         @Override
-        public LodPages.Page page(int bytes, boolean water) {
+        public LodPages.Page page(int bytes, LodPages.Kind kind) {
             if (made == room) return null;
             made++;
-            return new LodPages.Page(bytes, water) {
+            return new LodPages.Page(bytes, kind) {
                 @Override
                 long address() {
                     return 0;
@@ -100,21 +100,32 @@ final class LodPagesTest {
     void aFreedRangeWaitsForItsFrames() {
         Pretend memory = new Pretend();
         LodPages pages = new LodPages(memory);
-        LodPages.Range first = pages.store(quads(100), false);
+        LodPages.Range first = pages.store(quads(100), LodPages.Kind.SOLID);
         pages.free(first);
-        assertNotEquals(first.start, pages.store(quads(100), false).start);
+        assertNotEquals(first.start, pages.store(quads(100), LodPages.Kind.SOLID).start);
         memory.finishFrames();
-        assertEquals(first.start, pages.store(quads(100), false).start);
+        assertEquals(first.start, pages.store(quads(100), LodPages.Kind.SOLID).start);
     }
 
     @Test
     void waterHasPagesOfItsOwn() {
         Pretend memory = new Pretend();
         LodPages pages = new LodPages(memory);
-        LodPages.Range solid = pages.store(quads(10), false);
-        LodPages.Range water = pages.store(quads(10), true);
+        LodPages.Range solid = pages.store(quads(10), LodPages.Kind.SOLID);
+        LodPages.Range water = pages.store(quads(10), LodPages.Kind.WATER);
         assertNotSame(solid.page, water.page);
-        assertSame(water.page, pages.store(quads(10), true).page);
+        assertSame(water.page, pages.store(quads(10), LodPages.Kind.WATER).page);
+        assertEquals(2, memory.made);
+    }
+
+    @Test
+    void whatIsLargerThanAPageGetsOneItsSize() {
+        Pretend memory = new Pretend();
+        LodPages pages = new LodPages(memory);
+        int most = LodPages.Kind.BOXES.pageBytes / LodPages.QUAD_BYTES;
+        assertEquals(0, pages.store(quads(most + 1), LodPages.Kind.BOXES).start);
+        LodPages.Range small = pages.store(quads(1), LodPages.Kind.BOXES);
+        assertEquals(LodPages.Kind.BOXES, small.page.kind);
         assertEquals(2, memory.made);
     }
 
@@ -124,8 +135,8 @@ final class LodPagesTest {
         LodPages pages = new LodPages(memory);
         int largest = 32768;
         List<LodPages.Range> ranges = new ArrayList<>();
-        for (int i = 0; i <= LodPages.WATER_PAGE / LodPages.QUAD_BYTES / largest; i++) {
-            ranges.add(pages.store(quads(largest), true));
+        for (int i = 0; i <= LodPages.Kind.WATER.pageBytes / LodPages.QUAD_BYTES / largest; i++) {
+            ranges.add(pages.store(quads(largest), LodPages.Kind.WATER));
         }
         assertEquals(2, memory.made);
         ranges.forEach(pages::free);
@@ -140,16 +151,16 @@ final class LodPagesTest {
     void withoutRoomNothingIsStored() {
         Pretend memory = new Pretend();
         memory.room = 0;
-        assertNull(new LodPages(memory).store(quads(1), false));
+        assertNull(new LodPages(memory).store(quads(1), LodPages.Kind.SOLID));
     }
 
     @Test
     void aFullRingIsHandedOverAndAwaited() {
         Pretend memory = new Pretend();
         LodPages pages = new LodPages(memory);
-        for (int i = 0; i < 16; i++) pages.store(quads(32768), false);
+        for (int i = 0; i < 16; i++) pages.store(quads(32768), LodPages.Kind.SOLID);
         assertEquals(0, memory.copied);
-        LodPages.Range last = pages.store(quads(1), false);
+        LodPages.Range last = pages.store(quads(1), LodPages.Kind.SOLID);
         assertEquals(16, memory.copied);
         assertEquals(1, memory.awaited);
         // a copy into a range freed before it was handed over could land after the range's next one
@@ -188,8 +199,8 @@ final class LodPagesTest {
             final long buffer;
             private long memory;
 
-            DevicePage(int bytes, boolean water) {
-                super(bytes, water);
+            DevicePage(int bytes, LodPages.Kind kind) {
+                super(bytes, kind);
                 int usage = VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT;
                 host = mapped ? new HostBuffer(gpu, bytes, usage) : null;
                 buffer = mapped ? host.buffer : plain(bytes, usage);
@@ -227,9 +238,9 @@ final class LodPagesTest {
         }
 
         @Override
-        public LodPages.Page page(int bytes, boolean water) {
+        public LodPages.Page page(int bytes, LodPages.Kind kind) {
             assertTrue(MemoryBudget.fits(gpu.physical(), false, bytes, true));
-            DevicePage page = new DevicePage(bytes, water);
+            DevicePage page = new DevicePage(bytes, kind);
             pages.add(page);
             return page;
         }
@@ -308,9 +319,9 @@ final class LodPagesTest {
                     byte[] bytes = new byte[(1 + random.nextInt(frame % 50 == 0 ? 32768 : 2000)) * 32];
                     random.nextBytes(bytes);
                     LodPages.Range range = pages.store(ByteBuffer.allocateDirect(bytes.length).put(bytes).flip(),
-                            random.nextInt(4) == 0);
+                            random.nextInt(4) == 0 ? LodPages.Kind.WATER : LodPages.Kind.SOLID);
                     assertNotNull(range);
-                    if (!range.page.water && !starts.add(range.start)) reused++;
+                    if (range.page.kind == LodPages.Kind.SOLID && !starts.add(range.start)) reused++;
                     held.put(range, bytes);
                 }
                 for (LodPages.Range range : List.copyOf(held.keySet())) {

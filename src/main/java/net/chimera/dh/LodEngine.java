@@ -29,6 +29,8 @@ import com.seibel.distanthorizons.api.methods.events.sharedParameterObjects.DhAp
 import com.seibel.distanthorizons.api.objects.render.IDebugBox;
 import com.seibel.distanthorizons.api.objects.util.IDhApiReadOnlyList;
 import java.nio.ByteBuffer;
+import java.util.HashSet;
+import java.util.Set;
 import net.chimera.render.Uploads;
 import net.minecraft.client.Minecraft;
 import net.vulkanmod.vulkan.Renderer;
@@ -55,6 +57,9 @@ final class LodEngine extends AbstractDhApiRenderDefinition {
                 }
             };
 
+    /** A minute. */
+    static final int KEPT_TICKS = 1200;
+
     /** What the engine tells its owner. */
     interface Owner {
         /** An error the engine can't go on after. */
@@ -72,6 +77,9 @@ final class LodEngine extends AbstractDhApiRenderDefinition {
     private final Uploads uploads = new Uploads();
     final LodFrame frame = new LodFrame();
     private final PlainLods plain = new PlainLods();
+    /** Those that may have boxes in the pages. */
+    private final Set<LodBoxBuffer> held = new HashSet<>();
+    private int ticks;
     /** While set nothing is kept: a shader pack draws the world, or the engine failed. */
     private boolean resting;
 
@@ -164,9 +172,20 @@ final class LodEngine extends AbstractDhApiRenderDefinition {
         if (resting) plain.rest();
     }
 
-    /** Lets go of memory that holds nothing. */
-    void trim() {
-        pages.trim();
+    /**
+     * Once a client tick, whether anything draws or not. Distant Horizons lets go of boxes without a word, such as a
+     * left world's clouds. Those in use can be missing from many frames too: it leaves out clouds behind the camera.
+     *
+     * @param idle whether nothing is to be drawn, so that all boxes and empty pages can go
+     */
+    void tick(boolean idle) {
+        ticks++;
+        held.removeIf(boxes -> boxes.unused(idle ? 0 : KEPT_TICKS));
+        if (idle) pages.trim();
+    }
+
+    int ticks() {
+        return ticks;
     }
 
     /** Passes a failure on instead of throwing it: Distant Horizons would switch its rendering off. */
@@ -181,13 +200,20 @@ final class LodEngine extends AbstractDhApiRenderDefinition {
 
     /** Null while resting, or without room. See-through quads are known by the first one's colour. */
     LodPages.Range store(ByteBuffer quads) {
-        return store(quads, quads.remaining() >= LodPages.QUAD_BYTES && quads.get(quads.position() + 15) != -1);
+        boolean water = quads.remaining() >= LodPages.QUAD_BYTES && quads.get(quads.position() + 15) != -1;
+        return store(quads, water ? LodPages.Kind.WATER : LodPages.Kind.SOLID);
     }
 
-    LodPages.Range store(ByteBuffer quads, boolean water) {
+    /** The same for boxes, which {@link #tick} gives back once they are not drawn any more. */
+    LodPages.Range store(ByteBuffer quads, LodBoxBuffer boxes) {
+        held.add(boxes);
+        return store(quads, LodPages.Kind.BOXES);
+    }
+
+    private LodPages.Range store(ByteBuffer quads, LodPages.Kind kind) {
         if (resting || quads.remaining() < LodPages.QUAD_BYTES) return null;
         try {
-            LodPages.Range range = pages.store(quads, water);
+            LodPages.Range range = pages.store(quads, kind);
             if (range == null) owner.outOfMemory();
             return range;
         } catch (RuntimeException | LinkageError failure) {
@@ -219,8 +245,12 @@ final class LodEngine extends AbstractDhApiRenderDefinition {
     }
 
     private void collect(IDhApiRenderableBoxGroup group, IDhApiGenericObjectVertexBufferContainer container) {
-        if (container instanceof LodBoxBuffer boxes && boxes.range() != null) {
-            frame.boxes.add(boxes.range(), frame.group(group, boxes.base()));
+        if (!(container instanceof LodBoxBuffer boxes)) return;
+        LodPages.Range range = boxes.drawn();
+        if (range != null) {
+            frame.boxes.add(range, frame.group(group, boxes.base()));
+        } else if (boxes.takeMissing()) {
+            group.triggerBoxChange();
         }
     }
 

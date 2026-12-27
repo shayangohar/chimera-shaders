@@ -121,7 +121,7 @@ public final class DistantHorizons {
                 offer();
             }
             rest(failed || pack, now);
-            if (!inWorld || resting) engine.trim();
+            engine.tick(!inWorld || resting);
             if (inWorld) {
                 if (missing && (!shortened || now - shortenedAt >= SHORTEN_NANOS)) shorten(now);
                 return;

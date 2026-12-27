@@ -14,21 +14,32 @@ import org.lwjgl.system.MemoryUtil;
  */
 final class LodPages {
     static final int QUAD_BYTES = 32;
-    static final int SOLID_PAGE = 64 << 20;
-    static final int WATER_PAGE = 16 << 20;
     /** Holds sixteen of the largest buffers Distant Horizons uploads. */
     static final int STAGING_BYTES = 16 << 20;
     /** Ranges are multiples of this many quads, so that freed ones fit again. */
     private static final int STEP = 64;
 
+    /** What a page holds; each kind has pages of its own. */
+    enum Kind {
+        SOLID(64 << 20), WATER(16 << 20),
+        /** Clouds, beacon beams and what other mods add, as {@link LodBoxBuffer} packs them. */
+        BOXES(2 << 20);
+
+        final int pageBytes;
+
+        Kind(int pageBytes) {
+            this.pageBytes = pageBytes;
+        }
+    }
+
     /** One buffer of quads. */
     abstract static class Page {
         private final FreeRanges free;
-        final boolean water;
+        final Kind kind;
 
-        Page(int bytes, boolean water) {
+        Page(int bytes, Kind kind) {
             this.free = new FreeRanges(bytes / QUAD_BYTES);
-            this.water = water;
+            this.kind = kind;
         }
 
         /** Where the CPU writes it, or 0 when it can't. */
@@ -70,7 +81,7 @@ final class LodPages {
     /** The GPU's side of the store. */
     interface Memory {
         /** A new page, or null without room for one. */
-        Page page(int bytes, boolean water);
+        Page page(int bytes, Kind kind);
 
         /** Where the CPU writes the {@link #STAGING_BYTES} that copies read. */
         long staging();
@@ -95,9 +106,9 @@ final class LodPages {
     }
 
     /** Keeps a copy of {@code quads}, or returns null without room for them. */
-    Range store(ByteBuffer quads, boolean water) {
+    Range store(ByteBuffer quads, Kind kind) {
         if (quads.remaining() > STAGING_BYTES || !quads.isDirect()) throw new IllegalArgumentException("" + quads);
-        Range range = take(quads.remaining() / QUAD_BYTES, water);
+        Range range = take(quads.remaining() / QUAD_BYTES, kind);
         if (range == null) return null;
         int bytes = range.quads * QUAD_BYTES;
         long mapped = range.page.address();
@@ -116,13 +127,13 @@ final class LodPages {
         return range;
     }
 
-    private Range take(int quads, boolean water) {
+    private Range take(int quads, Kind kind) {
         int taken = new Range(null, 0, quads).taken();
         for (Page page : pages) {
-            int start = page.water == water ? page.free.take(taken) : -1;
+            int start = page.kind == kind ? page.free.take(taken) : -1;
             if (start >= 0) return new Range(page, start, quads);
         }
-        Page page = memory.page(water ? WATER_PAGE : SOLID_PAGE, water);
+        Page page = memory.page(Math.max(kind.pageBytes, taken * QUAD_BYTES), kind);
         if (page == null) return null;
         pages.add(page);
         return new Range(page, page.free.take(taken), quads);
@@ -145,7 +156,7 @@ final class LodPages {
         Page page = range.page;
         page.free.give(range.start, range.taken());
         // the last page of its kind stays, as flying along empties and fills one all the time
-        if (page.free.whole() && pages.stream().filter(other -> other.water == page.water).count() > 1) drop(page);
+        if (page.free.whole() && pages.stream().filter(other -> other.kind == page.kind).count() > 1) drop(page);
     }
 
     /** Lets go of pages that hold nothing. */

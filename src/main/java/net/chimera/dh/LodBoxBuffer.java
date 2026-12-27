@@ -15,6 +15,8 @@ import java.util.List;
  */
 final class LodBoxBuffer implements IDhApiGenericObjectVertexBufferContainer {
     static final int BOX_BYTES = LodPages.QUAD_BYTES;
+    /** How long to wait after there was no room. */
+    private static final int RETRY_TICKS = 200;
 
     private final LodEngine engine;
     private volatile EState state = EState.NEW;
@@ -23,6 +25,11 @@ final class LodBoxBuffer implements IDhApiGenericObjectVertexBufferContainer {
     /** Where the uploaded boxes' coordinates count from, which keeps them small in any part of the world. */
     private DhApiVec3d base = new DhApiVec3d();
     private LodPages.Range range;
+    /** The engine's tick when the boxes were last of use. */
+    private int used;
+    /** Uploaded, but given back or without room, from which tick on they are to be built again. */
+    private boolean missing;
+    private int missedUntil;
 
     LodBoxBuffer(LodEngine engine) {
         this.engine = engine;
@@ -51,11 +58,16 @@ final class LodBoxBuffer implements IDhApiGenericObjectVertexBufferContainer {
     @Override
     public void uploadDataToGpu() {
         release();
+        missing = false;
         ByteBuffer data = written;
         written = null;
-        if (data == null || !data.hasRemaining()) return;
-        range = engine.store(data, false);
+        // half a million boxes are a mistake
+        if (data == null || !data.hasRemaining() || data.remaining() > LodPages.STAGING_BYTES) return;
+        range = engine.store(data, this);
         base = writtenFrom;
+        used = engine.ticks();
+        missing = range == null;
+        missedUntil = used + RETRY_TICKS;
     }
 
     @Override
@@ -68,8 +80,27 @@ final class LodBoxBuffer implements IDhApiGenericObjectVertexBufferContainer {
         this.state = state;
     }
 
-    LodPages.Range range() {
+    /** What to draw now, or null. */
+    LodPages.Range drawn() {
+        used = engine.ticks();
         return range;
+    }
+
+    /** Whether to have the boxes built again; only the first to ask is told. */
+    boolean takeMissing() {
+        if (!missing || engine.ticks() < missedUntil) return false;
+        missing = false;
+        return true;
+    }
+
+    /** Gives the boxes back after {@code ticks} without use; whether there are none left. */
+    boolean unused(int ticks) {
+        if (range == null) return true;
+        if (engine.ticks() - used < ticks) return false;
+        release();
+        missing = true;
+        missedUntil = 0;
+        return true;
     }
 
     DhApiVec3d base() {

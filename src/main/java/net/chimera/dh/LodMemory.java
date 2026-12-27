@@ -17,8 +17,8 @@ final class LodMemory implements LodPages.Memory {
         final UniformBuffer buffer;
         private final long address;
 
-        private BufferPage(int bytes, boolean water, boolean deviceMemory) {
-            super(bytes, water);
+        private BufferPage(int bytes, LodPages.Kind kind, boolean deviceMemory) {
+            super(bytes, kind);
             buffer = GrownBuffer.fixed(bytes, deviceMemory);
             address = !deviceMemory || GrownBuffer.direct() ? buffer.getPointer() : 0;
         }
@@ -39,10 +39,10 @@ final class LodMemory implements LodPages.Memory {
     private boolean outside;
 
     @Override
-    public LodPages.Page page(int bytes, boolean water) {
-        LodPages.Page page = page(bytes, water, true);
+    public LodPages.Page page(int bytes, LodPages.Kind kind) {
+        LodPages.Page page = page(bytes, kind, true);
         if (page != null) return page;
-        page = page(bytes, water, false);
+        page = page(bytes, kind, false);
         if (page != null && !outside) {
             outside = true;
             ChimeraMod.LOGGER.info("[chimera] distant horizons: graphics memory is nearly full, so more LODs go to"
@@ -51,10 +51,10 @@ final class LodMemory implements LodPages.Memory {
         return page;
     }
 
-    private static LodPages.Page page(int bytes, boolean water, boolean deviceMemory) {
+    private static LodPages.Page page(int bytes, LodPages.Kind kind, boolean deviceMemory) {
         if (!MemoryBudget.fits(bytes, deviceMemory)) return null;
         try {
-            return new BufferPage(bytes, water, deviceMemory);
+            return new BufferPage(bytes, kind, deviceMemory);
         } catch (RuntimeException failure) {
             ChimeraMod.LOGGER.debug("[chimera] distant horizons: no page of {} bytes", bytes, failure);
             return null;

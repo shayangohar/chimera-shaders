@@ -103,7 +103,8 @@ public final class PackEngineDefines {
 
     /**
      * Defines DISTANT_HORIZONS and runs a pack's dh_* programs (LodProgram), as Iris does while Distant Horizons
-     * draws. Set before a load, which keeps it (PackSource.LoadResult); a pack already loaded has to load again.
+     * draws. A fresh pack load sets it and keeps it (PackSource.LoadResult); what draws the LODs asks for it through
+     * PackLodInputs.
      */
     public static void setDistantHorizons(boolean drawing) {
         distantHorizons = drawing;

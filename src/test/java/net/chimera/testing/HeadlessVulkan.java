@@ -83,7 +83,7 @@ public final class HeadlessVulkan {
         }
     }
 
-    /** A headless device on the first GPU, apart from Minecraft and VulkanMod's device. */
+    /** A headless device on the first GPU, or {@code -Pchimera.gpu.index}'s, apart from VulkanMod's device. */
     public static final class Device implements AutoCloseable {
         private final Creation creation;
         private int family;
@@ -161,14 +161,15 @@ public final class HeadlessVulkan {
                     + " " + driver.driverInfoString());
         }
 
-        /** Takes the first GPU, and returns its first queue family that does what {@code queueFlags} asks. */
+        /** Takes the GPU asked for, and returns its first queue family that does what {@code queueFlags} asks. */
         private int choosePhysical(MemoryStack stack, int queueFlags) {
             IntBuffer count = stack.mallocInt(1);
             ok(creation.enumeratePhysicalDevices(instance, count, null));
-            assertTrue(count.get(0) > 0, "no Vulkan device");
+            int index = Integer.getInteger("chimera.gpu.index", 0);
+            assertTrue(count.get(0) > index, "no Vulkan device " + index);
             PointerBuffer devices = stack.mallocPointer(count.get(0));
             ok(creation.enumeratePhysicalDevices(instance, count, devices));
-            physical = new VkPhysicalDevice(devices.get(0), instance);
+            physical = new VkPhysicalDevice(devices.get(index), instance);
             vkGetPhysicalDeviceQueueFamilyProperties(physical, count, null);
             VkQueueFamilyProperties.Buffer queues = VkQueueFamilyProperties.calloc(count.get(0), stack);
             vkGetPhysicalDeviceQueueFamilyProperties(physical, count, queues);

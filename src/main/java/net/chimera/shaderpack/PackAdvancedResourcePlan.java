@@ -153,13 +153,14 @@ public final class PackAdvancedResourcePlan {
     }
 
     /**
-     * A shaders.properties bufferObject.N declaration. A relative one, Iris's {@code size true scaleX scaleY},
-     * holds {@code size} bytes per covered screen pixel.
+     * A shaders.properties bufferObject.N declaration. One with a {@code contentFile}, Iris's {@code size file},
+     * starts with that pack file's bytes; a relative one, {@code size true scaleX scaleY}, holds {@code size}
+     * bytes per covered screen pixel.
      */
     public record BufferSpec(
             int logicalIndex,
             long size,
-            String requestedName,
+            String contentFile,
             boolean relative,
             float scaleX,
             float scaleY,
@@ -167,13 +168,13 @@ public final class PackAdvancedResourcePlan {
             List<String> deviations
     ) implements Admission {
         public BufferSpec {
-            requestedName = requestedName == null ? "" : requestedName.trim();
+            contentFile = contentFile == null ? "" : contentFile.trim();
             status = status == null ? Status.UNAVAILABLE : status;
             deviations = deviations == null ? List.of() : deviations.stream().distinct().sorted().toList();
         }
 
-        public BufferSpec(int logicalIndex, long size, String requestedName, Status status, List<String> deviations) {
-            this(logicalIndex, size, requestedName, false, 0f, 0f, status, deviations);
+        public BufferSpec(int logicalIndex, long size, String contentFile, Status status, List<String> deviations) {
+            this(logicalIndex, size, contentFile, false, 0f, 0f, status, deviations);
         }
 
         /**
@@ -922,7 +923,7 @@ public final class PackAdvancedResourcePlan {
             JsonObject item = new JsonObject();
             item.addProperty("index", value.logicalIndex());
             item.addProperty("size", value.size());
-            item.addProperty("name", value.requestedName());
+            item.addProperty("name", value.contentFile());
             if (value.relative()) {
                 item.addProperty("scaleX", value.scaleX());
                 item.addProperty("scaleY", value.scaleY());

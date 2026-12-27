@@ -270,6 +270,22 @@ final class ColorwheelProgramsTest {
         assertTrue(compiled.failures().isEmpty(), compiled.failures().toString());
     }
 
+    /** A vertex stage's positions are relative to the camera, so what it takes away as the camera's is nothing. */
+    @Test
+    void aVertexStageMayTakeTheCameraAway(@TempDir Path root) throws IOException {
+        Path shaders = Files.createDirectory(root.resolve("shaders"));
+        Files.writeString(shaders.resolve("clrwl_gbuffers.vsh"), VERTEX.replace("color = gl_Color",
+                "color = vec4(gl_Vertex.xyz - clrwl_cameraPos.xyz, 1.0) * gl_Color"));
+        Files.writeString(shaders.resolve("clrwl_gbuffers.fsh"), FRAGMENT);
+        PackProbe.Analysis analysis = PackProbe.analyze(root);
+        PackProgramPlan program = analysis.plan().program("clrwl_gbuffers");
+        assertTrue(program.executable(), program.deviations().toString());
+        assertTrue(program.convertedVertex().contains("const vec3 clrwl_cameraPos = vec3(0.0);"),
+                program.convertedVertex());
+        var compiled = PackCompileTest.run(root, analysis);
+        assertTrue(compiled.failures().isEmpty(), compiled.failures().toString());
+    }
+
     /** Flywheel's values reach the fragment stage under their clrwl_ names; Colorwheel's other names do not. */
     @Test
     void aProgramReadingColorwheelNamesNotServedIsRefused(@TempDir Path root) throws IOException {

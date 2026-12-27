@@ -446,15 +446,34 @@ final class PackDirectivesTest {
                 "an unexpected value keeps Iris's default and is reported: " + mellow);
     }
 
-    /** Iris's rain.depth, off by default; Pegasus 0.5 and RenderPearl 2.4.0 turn it on. */
+    /** Pegasus 0.5 and RenderPearl 2.4.0 turn rain.depth on; Zephyr Starlight turns the game's splashes off. */
     @Test
     void weatherDirectives() {
         assertEquals(WeatherDirectives.DEFAULTS, WeatherDirectives.fromProperties(Map.of()), "rain writes no depth");
+        var zephyr = WeatherDirectives.fromProperties(Map.of("weather", "true false"));
+        assertTrue(zephyr.falls() && !zephyr.splashes(), zephyr.toString());
+        var off = WeatherDirectives.fromProperties(Map.of("weather", "false"));
+        assertTrue(!off.falls() && off.splashes(), "one switch leaves the splashes alone, as in Iris: " + off);
         assertTrue(WeatherDirectives.fromProperties(Map.of("rain.depth", "true")).rainDepth());
         var malformed = WeatherDirectives.fromProperties(Map.of("rain.depth", "yes"));
         assertTrue(!malformed.rainDepth()
                         && malformed.deviations().equals(List.of("WEATHER_DIRECTIVE_MALFORMED:rain.depth")),
                 "an unexpected value keeps Iris's default and is reported: " + malformed);
+    }
+
+    /** Iris expands option names in the value, so an option can switch the rain. */
+    @Test
+    void anOptionMaySwitchTheWeather(@TempDir Path root) throws IOException {
+        Path shaders = Files.createDirectory(root.resolve("shaders"));
+        Files.writeString(shaders.resolve("shaders.properties"), "weather = RAIN SPLASHES\n");
+        Files.writeString(shaders.resolve("composite.fsh"), """
+                #version 120
+                #define RAIN true // [true false]
+                #define SPLASHES false // [true false]
+                void main() { gl_FragData[0] = vec4(RAIN && SPLASHES); }
+                """);
+        WeatherDirectives weather = PackProbe.analyze(root).plan().weatherDirectives();
+        assertTrue(weather.falls() && !weather.splashes(), weather.toString());
     }
 
     private static ParticleDirectives particles(String... keyValues) {

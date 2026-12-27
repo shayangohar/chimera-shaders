@@ -308,8 +308,8 @@ public final class PackConfig {
         // target sizes and flips as Iris reads them: the last value of a key in the live branches wins, and
         // option names in a value expand
         settings.propertyValues().forEach((key, raw) -> {
-            int comment = raw.indexOf('#');
-            String value = (comment < 0 ? raw : raw.substring(0, comment)).trim();
+            // a note after the value stays part of it, without its '#', so Iris ignores the line
+            String value = raw.replace("#", "").trim();
             if (PROPERTY_KEY.matcher(key).matches() && !value.isEmpty()) {
                 applyProperty(key, PackConditionals.expandMacros(value, settings.propertyMacros()).trim(), collected);
             }

@@ -71,6 +71,25 @@ final class SmallPackTest {
                 """));
     }
 
+    /** GL pads the attribute's two values to the type the stage reads. */
+    @Test
+    void aStageMayReadTheSpriteCentreInAnyFloatType() throws IOException {
+        String vertex = """
+                #version 120
+                attribute vec3 mc_midTexCoord;
+                varying vec2 uv;
+                varying vec4 tint;
+                void main() {
+                    uv = gl_MultiTexCoord0.xy - (gl_TextureMatrix[0] * vec4(mc_midTexCoord, 1.0)).xy;
+                    tint = gl_Color;
+                    gl_Position = ftransform();
+                }
+                """;
+        for (String program : List.of("gbuffers_terrain", "gbuffers_water", "gbuffers_entities", "shadow")) {
+            runs(program, Map.of(program + ".vsh", vertex, program + ".fsh", WORLD_FRAGMENT));
+        }
+    }
+
     @Test
     void aVertexStageMayUseStageNamesAndPointSize() throws IOException {
         String vertex = """
@@ -86,6 +105,104 @@ final class SmallPackTest {
                 }
                 """;
         runs("gbuffers_entities", Map.of("gbuffers_entities.vsh", vertex, "gbuffers_entities.fsh", WORLD_FRAGMENT));
+    }
+
+    /** A shared include declares a sampler the vertex stage never reads, and a member and a local of its name. */
+    @Test
+    void aVertexStageMayNameThingsLikeASampler() throws IOException {
+        runs("gbuffers_entities", Map.of("gbuffers_entities.fsh", WORLD_FRAGMENT, "gbuffers_entities.vsh", """
+                #version 120
+                uniform sampler2D specular;
+                struct Hit { vec4 specular; };
+                varying vec2 uv;
+                varying vec4 tint;
+                vec4 shine() { vec4 specular = vec4(0.5); return specular; }
+                void main() {
+                    Hit hit = Hit(shine());
+                    uv = gl_MultiTexCoord0.xy;
+                    tint = gl_Color * hit.specular;
+                    gl_Position = ftransform();
+                }
+                """));
+    }
+
+    /** CTR VCR's "Hard" mode writes 16f, which GLSL has no such literal for. */
+    @Test
+    void aFloatMayHaveNoPoint() throws IOException {
+        post("""
+                #version 120
+                varying vec2 uv;
+                void main() { gl_FragData[0] = vec4(1f + mod(floor(uv.x * 16f), 512), 0.0, 0.0, 1.0); }
+                """, "");
+    }
+
+    @Test
+    void aFloatMayHaveNoPointBetweenTheVertexAndTheFragmentStage() throws IOException {
+        String vertex = """
+                #version 430 compatibility
+                out vec2 uv;
+                void main() { uv = gl_MultiTexCoord0.xy; gl_Position = gl_ModelViewProjectionMatrix * gl_Vertex; }
+                """;
+        String fragment = """
+                #version 430 compatibility
+                uniform sampler2D gtexture;
+                in vec2 uvOut;
+                void main() { gl_FragData[0] = texture(gtexture, uvOut); }
+                """;
+        runs("shadow", Map.of("shadow.vsh", vertex, "shadow.gsh", """
+                #version 430 compatibility
+                layout(triangles) in;
+                layout(triangle_strip, max_vertices = 3) out;
+                in vec2 uv[];
+                out vec2 uvOut;
+                void main() {
+                    for (int i = 0; i < 3; i++) {
+                        uvOut = uv[i] * 2f;
+                        gl_Position = gl_in[i].gl_Position;
+                        EmitVertex();
+                    }
+                    EndPrimitive();
+                }
+                """, "shadow.fsh", fragment));
+        runs("gbuffers_hand", Map.of("shaders.properties", "iris.features.optional=TESSELATION_SHADERS\n",
+                "gbuffers_hand.vsh", vertex, "gbuffers_hand.tcs", """
+                #version 430 compatibility
+                layout(vertices = 3) out;
+                in vec2 uv[];
+                out vec2 uvTc[];
+                void main() {
+                    gl_out[gl_InvocationID].gl_Position = gl_in[gl_InvocationID].gl_Position;
+                    uvTc[gl_InvocationID] = uv[gl_InvocationID];
+                    gl_TessLevelOuter[0] = 1f; gl_TessLevelOuter[1] = 1f; gl_TessLevelOuter[2] = 1f;
+                    gl_TessLevelInner[0] = 1f;
+                }
+                """, "gbuffers_hand.tes", """
+                #version 430 compatibility
+                layout(triangles) in;
+                in vec2 uvTc[];
+                out vec2 uvOut;
+                void main() {
+                    gl_Position = gl_TessCoord.x * gl_in[0].gl_Position + gl_TessCoord.y * gl_in[1].gl_Position
+                            + gl_TessCoord.z * gl_in[2].gl_Position;
+                    uvOut = (gl_TessCoord.x * uvTc[0] + gl_TessCoord.y * uvTc[1] + gl_TessCoord.z * uvTc[2]) * 2f;
+                }
+                """, "gbuffers_hand.fsh", fragment));
+    }
+
+    /** LBR-Enhanced declares its attributes above the split between its stages. */
+    @Test
+    void aFragmentStageMayDeclareAnAttribute() throws IOException {
+        String split = """
+                #version 120
+                varying vec2 uv; varying vec4 tint;
+                attribute vec4 at_tangent;
+                """;
+        runs("gbuffers_entities", Map.of("gbuffers_entities.vsh", split + """
+                void main() { uv = gl_MultiTexCoord0.xy; tint = gl_Color * at_tangent; gl_Position = ftransform(); }
+                """, "gbuffers_entities.fsh", split + """
+                uniform sampler2D texture;
+                void main() { gl_FragData[0] = texture2D(texture, uv) * tint; }
+                """));
     }
 
     @Test
@@ -145,6 +262,18 @@ final class SmallPackTest {
                 in vec2 uv;
                 void main() { gl_FragData[0] = texture(colortex0, uv) * exposure; }
                 """, "bufferObject.0=1024\n");
+    }
+
+    /** The word after the size is the file the buffer starts from, not a block's name. */
+    @Test
+    void aStorageBufferMayStartFromAPackFile() throws IOException {
+        post("""
+                #version 430 compatibility
+                layout(std430, binding = 4) readonly buffer NoiseLayout { uint noise[]; };
+                uniform sampler2D colortex0;
+                in vec2 uv;
+                void main() { gl_FragData[0] = texture(colortex0, uv) * float(noise[3]); }
+                """, "bufferObject.4=1024 data/noise.bin\n");
     }
 
     /** Iris keeps its own wetness, and leaves a value built from a name it does not know at 0. */

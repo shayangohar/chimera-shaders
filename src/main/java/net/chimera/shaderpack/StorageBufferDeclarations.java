@@ -19,7 +19,7 @@ final class StorageBufferDeclarations {
     /** Deviations that keep a block from binding even when its bufferObject declaration is supported. */
     private static final List<String> UNBINDABLE_PREFIXES = List.of(
             "STORAGE_BUFFER_LAYOUT_UNSUPPORTED:", "STORAGE_BUFFER_BLOCK_UNMAPPED:",
-            "STORAGE_BUFFER_BLOCK_AMBIGUOUS:", "STORAGE_BUFFER_BLOCK_DUPLICATE:", "STORAGE_BUFFER_SIZE_");
+            "STORAGE_BUFFER_BLOCK_DUPLICATE:", "STORAGE_BUFFER_SIZE_");
 
     private StorageBufferDeclarations() {}
 
@@ -79,7 +79,7 @@ final class StorageBufferDeclarations {
             return new PackAdvancedResourcePlan.BufferSpec(index, 0L, "", PackAdvancedResourcePlan.Status.UNSUPPORTED,
                     deviations);
         }
-        // split on single spaces as ShaderProperties does: "size [name]", or "size relative scaleX scaleY"
+        // split on single spaces as ShaderProperties does: "size [file]", or "size relative scaleX scaleY"
         // read from the first four values
         String[] values = raw == null ? new String[0] : raw.stripLeading().split(" ");
         if (values.length == 0 || values[0].isEmpty() || values.length == 3) {
@@ -101,7 +101,7 @@ final class StorageBufferDeclarations {
                 status(deviations), deviations);
     }
 
-    /** The long form, which has no name; with relative false it is a fixed buffer of {@code size}. */
+    /** The long form, which has no file; with relative false it is a fixed buffer of {@code size}. */
     private static PackAdvancedResourcePlan.BufferSpec relativeBuffer(int index, String[] values,
                                                                       List<String> deviations) {
         long size;
@@ -221,7 +221,7 @@ final class StorageBufferDeclarations {
     }
 
     /**
-     * Binds each merged block to the bufferObject declaration it names. Supported blocks of one
+     * Binds each merged block to the bufferObject declaration at its binding. Supported blocks of one
      * declaration share one rewritten binding, numbered on from the program's binding base.
      */
     private static List<PackAdvancedResourcePlan.StorageBufferBinding> bindBlocks(
@@ -254,18 +254,17 @@ final class StorageBufferDeclarations {
         return bindings;
     }
 
-    /** The declaration a block names (null unless exactly one), whether it binds, and the block's deviations. */
+    /** The declaration at a block's binding or null, whether it binds, and the block's deviations. */
     record BlockMatch(PackAdvancedResourcePlan.BufferSpec spec, boolean bindable, List<String> deviations) {}
 
     /**
-     * How a program's or pass compute's block meets the bufferObject declarations: it binds when it names exactly
-     * one supported declaration and no deviation of its own stops it.
+     * How a program's or pass compute's block meets the bufferObject declarations: it binds when the one at its
+     * binding is supported and no deviation of its own stops it.
      */
     static BlockMatch match(String program, StorageBlock block, Set<String> duplicateBlocks,
                             Map<Integer, PackAdvancedResourcePlan.BufferSpec> specs) {
-        List<PackAdvancedResourcePlan.BufferSpec> matches = matchingBufferSpecs(block, specs);
-        PackAdvancedResourcePlan.BufferSpec spec = matches.size() == 1 ? matches.get(0) : null;
-        List<String> local = blockDeviations(program, block, duplicateBlocks, matches);
+        PackAdvancedResourcePlan.BufferSpec spec = specs.get(block.originalBinding());
+        List<String> local = blockDeviations(program, block, duplicateBlocks, spec);
         boolean bindable = spec != null && spec.supported()
                 && local.stream().noneMatch(value -> UNBINDABLE_PREFIXES.stream().anyMatch(value::startsWith));
         return new BlockMatch(spec, bindable, local);
@@ -273,7 +272,7 @@ final class StorageBufferDeclarations {
 
     /** A block's own deviations. */
     private static List<String> blockDeviations(String program, StorageBlock block, Set<String> duplicateBlocks,
-                                                List<PackAdvancedResourcePlan.BufferSpec> matches) {
+                                                PackAdvancedResourcePlan.BufferSpec spec) {
         List<String> local = new ArrayList<>();
         if (!block.laidOut()) {
             local.add("STORAGE_BUFFER_LAYOUT_UNSUPPORTED:" + block.blockName());
@@ -282,32 +281,13 @@ final class StorageBufferDeclarations {
             local.add("STORAGE_BUFFER_BLOCK_DUPLICATE:" + program + ":"
                     + block.blockName());
         }
-        if (matches.size() > 1) {
-            local.add("STORAGE_BUFFER_BLOCK_AMBIGUOUS:" + program + ":"
-                    + block.blockName());
-        } else if (matches.isEmpty()) {
+        if (spec == null) {
             local.add("STORAGE_BUFFER_BLOCK_UNMAPPED:" + program + ":"
                     + block.blockName());
         } else {
-            local.addAll(matches.get(0).deviations());
+            local.addAll(spec.deviations());
         }
         return local;
-    }
-
-    static List<PackAdvancedResourcePlan.BufferSpec> matchingBufferSpecs(StorageBlock block,
-                                                        Map<Integer, PackAdvancedResourcePlan.BufferSpec> specs) {
-        List<PackAdvancedResourcePlan.BufferSpec> matches = specs.values().stream()
-                .filter(spec -> !spec.requestedName().isBlank()
-                        && (spec.requestedName().equals(block.blockName())
-                        || spec.requestedName().equals(block.instanceName())))
-                .toList();
-        if (matches.isEmpty() && block.originalBinding() >= 0) {
-            matches = specs.values().stream()
-                    .filter(spec -> spec.requestedName().isBlank()
-                            && spec.logicalIndex() == block.originalBinding())
-                    .toList();
-        }
-        return matches;
     }
 
     /** The bufferObject indexes storage-eligible programs bind through a supported block. */

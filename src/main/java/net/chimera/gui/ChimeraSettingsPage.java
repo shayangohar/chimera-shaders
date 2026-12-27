@@ -5,6 +5,7 @@ package net.chimera.gui;
 import net.chimera.ChimeraMod;
 import net.chimera.config.ChimeraConfig;
 import net.chimera.config.ColorSpace;
+import net.chimera.dh.DhMod;
 import net.chimera.render.ChimeraRenderer;
 import net.minecraft.ChatFormatting;
 import net.minecraft.network.chat.Component;
@@ -19,6 +20,7 @@ import net.vulkanmod.config.option.OptionPage;
 import net.vulkanmod.config.option.PerformanceImpact;
 import net.vulkanmod.config.option.RangeOption;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.OptionalInt;
 
@@ -40,11 +42,25 @@ public final class ChimeraSettingsPage {
 
     /** Built each time the screen opens, so the texts follow the language and the lock follows the pack. */
     private static List<OptionPage> pages() {
-        OptionBlock[] blocks = {
+        List<OptionBlock> blocks = new ArrayList<>(List.of(
                 new OptionBlock("", new Option<?>[]{shadowDistance()}),
-                new OptionBlock("", new Option<?>[]{colorSpace()})};
+                new OptionBlock("", new Option<?>[]{colorSpace()})));
+        if (DhMod.outdated() != null) {
+            blocks.add(new OptionBlock("", new Option<?>[]{oldDistantHorizons(DhMod.outdated())}));
+        }
         String page = Component.translatable("options.chimera.page.shaders").getString();
-        return List.of(new OptionPage(page, blocks), PerformancePage.page(), AdvancedPage.page());
+        return List.of(new OptionPage(page, blocks.toArray(OptionBlock[]::new)), PerformancePage.page(),
+                AdvancedPage.page());
+    }
+
+    /** Off and locked, to say why the installed version shows no distant terrain. */
+    private static Option<Boolean> oldDistantHorizons(String installed) {
+        LockableSwitchOption option = new LockableSwitchOption(
+                Component.translatable("options.chimera.distantHorizons"), on -> { }, () -> false);
+        option.setActivationFn(() -> false);
+        option.setTooltip(Component.translatable("options.chimera.distantHorizons.outdated", DhMod.OLDEST,
+                installed));
+        return option;
     }
 
     /** Iris's Max Shadow Distance, 0 to 32 chunks; a pack that sets shadowDistanceRenderMul locks it, as in Iris. */

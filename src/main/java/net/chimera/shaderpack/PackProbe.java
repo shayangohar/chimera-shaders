@@ -515,8 +515,8 @@ public final class PackProbe {
             PackConfig.ShadowSettings shadowSettings,
             List<String> deviations
     ) {
-        Inventory shadow = inventories.get("shadow");
-        if (shadow == null || !shadow.stages.contains("fragment")) {
+        if (inventories.values().stream().noneMatch(program -> program.stages.contains("fragment")
+                && FamilyAdapterRegistry.isShadowTerrain(program.name))) {
             for (String key : shadowSettings.rawValues().keySet()) {
                 deviations.add("SHADOW_SETTING_LOGGED_ONLY:" + key);
             }

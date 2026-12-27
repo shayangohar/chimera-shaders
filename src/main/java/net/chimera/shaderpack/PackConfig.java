@@ -332,7 +332,8 @@ public final class PackConfig {
                 collected.deviations.add("POST_TARGET_INTEGER_CLEAR_CHIMERA:colortex" + slot);
             }
         });
-        boolean shadowPass = directivePrograms.stream().anyMatch(program -> program.name().equals("shadow"));
+        boolean shadowPass = directivePrograms.stream()
+                .anyMatch(program -> FamilyAdapterRegistry.isShadowTerrain(program.name()));
         ShadowSettings shadowSettings = validateShadowSettings(collected.shadowValues,
                 ShadowTargetDirectives.read(directives), shadowColorTargetCount(directivePrograms, settings),
                 shadowPass);

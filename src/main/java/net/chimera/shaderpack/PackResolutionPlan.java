@@ -68,8 +68,8 @@ record PackResolutionPlan(
             List<String> chain = FALLBACKS.getOrDefault(requested, List.of(requested));
             int depth = selectedDepth(chain, shipped, actualSettings, folder);
             boolean authoredEnabled = actualSettings.enabled(folder, requested);
-            boolean enabled = authoredEnabled || depth >= 0
-                    && (requested.startsWith("gbuffers_") || LodProgram.isLod(requested));
+            boolean enabled = authoredEnabled || depth >= 0 && (requested.startsWith("gbuffers_")
+                    || requested.equals("shadow") || LodProgram.isLod(requested));
             List<String> programDeviations = new ArrayList<>();
             if (!authoredEnabled) {
                 disabled.add(requested);
@@ -195,7 +195,8 @@ record PackResolutionPlan(
 
     static Map<String, List<String>> fallbackTable() {
         Map<String, List<String>> result = new LinkedHashMap<>();
-        addChain(result, "shadow");
+        // not Iris's fallback: the shadow pass needs a shadow program, and a pack may ship only the per-layer ones
+        addChain(result, "shadow", "shadow_solid", "shadow_cutout");
         addChain(result, "shadow_solid", "shadow");
         addChain(result, "shadow_cutout", "shadow");
         addChain(result, "shadow_water", "shadow");

@@ -77,6 +77,8 @@ public final class PackResourceOwner implements AutoCloseable {
                     ? loadPackFile(binding, shadersDir)
                     : PackResourcePlan.GENERATED_UNBOUND.equals(binding.source())
                     ? PackNoiseTexture.unbound("chimera_pack_" + key)
+                    : PackResourcePlan.GENERATED_WHITE.equals(binding.source())
+                    ? PackNoiseTexture.white("chimera_pack_" + key)
                     : PackNoiseTexture.generated(
                             PackResourcePlan.generatedNoiseSize(binding.source()), "chimera_pack_" + key);
             if (texture == null) {

@@ -39,6 +39,8 @@ public final class PackResourcePlan {
     public static final String GENERATED_NOISE = "generated-noise:";
     /** What an unbound texture reads, (0, 0, 0, 1); without Distant Horizons, Iris binds it to every DH depth. */
     public static final String GENERATED_UNBOUND = "generated-unbound";
+    /** The white texel Iris gives draws without a texture, as LODs are. */
+    public static final String GENERATED_WHITE = "generated-white";
     /** A resource key two different pack textures share, reported as a pack deviation. */
     public static final String KEY_CONFLICT = "PACK_RESOURCE_KEY_CONFLICT";
     /** The resource dhDepthTex and its alias dhDepthTex0 read; dhDepthTex1 is Iris's other registration. */
@@ -219,6 +221,11 @@ public final class PackResourcePlan {
         }
         if (name.equals("tex") || name.equals("gtexture") || isHostTexture(name)) {
             String hostResource = name.equals("tex") || name.equals("gtexture") ? "texture" : name;
+            if (hostResource.equals("texture") && LodProgram.isLod(program)) {
+                deviations.add("STANDARD_RESOURCE_ALIAS:" + name + ":" + GENERATED_WHITE);
+                return new PackResourceBinding(program, name, GENERATED_WHITE, PackResourceKind.PACK_TEXTURE,
+                        GENERATED_WHITE, slot, "nearest", "clamp", PackResourceStatus.GENERATED, deviations);
+            }
             // the overlay is Chimera's own declaration, not a pack alias
             if (!name.equals(OVERLAY_SAMPLER)) {
                 deviations.add("STANDARD_RESOURCE_ALIAS:" + name + ":" + hostResource);

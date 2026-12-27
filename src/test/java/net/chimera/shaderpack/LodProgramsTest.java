@@ -236,6 +236,35 @@ final class LodProgramsTest {
         }
     }
 
+    /** What the program's own pipeline binds for the sampler {@code name}: the kind, then the resource. */
+    private static String bound(PackPlan plan, String program, String name) {
+        ProgramImageBindingManifest images = PackPipelines.prepare(plan.program(program), plan.advancedResources(),
+                FamilyAdapterRegistry.stageFor(program), plan.program(program).convertedVertex()).imageBindings();
+        int slot = plan.resources().binding(program, name).slot();
+        return images.entries().stream().filter(entry -> entry.slot() == slot)
+                .map(entry -> entry.kind() + " " + entry.resourceKey()).findFirst().orElse("none");
+    }
+
+    /**
+     * Iris binds a white texel to LODs under each of these names (addLevelSamplers without a texture). The game's unit
+     * would hold whatever was drawn before.
+     */
+    @Test
+    void aLodsTextureIsWhite(@TempDir Path root) throws IOException {
+        Path shaders = pack(root);
+        for (String name : List.of("gtexture", "tex", "texture")) {
+            String fragment = FRAGMENT.replace("sampler2D gtexture", "sampler2D " + name)
+                    .replace("texture(gtexture, ", name.equals("texture") ? "texture2D(texture, "
+                            : "texture(" + name + ", ");
+            for (String program : List.of("dh_terrain", "dh_shadow")) write(shaders, program, VERTEX, fragment);
+            PackPlan plan = PackProbe.analyze(root).plan();
+            for (String program : List.of("dh_terrain", "dh_water", "dh_generic", "dh_shadow")) {
+                assertEquals("PACK_TEXTURE generated-white", bound(plan, program, name), program + " " + name);
+            }
+            assertEquals("HOST_TEXTURE lightmap", bound(plan, "dh_water", "lightmap"), "the game's own");
+        }
+    }
+
     @Test
     void theDepthNamesReadTheLodsDepth(@TempDir Path root) throws IOException {
         pack(root, "dh_terrain");

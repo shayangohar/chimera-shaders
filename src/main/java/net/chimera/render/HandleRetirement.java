@@ -12,7 +12,7 @@ import java.util.function.Consumer;
  * destroys it after this frame slot's fence. Never retire from inside a frame op, which would run the destroy
  * before the other slots' frames finish.
  */
-final class HandleRetirement {
+public final class HandleRetirement {
     /** Render thread only, like every caller. */
     private static boolean idle;
     /** Where deferred destroys go: VulkanMod's frame ops, swapped out by tests. */
@@ -35,7 +35,7 @@ final class HandleRetirement {
     }
 
     /** Destroys a handle by {@code destroy} now if no work can use it, else once every recorded frame has run. */
-    static void retire(Runnable destroy) {
+    public static void retire(Runnable destroy) {
         if (idle) {
             destroy.run();
         } else {

@@ -171,7 +171,7 @@ public final class GlslTokenRewriter {
                 tokens.set(clear, raw(""));
             }
         }
-        return GlslLexer.render(tokens);
+        return ShadowReferences.clamp(GlslLexer.render(tokens), samplerTypes);
     }
 
     private static final Set<String> LEGACY_SHADOW_CALLS = Set.of("shadow2D", "shadow2DLod", "texture2DShadow");
@@ -471,7 +471,7 @@ public final class GlslTokenRewriter {
     }
 
     /** The type of the function parameter the identifier at {@code token} names, or null for any other name. */
-    private static String parameterType(GlslTree tree, int token) {
+    static String parameterType(GlslTree tree, int token) {
         GlslTree.Binding binding = tree.resolve(token);
         return binding != null && binding.node() instanceof GlslTree.Parameter parameter
                 ? tree.text(parameter.type().range()) : null;

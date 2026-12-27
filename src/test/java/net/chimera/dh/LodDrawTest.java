@@ -18,6 +18,8 @@ import net.chimera.testing.HeadlessVulkan;
 import net.chimera.testing.HostBuffer;
 import org.joml.Matrix4f;
 import org.joml.Vector3f;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.lwjgl.system.MemoryStack;
 import org.lwjgl.system.MemoryUtil;
@@ -43,6 +45,21 @@ final class LodDrawTest {
     private static final Vector3f SKY = new Vector3f(1, 0, 1);
     /** How bright the light map is below full sky light. */
     private static final float DIM = 0.5F;
+
+    /** For every picture: a driver has crashed while many devices came and went. */
+    private static HeadlessVulkan.Device gpu;
+
+    @BeforeEach
+    void openDevice() {
+        HeadlessVulkan.assumeEnabled();
+        if (gpu == null) gpu = new HeadlessVulkan.Device("chimera-lod-draw", VK_QUEUE_GRAPHICS_BIT);
+    }
+
+    @AfterAll
+    static void closeDevice() {
+        if (gpu != null) gpu.close();
+        gpu = null;
+    }
 
     @SuppressWarnings("unchecked")
     private static <T> IDhApiConfigValue<T> set(T value) {
@@ -70,7 +87,6 @@ final class LodDrawTest {
 
     /** One picture: draws added in order, then read back. */
     private static final class Scene implements AutoCloseable {
-        private final HeadlessVulkan.Device gpu = new HeadlessVulkan.Device("chimera-lod-draw", VK_QUEUE_GRAPHICS_BIT);
         private final GpuDraw target = new GpuDraw(gpu, SIZE, SIZE);
         private final List<AutoCloseable> memory = new ArrayList<>();
         private final HostBuffer values = host(LodFrameValues.BYTES, VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT);
@@ -216,7 +232,6 @@ final class LodDrawTest {
                     throw new IllegalStateException(failure);
                 }
             }
-            gpu.close();
         }
     }
 
@@ -251,7 +266,6 @@ final class LodDrawTest {
 
     @Test
     void theGroundFadesInAndGoesUnderInFog() {
-        HeadlessVulkan.assumeEnabled();
         Vector3f base = new Vector3f(0x20, 0x80, 0x40).div(255);
         Vector3f haze = new Vector3f(0.8F, 0.8F, 1);
         float nearPlane = 100;
@@ -306,7 +320,6 @@ final class LodDrawTest {
     /** Halfway through at 280 blocks, with the far plane at 400: solid ones pixel by pixel, others by their alpha. */
     @Test
     void lodsGiveWayToTheSkyBeforeTheFarPlane() {
-        HeadlessVulkan.assumeEnabled();
         Matrix4f projection = projection(7.5F, 400);
         try (Scene scene = new Scene(null)) {
             Vector3f[][] picture = scene.view(projection, 80, 20, settings(0, false), null)
@@ -352,7 +365,6 @@ final class LodDrawTest {
 
     @Test
     void theNearerWallHidesTheFartherWhateverTheOrder() {
-        HeadlessVulkan.assumeEnabled();
         Vector3f near = new Vector3f(1, 0.5F, 0).mul(DIM);
         for (boolean nearFirst : new boolean[]{true, false}) {
             try (Scene scene = new Scene(null)) {
@@ -371,7 +383,6 @@ final class LodDrawTest {
 
     @Test
     void waterBlendsOverWhatIsBehindIt() {
-        HeadlessVulkan.assumeEnabled();
         try (Scene scene = new Scene(null)) {
             scene.view(projection(7.5F, 4000), 80, 20, settings(0, false), null)
                     .lods(wall(0xFFFFFFFF, 400, 15), false, -256, -100, -300)
@@ -384,7 +395,6 @@ final class LodDrawTest {
 
     @Test
     void facesTurnedAwayAreNotDrawn() {
-        HeadlessVulkan.assumeEnabled();
         try (Scene scene = new Scene(null)) {
             // the ground from below
             Vector3f[][] picture = scene.view(projection(7.5F, 4000), 0, 20, settings(0, false), null)
@@ -396,7 +406,6 @@ final class LodDrawTest {
     /** Not a pixel changes for what a frame leaves out, wherever the camera stands. */
     @Test
     void whatIsLeftOutWouldNotShow() {
-        HeadlessVulkan.assumeEnabled();
         // among the hills, over them, under the roof's edge, and beside, above and below it all
         float[][] around = {{128, 50, 128}, {128, 90, 128}, {20, 150, 200}, {-90, 40, 128}, {300, 230, 300},
                 {128, 10, 128}};
@@ -434,7 +443,6 @@ final class LodDrawTest {
     /** Red to the right, green downwards, as a picture is seen; its clear corner is a hole in a model. */
     @Test
     void aTextureIsUprightAndTintsItsBlock() {
-        HeadlessVulkan.assumeEnabled();
         int[] tile = new int[256];
         for (int i = 0; i < 256; i++) {
             int across = i % 16;
@@ -463,7 +471,6 @@ final class LodDrawTest {
 
     @Test
     void aGlobeDropsTheHorizon() {
-        HeadlessVulkan.assumeEnabled();
         // 6371 blocks of radius: 400 blocks out the ground lies 12.5 lower
         int[] top = new int[2];
         for (int bent = 0; bent < 2; bent++) {
@@ -483,7 +490,6 @@ final class LodDrawTest {
 
     @Test
     void aCloudIsShadedByItsFaces() {
-        HeadlessVulkan.assumeEnabled();
         DhApiVec3d base = new DhApiVec3d(1000, 0, 1000);
         ByteBuffer boxes = ByteBuffer.allocateDirect(LodBoxBuffer.BOX_BYTES).order(ByteOrder.nativeOrder());
         LodBoxBuffer.put(boxes, new DhApiRenderableBox(new DhApiVec3d(1000, 0, 1000), new DhApiVec3d(1100, 40, 1100),

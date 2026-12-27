@@ -55,6 +55,8 @@ public final class GpuDraw implements AutoCloseable {
     private Consumer<VkPipelineRasterizationStateCreateInfo> rasterization = raster -> {};
     private int compare = VK_COMPARE_OP_LESS_OR_EQUAL;
     private boolean colourWrites = true;
+    private int[] blendFactors = {VK_BLEND_FACTOR_SRC_ALPHA, VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA, VK_BLEND_FACTOR_ONE,
+            VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA};
     public final GpuImage colour;
     private final GpuImage depth;
     private long renderPass;
@@ -171,6 +173,11 @@ public final class GpuDraw implements AutoCloseable {
         this.colourWrites = colourWrites;
     }
 
+    /** Pipelines made after this that blend do so by these factors: source and target colour, then their alpha. */
+    public void blend(int... factors) {
+        blendFactors = factors;
+    }
+
     public int compare() {
         return compare;
     }
@@ -192,7 +199,8 @@ public final class GpuDraw implements AutoCloseable {
 
     /**
      * A pipeline that draws triangle lists with back faces culled. Vertices come {@code stride} apart from one
-     * buffer, attribute {@code i} in {@code formats[i]} at {@code offsets[i]}; {@code blend} mixes by source alpha.
+     * buffer, attribute {@code i} in {@code formats[i]} at {@code offsets[i]}; {@code blend} mixes by source alpha
+     * unless {@link #blend} says otherwise.
      * Its one descriptor set takes {@code types} in order.
      */
     /** Pipelines made after this take {@code extra} on their rasterization state, as a device extension may add. */
@@ -252,10 +260,8 @@ public final class GpuDraw implements AutoCloseable {
                 scissor.get(0).extent().set(width, height);
                 VkPipelineColorBlendAttachmentState.Buffer blending =
                         VkPipelineColorBlendAttachmentState.calloc(1, stack).blendEnable(blend)
-                                .srcColorBlendFactor(VK_BLEND_FACTOR_SRC_ALPHA)
-                                .dstColorBlendFactor(VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA)
-                                .srcAlphaBlendFactor(VK_BLEND_FACTOR_ONE)
-                                .dstAlphaBlendFactor(VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA)
+                                .srcColorBlendFactor(blendFactors[0]).dstColorBlendFactor(blendFactors[1])
+                                .srcAlphaBlendFactor(blendFactors[2]).dstAlphaBlendFactor(blendFactors[3])
                                 .colorBlendOp(VK_BLEND_OP_ADD).alphaBlendOp(VK_BLEND_OP_ADD)
                                 .colorWriteMask(colourWrites ? VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT
                                         | VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT : 0);

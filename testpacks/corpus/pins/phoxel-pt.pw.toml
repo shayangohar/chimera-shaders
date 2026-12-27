@@ -1,0 +1,15 @@
+filename = 'Phoxel Beta 0.6 Prerelease 1.zip'
+name = 'Phoxel PT'
+side = 'client'
+x-modrinth-version-number = '0.6.1'
+x-modrinth-release-type = 'beta'
+
+[download]
+hash = '33d183359ba1632332c9d3de838896df4bc0a5d1b7c91b4b8dde5d02bdb29a2eafbda7d7d2d79ff0274428bf0bcd030603f42353bb422b2ca8d5f2a4fa8b2a68'
+hash-format = 'sha512'
+mode = 'url'
+url = 'https://cdn.modrinth.com/data/m9mH4vjB/versions/saNHECJh/Phoxel%20Beta%200.6%20Prerelease%201.zip'
+
+[update.modrinth]
+mod-id = 'm9mH4vjB'
+version = 'saNHECJh'

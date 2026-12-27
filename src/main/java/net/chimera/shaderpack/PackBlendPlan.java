@@ -21,6 +21,14 @@ public record PackBlendPlan(Mode program, Map<Integer, Mode> buffers, List<Strin
     public record Mode(boolean enabled, int srcColor, int dstColor, int srcAlpha, int dstAlpha) {
         public static final Mode OFF = new Mode(false, 0, 0, 0, 0);
 
+        /**
+         * Whether a draw leaves just what it writes: unblended, or {@code ONE ZERO ONE ZERO}. The second is still
+         * enabled, as {@link #glFunc} reports its factors.
+         */
+        boolean overwrites() {
+            return !enabled || srcColor == 1 && dstColor == 0 && srcAlpha == 1 && dstAlpha == 0;
+        }
+
         /** Iris's blendFunc uniform: the four factors as OpenGL enums, or zeros with blending off. */
         public int[] glFunc() {
             if (!enabled) return new int[4];

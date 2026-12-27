@@ -1,0 +1,15 @@
+filename = 'relumination-v0.8.zip'
+name = 'Relumination'
+side = 'client'
+x-modrinth-version-number = '0.8'
+x-modrinth-release-type = 'beta'
+
+[download]
+hash = 'e8f7fff3d4175eb2443fead9045289bf8c1ad70d58f45152f1e5a64329dfa7fdbe0f391c3523777f05a9e5f95fe595b904836c47a29d70518a78f4c2e28679b6'
+hash-format = 'sha512'
+mode = 'url'
+url = 'https://cdn.modrinth.com/data/vBksb4DB/versions/QLeZ6mle/relumination-v0.8.zip'
+
+[update.modrinth]
+mod-id = 'vBksb4DB'
+version = 'QLeZ6mle'

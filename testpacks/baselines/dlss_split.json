@@ -30,8 +30,10 @@
   "Solas Shader V3.9.zip": "after composite15 (colortex1), tail final, seeds [1]",
   "Spooklementary_v2.0.4.zip": "after composite6 (colortex3), tail composite7 final, seeds [3]",
   "Spring v2 261019.zip": "after final: no known TAA pass",
+  "Sundial Lite v1.3.0.zip": "after final: no known TAA pass",
   "VanillaPlus_v3.3.zip": "after composite9 (colortex0), tail composite12 composite13 composite14 composite15 final, seeds [0, 4, 11], carries [4]",
   "Visual-Vibrance-v0.3.5a.zip": "after final: no known TAA pass",
+  "exposa 5 release new.zip": "after final: no known TAA pass",
   "photon_v1.4.zip": "after final: no known TAA pass",
   "rethinking-voxels_r0.1-beta9.zip": "after composite6 (colortex3), tail composite7 final, seeds [3]",
   "superDuperVanilla.zip": "after composite4 (colortex0), tail composite8 composite9 composite10 composite11 composite12 composite14 final, seeds [0] [depthtex0]"

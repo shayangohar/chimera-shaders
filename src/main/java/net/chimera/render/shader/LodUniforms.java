@@ -7,7 +7,8 @@ import org.joml.Matrix4f;
 
 /**
  * Distant Horizons' uniforms, as Iris's DHCompat serves them: its planes, its distance in blocks and a projection of
- * its own while it draws. Without it, two fixed planes, the game's distance in chunks and the camera's projections.
+ * its own for a pack that sees it. For any other, two fixed planes, the game's distance in chunks and the camera's
+ * projections.
  */
 final class LodUniforms {
     static final float ABSENT_PLANE = 0.01f;
@@ -18,7 +19,7 @@ final class LodUniforms {
     private float nearPlane = ABSENT_PLANE;
     private float farPlane = ABSENT_PLANE;
     private int renderDistance;
-    private boolean drawn;
+    private boolean followed;
 
     float nearPlane() {
         return nearPlane;
@@ -37,28 +38,28 @@ final class LodUniforms {
     }
 
     /**
-     * Follows the camera's projections to this frame; a null {@code frame} draws no LODs. The camera's is upright
-     * for packs, whose bob is in gbufferModelView, so its angle and shape are all the LODs' takes, as in Iris.
+     * Follows the camera's projections to this frame; {@code lods} is null without Distant Horizons. The camera's is
+     * upright for packs, whose bob is in gbufferModelView, so its angle and shape are all the LODs' takes, as in Iris.
      */
-    void follow(PackLodInputs frame, Matrix4f camera, Matrix4f previousCamera) {
-        if (frame == null) {
+    void follow(PackLodInputs.Distances lods, Matrix4f camera, Matrix4f previousCamera) {
+        if (lods == null) {
             nearPlane = ABSENT_PLANE;
             farPlane = ABSENT_PLANE;
             projection.set(camera);
             previousProjection.set(previousCamera);
         } else {
-            nearPlane = frame.nearPlane();
-            farPlane = frame.farPlane();
+            nearPlane = lods.nearPlane();
+            farPlane = PackLodInputs.farPlane(lods.renderDistance());
             previousProjection.set(projection);
             projection.setPerspective(camera.perspectiveFov(), camera.m11() / camera.m00(), nearPlane, farPlane);
-            if (!drawn) previousProjection.set(projection);
+            if (!followed) previousProjection.set(projection);
         }
-        drawn = frame != null;
+        followed = lods != null;
         PackFrameState.invertOrIdentity(projection, projectionInverse);
     }
 
     void reset() {
-        drawn = false;
+        followed = false;
         projection.identity();
         projectionInverse.identity();
         previousProjection.identity();

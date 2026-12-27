@@ -612,7 +612,7 @@ final class PackFrameState {
         invertOrIdentity(projection, projectionInverse);
         invertOrIdentity(previousModelView, previousModelViewInverse);
         invertOrIdentity(previousProjection, previousProjectionInverse);
-        lods.follow(viewInitialized ? PackLodInputs.current() : null, projection, previousProjection);
+        lods.follow(viewInitialized ? PackLodInputs.distances() : null, projection, previousProjection);
         mvp.set(rasterProjection).mul(modelView);
     }
 

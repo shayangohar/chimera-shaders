@@ -20,12 +20,23 @@ final class LodUniformsTest {
 
     @AfterEach
     void drawNone() {
-        PackLodInputs.set(null);
+        PackLodInputs.leave();
         PackEngineDefines.setDistantHorizons(false);
     }
 
-    private static PackLodInputs frame(float near) {
-        return new PackLodInputs(near, FAR, 128 * 16, null, null);
+    /** Distant Horizons 128 chunks far, with this near plane. */
+    private static void follow(float near) {
+        PackLodInputs.follow(new PackLodInputs.Distances() {
+            @Override
+            public float nearPlane() {
+                return near;
+            }
+
+            @Override
+            public int renderDistance() {
+                return 128 * 16;
+            }
+        });
     }
 
     private static Matrix4f camera(float fov) {
@@ -58,7 +69,7 @@ final class LodUniformsTest {
     void lodsProjectWithTheCamerasViewAndTheirOwnPlanes() {
         PackEngineDefines.setDistantHorizons(true);
         PackFrameState state = new PackFrameState();
-        PackLodInputs.set(frame(2.5F));
+        follow(2.5F);
         state.rotateViewForTest(new Matrix4f(), camera(70));
         Matrix4f first = new Matrix4f().setPerspective((float) Math.toRadians(70), 16.0F / 9.0F, 2.5F, FAR);
         assertMatrix(first, state, "dhProjection");
@@ -68,7 +79,7 @@ final class LodUniformsTest {
         assertEquals(2.5F, value(state, "dhNearPlane"));
         assertEquals(FAR, value(state, "dhFarPlane"));
 
-        PackLodInputs.set(frame(4.0F));
+        follow(4.0F);
         state.rotateViewForTest(new Matrix4f(), camera(60));
         assertMatrix(new Matrix4f().setPerspective((float) Math.toRadians(60), 16.0F / 9.0F, 4.0F, FAR), state,
                 "dhProjection");
@@ -79,7 +90,7 @@ final class LodUniformsTest {
     @Test
     void aBobbingViewKeepsEveryLod() {
         PackEngineDefines.setDistantHorizons(true);
-        PackLodInputs.set(frame(2.5F));
+        follow(2.5F);
         Matrix4f turn = new Matrix4f().rotateX(0.3F).rotateY(1.2F);
         Matrix4f bob = new Matrix4f().translate(0.02F, -0.05F, 0).rotateZ((float) Math.toRadians(0.2))
                 .rotateX((float) Math.toRadians(0.5));
@@ -116,7 +127,7 @@ final class LodUniformsTest {
     /** What an engine hands over reaches no pack that was loaded without Distant Horizons. */
     @Test
     void aPackThatDoesNotSeeDistantHorizonsKeepsIrissStandIns() {
-        PackLodInputs.set(frame(2.5F));
+        follow(2.5F);
         PackFrameState state = new PackFrameState();
         state.rotateViewForTest(new Matrix4f(), camera(70));
         assertMatrix(camera(70), state, "dhProjection");
@@ -125,5 +136,18 @@ final class LodUniformsTest {
         assertEquals(12, PackLodInputs.renderDistance(12), "in chunks");
         PackEngineDefines.setDistantHorizons(true);
         assertEquals(2048, PackLodInputs.renderDistance(12), "in blocks");
+    }
+
+    /** Iris asks Distant Horizons on every frame, whether it drew any LODs or not. */
+    @Test
+    void theDistancesHoldUntilThePackHasLoadedAgain() {
+        PackEngineDefines.setDistantHorizons(true);
+        follow(2.5F);
+        PackLodInputs.leave();
+        PackFrameState state = new PackFrameState();
+        state.rotateViewForTest(new Matrix4f(), camera(70));
+        assertEquals(2.5F, value(state, "dhNearPlane"));
+        assertEquals(FAR, value(state, "dhFarPlane"));
+        assertEquals(2048, PackLodInputs.renderDistance(12));
     }
 }

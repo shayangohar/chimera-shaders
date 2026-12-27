@@ -16,14 +16,27 @@ final class LodDraws {
         void draw(int first, int records, int section);
     }
 
+    /** Picks what to draw. */
+    interface Eye {
+        /** Gives {@code run} the quads of a section's buffer that may show. */
+        void show(int section, LodFaces buffer, LodFaces.Run run);
+    }
+
     private final int most;
+    private final Eye eye;
     private LodPages.Range[] ranges = new LodPages.Range[256];
     private int[] sections = new int[256];
     private int count;
 
     /** @param quadsEach how many quads one record of a range draws */
     LodDraws(int quadsEach) {
+        this(quadsEach, null);
+    }
+
+    /** @param eye picks among the quads of the buffers whose faces are known; null for all of them */
+    LodDraws(int quadsEach, Eye eye) {
         most = INDEXED_QUADS / quadsEach;
+        this.eye = eye;
     }
 
     void add(LodPages.Range range, int section) {
@@ -74,8 +87,17 @@ final class LodDraws {
 
     private void draw(Sink sink, int index) {
         LodPages.Range range = ranges[index];
-        for (int done = 0; done < range.quads; done += most) {
-            sink.draw(range.start + done, Math.min(most, range.quads - done), sections[index]);
+        int section = sections[index];
+        if (eye == null || range.faces == null) {
+            draw(sink, range.start, range.quads, section);
+        } else {
+            eye.show(section, range.faces, (first, quads) -> draw(sink, range.start + first, quads, section));
+        }
+    }
+
+    private void draw(Sink sink, int first, int records, int section) {
+        for (int done = 0; done < records; done += most) {
+            sink.draw(first + done, Math.min(most, records - done), section);
         }
     }
 }

@@ -18,6 +18,7 @@ import static net.chimera.shaderpack.LodProgramsTest.FRAGMENT;
 import static net.chimera.shaderpack.LodProgramsTest.VERTEX;
 import static net.chimera.shaderpack.LodProgramsTest.write;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** The check the corpus packs go through (LodCorpus), on a pack whose LODs lie where they should and on wrong ones. */
@@ -73,5 +74,31 @@ final class LodPackDrawTest {
         List<String> failures = check(root, VERTEX);
         assertEquals(1, failures.size(), failures.toString());
         assertTrue(failures.get(0).startsWith("pack dh_shadow on the GPU: "), failures.toString());
+    }
+
+    /** What it draws where {@code move} has moved the solid LODs, seen from the camera. */
+    private static List<String> moved(Path root, String move) throws IOException {
+        String plain = "gl_Position = dhProjection * (gl_ModelViewMatrix * gl_Vertex);";
+        assertTrue(VERTEX.contains(plain));
+        return check(root, VERTEX.replace("uniform mat4 dhProjection;",
+                "uniform mat4 dhProjection, gbufferModelView, gbufferModelViewInverse;").replace(plain,
+                "vec4 at = gbufferModelViewInverse * (gl_ModelViewMatrix * gl_Vertex);\n" + move
+                        + "\ngl_Position = dhProjection * (gbufferModelView * at);"));
+    }
+
+    /** World curvature, which packs offer, shows tops from below and bottoms from above, but no other sides. */
+    @Test
+    void aBentWorldLacksNothing(@TempDir Path root) throws IOException {
+        for (String way : List.of("-", "+")) {
+            List<String> failures = moved(root, "at.y " + way + "= dot(at.xz, at.xz) / 512.0;");
+            assertEquals(1, failures.size(), failures.toString());
+            assertFalse(failures.get(0).contains("left out"), failures.toString());
+        }
+    }
+
+    @Test
+    void aSideLeftOutIsNoticed(@TempDir Path root) throws IOException {
+        List<String> failures = moved(root, "at.x = -at.x;");
+        assertTrue(failures.stream().anyMatch(failure -> failure.contains("sides left out")), failures.toString());
     }
 }

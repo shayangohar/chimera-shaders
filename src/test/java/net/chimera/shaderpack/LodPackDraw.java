@@ -4,6 +4,7 @@ package net.chimera.shaderpack;
 
 import com.mojang.blaze3d.vertex.VertexFormat;
 import com.seibel.distanthorizons.api.enums.rendering.EDhApiBlockMaterial;
+import net.chimera.dh.LodFacesTest;
 import net.chimera.dh.Quads;
 import net.chimera.render.PackLodInputs;
 import net.chimera.render.shader.ChimeraShaderLoader;
@@ -41,9 +42,10 @@ import static org.lwjgl.vulkan.VK10.*;
 
 /**
  * Draws the ground as Distant Horizons' own builder writes it with a pack's dh_terrain and dh_water, on the GPU, and
- * compares the depth each leaves with where the ground is. With dh_shadow it has to land in the shadow map where the
- * pack's own shadow program puts the same ground. The stages before the fragment one are those the game draws with; no
- * colours are drawn, as those would need every image a pack reads.
+ * compares the depth each leaves with where the ground is. Then hills, whole and without the sides that are left out,
+ * which have to look the same. With dh_shadow the ground has to land in the shadow map where the pack's own shadow
+ * program puts it. The stages before the fragment one are those the game draws with; no colours are drawn, as those
+ * would need every image a pack reads.
  */
 final class LodPackDraw implements AutoCloseable {
     private static final int SIZE = 128;
@@ -55,6 +57,9 @@ final class LodPackDraw implements AutoCloseable {
     private static final int REACH = 256;
     /** Records before the ground's, so that a draw has to find its own; the origins have as many. */
     private static final int SKIPPED = 7;
+    private static final int MOST_QUADS = 1 << 14;
+    /** How high over hills and under a roof the camera is: over both, between them, and in a valley. */
+    private static final float[] HEIGHTS = {300, 150, 60};
     /** Places its LODs by a matrix that one of its computes writes, and none run here. */
     private static final Set<String> UNPLACED = Set.of("Alpha Piscium v1.10.0.zip");
     /** Its dh_shadow does not compile, or draws nothing. */
@@ -76,7 +81,7 @@ final class LodPackDraw implements AutoCloseable {
     private final GpuDraw target = new GpuDraw(gpu, SIZE, SIZE);
     private final GpuDraw.Layer depth = target.layer();
     private final List<AutoCloseable> held = new ArrayList<>();
-    private final HostBuffer indices = host(REACH / 4 * (REACH / 4) * 6 * 4, VK_BUFFER_USAGE_INDEX_BUFFER_BIT);
+    private final HostBuffer indices = host(MOST_QUADS * 6 * 4, VK_BUFFER_USAGE_INDEX_BUFFER_BIT);
     private final HostBuffer nothing = host(16, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT);
     private final HostBuffer read = host(SIZE * SIZE * 4, VK_BUFFER_USAGE_TRANSFER_DST_BIT);
     private final Matrix4f projection = new Matrix4f().setPerspective((float) Math.toRadians(70), 1, NEAR, FAR);
@@ -99,8 +104,9 @@ final class LodPackDraw implements AutoCloseable {
         if (!Boolean.getBoolean("chimera.gpu") || !analysis.plan().lods().drawn() || UNPLACED.contains(pack)) return;
         try (LodPackDraw draw = new LodPackDraw()) {
             for (LodProgram program : List.of(LodProgram.TERRAIN, LodProgram.WATER)) {
-                String failure = draw.check(analysis.plan(), program);
-                if (failure != null) failures.add(pack + " " + program.programName() + " on the GPU: " + failure);
+                for (String failure : draw.check(analysis.plan(), program)) {
+                    failures.add(pack + " " + program.programName() + " on the GPU: " + failure);
+                }
             }
             if (!analysis.plan().shouldAttempt("dh_shadow") || SHADELESS.contains(pack)) return;
             draw.storedLight = STORED_LIGHT.getOrDefault(pack, draw.storedLight);
@@ -123,10 +129,43 @@ final class LodPackDraw implements AutoCloseable {
         });
     }
 
-    private String check(PackPlan plan, LodProgram lod) {
-        float[] depths = draw(plan, lod.programName(), LodPipelines.records(plan.program(lod.programName())),
-                ground(lod));
-        return depths == null ? null : compare(depths);
+    /** The stages before a program's fragment one, which read their records from binding {@code records} on. */
+    private record Placing(String vertex, String geometry, PackDescriptorLayout layout, int records) {}
+
+    /** A program with its vertices as {@code around} makes them; null for one with tessellation. */
+    private static Placing placing(PackPlan plan, String name, PackPipelines.VertexVariant around) {
+        PackProgramPlan program = plan.program(name);
+        PackPipelines.PreparedPipeline prepared = PackPipelines.prepare(program, plan.advancedResources(),
+                FamilyAdapterRegistry.stageFor(name), PackPipelines.familyVertex(program));
+        if (prepared.between().present().size() > (prepared.geometry() == null ? 0 : 1)) return null;
+        PackDescriptorLayout own = PackPipelines.prepareLayout(prepared, name, plan.advancedResources());
+        int records = own.descriptorBindings().size();
+        String vertex = around.stages(PackPipelines.variantInput(prepared.vertex()), prepared.fragment(), records)
+                .vertex();
+        return new Placing(vertex, prepared.geometry(), around.descriptors(own, records), records);
+    }
+
+    private static Placing placing(PackPlan plan, String name) {
+        return placing(plan, name, LodPipelines.records(plan.program(name)));
+    }
+
+    private List<String> check(PackPlan plan, LodProgram lod) {
+        Placing program = placing(plan, lod.programName());
+        if (program == null) return List.of();
+        List<String> failures = new ArrayList<>();
+        String wrong = compare(draw(program, ground(lod), GROUND - 10, null));
+        if (wrong != null) failures.add(wrong);
+        boolean water = lod == LodProgram.WATER;
+        byte[] hills = Quads.compact(3, Quads.hills(10, 80, 200, water ? 0x80 : 0xFF,
+                (water ? EDhApiBlockMaterial.WATER : EDhApiBlockMaterial.STONE).index));
+        for (float height : HEIGHTS) {
+            float[] whole = draw(program, hills, -height, null);
+            float[] facing = draw(program, hills, -height, LodFacesTest.facing(hills, REACH, REACH));
+            int differing = 0;
+            for (int i = 0; i < whole.length; i++) if (whole[i] != facing[i]) differing++;
+            if (differing > 0) failures.add("sides left out show in " + differing + " pixels from " + height + " up");
+        }
+        return failures;
     }
 
     /** Null when the ground casts its shadow as the game's own terrain does. */
@@ -135,8 +174,8 @@ final class LodPackDraw implements AutoCloseable {
         lightProjection.identity().setOrtho(-half, half, -half, half, 0.05F, 256);
         byte[] ground = ground(LodProgram.TERRAIN);
         String terrain = plan.shouldAttempt("shadow_cutout") ? "shadow_cutout" : "shadow";
-        float[] game = draw(plan, terrain, new TerrainAsLods(), ground);
-        float[] lods = draw(plan, "dh_shadow", LodPipelines.records(plan.program("dh_shadow")), ground);
+        float[] game = shadow(placing(plan, terrain, new TerrainAsLods()), ground);
+        float[] lods = shadow(placing(plan, "dh_shadow"), ground);
         if (game == null || lods == null) return "it has a stage that is not drawn here";
         int covered = 0;
         int right = 0;
@@ -153,6 +192,10 @@ final class LodPackDraw implements AutoCloseable {
         if (covered < 3000) return "the map shows too little: " + covered + " pixels";
         return game.length - right <= 0.02F * covered ? null
                 : right + " of " + game.length + " pixels as terrain's" + wrong;
+    }
+
+    private float[] shadow(Placing program, byte[] ground) {
+        return program == null ? null : draw(program, ground, GROUND - 10, null);
     }
 
     /** Has a pack's own shadow program draw the ground: its terrain vertices are read from the same records. */
@@ -187,28 +230,24 @@ final class LodPackDraw implements AutoCloseable {
         }
     }
 
-    /** The depths the program leaves with its vertices as {@code around} makes them; null for one with tessellation. */
-    private float[] draw(PackPlan plan, String name, PackPipelines.VertexVariant around, byte[] quads) {
-        PackProgramPlan program = plan.program(name);
-        PackPipelines.PreparedPipeline prepared = PackPipelines.prepare(program, plan.advancedResources(),
-                FamilyAdapterRegistry.stageFor(name), PackPipelines.familyVertex(program));
-        if (prepared.between().present().size() > (prepared.geometry() == null ? 0 : 1)) return null;
-        PackDescriptorLayout own = PackPipelines.prepareLayout(prepared, name, plan.advancedResources());
-        int records = own.descriptorBindings().size();
-        String vertex = around.stages(PackPipelines.variantInput(prepared.vertex()), prepared.fragment(), records)
-                .vertex();
-        ByteBuffer geometry = prepared.geometry() == null ? null
-                : compile(prepared.geometry(), Shaderc.shaderc_glsl_geometry_shader);
+    /** The depths of {@code quads}, or only the {@code runs} of them; their section's corner is {@code low} up. */
+    private float[] draw(Placing program, byte[] quads, float low, List<int[]> runs) {
+        ByteBuffer geometry = program.geometry == null ? null
+                : compile(program.geometry, Shaderc.shaderc_glsl_geometry_shader);
         target.geometry(geometry);
         try {
-            return draw(vertex, around.descriptors(own, records), records, quads);
+            GpuDraw.Pipeline pipeline = pipeline(program);
+            writeRecords(pipeline, program.records, quads, low);
+            return depths(pipeline, runs == null ? List.of(new int[]{0, quads.length / 32}) : runs);
         } finally {
             target.geometry(null);
             MemoryUtil.memFree(geometry);
         }
     }
 
-    private float[] draw(String vertex, PackDescriptorLayout layout, int records, byte[] quads) {
+    private GpuDraw.Pipeline pipeline(Placing program) {
+        String vertex = program.vertex;
+        PackDescriptorLayout layout = program.layout;
         target.depthTest(VK_COMPARE_OP_LESS, false);
         int[] types = layout.descriptorBindings().stream().sorted(Comparator.comparingInt(
                 PackAdvancedResourcePlan.DescriptorBinding::binding)).mapToInt(binding -> switch (binding.type()) {
@@ -233,14 +272,13 @@ final class LodPackDraw implements AutoCloseable {
             }
             pipeline.descriptors.writeBuffer(block.getBinding(), buffer);
         }
-        writeRecords(pipeline, records, quads);
         GpuImage white = image();
         for (PackDescriptorLayout.ImageSlot image : layout.images()) {
             if (!read(vertex, image)) continue;
             if (!image.type().equals("sampler2D")) throw new IllegalStateException(image + " in a vertex stage");
             pipeline.descriptors.writeImage(image.binding(), white, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
         }
-        return depths(pipeline, quads.length / 32);
+        return pipeline;
     }
 
     /** Whether more of {@code vertex} than its declaration names the image. */
@@ -249,14 +287,14 @@ final class LodPackDraw implements AutoCloseable {
         return names.find() && names.find();
     }
 
-    private void writeRecords(GpuDraw.Pipeline pipeline, int first, byte[] quads) {
+    private void writeRecords(GpuDraw.Pipeline pipeline, int first, byte[] quads, float low) {
         HostBuffer records = host(SKIPPED * 32 + quads.length, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
         records.mapped.put(SKIPPED * 32, quads);
         int[] table = Quads.models();
         HostBuffer models = host(table.length * 4, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
         models.mapped.asIntBuffer().put(table);
         HostBuffer origins = host((SKIPPED + 1) * 16, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
-        origins.mapped.asFloatBuffer().put(SKIPPED * 4, new float[]{-REACH, GROUND - 10, -REACH, 0});
+        origins.mapped.asFloatBuffer().put(SKIPPED * 4, new float[]{-REACH, low, -REACH, 0});
         pipeline.descriptors.writeBuffer(first, records);
         pipeline.descriptors.writeBuffer(first + 1, models);
         pipeline.descriptors.writeBuffer(first + 2, origins);
@@ -320,13 +358,15 @@ final class LodPackDraw implements AutoCloseable {
         return () -> value;
     }
 
-    private float[] depths(GpuDraw.Pipeline pipeline, int quads) {
+    private float[] depths(GpuDraw.Pipeline pipeline, List<int[]> runs) {
         try (MemoryStack stack = MemoryStack.stackPush()) {
             VkCommandBuffer command = gpu.begin();
             target.begin(stack, command, 0, 0, 0, 1);
             target.end(command);
             target.resume(stack, command, depth, true);
-            pipeline.draw(stack, command, nothing, indices, quads * 6, 1, 0, SKIPPED * 4, SKIPPED);
+            for (int[] run : runs) {
+                pipeline.draw(stack, command, nothing, indices, run[1] * 6, 1, 0, (SKIPPED + run[0]) * 4, SKIPPED);
+            }
             target.end(command);
             depth.depth.transition(stack, command, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
                     VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);

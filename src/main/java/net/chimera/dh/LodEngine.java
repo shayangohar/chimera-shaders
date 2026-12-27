@@ -36,6 +36,7 @@ import net.chimera.render.ChimeraRenderer;
 import net.chimera.render.PackLods;
 import net.chimera.render.ShadowCullingFrustum;
 import net.chimera.render.Uploads;
+import net.chimera.render.vertex.TerrainFaces;
 import net.chimera.shaderpack.LodPlan;
 import net.minecraft.client.Minecraft;
 import net.minecraft.world.level.LevelHeightAccessor;
@@ -98,7 +99,11 @@ final class LodEngine extends AbstractDhApiRenderDefinition {
     private final IDhApiMetaRenderer pass = new IDhApiMetaRenderer() {
         @Override
         public void runRenderPassSetup(DhApiRenderParam param) {
-            guarded(() -> frame.begin(param, Minecraft.getInstance().gameRenderer.getMainCamera().getPosition()));
+            guarded(() -> {
+                frame.begin(param, Minecraft.getInstance().gameRenderer.getMainCamera().getPosition());
+                // the player's switch for the game's own terrain
+                if (!TerrainFaces.enabled()) frame.whole();
+            });
         }
 
         @Override
@@ -363,6 +368,9 @@ final class LodEngine extends AbstractDhApiRenderDefinition {
         DhApiRenderParam param = frame.param;
         Matrix4f clip = LodFrameValues.clip(param.mcProjectionMatrix, param.dhProjectionMatrix,
                 param.mcModelViewMatrix);
+        if (LodFrameValues.globe(settings) == 0) {
+            frame.place(clip, LodFrameValues.nearCut(param.nearClipPlane, settings), models.reach());
+        }
         Matrix4f gameClip = LodFrameValues.gameClip(param.mcProjectionMatrix, param.mcModelViewMatrix);
         plain.draw(new PlainLods.Inputs(frame, models.buffer(), atlas.image()), new LodFrameValues.View(clip, gameClip,
                 (float) frame.cameraHeight(), param.nearClipPlane, param.farClipPlane,

@@ -301,6 +301,11 @@ public final class DistantHorizons {
         return started && engine != null && settings.rendering().getValue();
     }
 
+    /** Whether the game's water borders on Distant Horizons', which is as clear as vanilla's. */
+    public static boolean matchesWater() {
+        return LODS.showing == PackLods.Showing.PLAIN && LODS.draws();
+    }
+
     /**
      * Distant Horizons turns the game's clouds off in the player's options, once and for good. Says whether to leave
      * the option alone, as {@link #hidesClouds} sees to it.

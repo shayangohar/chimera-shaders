@@ -318,7 +318,7 @@ public final class DistantHorizons {
         return LODS.cloudsHidden();
     }
 
-    /** The game's clouds come back where Distant Horizons' own don't draw, such as under a pack without LODs. */
+    /** The game's clouds come back while Distant Horizons draws nothing, such as under a pack without LODs. */
     boolean cloudsHidden() {
         // a pack's own choice for the game's goes first, as in Iris
         return takesClouds && draws() && settings.boxes().getValue() && settings.clouds().getValue()

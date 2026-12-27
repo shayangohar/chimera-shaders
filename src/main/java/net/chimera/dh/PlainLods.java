@@ -19,7 +19,6 @@ import static org.lwjgl.vulkan.VK10.VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPT
 import static org.lwjgl.vulkan.VK10.VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
 import static org.lwjgl.vulkan.VK10.VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT;
 import static org.lwjgl.vulkan.VK10.VK_IMAGE_USAGE_SAMPLED_BIT;
-import static org.lwjgl.vulkan.VK10.VK_INDEX_TYPE_UINT16;
 import static org.lwjgl.vulkan.VK10.VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
 import static org.lwjgl.vulkan.VK10.VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT;
 import static org.lwjgl.vulkan.VK10.VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT;
@@ -27,8 +26,6 @@ import static org.lwjgl.vulkan.VK10.VK_PIPELINE_STAGE_TRANSFER_BIT;
 import static org.lwjgl.vulkan.VK10.VK_PIPELINE_STAGE_VERTEX_SHADER_BIT;
 import static org.lwjgl.vulkan.VK10.VK_SHADER_STAGE_FRAGMENT_BIT;
 import static org.lwjgl.vulkan.VK10.VK_SHADER_STAGE_VERTEX_BIT;
-import static org.lwjgl.vulkan.VK10.vkCmdBindIndexBuffer;
-import static org.lwjgl.vulkan.VK10.vkCmdDrawIndexed;
 import static org.lwjgl.vulkan.VK10.vkCmdPipelineBarrier;
 import static org.lwjgl.vulkan.VK10.vkCmdSetScissor;
 import static org.lwjgl.vulkan.VK10.vkCmdSetViewport;
@@ -80,8 +77,6 @@ final class PlainLods {
             VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT;
     private static final int ATTACHMENT_WRITES =
             VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT | VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
-    private static final int INDICES_PER_QUAD = 6;
-    private static final int VERTICES_PER_QUAD = 4;
 
     /** What the shaders read, and what the CPU writes for one frame under way. */
     record Inputs(LodFrame frame, GrownBuffer models, VulkanImage atlas) {}
@@ -163,7 +158,7 @@ final class PlainLods {
             begin(commands, colour, inputs.atlas);
             renderer.setBoundRenderPass(pass(colour));
             try {
-                record(commands, inputs, slot);
+                record(inputs, slot);
             } finally {
                 vkCmdEndRenderingKHR(commands);
                 renderer.setBoundRenderPass(null);
@@ -259,41 +254,19 @@ final class PlainLods {
                 GL11.GL_ONE_MINUS_SRC_ALPHA);
     }
 
-    private void record(VkCommandBuffer commands, Inputs inputs, Slot slot) {
-        setSolid();
-        vkCmdBindIndexBuffer(commands, Renderer.getDrawer().getQuadsIndexBuffer().getIndexBuffer().getId(), 0,
-                VK_INDEX_TYPE_UINT16);
+    private void record(Inputs inputs, Slot slot) {
         LodFrame frame = inputs.frame;
-        frame.solid.byPage(sink(commands, lods, inputs, slot, 1));
+        setSolid();
+        frame.solid.byPage(sink(lods, inputs, slot, 1));
         setBlended();
-        frame.boxes.byPage(sink(commands, boxes, inputs, slot, LodFrame.QUADS_PER_BOX));
-        frame.water.farToNear(sink(commands, lods, inputs, slot, 1));
+        frame.boxes.byPage(sink(boxes, inputs, slot, LodFrame.QUADS_PER_BOX));
+        frame.water.farToNear(sink(lods, inputs, slot, 1));
     }
 
-    private static LodDraws.Sink sink(VkCommandBuffer commands, GraphicsPipeline pipeline, Inputs inputs, Slot slot,
-                                      int quads) {
-        return new LodDraws.Sink() {
-            private boolean bound;
-
-            @Override
-            public void page(LodPages.Page page) {
-                Renderer renderer = Renderer.getInstance();
-                if (!bound) renderer.bindGraphicsPipeline(pipeline);
-                bound = true;
-                List<UBO> buffers = pipeline.getBuffers();
-                buffers.get(0).setUniformBuffer(slot.values.buffer());
-                buffers.get(1).setUniformBuffer(((LodMemory.BufferPage) page).buffer);
-                buffers.get(2).setUniformBuffer(inputs.models.buffer());
-                buffers.get(3).setUniformBuffer(slot.origins.buffer());
-                renderer.uploadAndBindUBOs(pipeline);
-            }
-
-            @Override
-            public void draw(int first, int count, int section) {
-                vkCmdDrawIndexed(commands, count * quads * INDICES_PER_QUAD, 1, 0,
-                        first * quads * VERTICES_PER_QUAD, section);
-            }
-        };
+    private static LodSink sink(GraphicsPipeline pipeline, Inputs inputs, Slot slot, int quads) {
+        List<UBO> buffers = pipeline.getBuffers();
+        buffers.get(0).setUniformBuffer(slot.values.buffer());
+        return new LodSink(pipeline, buffers.subList(1, buffers.size()), inputs.models, slot.origins, quads);
     }
 
     private Slot slot() {

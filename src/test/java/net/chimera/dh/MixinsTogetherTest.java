@@ -19,8 +19,10 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -31,6 +33,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * Mixin library, every hook of the three finds its place.
  */
 final class MixinsTogetherTest {
+    private static final String DISTANT_HORIZONS = "com.seibel.distanthorizons.";
     private static final String MIXIN = "Lorg/spongepowered/asm/mixin/Mixin;";
 
     private static ClassNode read(String name) throws IOException {
@@ -58,7 +61,7 @@ final class MixinsTogetherTest {
         }
     }
 
-    /** The game classes {@code mixin} changes. */
+    /** The classes of the game and of Distant Horizons {@code mixin} changes. */
     private static Set<String> targets(String mixin) throws IOException {
         Set<String> targets = new LinkedHashSet<>();
         for (AnnotationNode annotation : read(mixin).invisibleAnnotations) {
@@ -70,7 +73,7 @@ final class MixinsTogetherTest {
                 }
             }
         }
-        targets.removeIf(target -> !target.startsWith("net.minecraft."));
+        targets.removeIf(target -> !target.startsWith("net.minecraft.") && !target.startsWith(DISTANT_HORIZONS));
         return targets;
     }
 
@@ -88,22 +91,24 @@ final class MixinsTogetherTest {
         Set<String> shared = new LinkedHashSet<>();
         for (String mixin : mixins(distantHorizons)) shared.addAll(targets(mixin));
         assertTrue(shared.contains("net.minecraft.client.renderer.LightTexture"));
+        for (String mixin : mixins("chimera.dh.mixins.json")) shared.addAll(targets(mixin));
         // Mixin applies the mods' hooks in the order the mods load
         List<String> all = new ArrayList<>(onto(shared, distantHorizons));
         all.addAll(onto(shared, "vulkanmod.mixins.json"));
         all.addAll(onto(shared, "chimera.mixins.json"));
         all.addAll(onto(shared, "chimera.dh.mixins.json"));
         AppliedMixins applied = new AppliedMixins(all);
+        Map<String, ClassNode> changed = new HashMap<>();
         for (String name : shared) {
-            byte[] changed = applied.apply(name);
             ClassNode node = new ClassNode();
-            new ClassReader(changed).accept(node, 0);
-            if (name.endsWith(".LevelRenderer")) lodsComeBeforeTerrain(node);
-            if (name.endsWith(".LightTexture")) {
-                assertEquals(1, calls(node, "updateLightTexture", "updateLightTexture").size(),
-                        "Distant Horizons' copy of the light map");
-            }
+            new ClassReader(applied.apply(name)).accept(node, 0);
+            changed.put(name.substring(name.lastIndexOf('.') + 1), node);
         }
+        lodsComeBeforeTerrain(changed.get("LevelRenderer"));
+        // it makes the light map's wrapper, without which it draws nothing
+        assertEquals(1, calls(changed.get("LightTexture"), "updateLightTexture", "updateLightTexture").size());
+        // hooks into Distant Horizons itself may miss without an error, as a later version may differ
+        assertEquals(1, calls(changed.get("LightMapWrapper_neoforge"), "uploadLightmap", "chimera$skipUpload").size());
     }
 
     private static void lodsComeBeforeTerrain(ClassNode renderer) {

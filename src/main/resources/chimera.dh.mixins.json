@@ -5,6 +5,7 @@
   "plugin": "net.chimera.dh.DhMixins",
   "compatibilityLevel": "JAVA_21",
   "client": [
+    "LightMapCopyMixin",
     "LodPassMixin"
   ],
   "injectors": {

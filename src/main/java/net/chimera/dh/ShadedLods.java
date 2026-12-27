@@ -74,9 +74,8 @@ final class ShadedLods {
         TerrainRenderState.prepareWorldTerrainState();
         type.setupRenderState();
         VRenderSystem.setPrimitiveTopologyGL(GL11.GL_TRIANGLES);
-        // Iris's for boxes, and its unculled water
+        // Iris's for boxes; water stays culled, as Distant Horizons undoes Iris's own choice there
         VRenderSystem.depthFunc(boxes ? GL11.GL_LEQUAL : GL11.GL_LESS);
-        if (water) VRenderSystem.disableCull();
         boolean open = ChimeraEntityBridge.beginDraw(water ? ChimeraEntityBridge.Family.WATER
                 : ChimeraEntityBridge.Family.TERRAIN, pipeline, 0);
         try {

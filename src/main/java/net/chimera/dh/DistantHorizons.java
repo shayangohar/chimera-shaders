@@ -33,6 +33,8 @@ public final class DistantHorizons {
     private static final int LEAST_CHUNKS = 32;
     /** Long enough for what is out of reach to be let go of. */
     private static final long SHORTEN_NANOS = 10_000_000_000L;
+    /** Distant Horizons would keep its quick switch locked if its other one were let go of within half a second. */
+    private static final long HOLD_NANOS = 1_000_000_000L;
 
     private static final DistantHorizons LODS = new DistantHorizons();
 
@@ -45,6 +47,7 @@ public final class DistantHorizons {
     private boolean failed;
     /** While a shader pack draws the world, or the engine failed, LODs are neither kept nor drawn. */
     private boolean resting;
+    private long restedAt;
     private boolean shortened;
     private long shortenedAt;
 
@@ -77,7 +80,8 @@ public final class DistantHorizons {
             }
         });
         NeoForge.EVENT_BUS.addListener(ClientTickEvent.Post.class,
-                event -> LODS.tick(ChimeraRenderer.loadedPack() != null, Minecraft.getInstance().level != null));
+                event -> LODS.tick(ChimeraRenderer.loadedPack() != null, Minecraft.getInstance().level != null,
+                        System.nanoTime()));
     }
 
     void start() {
@@ -103,7 +107,7 @@ public final class DistantHorizons {
     }
 
     /** Once a client tick, on the render thread. */
-    void tick(boolean pack, boolean inWorld) {
+    void tick(boolean pack, boolean inWorld, long now) {
         if (!started || engine == null && failed) return;
         guarded(() -> {
             if (engine == null) {
@@ -114,7 +118,7 @@ public final class DistantHorizons {
                 }
                 offer();
             }
-            rest(failed || pack);
+            rest(failed || pack, now);
             if (!inWorld || resting) engine.trim();
             if (!inWorld && shortened) {
                 settings.chunkDistance().clearValue();
@@ -140,11 +144,12 @@ public final class DistantHorizons {
      * Turns Distant Horizons' rendering off or on again as its own switch does, with which the game's fog comes and
      * goes too. What was built meanwhile was not kept, so it is all built again.
      */
-    private void rest(boolean rest) {
-        if (rest == resting) return;
+    private void rest(boolean rest, long now) {
+        if (rest == resting || !rest && now - restedAt < HOLD_NANOS) return;
         resting = rest;
         engine.rest(rest);
         if (rest) {
+            restedAt = now;
             settings.rendering().setValue(false, NAME);
         } else {
             settings.rendering().clearValue();

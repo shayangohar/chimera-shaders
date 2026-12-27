@@ -40,6 +40,7 @@ final class DistantHorizonsTest {
     private CompletableFuture<DhApiResult<String>> answer;
     private final DistantHorizons lods = new DistantHorizons();
     private boolean dynamicRendering;
+    private long now = System.nanoTime();
 
     @BeforeEach
     void distantHorizonsStarts() {
@@ -92,8 +93,13 @@ final class DistantHorizonsTest {
         return new FormatOnly(EDhApiTerrainVertexFormat.POS_META_COLOR_MATERIAL_NORMAL_TEXTURE);
     }
 
+    private void after(double seconds, boolean pack, boolean inWorld) {
+        now += (long) (seconds * 1e9);
+        lods.tick(pack, inWorld, now);
+    }
+
     private void inPlace() {
-        lods.tick(false, true);
+        after(0, false, true);
         answer.complete(DhApiResult.createSuccess());
         assertEquals(1, offered.size());
         assertEquals(Map.of(), held);
@@ -118,29 +124,40 @@ final class DistantHorizonsTest {
         }
         lods.mayDraw(otherEngine());
         assertEquals(3, offered.size());
-        lods.tick(false, true);
+        after(0.05, false, true);
         assertEquals(false, held.get(RENDERING), "given up");
     }
 
     @Test
     void refusedTheGameLooksAsWithoutLods() {
-        lods.tick(false, true);
+        after(0.05, false, true);
         answer.complete(DhApiResult.createFail("no"));
-        lods.tick(false, true);
+        after(0.05, false, true);
         assertEquals(false, held.get(RENDERING));
-        lods.tick(false, true);
+        after(0.05, false, true);
         assertEquals(List.of("clearRenderDataCache"), asked, "once");
     }
 
     @Test
     void aPackTakesTheWorldOver() {
         inPlace();
-        lods.tick(true, true);
-        lods.tick(true, true);
+        after(0.05, true, true);
+        after(0.05, true, true);
         assertEquals(false, held.get(RENDERING));
         assertEquals(List.of("clearRenderDataCache"), asked, "what was built was not kept");
-        lods.tick(false, true);
+        after(5, false, true);
         assertNull(held.get(RENDERING), "the player's own again");
         assertEquals(2, asked.size());
+    }
+
+    /** Let go of at once, Distant Horizons' quick switch would stay locked (QuickRenderToggleConfigEventHandler). */
+    @Test
+    void theSwitchIsHeldForAMoment() {
+        inPlace();
+        after(0.05, true, true);
+        after(0.4, false, true);
+        assertEquals(false, held.get(RENDERING));
+        after(0.7, false, true);
+        assertNull(held.get(RENDERING));
     }
 }

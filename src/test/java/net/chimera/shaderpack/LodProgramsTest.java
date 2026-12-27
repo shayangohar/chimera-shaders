@@ -235,4 +235,17 @@ final class LodProgramsTest {
             WorldJitter.setEnabled(false);
         }
     }
+
+    @Test
+    void theDepthNamesReadTheLodsDepth(@TempDir Path root) throws IOException {
+        pack(root, "dh_terrain");
+        PackPlan plan = PackProbe.analyze(root).plan();
+        PackResourceBinding depth = plan.resources().binding("dh_terrain", "dhDepthTex1");
+        assertEquals(PackResourceKind.LOD_DEPTH, depth.kind());
+        assertEquals("dhDepthTex1", depth.resourceKey());
+        assertEquals("nearest", depth.filter());
+        assertTrue(ProgramImageBindingManifest.from(plan.advancedResources().bindingLayout("dh_terrain"),
+                        plan.advancedResources().ordinaryContract("dh_terrain")).entries().stream()
+                .anyMatch(entry -> entry.kind() == ProgramImageBindingManifest.Kind.LOD_DEPTH));
+    }
 }

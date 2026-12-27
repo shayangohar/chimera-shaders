@@ -123,7 +123,8 @@ public final class PackResourceOwner implements AutoCloseable {
                     || binding.kind() == PackResourceKind.SHADOW_COLOR
                     || binding.kind() == PackResourceKind.ADVANCED_IMAGE
                     || binding.kind() == PackResourceKind.MATERIAL_MAP
-                    || binding.kind() == PackResourceKind.CENTER_DEPTH) {
+                    || binding.kind() == PackResourceKind.CENTER_DEPTH
+                    || binding.kind() == PackResourceKind.LOD_DEPTH) {
                 continue;
             }
             String key = binding.resourceKey();

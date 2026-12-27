@@ -421,6 +421,7 @@ final class PackPassComputes implements AutoCloseable {
             case SHADOW_COLOR_IMAGE -> sources.shadow(binding.resource());
             case TARGET_SAMPLER -> binding.target() < colors.length ? colors[binding.target()] : null;
             case DEPTH -> sources.depth(binding.resource());
+            case LOD_DEPTH -> PackLodInputs.depth(binding.resource());
             case SHADOW_DEPTH, SHADOW_COMPARE, SHADOW_COLOR -> sources.shadow(binding.resource());
             case STORAGE_BUFFER -> null;
         };
@@ -485,7 +486,7 @@ final class PackPassComputes implements AutoCloseable {
             case TARGET_IMAGE, SHADOW_COLOR_IMAGE -> storageSupported(PackConfig.FMT_TO_VK.getOrDefault(
                     binding.format().toUpperCase(Locale.ROOT), 0))
                     ? null : binding.symbol() + " format " + binding.format() + " cannot be a storage image";
-            case TARGET_SAMPLER, TEXTURE, DEPTH, SHADOW_DEPTH, SHADOW_COMPARE, SHADOW_COLOR -> null;
+            case TARGET_SAMPLER, TEXTURE, DEPTH, LOD_DEPTH, SHADOW_DEPTH, SHADOW_COMPARE, SHADOW_COLOR -> null;
         };
     }
 

@@ -447,11 +447,7 @@ public final class PackResourcePlan {
             return new PackResourceBinding(program, name, canonical, PackResourceKind.CENTER_DEPTH, "", slot,
                     "nearest", "clamp", PackResourceStatus.HOST_ALIAS, deviations);
         }
-        if (isDhDepth(canonical)) {
-            deviations.add("DH_DEPTH_UNBOUND:" + name);
-            return new PackResourceBinding(program, name, canonical, PackResourceKind.PACK_TEXTURE,
-                    GENERATED_UNBOUND, slot, "nearest", "clamp", PackResourceStatus.GENERATED, deviations);
-        }
+        if (isDhDepth(canonical)) return lodDepthBinding(program, name, canonical, slot, deviations);
         if (materialMapAtSlot(name, slot)) {
             return new PackResourceBinding(program, name, name,
                     PackResourceKind.MATERIAL_MAP, "", slot, "linear", "repeat",
@@ -461,6 +457,18 @@ public final class PackResourcePlan {
         return new PackResourceBinding(program, name, name,
                 PackResourceKind.UNSERVED, "", slot, "nearest", "repeat",
                 PackResourceStatus.UNSUPPORTED, deviations);
+    }
+
+    /** Distant Horizons' depth while it draws, else a texture nothing filled. */
+    private static PackResourceBinding lodDepthBinding(String program, String name, String canonical, int slot,
+                                                       List<String> deviations) {
+        if (PackEngineDefines.distantHorizons()) {
+            return new PackResourceBinding(program, name, canonical, PackResourceKind.LOD_DEPTH, "", slot,
+                    "nearest", "clamp", PackResourceStatus.HOST_ALIAS, deviations);
+        }
+        deviations.add("DH_DEPTH_UNBOUND:" + name);
+        return new PackResourceBinding(program, name, canonical, PackResourceKind.PACK_TEXTURE,
+                GENERATED_UNBOUND, slot, "nearest", "clamp", PackResourceStatus.GENERATED, deviations);
     }
 
     /**

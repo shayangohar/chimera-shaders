@@ -3,6 +3,7 @@
 package net.chimera.render.shader;
 
 import com.mojang.blaze3d.systems.RenderSystem;
+import net.chimera.render.PackLodInputs;
 import net.chimera.shaderpack.BiomeIds;
 import net.chimera.shaderpack.PackBlendPlan;
 import net.chimera.shaderpack.PackDirectives;
@@ -89,6 +90,7 @@ final class PackFrameState {
     private final HeldItemState heldItems = new HeldItemState();
     private final IrisWorldState irisWorld = new IrisWorldState();
     private final SelectedBlockState selectedBlock = new SelectedBlockState();
+    private final LodUniforms lods = new LodUniforms();
     private final IrisDrawState drawState = new IrisDrawState();
     /** Value groups that serve their own names outside the table. */
     private final List<FrameValueSource> sources = List.of(irisPlayer, heldItems, irisWorld, selectedBlock,
@@ -231,6 +233,9 @@ final class PackFrameState {
         scalar(table, () -> entityAlphaReference, UniformRegistry.ENTITY_ALPHA_REFERENCE);
         scalar(table, () -> glintAlpha, UniformRegistry.GLINT_ALPHA);
         scalar(table, () -> hostEntityId, UniformRegistry.HOST_ENTITY_ID);
+        scalar(table, lods::nearPlane, "dhNearPlane");
+        scalar(table, lods::farPlane, "dhFarPlane");
+        scalar(table, lods::renderDistance, "dhRenderDistance");
 
         vector(table, 3, component -> componentOf(cameraOrigin.x, cameraOrigin.y, cameraOrigin.z, component),
                 "cameraPosition");
@@ -268,10 +273,12 @@ final class PackFrameState {
         matrix(table, modelViewInverse, "gbufferModelViewInverse", UniformRegistry.MODEL_VIEW_INVERSE);
         matrix(table, normalMatrix, UniformRegistry.NORMAL_MATRIX);
         matrix(table, previousModelView, "gbufferPreviousModelView");
-        // DHCompat without Distant Horizons serves the gbuffer projections
-        matrix(table, projection, "gbufferProjection", "dhProjection");
-        matrix(table, projectionInverse, "gbufferProjectionInverse", "dhProjectionInverse");
-        matrix(table, previousProjection, "gbufferPreviousProjection", "dhPreviousProjection");
+        matrix(table, projection, "gbufferProjection");
+        matrix(table, projectionInverse, "gbufferProjectionInverse");
+        matrix(table, previousProjection, "gbufferPreviousProjection");
+        matrix(table, lods.projection, "dhProjection");
+        matrix(table, lods.projectionInverse, "dhProjectionInverse");
+        matrix(table, lods.previousProjection, "dhPreviousProjection");
         matrix(table, rasterProjection, "ProjMat");
         matrix(table, mvp, "MVP");
         matrix(table, textureMatrix, "TextureMat");
@@ -377,6 +384,7 @@ final class PackFrameState {
         advanceCamera(position.x, position.y, position.z, viewportChanged);
         writeObjectMotion(renderWidth, renderHeight);
         irisPlayer.capture(minecraft, frameTime);
+        lods.captureDistance(minecraft.options.getEffectiveRenderDistance());
         irisWorld.capture(minecraft, partialTick);
         selectedBlock.capture(minecraft);
         heldItems.capture(minecraft);
@@ -604,6 +612,7 @@ final class PackFrameState {
         invertOrIdentity(projection, projectionInverse);
         invertOrIdentity(previousModelView, previousModelViewInverse);
         invertOrIdentity(previousProjection, previousProjectionInverse);
+        lods.follow(viewInitialized ? PackLodInputs.current() : null, projection, previousProjection);
         mvp.set(rasterProjection).mul(modelView);
     }
 
@@ -1115,6 +1124,7 @@ final class PackFrameState {
         projectionInverse.identity();
         previousModelViewInverse.identity();
         previousProjectionInverse.identity();
+        lods.reset();
         mvp.identity();
         textureMatrix.identity();
         lastViewportWidth = 0;
@@ -1131,7 +1141,7 @@ final class PackFrameState {
      * A plain invert as Iris's, or identity when not finite. Don't threshold the determinant: a 512-block shadow
      * projection has one near 3e-8, and packs undo ftransform() with its true inverse.
      */
-    private static void invertOrIdentity(Matrix4f source, Matrix4f destination) {
+    static void invertOrIdentity(Matrix4f source, Matrix4f destination) {
         source.invert(destination);
         if (!destination.isFinite()) destination.identity();
     }

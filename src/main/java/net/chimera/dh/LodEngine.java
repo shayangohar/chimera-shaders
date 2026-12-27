@@ -299,6 +299,9 @@ final class LodEngine extends AbstractDhApiRenderDefinition {
         DhApiRenderParam param = frame.param;
         Matrix4f clip = LodFrameValues.clip(param.mcProjectionMatrix, param.dhProjectionMatrix,
                 param.mcModelViewMatrix);
+        if (LodFrameValues.globe(settings) == 0) {
+            frame.place(clip, LodFrameValues.nearCut(param.nearClipPlane, settings), models.reach());
+        }
         plain.draw(new PlainLods.Inputs(frame, models.buffer(), atlas.image()), new LodFrameValues.View(clip,
                 (float) frame.cameraHeight(), param.nearClipPlane, settings.chunkDistance().getValue() * 16,
                 param.clientLevelWrapper.getMaxHeight()), settings);

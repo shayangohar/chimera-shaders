@@ -10,6 +10,8 @@ import com.seibel.distanthorizons.api.objects.math.DhApiVec3i;
 import com.seibel.distanthorizons.api.objects.render.DhApiRenderableBoxGroupShading;
 import java.util.Arrays;
 import net.minecraft.world.phys.Vec3;
+import org.joml.FrustumIntersection;
+import org.joml.Matrix4f;
 import org.joml.Vector3f;
 import org.lwjgl.system.MemoryUtil;
 
@@ -29,6 +31,14 @@ final class LodFrame {
     private Vec3 camera = Vec3.ZERO;
     /** Where the frame is seen from, relative to the camera, as the view bobs; not finite where from no one point. */
     private final Vector3f seenFrom = new Vector3f();
+    /**
+     * Whether the draws leave each quad in its place. Packs may bend the world, and Distant Horizons lays it on a
+     * globe: that brings tops, bottoms and whole sections into view, but shows no other sides of anything.
+     */
+    private boolean placed;
+    private final FrustumIntersection view = new FrustumIntersection();
+    private float cut;
+    private float modelReach;
     DhApiRenderParam param;
     /** Null when Distant Horizons wants none. */
     DhApiFogRenderParam fog;
@@ -46,13 +56,50 @@ final class LodFrame {
         seenFrom.set(Float.NaN);
     }
 
+    /**
+     * The draws to come leave each quad where it is, and show none nearer to the camera than {@code cut}. More is left
+     * out then: tops and bottoms turned away, sections out of the view, and what is all nearer than that.
+     *
+     * @param clip from the camera's position to clip space
+     * @param modelReach how far a block's model may reach beyond its block
+     */
+    void place(Matrix4f clip, float cut, float modelReach) {
+        placed = true;
+        // unscaled, as a far plane that is infinitely far has no direction
+        view.set(clip, false);
+        this.cut = cut;
+        this.modelReach = modelReach;
+    }
+
     /** Gives {@code run} what may show of a section's buffer. */
     private void show(int section, LodFaces buffer, LodFaces.Run run) {
         if (!seenFrom.isFinite()) {
             run.add(0, buffer.quads());
             return;
         }
-        buffer.facing(seenFrom.x - origins[section * 4], seenFrom.z - origins[section * 4 + 2], run);
+        float blank = placed ? blank(section, buffer) : Float.NEGATIVE_INFINITY;
+        if (blank == Float.POSITIVE_INFINITY) return;
+        buffer.facing(seenFrom.x - origins[section * 4], seenFrom.y - origins[section * 4 + 1],
+                seenFrom.z - origins[section * 4 + 2], blank, run);
+    }
+
+    /** How far above and below the camera nothing of the buffer shows: infinitely where none does. */
+    private float blank(int section, LodFaces buffer) {
+        // a quad is a little wider than its columns, and a fluid's up to a block lower than its top
+        float margin = 1 + (buffer.models() ? 1 + modelReach : 0);
+        float west = origins[section * 4] - margin;
+        float bottom = origins[section * 4 + 1] + buffer.low() - margin;
+        float north = origins[section * 4 + 2] - margin;
+        float east = west + buffer.width() + 2 * margin;
+        float top = bottom + buffer.high() - buffer.low() + 2 * margin;
+        float south = north + buffer.width() + 2 * margin;
+        if (!view.testAab(west, bottom, north, east, top, south)) return Float.POSITIVE_INFINITY;
+        float across = Math.max(-west, east);
+        float along = Math.max(-north, south);
+        float left = cut * cut - across * across - along * along;
+        if (left <= 0) return 0;
+        float blank = (float) Math.sqrt(left);
+        return Math.max(-bottom, top) < blank ? Float.POSITIVE_INFINITY : blank;
     }
 
     /** Lets go of the level and of ranges that may be freed. */
@@ -61,6 +108,7 @@ final class LodFrame {
         boxes.clear();
         water.clear();
         entries = 0;
+        placed = false;
         param = null;
         fog = null;
     }

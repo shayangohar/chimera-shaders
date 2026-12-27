@@ -137,8 +137,8 @@ final class LodDrawTest {
         }
 
         /** Only what a frame with this view draws of them. */
-        Scene picked(byte[] quads, Matrix4f clip, boolean blend, float... origin) {
-            return add("lods", quads, LodFrameTest.runs(quads, clip, origin), blend, 1, origin);
+        Scene picked(byte[] quads, Matrix4f clip, float cut, boolean blend, float... origin) {
+            return add("lods", quads, LodFrameTest.runs(quads, clip, cut, origin), blend, 1, origin);
         }
 
         Scene boxes(ByteBuffer boxes, float... group) {
@@ -353,15 +353,19 @@ final class LodDrawTest {
         // among the hills, over them, under the roof's edge, and beside, above and below it all
         float[][] around = {{128, 50, 128}, {128, 90, 128}, {20, 150, 200}, {-90, 40, 128}, {300, 230, 300},
                 {128, 10, 128}};
-        compare(settings(0, true), around);
+        compare(2, 0.5F, settings(0, true), around);
         // on a globe, from outside and inside, of a mile across
-        compare(settings(8000, true), around);
-        compare(settings(-8000, true), around);
+        compare(2, 0.5F, settings(8000, true), around);
+        compare(2, 0.5F, settings(-8000, true), around);
+        // where all or part of them is nearer than LODs show
+        compare(0, 60, settings(0, false), new float[][]{{32, 50, 32}, {30, 90, 34}, {60, 150, 10}, {32, 0, 32},
+                {-20, 60, 40}});
     }
 
-    private static void compare(LodSettings settings, float[][] cameras) {
-        byte[] solid = Quads.compact(2, Quads.hills(20, 60, 200, 255, (byte) 0));
-        byte[] clear = Quads.compact(2, Quads.hills(20, 60, 200, 90, (byte) 0));
+    private static void compare(int detail, float nearPlane, LodSettings settings, float[][] cameras) {
+        byte[] solid = Quads.compact(detail, Quads.hills(20, 60, 200, 255, (byte) 0));
+        byte[] clear = Quads.compact(detail, Quads.hills(20, 60, 200, 90, (byte) 0));
+        float cut = LodFrameValues.globe(settings) == 0 ? LodFrameValues.nearCut(nearPlane, settings) : -1;
         for (float[] camera : cameras) {
             for (float pitch : new float[]{-0.7F, 0.1F, 0.8F}) {
                 Matrix4f clip = projection(0.5F, 1000).rotateX(pitch).rotateY(pitch * 4 + camera[0]);
@@ -369,9 +373,9 @@ final class LodDrawTest {
                 Vector3f[][][] pictures = new Vector3f[2][][];
                 for (int picked = 0; picked < 2; picked++) {
                     try (Scene scene = new Scene(null)) {
-                        scene.view(clip, camera[1], 0.5F, settings, null);
+                        scene.view(clip, camera[1], nearPlane, settings, null);
                         if (picked == 0) scene.lods(solid, false, origin).lods(clear, true, origin);
-                        else scene.picked(solid, clip, false, origin).picked(clear, clip, true, origin);
+                        else scene.picked(solid, clip, cut, false, origin).picked(clear, clip, cut, true, origin);
                         pictures[picked] = scene.draw();
                     }
                 }

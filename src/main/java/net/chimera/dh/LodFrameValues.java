@@ -28,11 +28,20 @@ final class LodFrameValues {
         long at = to + 144;
         float base = fog == null || fog.getHeightFogDirection().basedOnCamera ? 0
                 : fog.getHeightFogBaseHeight() - view.cameraHeight;
-        int curvature = settings.curvature().getValue();
-        put(at, base, view.cameraHeight, Math.abs(curvature) > 1 ? EARTH / curvature : 0,
-                view.nearPlane + (settings.lodsOnly().getValue() ? 0 : CUT_MARGIN));
+        put(at, base, view.cameraHeight, globe(settings), nearCut(view.nearPlane, settings));
         put(at + 16, settings.noiseSteps().getValue(), settings.noiseStrength().getValue(),
                 settings.noiseEnd().getValue(), settings.noise().getValue() ? 1 : 0);
+    }
+
+    /** The radius of the globe that the world is laid on, or 0 for a flat one. */
+    static float globe(LodSettings settings) {
+        int curvature = settings.curvature().getValue();
+        return Math.abs(curvature) > 1 ? EARTH / curvature : 0;
+    }
+
+    /** How far from the camera the first LODs show. */
+    static float nearCut(float nearPlane, LodSettings settings) {
+        return nearPlane + (settings.lodsOnly().getValue() ? 0 : CUT_MARGIN);
     }
 
     private static void writeFog(long to, View view, DhApiFogRenderParam fog) {

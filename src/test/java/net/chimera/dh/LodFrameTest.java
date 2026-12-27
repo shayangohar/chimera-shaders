@@ -8,11 +8,15 @@ import com.seibel.distanthorizons.api.objects.math.DhApiVec3i;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix4f;
 import org.joml.Vector3f;
+import org.joml.Vector4f;
 import org.junit.jupiter.api.Test;
 
 import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
+import java.util.Random;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -39,10 +43,15 @@ final class LodFrameTest {
                 .flip(), LodPages.Kind.SOLID);
     }
 
-    /** What is drawn of a section with its corner at {@code origin}, as first quads and counts. */
-    static List<int[]> runs(byte[] quads, Matrix4f clip, float... origin) {
+    /**
+     * What Chimera's own shaders draw of a section with its corner at {@code origin}, as first quads and counts.
+     *
+     * @param cut less than 0 in a world that bends
+     */
+    static List<int[]> runs(byte[] quads, Matrix4f clip, float cut, float... origin) {
         LodFrame frame = new LodFrame();
         frame.begin(seen(clip, new Matrix4f()), new Vec3(-origin[0], -origin[1], -origin[2]));
+        if (cut >= 0) frame.place(clip, cut, 0);
         frame.solid.add(stored(quads), frame.section(new DhApiVec3i(0, 0, 0)));
         return runs(frame.solid);
     }
@@ -68,6 +77,51 @@ final class LodFrameTest {
         frame.begin(seen(projection, view), camera);
         frame.solid.add(stored(HILLS), frame.section(new DhApiVec3i(0, 0, 0)));
         return runs(frame.solid).stream().mapToInt(run -> run[1]).sum();
+    }
+
+    /** Whether one of nine points of a quad is in view and no nearer than {@code cut}. */
+    private static boolean shows(float[][] corners, Vec3 camera, Matrix4f clip, float cut) {
+        for (int point = 0; point < 9; point++) {
+            Vector3f place = new Vector3f(corners[0]).lerp(new Vector3f(corners[1]), 0.5F * (point % 3))
+                    .sub(camera.toVector3f());
+            // across the quad too, whichever way it lies
+            if (point / 3 == 1) place.y = corners[0][1] - (float) camera.y;
+            if (point / 3 == 2) place.x = corners[0][0] - (float) camera.x;
+            Vector4f at = clip.transform(new Vector4f(place, 1));
+            if (place.length() >= cut && Math.abs(at.x) <= at.w && Math.abs(at.y) <= at.w && at.z <= at.w) return true;
+        }
+        return false;
+    }
+
+    /** Of what is left out, each point is out of view, nearer than the cut or on a side turned away. */
+    @Test
+    void whatCanNotShowIsLeftOut() {
+        Random random = new Random(7);
+        ByteBuffer records = ByteBuffer.wrap(HILLS).order(ByteOrder.nativeOrder());
+        float cut = 150;
+        int none = 0;
+        int near = 0;
+        for (int i = 0; i < 400; i++) {
+            Vec3 camera = new Vec3(random.nextInt(400) - 170, random.nextInt(400) - 50, random.nextInt(400) - 170);
+            float far = i % 2 == 0 ? 6000 : Float.POSITIVE_INFINITY;
+            Matrix4f clip = new Matrix4f().perspective(1.2F, 16 / 9F, 7.5F, far, true)
+                    .rotateX(random.nextFloat() * 3 - 1.5F).rotateY(random.nextFloat() * 7);
+            boolean[] drawn = new boolean[HILLS.length / 32];
+            List<int[]> runs = runs(HILLS, clip, cut, (float) -camera.x, (float) -camera.y, (float) -camera.z);
+            for (int[] run : runs) Arrays.fill(drawn, run[0], run[0] + run[1], true);
+            int left = 0;
+            for (int quad = 0; quad < drawn.length; quad++) {
+                if (drawn[quad] || LodFacesTest.before(records, quad, (float) camera.x, (float) camera.y,
+                        (float) camera.z) < 0) continue;
+                left++;
+                assertTrue(!shows(LodFacesTest.corners(records, quad), camera, clip, cut),
+                        "quad " + quad + " shows from " + camera);
+            }
+            if (left == 0) continue;
+            if (runs.isEmpty()) none++;
+            else near++;
+        }
+        assertTrue(none > 50 && near > 20, none + " times nothing drawn, " + near + " times not all");
     }
 
     /** A pack may bend the world into view, so there only its sides are left out. */

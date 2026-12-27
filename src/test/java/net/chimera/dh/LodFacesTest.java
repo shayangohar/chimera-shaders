@@ -23,17 +23,38 @@ public final class LodFacesTest {
     private static final float CLEARLY = 3;
 
     /** The runs of {@code records} that may face a camera there, as first quads and counts; null for all of them. */
-    public static List<int[]> facing(byte[] records, float x, float z) {
+    static List<int[]> facing(byte[] records, float x, float y, float z, float blank) {
         ByteBuffer copy = ByteBuffer.allocateDirect(records.length).put(records).flip();
         LodFaces faces = LodFaces.of(MemoryUtil.memAddress(copy), records.length / 32);
         if (faces == null) return null;
         List<int[]> runs = new ArrayList<>();
-        faces.facing(x, z, (first, quads) -> runs.add(new int[]{first, quads}));
+        faces.facing(x, y, z, blank, (first, quads) -> runs.add(new int[]{first, quads}));
         return runs;
     }
 
+    /** The same where the world may bend up or down, as with a pack. */
+    public static List<int[]> facing(byte[] records, float x, float z) {
+        return facing(records, x, 0, z, Float.NEGATIVE_INFINITY);
+    }
+
+    /** A quad's lowest corner and its highest, in blocks from the section's. */
+    static float[][] corners(ByteBuffer records, int quad) {
+        int place = records.getInt(quad * 32);
+        int size = records.getInt(quad * 32 + 8);
+        int bits = records.getInt(quad * 32 + 28);
+        int face = bits >> 8 & 7;
+        int scale = 1 << (bits >> 16 & 255);
+        float x = place & 0xFFFF;
+        float y = place >>> 16;
+        float z = records.getInt(quad * 32 + 4) & 0xFFFF;
+        int across = size & 0xFFFF;
+        int along = size >>> 16;
+        return new float[][]{{x * scale, y, z * scale}, {(x + (face < 4 ? across : 0)) * scale,
+                y + (face < 2 ? 0 : along), (z + (face < 2 ? along : face < 4 ? 0 : across)) * scale}};
+    }
+
     /** How far in front of the quad's plane the camera is, in blocks. */
-    private static float before(ByteBuffer records, int quad, float x, float y, float z) {
+    static float before(ByteBuffer records, int quad, float x, float y, float z) {
         int bits = records.getInt(quad * 32 + 28);
         int scale = 1 << (bits >> 16 & 255);
         return switch (bits >> 8 & 7) {
@@ -71,13 +92,16 @@ public final class LodFacesTest {
                 float x = (random.nextFloat() * 3 - 1) * width;
                 float y = random.nextFloat() * 300;
                 float z = (random.nextFloat() * 3 - 1) * width;
-                boolean[] drawn = drawn(facing(hills, x, z), quads);
-                for (int quad = 0; quad < quads; quad++) {
-                    float before = before(records, quad, x, y, z);
-                    String where = "quad " + quad + ", " + before + " in front from " + x + ", " + y + ", " + z;
-                    boolean level = (hills[quad * 32 + 29] & 7) < 2;
-                    if (before > -1 || level) assertTrue(drawn[quad], where);
-                    else if (before < -CLEARLY) assertTrue(!drawn[quad], where);
+                for (boolean bent : new boolean[]{false, true}) {
+                    List<int[]> runs = bent ? facing(hills, x, z) : facing(hills, x, y, z, 0);
+                    boolean[] drawn = drawn(runs, quads);
+                    for (int quad = 0; quad < quads; quad++) {
+                        float before = before(records, quad, x, y, z);
+                        String where = "quad " + quad + ", " + before + " in front from " + x + ", " + y + ", " + z;
+                        boolean level = (hills[quad * 32 + 29] & 7) < 2;
+                        if (before > -1 || bent && level) assertTrue(drawn[quad], where);
+                        else if (before < -CLEARLY) assertTrue(!drawn[quad], where);
+                    }
                 }
             }
         }
@@ -90,7 +114,7 @@ public final class LodFacesTest {
         byte[] both = Arrays.copyOf(hills, hills.length + 5 * 32);
         ByteBuffer records = ByteBuffer.wrap(both).order(ByteOrder.nativeOrder());
         for (int quad = hills.length / 32; quad < both.length / 32; quad++) records.putInt(quad * 32 + 28, 8 << 8 | 1);
-        List<int[]> runs = facing(both, 1000, 1000);
+        List<int[]> runs = facing(both, 1000, 1000, 1000, 0);
         int[] last = runs.get(runs.size() - 1);
         assertEquals(both.length / 32, last[0] + last[1]);
         assertTrue(last[1] >= 5);

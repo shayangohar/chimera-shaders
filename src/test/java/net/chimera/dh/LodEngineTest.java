@@ -210,6 +210,31 @@ final class LodEngineTest {
         assertEquals(-64F, places.getFloat(4));
     }
 
+    /** Distant Horizons draws grass after the ambient occlusion, which a pack doesn't want. */
+    @Test
+    void whatComesAfterTheOcclusionStaysOutOfIt() {
+        IDhApiVertexBufferWrapper[] some = {uploaded(SOLID)};
+        Section section = new Section(100, some, new IDhApiVertexBufferWrapper[0], some);
+        for (PackLods.Showing showing : new PackLods.Showing[]{PackLods.Showing.PLAIN, PackLods.Showing.PACK}) {
+            engine.show(showing);
+            engine.frame.begin(new DhApiRenderParam(), Vec3.ZERO);
+            engine.getSsaoRenderer().render(null);
+            assertFalse(engine.frame.occluded(), "nothing to darken");
+            engine.frame.begin(new DhApiRenderParam(), Vec3.ZERO);
+            engine.getTerrainRenderer().render(null, EDhApiTerrainRenderPass.OPAQUE, list(List.of(section)));
+            engine.getSsaoRenderer().render(null);
+            engine.getTerrainRenderer().render(null, EDhApiTerrainRenderPass.OPAQUE_WITHOUT_SSAO,
+                    list(List.of(section)));
+            boolean plain = showing == PackLods.Showing.PLAIN;
+            assertEquals(plain, engine.frame.occluded());
+            assertEquals(plain ? 1 : 2, engine.frame.solid.count());
+            assertEquals(plain ? 1 : 0, engine.frame.lateSolid.count());
+            engine.frame.end();
+            assertTrue(engine.frame.empty());
+        }
+        assertEquals(List.of(), owner.failures);
+    }
+
     /** Clouds as Distant Horizons draws them each frame: a group that holds one buffer, and builds when told to. */
     private final class Clouds {
         final LodBoxBuffer boxes = (LodBoxBuffer) engine.createGenericObjectVboContainer();

@@ -109,6 +109,10 @@ final class LodEngine extends AbstractDhApiRenderDefinition {
         }
     };
     private final IDhApiTerrainRenderer terrain = (param, part, sections) -> guarded(() -> collect(part, sections));
+    /** Comes amid the terrain, and applies to what came before. A pack has its own. */
+    private final IDhApiSsaoRenderer occlusion = param -> {
+        if (showing == PackLods.Showing.PLAIN) frame.occlude();
+    };
     /** Comes after the terrain it applies to, which is why nothing is drawn before the pass ends. */
     private final IDhApiFogRenderer fog = (param, wanted) -> frame.fog = wanted;
     private final IDhApiGenericRenderer boxes = new IDhApiGenericRenderer() {
@@ -204,6 +208,7 @@ final class LodEngine extends AbstractDhApiRenderDefinition {
         ticks++;
         held.removeIf(boxes -> boxes.unused(idle ? 0 : KEPT_TICKS));
         if (idle) pages.trim();
+        plain.tick(idle);
     }
 
     int ticks() {
@@ -249,7 +254,7 @@ final class LodEngine extends AbstractDhApiRenderDefinition {
     }
 
     private void collect(EDhApiTerrainRenderPass part, IDhApiReadOnlyList<? extends IDhApiTerrainBufferContainer> all) {
-        LodDraws draws = part == EDhApiTerrainRenderPass.TRANSPARENT ? frame.water : frame.solid;
+        LodDraws draws = part == EDhApiTerrainRenderPass.TRANSPARENT ? frame.water : frame.solids();
         for (int i = 0; i < all.size(); i++) {
             IDhApiTerrainBufferContainer container = all.get(i);
             IDhApiVertexBufferWrapper[] buffers = switch (part) {
@@ -270,7 +275,7 @@ final class LodEngine extends AbstractDhApiRenderDefinition {
         if (!(container instanceof LodBoxBuffer boxes) || !wanted(group)) return;
         LodPages.Range range = boxes.drawn();
         if (range != null) {
-            frame.boxes.add(range, frame.group(group, boxes.base()));
+            frame.boxes().add(range, frame.group(group, boxes.base()));
         } else if (boxes.takeMissing()) {
             group.triggerBoxChange();
         }
@@ -390,12 +395,12 @@ final class LodEngine extends AbstractDhApiRenderDefinition {
         return fade;
     }
 
-    // not drawn yet
-
     @Override
     public IDhApiSsaoRenderer getSsaoRenderer() {
-        return param -> { };
+        return occlusion;
     }
+
+    // not drawn yet
 
     @Override
     public IDhApiFarFadeRenderer getFarFadeRenderer() {

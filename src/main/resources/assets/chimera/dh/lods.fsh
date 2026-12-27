@@ -1,6 +1,7 @@
 #version 460
 #include "lod_frame.glsl"
 #include "lod_fog.glsl"
+#include "lod_pattern.glsl"
 
 const uint WHOLE_TEXTURE = 1u;
 const float TILE = 16.0;
@@ -30,14 +31,6 @@ vec4 textured(vec4 base) {
     // see-through faces are as clear as their texture; interpolation can leave a solid one just below 1
     if (base.a < 254.5 / 255.0) base.a = texel.a;
     return base;
-}
-
-// a 4x4 ordered pattern, 0 to 15/16
-float pattern(uvec2 pixel) {
-    uint across = (pixel.x ^ pixel.y) & 3u;
-    uint down = pixel.y & 3u;
-    uint order = (across & 1u) << 3 | (down & 1u) << 2 | (across & 2u) | down >> 1;
-    return float(order) / 16.0;
 }
 
 float random(vec3 cell) {

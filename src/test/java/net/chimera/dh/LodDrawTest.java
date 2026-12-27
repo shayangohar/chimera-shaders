@@ -62,7 +62,7 @@ final class LodDrawTest {
         return projection.m22(depth).m32(depth * far);
     }
 
-    private static DhApiFogRenderParam fog(Color colour, float start, float end) {
+    static DhApiFogRenderParam fog(Color colour, float start, float end) {
         return new DhApiFogRenderParam(colour, EDhApiFogFalloff.LINEAR, start, end, 0, 1, 1, EDhApiFogFalloff.LINEAR,
                 EDhApiHeightFogMixMode.SPHERICAL, EDhApiHeightFogDirection.ABOVE_CAMERA, 0, 0, 1, 0, 1, 1);
     }

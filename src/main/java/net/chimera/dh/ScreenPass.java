@@ -38,7 +38,9 @@ final class ScreenPass {
         /** Alpha goes too. */
         REPLACE,
         /** The result lies over them by its alpha. */
-        OVER
+        OVER,
+        /** The result's alpha is what is left of them. */
+        DARKEN
     }
 
     /** Beyond the units that LODs and most of the game draw with. */
@@ -84,8 +86,9 @@ final class ScreenPass {
         if (blend == Blend.REPLACE) return;
         VRenderSystem.enableBlend();
         // past the game's own record of its blending, which HostPipelineState doesn't restore
-        PipelineState.blendInfo.setBlendFuncSeparate(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA, GL11.GL_ZERO,
-                GL11.GL_ONE);
+        boolean over = blend == Blend.OVER;
+        PipelineState.blendInfo.setBlendFuncSeparate(over ? GL11.GL_SRC_ALPHA : GL11.GL_ZERO,
+                over ? GL11.GL_ONE_MINUS_SRC_ALPHA : GL11.GL_SRC_ALPHA, GL11.GL_ZERO, GL11.GL_ONE);
     }
 
     /** Makes what {@link #draw} needs for an image of {@code format}. */

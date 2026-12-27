@@ -9,8 +9,8 @@ import org.joml.Vector4f;
 
 /** Depth images of made-up surfaces, as a camera that looks down a little sees them. */
 final class Ground {
-    static final int WIDTH = 160;
-    static final int HEIGHT = 90;
+    static final int WIDTH = 640;
+    static final int HEIGHT = 360;
     static final Matrix4f VIEW = new Matrix4f().rotateX(0.35F).rotateY(0.6F);
     static final Matrix4f GAME = LodFrameValues.gameClip(LodFrameValuesTest.converted(LodFrameValuesTest.game()),
             LodFrameValuesTest.converted(VIEW));

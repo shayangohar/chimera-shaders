@@ -11,7 +11,8 @@ import org.lwjgl.system.MemoryUtil;
 
 /** Writes the block of {@code lod_frame.glsl}. */
 final class LodFrameValues {
-    static final int BYTES = 176;
+    static final int BYTES = 256;
+    static final int PIXEL = 240;
     /** In blocks, as Distant Horizons has it. */
     private static final float EARTH = 6_371_000;
     /** Keeps the near cut's circle clear of the near plane, as Distant Horizons does. */
@@ -33,6 +34,7 @@ final class LodFrameValues {
         return view.nearPlane + CUT_MARGIN;
     }
 
+    /** Leaves what the window decides to {@link #writePixel}, at {@link #PIXEL}. */
     static void write(long to, View view, LodSettings settings, DhApiFogRenderParam fog) {
         view.clip.getToAddress(to);
         writeFog(to + 64, view, fog);
@@ -44,6 +46,7 @@ final class LodFrameValues {
                 settings.lodsOnly().getValue() ? view.nearPlane : nearCut(view));
         put(at + 16, settings.noiseSteps().getValue(), settings.noiseStrength().getValue(),
                 settings.noiseEnd().getValue(), settings.noise().getValue() ? 1 : 0);
+        writeInverse(at + 32, view.clip);
     }
 
     private static void writeFog(long to, View view, DhApiFogRenderParam fog) {

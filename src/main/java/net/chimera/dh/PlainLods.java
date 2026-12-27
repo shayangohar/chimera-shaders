@@ -71,6 +71,8 @@ import org.lwjgl.vulkan.VkViewport;
  * The world's depth stays clear, so the game's own terrain always covers them.
  */
 final class PlainLods {
+    /** Five seconds. */
+    private static final int KEPT_TICKS = 100;
     private static final int ATLAS_UNIT = 0;
     private static final int LIGHT_UNIT = 2;
     private static final int STAGES = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT;
@@ -91,6 +93,8 @@ final class PlainLods {
     private GraphicsPipeline lods;
     private GraphicsPipeline boxes;
     private VulkanImage depth;
+    private int unusedTicks;
+    private final LodOcclusion occlusion = new LodOcclusion();
     private final LodFade fade = new LodFade();
 
     private static GraphicsPipeline pipeline(String name, boolean textured) {
@@ -130,6 +134,7 @@ final class PlainLods {
             setBlended();
             lods.getHandle(PipelineState.getCurrentPipelineState(pass));
             boxes.getHandle(PipelineState.getCurrentPipelineState(pass));
+            occlusion.prepare(colour.format, bottomUp);
             fade.prepare(colour.format, bottomUp);
         } finally {
             state.restore();
@@ -140,6 +145,7 @@ final class PlainLods {
     /** Draws the frame, and leaves VulkanMod's main pass open again. */
     void draw(Inputs inputs, LodFrameValues.View view, LodSettings settings) {
         prepare();
+        unusedTicks = 0;
         Slot slot = slot();
         slot.values.ensure(LodFrameValues.BYTES);
         LodFrameValues.write(slot.values.address(), view, settings, inputs.frame.fog);
@@ -157,19 +163,24 @@ final class PlainLods {
         LightTexture light = Minecraft.getInstance().gameRenderer.lightTexture();
         // the image of a pack that failed, which still holds the world, has its rows as OpenGL does
         boolean bottomUp = ChimeraRasterOrientation.boundPassGlOriented();
+        LodFrameValues.writePixel(slot.values.address() + LodFrameValues.PIXEL, colour.width, colour.height, bottomUp);
         GpuTimer.push("distant horizons");
         renderer.endRenderPass(commands);
         try {
             bindLight(light);
             VTextureSelector.bindTexture(ATLAS_UNIT, inputs.atlas);
-            begin(commands, colour, inputs.atlas, bottomUp);
-            renderer.setBoundRenderPass(pass(colour, bottomUp));
-            try {
-                record(inputs, slot);
-            } finally {
-                vkCmdEndRenderingKHR(commands);
-                renderer.setBoundRenderPass(null);
-                renderer.setBoundFramebuffer(null);
+            boolean occluded = inputs.frame.occluded();
+            window(inputs, colour, bottomUp, true, () -> {
+                recordFirst(inputs, slot);
+                if (!occluded) recordLast(inputs, slot);
+            });
+            if (occluded) {
+                GpuTimer.push("distant horizons", "occlusion");
+                occlusion.draw(colour, depth, slot.values.buffer(), bottomUp);
+                GpuTimer.pop("distant horizons", "occlusion");
+                window(inputs, colour, bottomUp, false, () -> recordLast(inputs, slot));
+            } else {
+                occlusion.rest();
             }
             fade.keep(colour, view, settings.lodsOnly().getValue(), bottomUp);
         } finally {
@@ -192,8 +203,23 @@ final class PlainLods {
         VTextureSelector.bindTexture(LIGHT_UNIT, ChimeraTextures.imageOrWhite(RenderSystem.getShaderTexture(2)));
     }
 
-    /** Opens a window over the world's image with the LODs' depth cleared to the far plane, which is 0. */
-    private void begin(VkCommandBuffer commands, VulkanImage colour, VulkanImage atlas, boolean bottomUp) {
+    private void window(Inputs inputs, VulkanImage colour, boolean bottomUp, boolean first, Runnable draws) {
+        VkCommandBuffer commands = Renderer.getCommandBuffer();
+        Renderer renderer = Renderer.getInstance();
+        begin(commands, colour, inputs.atlas, bottomUp, first);
+        renderer.setBoundRenderPass(pass(colour, bottomUp));
+        try {
+            draws.run();
+        } finally {
+            vkCmdEndRenderingKHR(commands);
+            renderer.setBoundRenderPass(null);
+            renderer.setBoundFramebuffer(null);
+        }
+    }
+
+    /** Opens a window over the world's image, the {@code first} with the LODs' depth cleared to the far plane: 0. */
+    private void begin(VkCommandBuffer commands, VulkanImage colour, VulkanImage atlas, boolean bottomUp,
+                       boolean first) {
         if (depth == null || depth.width != colour.width || depth.height != colour.height) {
             rest();
             depth = VulkanImage.createDepthImage(VK_FORMAT_D32_SFLOAT, colour.width, colour.height,
@@ -210,7 +236,7 @@ final class PlainLods {
                     .add(atlas, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL)
                     .add(VTextureSelector.getImage(LIGHT_UNIT), VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL)
                     .record(commands);
-            open(stack, commands, colour, depthAttachment(stack), bottomUp);
+            open(stack, commands, colour, depthAttachment(stack, first), bottomUp);
         }
     }
 
@@ -235,9 +261,10 @@ final class PlainLods {
         return attachment;
     }
 
-    private VkRenderingAttachmentInfo depthAttachment(MemoryStack stack) {
+    private VkRenderingAttachmentInfo depthAttachment(MemoryStack stack, boolean clear) {
         return VkRenderingAttachmentInfo.calloc(stack).sType$Default().imageView(depth.getImageView())
-                .imageLayout(VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL).loadOp(VK_ATTACHMENT_LOAD_OP_CLEAR)
+                .imageLayout(VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL)
+                .loadOp(clear ? VK_ATTACHMENT_LOAD_OP_CLEAR : VK_ATTACHMENT_LOAD_OP_LOAD)
                 .storeOp(VK_ATTACHMENT_STORE_OP_STORE).clearValue(VkClearValue.calloc(stack));
     }
 
@@ -267,13 +294,21 @@ final class PlainLods {
                 GL11.GL_ONE_MINUS_SRC_ALPHA);
     }
 
-    private void record(Inputs inputs, Slot slot) {
-        LodFrame frame = inputs.frame;
+    private void recordFirst(Inputs inputs, Slot slot) {
+        record(inputs, slot, inputs.frame.solid, inputs.frame.boxes);
+    }
+
+    private void recordLast(Inputs inputs, Slot slot) {
+        record(inputs, slot, inputs.frame.lateSolid, inputs.frame.lateBoxes);
+        inputs.frame.water.farToNear(sink(lods, inputs, slot, 1));
+    }
+
+    /** Leaves blending on. */
+    private void record(Inputs inputs, Slot slot, LodDraws solids, LodDraws boxGroups) {
         setSolid();
-        frame.solid.byPage(sink(lods, inputs, slot, 1));
+        solids.byPage(sink(lods, inputs, slot, 1));
         setBlended();
-        frame.boxes.byPage(sink(boxes, inputs, slot, LodFrame.QUADS_PER_BOX));
-        frame.water.farToNear(sink(lods, inputs, slot, 1));
+        boxGroups.byPage(sink(boxes, inputs, slot, LodFrame.QUADS_PER_BOX));
     }
 
     private static LodSink sink(GraphicsPipeline pipeline, Inputs inputs, Slot slot, int quads) {
@@ -299,10 +334,16 @@ final class PlainLods {
         fade.draw(depth);
     }
 
+    /** Once a client tick: gives the images back once LODs have been switched off for a while, or at once. */
+    void tick(boolean idle) {
+        if (idle || ++unusedTicks >= KEPT_TICKS) rest();
+    }
+
     /** Gives the images back; the next draw makes others. */
     void rest() {
         if (depth != null) depth.free();
         depth = null;
+        occlusion.rest();
         fade.rest();
     }
 }

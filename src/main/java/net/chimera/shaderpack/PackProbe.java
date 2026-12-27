@@ -561,6 +561,7 @@ public final class PackProbe {
 
     static String familyOf(String name) {
         if (ColorwheelProgram.isColorwheel(name)) return "colorwheel";
+        if (LodProgram.isLod(name)) return "distant_horizons";
         if (name.equals("gbuffers_water")) return "gbuffers_water";
         if (name.startsWith("gbuffers_")) return "gbuffers";
         if (name.startsWith("composite")) return "composite";

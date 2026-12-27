@@ -32,8 +32,8 @@ public final class SkippedPrograms {
     }
 
     static boolean expected(String name, Collection<String> deviations) {
-        // Distant Horizons' programs run only under Distant Horizons, which Chimera does not host
-        if (name.startsWith("dh_")) return true;
+        // Distant Horizons' programs run only while it draws
+        if (name.startsWith("dh_") && !LodProgram.isLod(name)) return true;
         return deviations.stream().anyMatch(deviation -> EXPECTED.stream().anyMatch(deviation::startsWith));
     }
 

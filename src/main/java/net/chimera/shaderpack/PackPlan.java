@@ -301,12 +301,13 @@ public record PackPlan(
         return terrainMaterial;
     }
 
-    /** Merged from the chunk programs; Colorwheel's programs draw only instances, which never read the chunk layout. */
+    /** Merged from the chunk programs; Colorwheel's draw only instances and dh_* LODs, neither from chunk vertices. */
     private static TerrainMaterialPlan deriveTerrainMaterial(List<PackProgramPlan> values) {
         TerrainMaterialPlan result = TerrainMaterialPlan.legacy();
         if (values != null) {
             for (PackProgramPlan value : values) {
-                if (value != null && !ColorwheelProgram.isColorwheel(value.name())) {
+                if (value != null && !ColorwheelProgram.isColorwheel(value.name())
+                        && !LodProgram.isLod(value.name())) {
                     result = result.merge(value.terrainMaterial());
                 }
             }

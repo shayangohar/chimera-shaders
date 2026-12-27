@@ -13,6 +13,7 @@ import net.chimera.shaderpack.ColorwheelProgram;
 import net.chimera.shaderpack.ConformanceReport;
 import net.chimera.shaderpack.FamilyAdapterPlan;
 import net.chimera.shaderpack.FamilyAdapterRegistry;
+import net.chimera.shaderpack.LodProgram;
 import net.chimera.shaderpack.PackAdvancedResourcePlan;
 import net.chimera.shaderpack.PackPipelines;
 import net.chimera.shaderpack.PackPlan;
@@ -172,6 +173,9 @@ final class PackPipelineInstaller {
     void installProgram(String name, PackProgramPlan programPlan) {
         if (ColorwheelProgram.isColorwheel(name)) {
             installColorwheel(name, programPlan);
+        } else if (LodProgram.isLod(name)) {
+            // not from the game's draws
+            markFamilyPipelineFallback(name, "LOD_DRAW_UNSUPPORTED");
         } else if (FamilyAdapterRegistry.isShadowTerrain(name)) {
             installShadow(name, programPlan);
         } else if (FamilyAdapterRegistry.isShadowEntityFamily(name)) {

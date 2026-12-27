@@ -20,6 +20,8 @@ public record PackBlendPlan(Mode program, Map<Integer, Mode> buffers, List<Strin
     /** One attachment's blend: disabled, or enabled with Vulkan blend factors and ADD ops. */
     public record Mode(boolean enabled, int srcColor, int dstColor, int srcAlpha, int dstAlpha) {
         public static final Mode OFF = new Mode(false, 0, 0, 0, 0);
+        /** SRC_ALPHA, ONE_MINUS_SRC_ALPHA, ONE, ONE_MINUS_SRC_ALPHA. */
+        static final Mode TRANSLUCENT = new Mode(true, 6, 7, 1, 7);
 
         /**
          * Whether a draw leaves just what it writes: unblended, or {@code ONE ZERO ONE ZERO}. The second is still
@@ -111,6 +113,11 @@ public record PackBlendPlan(Mode program, Map<Integer, Mode> buffers, List<Strin
         next.add("BLEND_PROGRAM_DEFAULT:" + sourceProgram);
         return new PackBlendPlan(new Mode(true, FACTORS.get("SRC_ALPHA"), FACTORS.get("ONE"),
                 FACTORS.get("ZERO"), FACTORS.get("ONE")), buffers, next);
+    }
+
+    /** This plan with {@code mode} on every output the pack sets none for, whatever the host draws with. */
+    PackBlendPlan withDefault(Mode mode) {
+        return program != null ? this : new PackBlendPlan(mode, buffers, deviations);
     }
 
     /**

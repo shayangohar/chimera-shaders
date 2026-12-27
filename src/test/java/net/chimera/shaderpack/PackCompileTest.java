@@ -253,7 +253,8 @@ final class PackCompileTest {
             String fragmentError = check(program.name() + ".fsh", prepared.fragment(), false);
             boolean betweenCompiles = prepared.between().present().stream()
                     .map(between -> checkBetween(program.name(), between)).toList().stream().allMatch(ok -> ok);
-            boolean variantsCompile = compileInputVariants(program, stage)
+            boolean variantsCompile = LodProgram.isLod(program.name()) ? compileOnLods(program, prepared)
+                    : compileInputVariants(program, stage)
                     & compileObjectMotion(program, stage, "object motion", prepared, movingLayout(program, stage))
                     & compileTerrainMotion(program, stage, prepared)
                     & compileDepthFirst(program, stage, "", prepared.vertex(), prepared.fragment());
@@ -381,6 +382,22 @@ final class PackCompileTest {
                 failures.add(program.name() + " instanced: " + failure);
             }
             return failures.size() == before;
+        }
+
+        /** The program as it draws Distant Horizons' LODs, its descriptors checked as its pipeline is built. */
+        private boolean compileOnLods(PackProgramPlan program, PackPipelines.PreparedPipeline prepared) {
+            String error;
+            try {
+                var layout = PackPipelines.prepareLayout(prepared, program.name(), resources);
+                String vertex = LodStages.drawn(PackPipelines.variantInput(prepared.vertex()),
+                        layout.descriptorBindings().size());
+                error = outcome(vertex, Shaderc.shaderc_glsl_vertex_shader, "pack.vsh").error();
+                if (error != null) error += " [" + dump(pack, program.name() + "-lod.vsh", vertex) + "]";
+            } catch (RuntimeException failure) {
+                error = failure.toString();
+            }
+            if (error != null) failures.add(program.name() + " on LODs: " + error);
+            return error == null;
         }
 
         /** The program as it draws the block batches mods write themselves. */

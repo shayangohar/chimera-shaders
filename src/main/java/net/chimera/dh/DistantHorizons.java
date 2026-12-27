@@ -6,6 +6,7 @@ import com.seibel.distanthorizons.api.DhApi;
 import com.seibel.distanthorizons.api.interfaces.render.renderDef.AbstractDhApiRenderDefinition;
 import com.seibel.distanthorizons.api.interfaces.world.IDhApiLevelWrapper;
 import com.seibel.distanthorizons.api.methods.events.abstractEvents.DhApiAfterDhInitEvent;
+import com.seibel.distanthorizons.api.methods.events.abstractEvents.DhApiBeforeDeferredRenderEvent;
 import com.seibel.distanthorizons.api.methods.events.abstractEvents.DhApiBeforeRenderEvent;
 import com.seibel.distanthorizons.api.methods.events.sharedParameterObjects.DhApiCancelableEventParam;
 import com.seibel.distanthorizons.api.methods.events.sharedParameterObjects.DhApiEventParam;
@@ -15,7 +16,10 @@ import net.chimera.ChimeraMod;
 import net.chimera.render.ChimeraDevice;
 import net.chimera.render.ChimeraRenderer;
 import net.chimera.render.HiddenTerrain;
+import net.chimera.render.PackLodInputs;
+import net.chimera.render.PackLods;
 import net.chimera.render.ResumedVariants;
+import net.chimera.render.shader.ChimeraSkyBridge;
 import net.minecraft.client.Minecraft;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.client.event.RenderFrameEvent;
@@ -49,17 +53,32 @@ public final class DistantHorizons {
     private int tries;
     private boolean asked;
     private boolean failed;
-    /** While a shader pack draws the world, or the engine failed, LODs are neither kept nor drawn. */
-    private boolean resting;
+    /** Whether the pack is to see Distant Horizons. */
+    private boolean followed;
+    private PackLods.Showing showing = PackLods.Showing.PLAIN;
+    /** When LODs were last switched off, for {@link PackLods.Showing#NONE}. */
     private long restedAt;
     /** Whether the frame has shown the game's own view; a mirror's or a camera's has targets of its own. */
     private boolean viewed;
+    /** Whether the pack that has the frame may draw its LODs. */
+    private boolean packOpened;
+    /** What Distant Horizons was asked for this frame, for its water to follow under a pack; null for none. */
+    private Pass water;
     /** Distant Horizons wanted the game's clouds gone, as they would cover the LODs. */
     private boolean takesClouds;
     /** LODs found no room, and Distant Horizons takes them for uploaded. */
     private boolean missing;
     private boolean shortened;
     private long shortenedAt;
+
+    private final PackLodSettings packSettings = new PackLodSettings();
+    private final PackLodInputs.Distances distances = new PackDistances();
+
+    private record Pass(DhApiMat4f view, DhApiMat4f projection, float partialTick, IDhApiLevelWrapper level) {
+        void ask(boolean water) {
+            DhApi.Delayed.renderProxy.renderLodPass(view, projection, partialTick, level, water);
+        }
+    }
 
     private final LodEngine.Owner owner = new LodEngine.Owner() {
         @Override
@@ -89,10 +108,20 @@ public final class DistantHorizons {
                 if (!LODS.mayDraw(event.value.renderDefinition)) event.cancelEvent();
             }
         });
-        NeoForge.EVENT_BUS.addListener(RenderFrameEvent.Pre.class, event -> LODS.viewed = false);
-        NeoForge.EVENT_BUS.addListener(ClientTickEvent.Post.class,
-                event -> LODS.tick(ChimeraRenderer.loadedPack() != null, Minecraft.getInstance().level != null,
-                        System.nanoTime()));
+        DhApi.events.bind(DhApiBeforeDeferredRenderEvent.class, new DhApiBeforeDeferredRenderEvent() {
+            @Override
+            public void beforeRender(DhApiCancelableEventParam<DhApiRenderParam> event) {
+                if (LODS.started && LODS.water == null) event.cancelEvent();
+            }
+        });
+        PackLods.onWater(LODS::drawWater);
+        NeoForge.EVENT_BUS.addListener(RenderFrameEvent.Pre.class, event -> {
+            LODS.viewed = false;
+            LODS.packOpened = false;
+            LODS.water = null;
+        });
+        NeoForge.EVENT_BUS.addListener(ClientTickEvent.Post.class, event -> LODS.tick(PackLods.showing(),
+                Minecraft.getInstance().level != null, System.nanoTime()));
     }
 
     /** An error thrown at Distant Horizons here would stop the game from starting. */
@@ -131,6 +160,13 @@ public final class DistantHorizons {
         GlFramebuffer.ensureDrawFramebufferRendering();
         if (viewed || !HiddenTerrain.drawsToMainDepth()) return false;
         viewed = true;
+        // a pack that came or went since the last tick
+        if (showing != PackLods.showing()) return false;
+        // it breaks the pass all the time, but may be loaded before it has the frame
+        if (showing == PackLods.Showing.PACK) {
+            packOpened = ChimeraRenderer.packDraws();
+            return packOpened;
+        }
         if (ResumedVariants.settled()) return true;
         engine.prepare();
         return false;
@@ -138,7 +174,7 @@ public final class DistantHorizons {
 
     /** Until the engine is in place, Distant Horizons would ask its own to draw. */
     boolean inPlace(AbstractDhApiRenderDefinition wanted) {
-        if (resting) return false;
+        if (showing == PackLods.Showing.NONE) return false;
         if (wanted == engine) return true;
         // Distant Horizons puts an engine in place at the start of a frame
         if (!asked && engine != null) offer();
@@ -146,28 +182,39 @@ public final class DistantHorizons {
     }
 
     /** Once a client tick, on the render thread. */
-    void tick(boolean pack, boolean inWorld, long now) {
+    void tick(PackLods.Showing world, boolean inWorld, long now) {
         if (!started || engine == null && failed) return;
         guarded(() -> {
-            if (engine == null) {
-                settings = LodSettings.read();
-                engine = new LodEngine(settings, owner);
-                if (!ChimeraDevice.dynamicRendering()) {
-                    throw new IllegalStateException("the graphics driver has no VK_KHR_dynamic_rendering");
-                }
-                offer();
-            }
-            rest(failed || pack, now);
-            engine.tick(!inWorld || resting);
-            ResumedVariants.wantForLods(inWorld && draws());
-            if (inWorld) {
-                if (missing && (!shortened || now - shortenedAt >= SHORTEN_NANOS)) shorten(now);
-                return;
-            }
-            missing = false;
-            if (shortened) settings.chunkDistance().clearValue();
-            shortened = false;
+            if (engine == null) makeEngine();
+            // the player's own switch, as Chimera may hold it off
+            boolean wanted = !failed && settings.rendering().getTrueValue();
+            follow(wanted, inWorld);
+            show(failed ? PackLods.Showing.NONE : wanted ? world : PackLods.Showing.PLAIN, now);
+            if (showing == PackLods.Showing.PACK) packSettings.hold();
+            engine.tick(!inWorld || showing == PackLods.Showing.NONE);
+            ResumedVariants.wantForLods(inWorld && draws() && showing == PackLods.Showing.PLAIN);
+            fitMemory(inWorld, now);
         });
+    }
+
+    private void makeEngine() {
+        settings = LodSettings.read();
+        engine = new LodEngine(settings, owner);
+        if (!ChimeraDevice.dynamicRendering()) {
+            throw new IllegalStateException("the graphics driver has no VK_KHR_dynamic_rendering");
+        }
+        offer();
+    }
+
+    /** Shortens the distance in a world whose LODs don't fit; the next one may have fewer. */
+    private void fitMemory(boolean inWorld, long now) {
+        if (inWorld) {
+            if (missing && (!shortened || now - shortenedAt >= SHORTEN_NANOS)) shorten(now);
+            return;
+        }
+        missing = false;
+        if (shortened) settings.chunkDistance().clearValue();
+        shortened = false;
     }
 
     /** Asks for the engine to be used, after Distant Horizons' own, which it queued as it started. */
@@ -183,20 +230,40 @@ public final class DistantHorizons {
         });
     }
 
+    /** Has the pack load again to see Distant Horizons, or to forget it; at once where no frame of a world waits. */
+    private void follow(boolean wanted, boolean inWorld) {
+        if (wanted == followed) return;
+        followed = wanted;
+        if (wanted) {
+            PackLodInputs.follow(distances);
+        } else {
+            PackLodInputs.leave();
+        }
+        if (!inWorld && ChimeraRenderer.loadedPack() != null) ChimeraRenderer.reloadPack();
+    }
+
     /**
-     * Turns Distant Horizons' rendering off or on again as its own switch does, with which the game's fog comes and
-     * goes too. What was built meanwhile was not kept, so it is all built again.
+     * Has the LODs drawn another way. Where they aren't, Distant Horizons' own switch is held off, with which the
+     * game's fog comes back. Each way has them built differently, so they are all built again.
      */
-    private void rest(boolean rest, long now) {
-        if (rest == resting || !rest && now - restedAt < HOLD_NANOS) return;
-        resting = rest;
+    private void show(PackLods.Showing next, long now) {
+        boolean rested = showing == PackLods.Showing.NONE;
+        if (next == showing || rested && now - restedAt < HOLD_NANOS) return;
+        showing = next;
         missing = false;
-        engine.rest(rest);
-        if (rest) {
+        engine.show(next);
+        if (next == PackLods.Showing.NONE) {
             restedAt = now;
             settings.rendering().setValue(false, NAME);
-        } else {
+        } else if (rested) {
             settings.rendering().clearValue();
+        }
+        DhApi.Delayed.renderProxy.setDeferTransparentRendering(next == PackLods.Showing.PACK);
+        if (next == PackLods.Showing.PACK) {
+            packSettings.hold();
+        } else {
+            packSettings.release();
+            PackLods.release();
         }
         DhApi.Delayed.renderProxy.clearRenderDataCache();
     }
@@ -206,12 +273,27 @@ public final class DistantHorizons {
      * here; {@link #mayDraw} decides whether it draws.
      */
     public static void drawLods(Matrix4f view, Matrix4f projection, float partialTick) {
-        if (!LODS.started || LODS.engine == null || !DhApi.Delayed.worldProxy.worldLoaded()) return;
+        if (!LODS.started || LODS.engine == null) return;
         LODS.guarded(() -> {
-            IDhApiLevelWrapper level = DhApi.Delayed.worldProxy.getSinglePlayerLevel();
-            if (level == null) return;
-            DhApi.Delayed.renderProxy.renderLodPass(converted(view), converted(projection), partialTick, level, false);
+            // another view has what this frame's own drew
+            PackLods pack = LODS.showing == PackLods.Showing.PACK && !LODS.viewed
+                    ? ChimeraRenderer.getMainPass().lods() : null;
+            if (pack != null) pack.beginFrame();
+            IDhApiLevelWrapper level = DhApi.Delayed.worldProxy.worldLoaded()
+                    ? DhApi.Delayed.worldProxy.getSinglePlayerLevel() : null;
+            Pass pass = level == null ? null : new Pass(converted(view), converted(projection), partialTick, level);
+            if (pass != null) pass.ask(false);
+            if (pack == null) return;
+            pack.settle();
+            if (LODS.packOpened) LODS.water = pass;
         });
+    }
+
+    /** The second part of a frame that {@link #draw} began, which only a pack has. */
+    private void drawWater() {
+        if (water == null) return;
+        guarded(() -> water.ask(true));
+        water = null;
     }
 
     /** Whether Distant Horizons has this engine draw, or will once it can; its switch is held off while resting. */
@@ -236,9 +318,11 @@ public final class DistantHorizons {
         return LODS.cloudsHidden();
     }
 
-    /** The game's clouds come back where Distant Horizons' own don't draw, such as under a shader pack. */
+    /** The game's clouds come back where Distant Horizons' own don't draw, such as under a pack without LODs. */
     boolean cloudsHidden() {
-        return takesClouds && draws() && settings.boxes().getValue() && settings.clouds().getValue();
+        // a pack's own choice for the game's goes first, as in Iris
+        return takesClouds && draws() && settings.boxes().getValue() && settings.clouds().getValue()
+                && ChimeraSkyBridge.packCloudStatus() == null;
     }
 
     private void guarded(Runnable work) {

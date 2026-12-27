@@ -16,6 +16,7 @@ import com.seibel.distanthorizons.api.objects.math.DhApiVec3i;
 import com.seibel.distanthorizons.api.objects.render.DhApiRenderableBox;
 import com.seibel.distanthorizons.api.objects.util.IDhApiReadOnlyList;
 import com.seibel.distanthorizons.coreapi.DependencyInjection.OverrideInjector;
+import net.chimera.render.PackLods;
 import net.minecraft.world.phys.Vec3;
 import org.junit.jupiter.api.Test;
 import org.lwjgl.system.MemoryUtil;
@@ -312,7 +313,7 @@ final class LodEngineTest {
 
     @Test
     void atRestNothingIsKept() {
-        engine.rest(true);
+        engine.show(PackLods.Showing.NONE);
         assertEquals(0, uploaded(SOLID).getVertexCount());
         engine.getTextureAtlasWrapper().tryCreateOrResize(4096, 256);
         assertEquals(0, memory.made + owner.outOfMemory + owner.failures.size());

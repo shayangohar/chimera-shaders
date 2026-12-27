@@ -31,7 +31,10 @@ import com.seibel.distanthorizons.api.objects.util.IDhApiReadOnlyList;
 import java.nio.ByteBuffer;
 import java.util.HashSet;
 import java.util.Set;
+import net.chimera.render.ChimeraRenderer;
+import net.chimera.render.PackLods;
 import net.chimera.render.Uploads;
+import net.chimera.shaderpack.LodPlan;
 import net.minecraft.client.Minecraft;
 import net.vulkanmod.vulkan.Renderer;
 import org.joml.Matrix4f;
@@ -77,11 +80,12 @@ final class LodEngine extends AbstractDhApiRenderDefinition {
     private final Uploads uploads = new Uploads();
     final LodFrame frame = new LodFrame();
     private final PlainLods plain = new PlainLods();
+    private final ShadedLods shaded = new ShadedLods();
     /** Those that may have boxes in the pages. */
     private final Set<LodBoxBuffer> held = new HashSet<>();
     private int ticks;
-    /** While set nothing is kept: a shader pack draws the world, or the engine failed. */
-    private boolean resting;
+    /** For NONE nothing is kept: a shader pack has no LODs, or the engine failed. */
+    private PackLods.Showing showing = PackLods.Showing.PLAIN;
 
     private final IDhApiMetaRenderer pass = new IDhApiMetaRenderer() {
         @Override
@@ -172,9 +176,13 @@ final class LodEngine extends AbstractDhApiRenderDefinition {
         plain.prepare();
     }
 
-    void rest(boolean resting) {
-        this.resting = resting;
-        if (resting) plain.rest();
+    void show(PackLods.Showing showing) {
+        this.showing = showing;
+        if (showing != PackLods.Showing.PLAIN) plain.rest();
+    }
+
+    private boolean resting() {
+        return showing == PackLods.Showing.NONE;
     }
 
     /**
@@ -195,7 +203,7 @@ final class LodEngine extends AbstractDhApiRenderDefinition {
 
     /** Passes a failure on instead of throwing it: Distant Horizons would switch its rendering off. */
     private void guarded(Runnable work) {
-        if (resting) return;
+        if (resting()) return;
         try {
             work.run();
         } catch (RuntimeException | LinkageError failure) {
@@ -216,7 +224,7 @@ final class LodEngine extends AbstractDhApiRenderDefinition {
     }
 
     private LodPages.Range store(ByteBuffer quads, LodPages.Kind kind) {
-        if (resting || quads.remaining() < LodPages.QUAD_BYTES) return null;
+        if (resting() || quads.remaining() < LodPages.QUAD_BYTES) return null;
         try {
             LodPages.Range range = pages.store(quads, kind);
             if (range == null) owner.outOfMemory();
@@ -250,7 +258,7 @@ final class LodEngine extends AbstractDhApiRenderDefinition {
     }
 
     private void collect(IDhApiRenderableBoxGroup group, IDhApiGenericObjectVertexBufferContainer container) {
-        if (!(container instanceof LodBoxBuffer boxes)) return;
+        if (!(container instanceof LodBoxBuffer boxes) || !wanted(group)) return;
         LodPages.Range range = boxes.drawn();
         if (range != null) {
             frame.boxes.add(range, frame.group(group, boxes.base()));
@@ -259,17 +267,30 @@ final class LodEngine extends AbstractDhApiRenderDefinition {
         }
     }
 
-    /**
-     * Draws what one of Distant Horizons' passes asked for. Under a shader pack this will be where the pack's programs
-     * take over: {@link LodFrame#solid} into its opaque targets and, in a pass of its own before the game's water,
-     * {@link LodFrame#water}, both against the LODs' depth image.
-     */
+    /** Whether the pack that draws the world, if any, has these boxes drawn. */
+    private boolean wanted(IDhApiRenderableBoxGroup group) {
+        if (showing != PackLods.Showing.PACK) return true;
+        LodPlan plan = ChimeraRenderer.getMainPass().lods().plan();
+        // by the name Iris goes by (LodRendererEvents)
+        return plan.generic() && (plan.clouds() || !group.getResourceLocationPath().equalsIgnoreCase("Clouds"));
+    }
+
+    /** Draws what one of Distant Horizons' passes asked for: all at once, or under a pack in two passes. */
     private void draw() {
-        if (frame.empty() || atlas.image() == null || !Renderer.isRecording()) return;
+        boolean pack = showing == PackLods.Showing.PACK;
+        if (frame.empty() || !pack && atlas.image() == null || !Renderer.isRecording()) return;
         pages.submit();
         // also makes sure that there is a table to bind
         models.buffer().upload(uploads);
         uploads.submit();
+        if (pack) {
+            shaded.draw(frame, models.buffer());
+        } else {
+            drawPlain();
+        }
+    }
+
+    private void drawPlain() {
         DhApiRenderParam param = frame.param;
         Matrix4f clip = LodFrameValues.clip(param.mcProjectionMatrix, param.dhProjectionMatrix,
                 param.mcModelViewMatrix);

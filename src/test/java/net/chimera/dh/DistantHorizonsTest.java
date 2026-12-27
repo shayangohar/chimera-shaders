@@ -9,7 +9,10 @@ import com.seibel.distanthorizons.api.interfaces.config.IDhApiConfigValue;
 import com.seibel.distanthorizons.api.interfaces.render.IDhApiRenderProxy;
 import com.seibel.distanthorizons.api.interfaces.render.renderDef.AbstractDhApiRenderDefinition;
 import com.seibel.distanthorizons.api.objects.DhApiResult;
+import com.seibel.distanthorizons.core.config.Config;
 import net.chimera.render.ChimeraDevice;
+import net.chimera.render.PackLodInputs;
+import net.chimera.render.PackLods.Showing;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -68,6 +71,7 @@ final class DistantHorizonsTest {
     @AfterEach
     void distantHorizonsGoes() {
         ChimeraDevice.setDynamicRendering(dynamicRendering);
+        PackLodInputs.leave();
         DhApi.Delayed.configs = null;
         DhApi.Delayed.renderProxy = null;
     }
@@ -87,6 +91,7 @@ final class DistantHorizonsTest {
     private IDhApiConfigValue<?> setting(String name) {
         return played(IDhApiConfigValue.class, (proxy, method, arguments) -> switch (method.getName()) {
             case "getValue" -> held.getOrDefault(name, chosen.get(name));
+            case "getTrueValue" -> chosen.get(name);
             case "setValue" -> held.put(name, arguments[0]) == null;
             case "clearValue" -> held.remove(name) != null;
             default -> throw new UnsupportedOperationException(method.getName());
@@ -97,13 +102,13 @@ final class DistantHorizonsTest {
         return new FormatOnly(EDhApiTerrainVertexFormat.POS_META_COLOR_MATERIAL_NORMAL_TEXTURE);
     }
 
-    private void after(double seconds, boolean pack, boolean inWorld) {
+    private void after(double seconds, Showing world, boolean inWorld) {
         now += (long) (seconds * 1e9);
-        lods.tick(pack, inWorld, now);
+        lods.tick(world, inWorld, now);
     }
 
     private void inPlace() {
-        after(0, false, true);
+        after(0, Showing.PLAIN, true);
         answer.complete(DhApiResult.createSuccess());
         assertEquals(1, offered.size());
         assertEquals(Map.of(), held);
@@ -121,9 +126,9 @@ final class DistantHorizonsTest {
     void itsOwnEngineIsAskedUnlessItRests() {
         inPlace();
         assertTrue(lods.inPlace(offered.get(0)));
-        after(1, true, true);
+        after(1, Showing.NONE, true);
         assertFalse(lods.inPlace(offered.get(0)));
-        after(2, false, true);
+        after(2, Showing.PLAIN, true);
         assertTrue(lods.inPlace(offered.get(0)));
     }
 
@@ -138,40 +143,104 @@ final class DistantHorizonsTest {
         }
         lods.inPlace(otherEngine());
         assertEquals(3, offered.size());
-        after(0.05, false, true);
+        after(0.05, Showing.PLAIN, true);
         assertEquals(false, held.get(RENDERING), "given up");
     }
 
     @Test
     void refusedTheGameLooksAsWithoutLods() {
-        after(0.05, false, true);
+        after(0.05, Showing.PLAIN, true);
         answer.complete(DhApiResult.createFail("no"));
-        after(0.05, false, true);
+        after(0.05, Showing.PLAIN, true);
         assertEquals(false, held.get(RENDERING));
-        after(0.05, false, true);
-        assertEquals(List.of("clearRenderDataCache"), asked, "once");
+        after(0.05, Showing.PLAIN, true);
+        assertEquals(1, builds(), "once");
     }
 
     @Test
-    void aPackTakesTheWorldOver() {
+    void aPackWithoutLodsTakesTheWorldOver() {
         inPlace();
-        after(0.05, true, true);
-        after(0.05, true, true);
+        after(0.05, Showing.NONE, true);
+        after(0.05, Showing.NONE, true);
         assertEquals(false, held.get(RENDERING));
-        assertEquals(List.of("clearRenderDataCache"), asked, "what was built was not kept");
-        after(5, false, true);
+        assertEquals(1, builds(), "what was built was not kept");
+        after(5, Showing.PLAIN, true);
         assertNull(held.get(RENDERING), "the player's own again");
-        assertEquals(2, asked.size());
+        assertEquals(2, builds());
+        assertFalse(asked.contains("setDeferTransparentRendering[true]"));
+    }
+
+    @Test
+    void aPackDrawsThemInTwoPassesAsItWantsThemBuilt() {
+        inPlace();
+        after(0.05, Showing.PACK, true);
+        assertEquals(List.of("setDeferTransparentRendering[true]", "clearRenderDataCache"), asked);
+        assertEquals(Map.of(), held, "nothing to hold off");
+        assertFalse(blockModels());
+        assertTrue(lods.inPlace(offered.get(0)));
+        // another pack, or the same one for another dimension
+        after(5, Showing.PACK, true);
+        assertEquals(1, builds());
+        after(5, Showing.PLAIN, true);
+        assertEquals("setDeferTransparentRendering[false]", asked.get(2));
+        assertEquals(2, builds());
+        assertTrue(blockModels());
+        // straight to a pack without them, and to one with them
+        after(5, Showing.PACK, true);
+        after(5, Showing.NONE, true);
+        assertTrue(blockModels());
+        assertFalse(lods.inPlace(offered.get(0)));
+        after(0.5, Showing.PACK, true);
+        assertFalse(lods.inPlace(offered.get(0)), "still held off");
+        after(0.6, Showing.PACK, true);
+        assertTrue(lods.inPlace(offered.get(0)));
+        assertFalse(blockModels());
+        after(1, Showing.PLAIN, true);
+    }
+
+    /** The pack loads again for each change, and until then shows what it was loaded for. */
+    @Test
+    void thePackFollowsThePlayersSwitch() {
+        inPlace();
+        assertTrue(PackLodInputs.followed());
+        after(1, Showing.PACK, true);
+        chosen.put(RENDERING, false);
+        after(1, Showing.PACK, true);
+        assertFalse(PackLodInputs.followed());
+        assertEquals(Map.of(), held, "the switch is the player's to turn on again");
+        assertTrue(blockModels());
+        after(1, Showing.NONE, true);
+        assertEquals(Map.of(), held);
+        chosen.put(RENDERING, true);
+        after(1, Showing.NONE, true);
+        assertTrue(PackLodInputs.followed());
+        assertEquals(false, held.get(RENDERING), "until the pack has loaded again");
+        after(2, Showing.PACK, true);
+        assertNull(held.get(RENDERING));
+        ((LodEngine) offered.get(0)).owner.failed(new IllegalStateException("test"));
+        after(1, Showing.PACK, true);
+        assertFalse(PackLodInputs.followed());
+        assertEquals(false, held.get(RENDERING));
+    }
+
+    /** How often everything was built again. */
+    private long builds() {
+        return asked.stream().filter("clearRenderDataCache"::equals).count();
+    }
+
+    /** What Distant Horizons builds with, which its API doesn't say. */
+    private static boolean blockModels() {
+        return Config.Client.Advanced.Graphics.Model.enableBlockModels.get();
     }
 
     /** Let go of at once, Distant Horizons' quick switch would stay locked (QuickRenderToggleConfigEventHandler). */
     @Test
     void theSwitchIsHeldForAMoment() {
         inPlace();
-        after(0.05, true, true);
-        after(0.4, false, true);
+        after(0.05, Showing.NONE, true);
+        after(0.4, Showing.PLAIN, true);
         assertEquals(false, held.get(RENDERING));
-        after(0.7, false, true);
+        after(0.7, Showing.PLAIN, true);
         assertNull(held.get(RENDERING));
     }
 
@@ -187,12 +256,12 @@ final class DistantHorizonsTest {
             assertFalse(lods.cloudsHidden(), setting);
             chosen.put(setting, true);
         }
-        after(1, true, true);
+        after(1, Showing.NONE, true);
         assertFalse(lods.cloudsHidden(), "a pack draws the world");
-        after(2, false, true);
+        after(2, Showing.PLAIN, true);
         assertTrue(lods.cloudsHidden());
         ((LodEngine) offered.get(0)).owner.failed(new IllegalStateException("test"));
-        after(1, false, true);
+        after(1, Showing.PLAIN, true);
         assertFalse(lods.cloudsHidden());
     }
 
@@ -205,20 +274,20 @@ final class DistantHorizonsTest {
         inPlace();
         outOfMemory();
         assertEquals(Map.of(), held, "not in the middle of an upload");
-        after(0.05, false, true);
+        after(0.05, Showing.PLAIN, true);
         assertEquals(192, held.get(DISTANCE));
         assertEquals(List.of("clearRenderDataCache"), asked, "so that what found no room comes again");
         // still too many, some of them seconds later
-        after(3, false, true);
+        after(3, Showing.PLAIN, true);
         outOfMemory();
-        after(3, false, true);
+        after(3, Showing.PLAIN, true);
         assertEquals(192, held.get(DISTANCE));
-        after(4, false, true);
+        after(4, Showing.PLAIN, true);
         assertEquals(144, held.get(DISTANCE));
         assertEquals(2, asked.size());
-        after(60, false, true);
+        after(60, Showing.PLAIN, true);
         assertEquals(144, held.get(DISTANCE), "all fits now");
-        after(1, false, false);
+        after(1, Showing.PLAIN, false);
         assertEquals(Map.of(), held, "another world may be smaller");
     }
 
@@ -226,11 +295,11 @@ final class DistantHorizonsTest {
     void underAPackNothingShrinks() {
         inPlace();
         outOfMemory();
-        after(0.05, false, true);
+        after(0.05, Showing.PLAIN, true);
         outOfMemory();
-        after(1, true, true);
-        after(60, true, true);
-        after(1, false, true);
+        after(1, Showing.NONE, true);
+        after(60, Showing.NONE, true);
+        after(1, Showing.PLAIN, true);
         assertEquals(192, held.get(DISTANCE), "all comes again after it");
     }
 
@@ -240,7 +309,7 @@ final class DistantHorizonsTest {
         inPlace();
         for (int i = 0; i < 3; i++) {
             outOfMemory();
-            after(20, false, true);
+            after(20, Showing.PLAIN, true);
         }
         assertEquals(32, held.get(DISTANCE));
         assertEquals(1, asked.size());

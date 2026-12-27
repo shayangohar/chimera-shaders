@@ -309,11 +309,13 @@ public final class DistantHorizons {
     /** Asks for the frame's LODs before the shadow map, once for both, as the pack has them cast shadows. */
     private void gatherLods(ShadowCullingFrustum casting) {
         if (showing != PackLods.Showing.PACK || viewed) return;
-        gathered = level.get();
+        Pass pass = level.get();
         Minecraft minecraft = Minecraft.getInstance();
-        if (gathered == null || minecraft.level == null) return;
-        engine.gather(() -> gathered.ask(false), casting,
-                minecraft.gameRenderer.getMainCamera().getPosition(), minecraft.level);
+        if (pass == null || minecraft.level == null) return;
+        engine.gather(() -> pass.ask(false), casting, minecraft.gameRenderer.getMainCamera().getPosition(),
+                minecraft.level);
+        // asked again after the sky, if this came too early to draw
+        if (viewed) gathered = pass;
     }
 
     /**
@@ -336,7 +338,8 @@ public final class DistantHorizons {
         if (pass != null) {
             engine.drawGathered();
         } else {
-            engine.gatherNone();
+            // another view leaves this to the frame's own, whose water still needs the culling
+            if (own) engine.gatherNone();
             pass = pass(view, projection, partialTick);
             if (pass != null) pass.ask(false);
         }

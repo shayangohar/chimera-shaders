@@ -129,6 +129,10 @@ final class LodEngine extends AbstractDhApiRenderDefinition {
         public void close() {
         }
     };
+    /** Not a part of a pass: {@link DistantHorizons#fade} has it called later in the frame. */
+    private final IDhApiVanillaFadeRenderer fade = param -> guarded(() -> {
+        if (showing == PackLods.Showing.PLAIN) plain.fade();
+    });
     private final IDhApiBlockTextureAtlas textures = new IDhApiBlockTextureAtlas() {
         @Override
         public void tryCreateOrResize(int width, int height) {
@@ -174,6 +178,11 @@ final class LodEngine extends AbstractDhApiRenderDefinition {
     /** Makes what the first frame with LODs would otherwise wait for. */
     void prepare() {
         plain.prepare();
+    }
+
+    /** Before Distant Horizons is asked for the LODs of the frame's own view. */
+    void beginFrame() {
+        plain.beginFrame();
     }
 
     void show(PackLods.Showing showing) {
@@ -294,7 +303,8 @@ final class LodEngine extends AbstractDhApiRenderDefinition {
         DhApiRenderParam param = frame.param;
         Matrix4f clip = LodFrameValues.clip(param.mcProjectionMatrix, param.dhProjectionMatrix,
                 param.mcModelViewMatrix);
-        plain.draw(new PlainLods.Inputs(frame, models.buffer(), atlas.image()), new LodFrameValues.View(clip,
+        Matrix4f gameClip = LodFrameValues.gameClip(param.mcProjectionMatrix, param.mcModelViewMatrix);
+        plain.draw(new PlainLods.Inputs(frame, models.buffer(), atlas.image()), new LodFrameValues.View(clip, gameClip,
                 (float) frame.cameraHeight(), param.nearClipPlane, settings.chunkDistance().getValue() * 16,
                 param.clientLevelWrapper.getMaxHeight()), settings);
     }
@@ -375,6 +385,11 @@ final class LodEngine extends AbstractDhApiRenderDefinition {
         return new LodBoxBuffer(this);
     }
 
+    @Override
+    public IDhApiVanillaFadeRenderer getVanillaFadeRenderer() {
+        return fade;
+    }
+
     // not drawn yet
 
     @Override
@@ -389,11 +404,6 @@ final class LodEngine extends AbstractDhApiRenderDefinition {
 
     @Override
     public IDhApiAntiAliasRenderer getAntiAliasRenderer() {
-        return param -> { };
-    }
-
-    @Override
-    public IDhApiVanillaFadeRenderer getVanillaFadeRenderer() {
         return param -> { };
     }
 

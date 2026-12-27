@@ -126,7 +126,7 @@ final class LodDrawTest {
         }
 
         Scene view(Matrix4f clip, float cameraHeight, float nearPlane, LodSettings settings, DhApiFogRenderParam fog) {
-            LodFrameValues.write(MemoryUtil.memAddress(values.mapped), new LodFrameValues.View(clip, cameraHeight,
+            LodFrameValues.write(MemoryUtil.memAddress(values.mapped), new LodFrameValues.View(clip, clip, cameraHeight,
                     nearPlane, 1024, 320), settings, fog);
             return this;
         }

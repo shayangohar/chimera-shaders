@@ -91,6 +91,7 @@ final class PlainLods {
     private GraphicsPipeline lods;
     private GraphicsPipeline boxes;
     private VulkanImage depth;
+    private final LodFade fade = new LodFade();
 
     private static GraphicsPipeline pipeline(String name, boolean textured) {
         List<PackDescriptorLayout.ImageSlot> images = new ArrayList<>();
@@ -118,8 +119,9 @@ final class PlainLods {
         if (lods != null) return;
         lods = pipeline("lods", true);
         boxes = pipeline("boxes", false);
-        RenderPass pass = pass(Renderer.getInstance().getMainPass().getColorAttachment(),
-                ChimeraRasterOrientation.boundPassGlOriented());
+        VulkanImage colour = Renderer.getInstance().getMainPass().getColorAttachment();
+        boolean bottomUp = ChimeraRasterOrientation.boundPassGlOriented();
+        RenderPass pass = pass(colour, bottomUp);
         HostPipelineState state = HostPipelineState.capture();
         int compare = VRenderSystem.depthFun;
         try {
@@ -128,6 +130,7 @@ final class PlainLods {
             setBlended();
             lods.getHandle(PipelineState.getCurrentPipelineState(pass));
             boxes.getHandle(PipelineState.getCurrentPipelineState(pass));
+            fade.prepare(colour.format, bottomUp);
         } finally {
             state.restore();
             VRenderSystem.depthFunc(compare);
@@ -168,6 +171,7 @@ final class PlainLods {
                 renderer.setBoundRenderPass(null);
                 renderer.setBoundFramebuffer(null);
             }
+            fade.keep(colour, view, settings.lodsOnly().getValue(), bottomUp);
         } finally {
             state.restore();
             VRenderSystem.depthFunc(compare);
@@ -206,16 +210,21 @@ final class PlainLods {
                     .add(atlas, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL)
                     .add(VTextureSelector.getImage(LIGHT_UNIT), VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL)
                     .record(commands);
-            VkRect2D.Buffer area = VkRect2D.calloc(1, stack);
-            area.extent().set(colour.width, colour.height);
-            vkCmdBeginRenderingKHR(commands, VkRenderingInfo.calloc(stack).sType$Default().renderArea(area.get(0))
-                    .layerCount(1).pColorAttachments(colourAttachment(stack, colour))
-                    .pDepthAttachment(depthAttachment(stack)));
-            // set raw, as the main target's own viewport comes back when it is bound again
-            vkCmdSetViewport(commands, 0, VkViewport.calloc(1, stack).y(bottomUp ? 0 : colour.height)
-                    .width(colour.width).height(bottomUp ? colour.height : -colour.height).maxDepth(1));
-            vkCmdSetScissor(commands, 0, area);
+            open(stack, commands, colour, depthAttachment(stack), bottomUp);
         }
+    }
+
+    /** Begins rendering over the whole of {@code colour}. */
+    static void open(MemoryStack stack, VkCommandBuffer commands, VulkanImage colour,
+                     VkRenderingAttachmentInfo depth, boolean bottomUp) {
+        VkRect2D.Buffer area = VkRect2D.calloc(1, stack);
+        area.extent().set(colour.width, colour.height);
+        vkCmdBeginRenderingKHR(commands, VkRenderingInfo.calloc(stack).sType$Default().renderArea(area.get(0))
+                .layerCount(1).pColorAttachments(colourAttachment(stack, colour)).pDepthAttachment(depth));
+        // set raw, as the main target's own viewport comes back when it is bound again
+        vkCmdSetViewport(commands, 0, VkViewport.calloc(1, stack).y(bottomUp ? 0 : colour.height)
+                .width(colour.width).height(bottomUp ? colour.height : -colour.height).maxDepth(1));
+        vkCmdSetScissor(commands, 0, area);
     }
 
     private static VkRenderingAttachmentInfo.Buffer colourAttachment(MemoryStack stack, VulkanImage colour) {
@@ -233,7 +242,7 @@ final class PlainLods {
     }
 
     /** What was drawn into attachments so far is there for what draws into them next. */
-    private static void attachmentsAgain(MemoryStack stack, VkCommandBuffer commands) {
+    static void attachmentsAgain(MemoryStack stack, VkCommandBuffer commands) {
         vkCmdPipelineBarrier(commands, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT | DEPTH_TESTS,
                 VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT | DEPTH_TESTS, 0,
                 VkMemoryBarrier.calloc(1, stack).sType$Default().srcAccessMask(ATTACHMENT_WRITES)
@@ -279,9 +288,21 @@ final class PlainLods {
         return slots.get(index);
     }
 
-    /** Gives the depth image back; the next draw makes another. */
+    /** A frame begins, whose LODs may not draw. */
+    void beginFrame() {
+        fade.beginFrame();
+    }
+
+    /** Distant Horizons wants what the game drew so far faded into the frame's LODs. */
+    void fade() {
+        prepare();
+        fade.draw(depth);
+    }
+
+    /** Gives the images back; the next draw makes others. */
     void rest() {
         if (depth != null) depth.free();
         depth = null;
+        fade.rest();
     }
 }

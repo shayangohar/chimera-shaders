@@ -64,6 +64,8 @@ public final class DistantHorizons {
     private boolean packOpened;
     /** What Distant Horizons was asked for this frame, for its water to follow under a pack; null for none. */
     private Pass water;
+    /** The same without a pack, for the fades into LODs to follow. */
+    private Pass plain;
     /** Distant Horizons wanted the game's clouds gone, as they would cover the LODs. */
     private boolean takesClouds;
     /** LODs found no room, and Distant Horizons takes them for uploaded. */
@@ -77,6 +79,10 @@ public final class DistantHorizons {
     private record Pass(DhApiMat4f view, DhApiMat4f projection, float partialTick, IDhApiLevelWrapper level) {
         void ask(boolean water) {
             DhApi.Delayed.renderProxy.renderLodPass(view, projection, partialTick, level, water);
+        }
+
+        void askToFade(boolean water) {
+            DhApi.Delayed.renderProxy.renderVanillaFadePass(view, projection, partialTick, level, water);
         }
     }
 
@@ -119,6 +125,7 @@ public final class DistantHorizons {
             LODS.viewed = false;
             LODS.packOpened = false;
             LODS.water = null;
+            LODS.plain = null;
         });
         NeoForge.EVENT_BUS.addListener(ClientTickEvent.Post.class, event -> LODS.tick(PackLods.showing(),
                 Minecraft.getInstance().level != null, System.nanoTime()));
@@ -276,20 +283,35 @@ public final class DistantHorizons {
         if (!LODS.started || LODS.engine == null) return;
         LODS.guarded(() -> {
             // another view has what this frame's own drew
-            PackLods pack = LODS.showing == PackLods.Showing.PACK && !LODS.viewed
-                    ? ChimeraRenderer.getMainPass().lods() : null;
+            boolean own = !LODS.viewed;
+            PackLods pack = LODS.showing == PackLods.Showing.PACK && own ? ChimeraRenderer.getMainPass().lods() : null;
             if (pack != null) pack.beginFrame();
+            if (own) LODS.engine.beginFrame();
             IDhApiLevelWrapper level = DhApi.Delayed.worldProxy.worldLoaded()
                     ? DhApi.Delayed.worldProxy.getSinglePlayerLevel() : null;
             Pass pass = level == null ? null : new Pass(converted(view), converted(projection), partialTick, level);
             if (pass != null) pass.ask(false);
+            if (own && LODS.showing == PackLods.Showing.PLAIN) LODS.plain = pass;
             if (pack == null) return;
             pack.settle();
             if (LODS.packOpened) LODS.water = pass;
         });
     }
 
-    /** The second part of a frame that {@link #draw} began, which only a pack has. */
+    /**
+     * After the game's solid terrain, and with {@code water} again after its water: Distant Horizons says whether the
+     * player wants either faded into the LODs.
+     */
+    public static void fade(boolean water) {
+        if (LODS.plain == null) return;
+        LODS.guarded(() -> {
+            GlFramebuffer.ensureDrawFramebufferRendering();
+            // a view within this one has targets of its own
+            if (HiddenTerrain.drawsToMainDepth()) LODS.plain.askToFade(water);
+        });
+    }
+
+    /** The second part of a frame that {@link #drawLods} began, which only a pack has. */
     private void drawWater() {
         if (water == null) return;
         guarded(() -> water.ask(true));

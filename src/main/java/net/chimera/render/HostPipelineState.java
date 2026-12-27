@@ -37,7 +37,7 @@ public record HostPipelineState(
     }
 
     /** Opaque overwrite of every channel, no depth, no culling. */
-    static void prepareFullscreen() {
+    public static void prepareFullscreen() {
         VRenderSystem.disableDepthTest();
         VRenderSystem.depthMask(false);
         VRenderSystem.colorMask(true, true, true, true);

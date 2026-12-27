@@ -198,6 +198,11 @@ public final class PackPipelines {
                 && !(typed.phase.equals("shader-compilation") && typed.reason.equals("SHADER_COMPILATION_FAILED"))) {
             throw typed;
         }
+        recordBuildFailure(program, pipeline, failure);
+    }
+
+    /** The same without the rethrow, for a program the pack can do without. */
+    static void recordBuildFailure(String program, String pipeline, Exception failure) {
         String phase = failure instanceof PreparationFailure typed ? typed.phase : "source-projection";
         String reason = failure instanceof PreparationFailure typed ? typed.reason
                 : failure.getMessage() == null || failure.getMessage().isBlank()

@@ -79,6 +79,11 @@ public final class LodPipelines {
                 : PackPipelines.compileTerrainVariant(plan, records(plan), advancedResources, storageOwner);
     }
 
+    /** Records for the next publish that the program {@code name} did not build. */
+    public static void recordUnbuilt(String name, RuntimeException failure) {
+        PackPipelines.recordBuildFailure(name, name, failure);
+    }
+
     /** The descriptors of {@code pipeline}'s quad or box records, block models and origins, in that order. */
     public static List<UBO> buffers(GraphicsPipeline pipeline) {
         return buffers(pipeline.getBuffers());

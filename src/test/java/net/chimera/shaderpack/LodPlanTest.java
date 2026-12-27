@@ -2,6 +2,7 @@
 
 package net.chimera.shaderpack;
 
+import net.chimera.render.PackFailureNotices;
 import net.chimera.render.shader.HostPipelineLayout;
 import net.vulkanmod.vulkan.shader.descriptor.UBO;
 import org.junit.jupiter.api.AfterEach;
@@ -121,6 +122,16 @@ final class LodPlanTest {
             assertNotNull(LodPipelines.compile(plan.program(program.programName()), plan.advancedResources(), null),
                     program.programName());
         }
+    }
+
+    /** These compile after the load, so nothing else would tell the player. */
+    @Test
+    void aProgramThatDoesNotBuildIsTold() {
+        LodPipelines.recordUnbuilt("dh_water",
+                new PackPipelines.PreparationFailure("descriptor-contract", "EXPECTED_CONTRACT_FAILURE"));
+        assertTrue(PackFailureNotices.current().stream().anyMatch(told -> told.subject().equals("dh_water")
+                && told.outcome() == PackFailureNotices.Outcome.SKIPPED
+                && told.reason().equals("EXPECTED_CONTRACT_FAILURE")));
     }
 
     /** The three come after all that is the program's own, storage buffers and images among it, whatever draws. */

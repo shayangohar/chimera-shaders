@@ -5,6 +5,7 @@ package net.chimera.render;
 import net.chimera.ChimeraMod;
 import net.chimera.shaderpack.ConformanceReport;
 import net.chimera.shaderpack.GeometryOutputPlan;
+import net.chimera.shaderpack.LodPipelines;
 import net.chimera.shaderpack.LodPlan;
 import net.chimera.shaderpack.LodProgram;
 import net.chimera.shaderpack.PackPipelines.RoutedPipeline;
@@ -56,7 +57,7 @@ public final class PackLods {
     private static Runnable water;
 
     private final ChimeraMainPass pass;
-    /** Null without a pack. */
+    /** The last loaded pack's; null before the first. */
     private LodPlan plan;
     private boolean failed;
     /** Whether anything reads {@link #opaque}. */
@@ -95,13 +96,13 @@ public final class PackLods {
 
     /** Takes the plan of a pack whose programs are about to install. */
     void load(PackPlan pack) {
-        plan = pack == null ? null : pack.lods();
+        plan = pack.lods();
         failed = false;
-        keepsOpaque = plan != null && plan.drawn() && (LodPlan.readsOpaqueDepth(pack)
+        keepsOpaque = plan.drawn() && (LodPlan.readsOpaqueDepth(pack)
                 || pass.packPassComputes != null && pass.packPassComputes.readsOpaqueLodDepth());
     }
 
-    /** What the pack draws of them; null without a pack. */
+    /** What the last loaded pack draws of them; null before the first. */
     public LodPlan plan() {
         return plan;
     }
@@ -147,10 +148,11 @@ public final class PackLods {
         VulkanImage withoutWater = drawn && keepsOpaque ? copyOpaque() : null;
         PackLodInputs.setDepths(null, withoutWater);
         draw(parts);
-        serve(withoutWater == null ? depth : withoutWater);
+        // nothing drawn before the water reads as the far plane
+        serve(keepsOpaque ? withoutWater : depth);
     }
 
-    /** Hands the pack the frame's depths, as far as there are any. */
+    /** Hands the pack the frame's depth, if there is any, and {@code withoutWater}, which may be null. */
     private void serve(VulkanImage withoutWater) {
         if (!drawn) return;
         // a window leaves it so; one that did not open left it as it was
@@ -176,12 +178,14 @@ public final class PackLods {
         try {
             return variants.get(program, null, built -> built);
         } catch (RuntimeException unbuilt) {
-            // LaneVariants said why
             pass.pipelines.lods.remove(program).cleanUp();
+            LodPipelines.recordUnbuilt(program.programName(), unbuilt);
             if (pass.conformanceReport != null) {
                 pass.conformanceReport.markRuntime(program.programName(),
                         ConformanceReport.RuntimeDisposition.IDENTITY_FALLBACK, "LOD_PIPELINE_BUILD_FAILED");
+                pass.sessions.logConformance();
             }
+            PackFailureNotices.publish();
             return null;
         }
     }
@@ -233,8 +237,13 @@ public final class PackLods {
         if (failed) return;
         failed = true;
         cleanUp();
-        ChimeraMod.LOGGER.warn("[chimera] {} goes on without Distant Horizons' terrain, after an error",
-                PackFailureNotices.currentPack(), failure);
+        String pack = PackFailureNotices.currentPack();
+        ChimeraMod.LOGGER.warn("[chimera] {} goes on without Distant Horizons' terrain, after an error", pack, failure);
+        PackFailureNotices.record(new PackFailureNotices.Failure(pack, "Distant Horizons' terrain", "runtime",
+                PackFailureNotices.Outcome.SKIPPED, failure.getClass().getSimpleName() + ": " + failure.getMessage(),
+                "Chimera stopped drawing Distant Horizons' terrain in " + pack + ": it threw while recording.\n"
+                        + failure, failure));
+        PackFailureNotices.publish();
     }
 
     /** Lets go of the images, which nothing samples from then on. */

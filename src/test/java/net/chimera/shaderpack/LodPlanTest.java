@@ -43,13 +43,26 @@ final class LodPlanTest {
     @Test
     void aPackDrawsWhatItHasProgramsFor(@TempDir Path root) throws IOException {
         Path shaders = pack(root, "dh_terrain");
-        assertEquals(new LodPlan(true, true, true, false, List.of()), lods(root));
+        assertEquals(new LodPlan(true, true, true, true, false, List.of()), lods(root));
         write(shaders, "dh_shadow", VERTEX, FRAGMENT);
-        assertEquals(new LodPlan(true, true, true, true, List.of()), lods(root));
+        assertEquals(new LodPlan(true, true, true, true, true, List.of()), lods(root));
         Files.writeString(shaders.resolve("shaders.properties"), "dhShadow.enabled = false\n");
         assertFalse(lods(root).shadows(), "the pack switched them off");
         drawNone();
-        assertEquals(new LodPlan(false, false, false, false, List.of()), lods(root));
+        assertEquals(new LodPlan(false, false, false, false, false, List.of()), lods(root));
+    }
+
+    /** Iris leaves out Distant Horizons' clouds alone, and lets its own switch decide before the game's. */
+    @Test
+    void cloudsGoWithThePacksSwitches(@TempDir Path root) throws IOException {
+        Path properties = pack(root, "dh_terrain").resolve("shaders.properties");
+        for (String[] each : new String[][] {{"clouds = off", "false"}, {"dhClouds = off", "false"},
+                {"dhClouds = on\nclouds = off", "true"}, {"dhClouds = off\nclouds = fancy", "false"},
+                {"clouds = fast", "true"}, {"dhClouds = maybe\nclouds = off", "false"}}) {
+            Files.writeString(properties, each[0] + "\n");
+            assertEquals(Boolean.valueOf(each[1]), lods(root).clouds(), each[0]);
+            assertTrue(lods(root).generic(), "beacons still draw");
+        }
     }
 
     /** Iris calls such a pack incompatible with Distant Horizons and draws no LODs over it. */
@@ -71,7 +84,7 @@ final class LodPlanTest {
                 "uniform sampler3D volume;").replace("* dhFarPlane", "* texture(volume, vec3(0.0)).r"));
         PackProbe.Analysis analysis = PackProbe.analyze(root);
         assertTrue(analysis.plan().shouldAttempt("gbuffers_terrain"));
-        assertEquals(new LodPlan(true, false, false, false, List.of("dh_water")), analysis.plan().lods());
+        assertEquals(new LodPlan(true, false, false, false, false, List.of("dh_water")), analysis.plan().lods());
         assertFalse(SkippedPrograms.expected(analysis.report().program("dh_water")), "the player is told");
     }
 

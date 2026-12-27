@@ -12,13 +12,15 @@ import java.util.stream.Stream;
  *
  * @param shipped whether the pack has a program for them, run or not
  * @param drawn whether the LODs draw, with dh_terrain and dh_water
- * @param generic whether clouds, beacons and other mods' boxes do, with dh_generic
+ * @param generic whether beacons, other mods' boxes and, where {@code clouds} says so, clouds do, with dh_generic
+ * @param clouds whether Distant Horizons' clouds do: neither the pack nor its choice for the game's switches them off
  * @param shadows whether the LODs cast shadows, with dh_shadow, which a pack may switch off
  * @param refused the programs the pack ships and enables that do not run
  */
-public record LodPlan(boolean shipped, boolean drawn, boolean generic, boolean shadows, List<String> refused) {
+public record LodPlan(boolean shipped, boolean drawn, boolean generic, boolean clouds, boolean shadows,
+                      List<String> refused) {
     static final String MISSING = "LOD_PROGRAMS_MISSING";
-    private static final LodPlan NONE = new LodPlan(false, false, false, false, List.of());
+    private static final LodPlan NONE = new LodPlan(false, false, false, false, false, List.of());
 
     static LodPlan of(PackPlan plan) {
         if (!PackEngineDefines.distantHorizons()) return NONE;
@@ -26,10 +28,21 @@ public record LodPlan(boolean shipped, boolean drawn, boolean generic, boolean s
         boolean drawn = runs(plan, LodProgram.TERRAIN) && runs(plan, LodProgram.WATER);
         boolean castsShadows = PackBooleanDirective.read(plan.settings().propertyValues(), "dhShadow.enabled", true,
                 new ArrayList<>(), "");
-        return new LodPlan(shipped, drawn, drawn && runs(plan, LodProgram.GENERIC),
+        boolean generic = drawn && runs(plan, LodProgram.GENERIC);
+        return new LodPlan(shipped, drawn, generic, generic && drawsClouds(plan),
                 drawn && castsShadows && runs(plan, LodProgram.SHADOW),
                 Stream.of(LodProgram.values()).filter(program -> resolved(plan, program) && !runs(plan, program))
                         .map(LodProgram::programName).toList());
+    }
+
+    /** Iris's DHCompatInternal.avoidRenderingClouds, turned round. */
+    private static boolean drawsClouds(PackPlan plan) {
+        String own = plan.settings().propertyValues().getOrDefault("dhClouds", "").trim();
+        return switch (own) {
+            case "off" -> false;
+            case "on", "fancy" -> true;
+            default -> !"off".equals(plan.cloudSetting());
+        };
     }
 
     /** Whether the pack ships and enables the program or the one it falls back to. */

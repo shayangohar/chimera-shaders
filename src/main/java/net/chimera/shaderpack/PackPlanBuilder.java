@@ -910,7 +910,7 @@ public final class PackPlanBuilder {
             if (convertedGeometry != null) deviations.add("COLORWHEEL_STAGE_UNSUPPORTED:geometry");
             if (convertedTessellation != null) deviations.add("COLORWHEEL_STAGE_UNSUPPORTED:tessellation");
             if (unserved.isEmpty() && convertedGeometry == null && convertedTessellation == null) {
-                convertedVertex = ColorwheelStages.servedIds(convertedVertex);
+                convertedVertex = ColorwheelStages.servedCamera(ColorwheelStages.servedIds(convertedVertex));
                 convertedFragment = ColorwheelStages.servedIds(ColorwheelStages.served(convertedFragment));
             } else {
                 executable = false;

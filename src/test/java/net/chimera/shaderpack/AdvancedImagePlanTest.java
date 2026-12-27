@@ -717,18 +717,18 @@ final class AdvancedImagePlanTest {
                 "Complementary source-only tex consumed a custom sampler slot");
     }
 
-    /** Complementary's generated block atlas resolves as a host alias for an allowed program. */
+    /** Complementary's block atlas is the game's texture by name, whatever the draw before the program bound. */
     private static void verifyComplementaryBlockAtlas(PackPlan packPlan) {
         PackResourceBinding blockAtlas = packPlan.resources().bindings().values().stream()
                 .flatMap(Collection::stream)
                 .filter(value -> value.source().equals("minecraft:textures/atlas/blocks.png"))
                 .findFirst().orElse(null);
         assertTrue(blockAtlas != null
-                        && blockAtlas.status() == PackResourceStatus.HOST_ALIAS
-                        && blockAtlas.kind() == PackResourceKind.TARGET
-                        && blockAtlas.resourceKey().equals("texture")
+                        && blockAtlas.status() == PackResourceStatus.GAME_RESOURCE
+                        && blockAtlas.kind() == PackResourceKind.PACK_TEXTURE
+                        && blockAtlas.resourceKey().equals("customTexture.textureAtlas")
                         && packPlan.resources().programAllowed(blockAtlas.program()),
-                "Complementary generated block atlas was not a truthful host alias: "
+                "Complementary's block atlas does not name the game's texture: "
                         + blockAtlas);
     }
 

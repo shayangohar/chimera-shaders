@@ -13,7 +13,7 @@ import static org.lwjgl.vulkan.VK10.VK_BUFFER_USAGE_TRANSFER_DST_BIT;
  * One pack storage buffer: a uniform buffer with storage usage, since VulkanMod binds buffer descriptors from
  * those. It never grows, as VulkanMod's capacity check would replace it with an empty one.
  */
-public final class PackStorageBuffer extends UniformBuffer {
+public class PackStorageBuffer extends UniformBuffer {
     public PackStorageBuffer(int size) {
         super(size, MemoryTypes.GPU_MEM);
     }

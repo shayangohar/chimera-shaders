@@ -29,6 +29,8 @@ final class ColorwheelStages {
             "clrwl_materialFragment", "clrwl_overlayColor", "clrwl_shaderLight", "clrwl_vertexColor",
             "clrwl_vertexLight", "clrwl_vertexNormal", "clrwl_vertexOverlay", "clrwl_vertexPos", "clrwl_vertexTangent",
             "clrwl_vertexTexCoord");
+    /** The camera in the space of gl_Vertex, which Chimera gives a vertex stage relative to it. */
+    private static final String CAMERA = "clrwl_cameraPos";
     private static final List<String> TEXTURES = List.of("gtexture", "tex");
     /**
      * The overlay as the program's own sampler. Planning drops a sampler main never reads, so main reads its size
@@ -139,11 +141,17 @@ final class ColorwheelStages {
         return IrisCoreProfile.insertAfterHeader(read, SERVED);
     }
 
+    /** A converted vertex stage with the camera's place served. */
+    static String servedCamera(String vertex) {
+        return vertex == null || !GlslTokenRewriter.containsIdentifier(vertex, CAMERA) ? vertex
+                : IrisCoreProfile.insertAfterHeader(vertex, "const vec3 " + CAMERA + " = vec3(0.0);\n");
+    }
+
     /** Colorwheel's other names the stages read, which Chimera does not serve; a pack's own clrwl_ names pass. */
     static Set<String> unservedNames(String vertex, String geometry, String fragment) {
         Set<String> names = new TreeSet<>();
         for (String name : NAMES) {
-            if (GlslTokenRewriter.containsIdentifier(vertex, name)
+            if (!name.equals(CAMERA) && GlslTokenRewriter.containsIdentifier(vertex, name)
                     || GlslTokenRewriter.containsIdentifier(geometry, name)
                     || !FRAGMENT_NAMES.contains(name) && GlslTokenRewriter.containsIdentifier(fragment, name)) {
                 names.add(name);

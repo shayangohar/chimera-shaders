@@ -769,7 +769,7 @@ public final class EntityVertexBridge {
     private static final Map<String, Set<String>> SERVED_ATTRIBUTE_TYPES = Map.of(
             "entityId", Set.of("float", "int"),
             "blockEntityId", Set.of("float", "int"),
-            "mc_midTexCoord", Set.of("vec2", "vec4"),
+            "mc_midTexCoord", Set.of("float", "vec2", "vec3", "vec4"),
             "at_tangent", Set.of("vec4"),
             // terrain inputs the entity format lacks read GL's unbound default
             "mc_Entity", Set.of("float", "vec2", "vec3", "vec4"),
@@ -793,7 +793,8 @@ public final class EntityVertexBridge {
     ) {
         GlslTree tree = GlslTree.parse(source);
         rejectReferencedCustomUniforms(tree);
-        rejectUnboundSamplers(tree, allowSamplers, storageImages);
+        rejectUnboundSamplers(tree, allowSamplers ? Set.of() : GlslResourceUsage.analyze(source).referencedSamplers(),
+                storageImages);
         String builtin = firstIdentifier(tree, name -> name.matches("gl_[A-Za-z]\\w*")
                 && !ENTITY_SERVED_BUILTINS.contains(name));
         if (builtin != null) throw new IllegalArgumentException("unsupported entity vertex builtin: " + builtin);
@@ -826,18 +827,18 @@ public final class EntityVertexBridge {
     }
 
     /**
-     * Rejects a referenced sampler when the plan binds none, and any unbound image, referenced or not, since
-     * the stage keeps every declaration.
+     * Rejects any of the {@code referenced} samplers, which the plan does not bind, and any unbound image,
+     * referenced or not, since the stage keeps every declaration.
      */
-    private static void rejectUnboundSamplers(GlslTree tree, boolean allowSamplers, Set<String> storageImages) {
+    private static void rejectUnboundSamplers(GlslTree tree, Set<String> referenced, Set<String> storageImages) {
         for (GlslDeclarations.Variable variable : GlslDeclarations.variables(tree)) {
             if (!variable.qualified("uniform") || !SAMPLER_OR_IMAGE_TYPE.matcher(variable.type()).matches()) continue;
             boolean image = variable.type().matches("u?i?image\\w*");
             boolean unbound = image
                     ? variable.declaration().declarators().stream()
                             .anyMatch(name -> !storageImages.contains(tree.text(name.name())))
-                    : !allowSamplers && variable.declaration().declarators().stream()
-                            .anyMatch(name -> referencedOutside(tree, tree.text(name.name()), variable.declaration()));
+                    : variable.declaration().declarators().stream()
+                            .anyMatch(name -> referenced.contains(tree.text(name.name())));
             if (unbound) {
                 String first = tree.text(variable.declaration().declarators().get(0).name());
                 throw new IllegalArgumentException("unsupported entity vertex sampler: " + first);

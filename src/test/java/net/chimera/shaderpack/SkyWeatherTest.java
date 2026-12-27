@@ -56,6 +56,15 @@ final class SkyWeatherTest {
         assertFalse(callsDrawPackHorizon("net/chimera/mixin/ChimeraSkyRendererMixin", "chimera$skyWindow"));
     }
 
+    /** A pack that turned itself off stays loaded, and the game's own sky and weather are back. */
+    @Test
+    void thePacksSkyAndWeatherSwitchesEndWithIt() throws IOException {
+        String renderer = "net/chimera/render/ChimeraRenderer";
+        for (String switches : List.of("packSkyDirectives", "packWeatherDirectives")) {
+            assertTrue(calls(MixinBytecode.nativeClass(renderer), switches, renderer, "packDraws"), switches);
+        }
+    }
+
     private static boolean callsDrawPackHorizon(String owner, String method) throws IOException {
         return MixinBytecode.instructionsThrough(MixinBytecode.nativeClass(owner), method).stream()
                 .anyMatch(insn -> insn instanceof MethodInsnNode call && call.name.equals("drawPackHorizon"));

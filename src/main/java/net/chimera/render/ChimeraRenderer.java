@@ -353,12 +353,12 @@ public final class ChimeraRenderer {
 
     /** The sky switches of the pack rendering this frame's world; null when none does. */
     public static SkyDirectives packSkyDirectives() {
-        return packProjectionActive() ? chimeraPass.skyDirectives() : null;
+        return packDraws() ? chimeraPass.skyDirectives() : null;
     }
 
-    /** The weather switch of the pack rendering this frame's world; null when none does. */
+    /** The weather switches of the pack rendering this frame's world; null when none does. */
     public static WeatherDirectives packWeatherDirectives() {
-        return packProjectionActive() ? chimeraPass.weatherDirectives() : null;
+        return packDraws() ? chimeraPass.weatherDirectives() : null;
     }
 
     /** Where this frame's pack draws particles against its deferred passes; null keeps NeoForge's split. */

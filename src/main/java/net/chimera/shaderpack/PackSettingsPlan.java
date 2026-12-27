@@ -292,7 +292,6 @@ record PackSettingsPlan(
             }
             String source = declaration.source();
             if (PackResourcePlan.isUnsafePath(source) || PackResourcePlan.isNamespacedSource(source)
-                    || PackResourcePlan.isHostBlockAtlasSource(source)
                     || PackResourcePlan.resolvePath(shadersDir, source) != null) {
                 return false;
             }

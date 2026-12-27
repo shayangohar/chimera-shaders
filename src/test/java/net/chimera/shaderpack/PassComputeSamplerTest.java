@@ -114,6 +114,55 @@ final class PassComputeSamplerTest {
                 && binding.kind() == PassComputePlan.Kind.SHADOW_COLOR), compute.bindings().toString());
     }
 
+    /** The atlas is the game's texture by name, as any other, not what the draw before the pass had bound. */
+    @Test
+    void aComputeReadsTheBlockAtlas(@TempDir Path root) throws IOException {
+        Path shaders = Files.createDirectory(root.resolve("shaders"));
+        Files.writeString(shaders.resolve("shaders.properties"),
+                "texture.composite.shadowtex0 = minecraft:textures/atlas/blocks.png\n");
+        Files.writeString(shaders.resolve("composite.fsh"), "#version 120\nconst int colortex2Format = RGBA16F;\n"
+                + "void main() {\n/* RENDERTARGETS: 2 */\n gl_FragData[0] = vec4(1.0);\n}\n");
+        Files.writeString(shaders.resolve("composite.csh"), """
+                #version 430
+                layout(local_size_x = 1) in;
+                const ivec3 workGroups = ivec3(1, 1, 1);
+                layout(rgba16f) uniform image2D colorimg2;
+                uniform sampler2D shadowtex0;
+                void main() { imageStore(colorimg2, ivec2(0), textureLod(shadowtex0, vec2(0.5), 0.0)); }
+                """);
+        PackPlan plan = PackProbe.analyze(root).plan();
+        PassComputePlan.PassCompute compute = PassComputePlan.build(plan, shaders).compute("composite");
+        assertEquals(List.of(
+                new PassComputePlan.Binding("colorimg2", 0, PassComputePlan.Kind.TARGET_IMAGE, 2, "rgba16f", null),
+                new PassComputePlan.Binding("shadowtex0", 1, PassComputePlan.Kind.TEXTURE, -1, null,
+                        "texture.composite.shadowtex0")), compute.bindings(), compute.deviations().toString());
+        assertEquals(PackResourceStatus.GAME_RESOURCE, compute.textures().get(0).status());
+    }
+
+    /** Iris compiles this in GL, which leaves the unread sampler inactive; a shadowcomp has no specular to bind. */
+    @Test
+    void aMemberNamedLikeASamplerReadsNone(@TempDir Path root) throws IOException {
+        Path shaders = Files.createDirectory(root.resolve("shaders"));
+        Files.writeString(shaders.resolve("composite.fsh"),
+                "#version 120\nvoid main() { gl_FragColor = vec4(1.0); }\n");
+        Files.writeString(shaders.resolve("shadowcomp1.csh"), """
+                #version 430
+                layout(local_size_x = 1) in;
+                const ivec3 workGroups = ivec3(1, 1, 1);
+                layout(rgba8) uniform image2D shadowcolorimg0;
+                uniform sampler2D specular;
+                struct Hit { vec4 specular; };
+                void main() {
+                    Hit hit = Hit(vec4(1.0));
+                    imageStore(shadowcolorimg0, ivec2(0), hit.specular);
+                }
+                """);
+        PassComputePlan.PassCompute compute = PassComputePlan.build(PackProbe.analyze(root).plan(), shaders)
+                .compute("shadowcomp1");
+        assertTrue(compute.supported(), compute.deviations().toString());
+        assertEquals(List.of(), compute.textures());
+    }
+
     /**
      * Iris binds a pass's computes as its program (CompositeRenderer.createComputes), so a target an earlier
      * pass wrote wins over the stage's texture of that name.

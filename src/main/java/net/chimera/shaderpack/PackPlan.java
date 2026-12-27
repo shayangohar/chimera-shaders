@@ -4,6 +4,7 @@ package net.chimera.shaderpack;
 
 import java.util.Collections;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -187,9 +188,13 @@ public record PackPlan(
         return SkyDirectives.fromProperties(settings.propertyValues());
     }
 
-    /** Whether the pack's rain and snow write depth (Iris rain.depth, default off). */
+    /** Whether the pack's rain and snow fall, splash and write depth (Iris weather and rain.depth). */
     public WeatherDirectives weatherDirectives() {
-        return WeatherDirectives.fromProperties(settings.propertyValues());
+        Map<String, String> properties = new HashMap<>(settings.propertyValues());
+        // either switch may be an option, which Iris's preprocessor writes out before it reads the value
+        properties.computeIfPresent("weather",
+                (key, value) -> PackConditionals.expandMacros(value, settings.propertyMacros()));
+        return WeatherDirectives.fromProperties(properties);
     }
 
     /** Which entities and block entities the pack lets cast shadows (Iris shadowEntities and related keys). */

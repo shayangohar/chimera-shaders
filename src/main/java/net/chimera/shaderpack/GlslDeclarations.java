@@ -144,7 +144,7 @@ final class GlslDeclarations {
     /** The arguments of a {@code layout(...)} qualifier, name to value, {@code ""} for a bare name. */
     static Map<String, String> layoutArguments(GlslTree tree, GlslTree.Qualifier qualifier) {
         Map<String, String> arguments = new LinkedHashMap<>();
-        String text = tree.text(qualifier.range());
+        String text = GlslLexer.stripComments(tree.text(qualifier.range()));
         int open = text.indexOf('(');
         if (!tree.text(qualifier.keyword()).equals("layout") || open < 0) return arguments;
         for (String argument : text.substring(open + 1, text.lastIndexOf(')')).split(",")) {

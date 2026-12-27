@@ -4,14 +4,20 @@ package net.chimera.render;
 
 import net.chimera.shaderpack.PackAdvancedResourcePlan;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.stream.LongStream;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.lwjgl.vulkan.VK10.VK_SHADER_STAGE_FRAGMENT_BIT;
 import static org.lwjgl.vulkan.VK10.VK_SHADER_STAGE_VERTEX_BIT;
@@ -57,6 +63,23 @@ final class StorageBufferLimitsTest {
         assertFalse(PackStorageBufferOwner.refit(0, 128, 1024, "8x8", bytes -> {
             throw new IllegalStateException("vmaCreateBuffer failed");
         }), "a failed allocation keeps the old buffer and does not throw");
+    }
+
+    /** Iris's ShaderPack reads the file a bufferObject names, and fails the load when the buffer can't hold it. */
+    @Test
+    void aBufferStartsWithThePackFileItNames(@TempDir Path shaders) throws IOException {
+        Files.write(Files.createDirectories(shaders.resolve("data")).resolve("noise.bin"), new byte[] {1, 2, 3, 4, 5});
+        assertArrayEquals(new byte[] {1, 2, 3, 4, 5},
+                PackStorageBufferOwner.content(shaders, spec(8, "data/noise.bin")));
+        assertEquals(5, PackStorageBufferOwner.content(shaders, spec(5, "/data/noise.bin")).length);
+        assertEquals(0, PackStorageBufferOwner.content(shaders, spec(8, "")).length);
+        assertEquals(0, PackStorageBufferOwner.content(shaders, spec(8, "data/gone.bin")).length);
+        assertThrows(IOException.class, () -> PackStorageBufferOwner.content(shaders, spec(4, "data/noise.bin")));
+    }
+
+    private static PackAdvancedResourcePlan.BufferSpec spec(long size, String file) {
+        return new PackAdvancedResourcePlan.BufferSpec(3, size, file, PackAdvancedResourcePlan.Status.SUPPORTED,
+                List.of());
     }
 
     /**

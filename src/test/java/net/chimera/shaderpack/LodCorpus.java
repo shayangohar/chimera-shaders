@@ -59,6 +59,8 @@ final class LodCorpus {
                 rejected.put(dimension, rejected(analysis));
                 ClipDepthTest.checkPack(pack, analysis, failures);
                 broken.addAll(compile(pack, analysis, compiled, place.isEmpty()));
+                // the End may be warped on purpose
+                if (place.isEmpty()) LodPackDraw.check(key, analysis, failures);
             }
         } finally {
             PackEngineDefines.setDistantHorizons(false);

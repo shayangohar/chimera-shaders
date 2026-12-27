@@ -1,0 +1,55 @@
+// SPDX-License-Identifier: LGPL-3.0-only
+
+package net.chimera.shaderpack;
+
+import net.chimera.testing.HeadlessVulkan;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+
+import static net.chimera.shaderpack.LodProgramsTest.FRAGMENT;
+import static net.chimera.shaderpack.LodProgramsTest.VERTEX;
+import static net.chimera.shaderpack.LodProgramsTest.write;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/** The check the corpus packs go through (LodCorpus), on a pack whose LODs lie where they should and on wrong ones. */
+final class LodPackDrawTest {
+    @BeforeEach
+    void drawLods() {
+        HeadlessVulkan.assumeEnabled();
+        PackEngineDefines.setDistantHorizons(true);
+    }
+
+    @AfterEach
+    void drawNone() {
+        PackEngineDefines.setDistantHorizons(false);
+    }
+
+    private static List<String> check(Path root, String vertex) throws IOException {
+        Path shaders = Files.createDirectories(root.resolve("shaders"));
+        write(shaders, "dh_terrain", vertex, FRAGMENT);
+        List<String> failures = new ArrayList<>();
+        LodPackDraw.check("pack", PackProbe.analyze(root), failures);
+        return failures;
+    }
+
+    @Test
+    void theGroundIsWhereItShouldBe(@TempDir Path root) throws IOException {
+        assertEquals(List.of(), check(root, VERTEX));
+    }
+
+    @Test
+    void anotherProjectionIsNoticed(@TempDir Path root) throws IOException {
+        List<String> failures = check(root, VERTEX.replace("dhProjection", "gbufferProjection"));
+        assertEquals(1, failures.size(), "its water takes the other branch");
+        assertTrue(failures.get(0).startsWith("pack dh_terrain on the GPU: "), failures.toString());
+    }
+}

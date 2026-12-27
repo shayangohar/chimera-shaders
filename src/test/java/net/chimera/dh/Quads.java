@@ -17,12 +17,12 @@ import java.util.List;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 /** Made-up terrain as Distant Horizons' own quad builder writes it. */
-final class Quads {
+public final class Quads {
     private static final int DIRT = 0xFF6B4A2F;
 
     private Quads() {}
 
-    interface Terrain {
+    public interface Terrain {
         void build(LodQuadBuilder builder);
     }
 
@@ -61,13 +61,13 @@ final class Quads {
     }
 
     /** The terrain as Chimera's engine asks for it. */
-    static byte[] compact(int detail, Terrain terrain) {
+    public static byte[] compact(int detail, Terrain terrain) {
         return written(EDhApiTerrainVertexFormat.INDEXED_POS_TEXTURE_SIZE_COLORS_OFFSET_BLOCK_MATERIAL_META, detail,
                 terrain);
     }
 
     /** The model table for every quad written so far. */
-    static int[] models() {
+    public static int[] models() {
         DhModelQuadTable.INSTANCE.resetPendingUploads();
         DhModelQuadTable.PendingEntries entries = DhModelQuadTable.INSTANCE.getAndClearPendingUploadEntries();
         return entries == null ? new int[DhModelQuadTable.WORDS_PER_ENTRY] : entries.words;

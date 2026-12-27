@@ -59,6 +59,8 @@ public final class PassComputePlan {
         TEXTURE,
         /** {@code depthtexN}: the depth snapshot the pass's program reads under that name. */
         DEPTH,
+        /** {@code dhDepthTex} or {@code dhDepthTex1}: Distant Horizons' own depth, while it draws. */
+        LOD_DEPTH,
         /** {@code shadowtex0} or {@code shadowtex1}, or an alias, read as depth values. */
         SHADOW_DEPTH,
         /** A {@code sampler2DShadow} comparing shadow depth, as {@code shadowtex0HW}. */
@@ -558,7 +560,7 @@ public final class PassComputePlan {
                     yield pack == null || !type.equals(pack.samplerType()) ? null
                             : new Binding(name, index, Kind.PACK_IMAGE_SAMPLER, -1, null, pack.name());
                 }
-                case TARGET, DEPTH -> chainSampler(name, type, resource, index, work);
+                case TARGET, DEPTH, LOD_DEPTH -> chainSampler(name, type, resource, index, work);
                 // a sampler2DShadow compares; shadowtexNHW binds only where Iris registers it
                 case SHADOW_DEPTH -> colour ? new Binding(name, index, Kind.SHADOW_DEPTH, -1, null, key)
                         : type.equals("sampler2DShadow") && ShadowTargetDirectives.bound(name, plan.config())
@@ -570,10 +572,14 @@ public final class PassComputePlan {
             };
         }
 
-        /** A colour target's or depth texture's sampler; a shadowcomp compute gets neither. */
+        /** A colour target's or depth texture's sampler; a shadowcomp compute gets none but Distant Horizons'. */
         private Binding chainSampler(String name, String type, PackResourceBinding resource, int index, Work work) {
             if (resource.kind() == PackResourceKind.TARGET) {
                 return registers(work, IrisSamplerOrder.Source.TARGET) ? targetSampler(name, type, index) : null;
+            }
+            if (resource.kind() == PackResourceKind.LOD_DEPTH) {
+                return type.equals("sampler2D")
+                        ? new Binding(name, index, Kind.LOD_DEPTH, -1, null, resource.resourceKey()) : null;
             }
             return type.equals("sampler2D") && registers(work, IrisSamplerOrder.Source.DEPTH)
                     ? new Binding(name, index, Kind.DEPTH, -1, null, resource.resourceKey()) : null;

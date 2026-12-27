@@ -103,7 +103,7 @@ final class ShipTerrainStageTest {
                     for (int corner = 0; corner < 4; corner++) corner(vertices, corner);
                 },
                 // the second record, so the draw's first instance has to pick it
-                records -> record(records, ShipTerrainStage.RECORD_BYTES, blockLight));
+                List.of(records -> record(records, ShipTerrainStage.RECORD_BYTES, blockLight)));
     }
 
     /** x becomes y and y becomes -x, then 2 along x; positions are stored 4 less than they are. */

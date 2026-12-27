@@ -74,8 +74,17 @@ public final class PackNoiseTexture implements PackResourceOwner.LoadedTexture {
 
     /** What GL samples from an unbound texture, (0, 0, 0, 1), which Iris binds in place of Distant Horizons' depths. */
     public static PackNoiseTexture unbound(String name) throws IOException {
+        return texel(0xFF000000, name);
+    }
+
+    /** Iris's white pixel, for draws without a texture. */
+    public static PackNoiseTexture white(String name) throws IOException {
+        return texel(0xFFFFFFFF, name);
+    }
+
+    private static PackNoiseTexture texel(int abgr, String name) throws IOException {
         NativeImage pixels = new NativeImage(NativeImage.Format.RGBA, 1, 1, false);
-        pixels.setPixelRGBA(0, 0, 0xFF000000);
+        pixels.setPixelRGBA(0, 0, abgr);
         return upload(pixels, name, "nearest", "clamp");
     }
 

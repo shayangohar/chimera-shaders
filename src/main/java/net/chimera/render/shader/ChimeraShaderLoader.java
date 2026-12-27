@@ -24,17 +24,26 @@ public abstract class ChimeraShaderLoader {
     }
 
     public static String loadSource(String relativePath) {
-        try (InputStream stream = open(relativePath)) {
+        return loadAsset(SHADERS_ROOT + relativePath);
+    }
+
+    /** A shader kept outside the shaders folder, by its whole path. */
+    public static String loadAsset(String path) {
+        try (InputStream stream = openAsset(path)) {
             return new String(stream.readAllBytes(), StandardCharsets.UTF_8);
         } catch (Exception e) {
-            throw new RuntimeException("Failed to load chimera shader source: " + relativePath, e);
+            throw new RuntimeException("Failed to load chimera shader source: " + path, e);
         }
     }
 
     private static InputStream open(String relativePath) {
-        InputStream stream = ChimeraShaderLoader.class.getResourceAsStream(SHADERS_ROOT + relativePath);
+        return openAsset(SHADERS_ROOT + relativePath);
+    }
+
+    private static InputStream openAsset(String path) {
+        InputStream stream = ChimeraShaderLoader.class.getResourceAsStream(path);
         if (stream == null) {
-            throw new IllegalStateException("Missing chimera shader resource: " + SHADERS_ROOT + relativePath);
+            throw new IllegalStateException("Missing chimera shader resource: " + path);
         }
         return stream;
     }

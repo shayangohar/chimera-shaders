@@ -17,5 +17,7 @@ public enum PackResourceKind {
     MATERIAL_MAP,
     /** The 1x1 smoothed centre depth fullscreen passes read as iris_centerDepthSmooth. */
     CENTER_DEPTH,
+    /** Distant Horizons' own depth, dhDepthTex or dhDepthTex1, while it draws. */
+    LOD_DEPTH,
     UNSERVED
 }

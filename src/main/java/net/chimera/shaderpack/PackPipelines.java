@@ -798,15 +798,15 @@ public final class PackPipelines {
     }
 
     /**
-     * The blend a program's draws report as blendFunc, or null for the host's. Iris's SodiumShader applies the
-     * directive before its uniforms update, so an off directive reads zero; ExtendedShader reports only an enabled
-     * one.
+     * The blend a program's draws report as blendFunc, or null for the host's. Iris's SodiumShader and its LODs'
+     * program apply the directive before the uniforms update, so an off directive reads zero; ExtendedShader reports
+     * only an enabled one.
      */
     private static PackBlendPlan.Mode blendFuncOverride(PackProgramPlan plan, UniformRegistry.Stage stage) {
         PackBlendPlan.Mode directive = plan.blendPlan().program();
         if (directive == null) return null;
         boolean sodium = IrisCoreProfile.patchFor(plan.name(), stage, false) == IrisCoreProfile.Patch.SODIUM;
-        return sodium || directive.enabled() ? directive : null;
+        return sodium || LodProgram.isLod(plan.name()) || directive.enabled() ? directive : null;
     }
 
     /** Builds a post pipeline with the session's resource and advanced-resource contracts. */

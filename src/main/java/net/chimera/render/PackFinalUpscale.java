@@ -61,7 +61,7 @@ final class PackFinalUpscale {
     /** This frame's jitter in render pixels, which the world's draws took; zero when it isn't upscaled. */
     private float jitterX;
     private float jitterY;
-    private final DlssReload reload = new DlssReload();
+    private final PackReload reload = new PackReload();
 
     PackFinalUpscale(ChimeraMainPass pass) {
         this.pass = pass;
@@ -70,13 +70,15 @@ final class PackFinalUpscale {
     /** Picks this frame's jitter before the world draws: the next in the cycle, or none when it isn't upscaled. */
     void beginFrame() {
         this.worldFrame++;
-        // a pack loads for an upscaler jittered with its own TAA off; once that or its settings change it loads again
-        DlssReload.Load wanted = DlssReload.Load.wanted();
-        DlssReload.Load loaded = DlssReload.Load.loaded();
+        // a pack loads for an upscaler jittered with its own TAA off, and for LODs; once that or its settings change it
+        // loads again
+        PackReload.Load wanted = PackReload.Load.wanted(pass.packLoaded());
+        PackReload.Load loaded = PackReload.Load.loaded();
         if (this.reload.check(wanted, loaded,
                 () -> ChimeraRenderer.reloadPack() != ChimeraRenderer.PackRequestResult.NOT_READY)) {
-            ChimeraMod.LOGGER.info("[chimera] upscaling: reloading the pack{}",
-                    wanted.jitter() == loaded.jitter() ? " for new settings" : "");
+            ChimeraMod.LOGGER.info("[chimera] {}: reloading the pack{}",
+                    wanted.lods() == loaded.lods() ? "upscaling" : "Distant Horizons",
+                    wanted.jitter() == loaded.jitter() && wanted.lods() == loaded.lods() ? " for new settings" : "");
         }
         Upscale upscale = pass.targets.upscale();
         Framebuffer window = pass.targets.compositeFramebuffer;

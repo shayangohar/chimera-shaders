@@ -39,10 +39,13 @@ public final class PackResourcePlan {
     public static final String GENERATED_NOISE = "generated-noise:";
     /** What an unbound texture reads, (0, 0, 0, 1); without Distant Horizons, Iris binds it to every DH depth. */
     public static final String GENERATED_UNBOUND = "generated-unbound";
+    /** The white texel Iris gives draws without a texture, as LODs are. */
+    public static final String GENERATED_WHITE = "generated-white";
     /** A resource key two different pack textures share, reported as a pack deviation. */
     public static final String KEY_CONFLICT = "PACK_RESOURCE_KEY_CONFLICT";
     /** The resource dhDepthTex and its alias dhDepthTex0 read; dhDepthTex1 is Iris's other registration. */
     static final String DH_DEPTH = "dhDepthTex";
+    private static final String OPAQUE_DH_DEPTH = "dhDepthTex1";
     private static final Pattern DH_DEPTH_NAME = Pattern.compile("dhDepthTex[01]?");
     private static final int DEFAULT_NOISE_RESOLUTION = PackDirectives.DEFAULTS.noiseTextureResolution();
 
@@ -219,6 +222,11 @@ public final class PackResourcePlan {
         }
         if (name.equals("tex") || name.equals("gtexture") || isHostTexture(name)) {
             String hostResource = name.equals("tex") || name.equals("gtexture") ? "texture" : name;
+            if (hostResource.equals("texture") && LodProgram.isLod(program)) {
+                deviations.add("STANDARD_RESOURCE_ALIAS:" + name + ":" + GENERATED_WHITE);
+                return new PackResourceBinding(program, name, GENERATED_WHITE, PackResourceKind.PACK_TEXTURE,
+                        GENERATED_WHITE, slot, "nearest", "clamp", PackResourceStatus.GENERATED, deviations);
+            }
             // the overlay is Chimera's own declaration, not a pack alias
             if (!name.equals(OVERLAY_SAMPLER)) {
                 deviations.add("STANDARD_RESOURCE_ALIAS:" + name + ":" + hostResource);
@@ -447,11 +455,7 @@ public final class PackResourcePlan {
             return new PackResourceBinding(program, name, canonical, PackResourceKind.CENTER_DEPTH, "", slot,
                     "nearest", "clamp", PackResourceStatus.HOST_ALIAS, deviations);
         }
-        if (isDhDepth(canonical)) {
-            deviations.add("DH_DEPTH_UNBOUND:" + name);
-            return new PackResourceBinding(program, name, canonical, PackResourceKind.PACK_TEXTURE,
-                    GENERATED_UNBOUND, slot, "nearest", "clamp", PackResourceStatus.GENERATED, deviations);
-        }
+        if (isDhDepth(canonical)) return lodDepthBinding(program, name, canonical, slot, deviations);
         if (materialMapAtSlot(name, slot)) {
             return new PackResourceBinding(program, name, name,
                     PackResourceKind.MATERIAL_MAP, "", slot, "linear", "repeat",
@@ -461,6 +465,23 @@ public final class PackResourcePlan {
         return new PackResourceBinding(program, name, name,
                 PackResourceKind.UNSERVED, "", slot, "nearest", "repeat",
                 PackResourceStatus.UNSUPPORTED, deviations);
+    }
+
+    /**
+     * Distant Horizons' depth while it draws, else a texture nothing filled. A LOD program draws into the depth of all
+     * LODs, so under any name it reads the one without water, where Iris reads what is being written.
+     */
+    private static PackResourceBinding lodDepthBinding(String program, String name, String canonical, int slot,
+                                                       List<String> deviations) {
+        if (PackEngineDefines.distantHorizons()) {
+            LodProgram lod = LodProgram.forName(program);
+            String depth = lod == null || lod.shadow() ? canonical : OPAQUE_DH_DEPTH;
+            return new PackResourceBinding(program, name, depth, PackResourceKind.LOD_DEPTH, "", slot,
+                    "nearest", "clamp", PackResourceStatus.HOST_ALIAS, deviations);
+        }
+        deviations.add("DH_DEPTH_UNBOUND:" + name);
+        return new PackResourceBinding(program, name, canonical, PackResourceKind.PACK_TEXTURE,
+                GENERATED_UNBOUND, slot, "nearest", "clamp", PackResourceStatus.GENERATED, deviations);
     }
 
     /**

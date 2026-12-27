@@ -116,6 +116,12 @@ public final class FamilyAdapterRegistry {
             })
             .collect(Collectors.toUnmodifiableMap(FamilyAdapterPlan::programName, plan -> plan));
 
+    /** Distant Horizons' programs, each at its lane program's stage; none counts without it (LodProgram.forName). */
+    private static final Map<LodProgram, FamilyAdapterPlan> LOD_CONTRACTS = Stream.of(LodProgram.values())
+            .collect(Collectors.toUnmodifiableMap(program -> program, program -> plan(program.programName(),
+                    FamilyAdapterPlan.Family.LOD, CONTRACTS.get(program.laneProgram()).stage(),
+                    FamilyAdapterPlan.VertexContract.LOD)));
+
     private FamilyAdapterRegistry() {}
 
     public static FamilyAdapterPlan forProgram(String name) {
@@ -129,6 +135,10 @@ public final class FamilyAdapterRegistry {
         FamilyAdapterPlan colorwheel = COLORWHEEL_CONTRACTS.get(name);
         if (colorwheel != null) {
             return colorwheel;
+        }
+        LodProgram lod = LodProgram.forName(name);
+        if (lod != null) {
+            return LOD_CONTRACTS.get(lod);
         }
         if (PostTargetPlan.isFullscreenProgramName(name)) {
             return new FamilyAdapterPlan(name, FamilyAdapterPlan.Family.POST,
@@ -152,11 +162,15 @@ public final class FamilyAdapterRegistry {
         return FamilyAdapterPlan.unsupported(name);
     }
 
-    /** A shadow program on the terrain layout: shadow, shadow_cutout, shadow_water or a Colorwheel shadow. */
+    /**
+     * A shadow program on the terrain layout, shadow, shadow_cutout, shadow_water or a Colorwheel shadow, or on
+     * terrain's descriptors: dh_shadow.
+     */
     public static boolean isShadowTerrain(String name) {
         FamilyAdapterPlan plan = forProgram(name);
         return plan.family() == FamilyAdapterPlan.Family.SHADOW
-                && plan.vertexContract() == FamilyAdapterPlan.VertexContract.FIXED_TERRAIN;
+                && plan.vertexContract() == FamilyAdapterPlan.VertexContract.FIXED_TERRAIN
+                || plan.family() == FamilyAdapterPlan.Family.LOD && plan.stage().shadowPass();
     }
 
     /** Terrain, water and the shadow terrain programs: the programs the terrain vertex bridge converts. */
@@ -164,7 +178,7 @@ public final class FamilyAdapterRegistry {
         return isTerrainOrWaterLane(name) || isShadowTerrain(name);
     }
 
-    /** A program on gbuffers_terrain's or gbuffers_water's lane: those two and Colorwheel's gbuffers programs. */
+    /** On gbuffers_terrain's or gbuffers_water's lane: those two, Colorwheel's gbuffers programs and the LODs'. */
     static boolean isTerrainOrWaterLane(String name) {
         String lane = laneProgram(name);
         return lane.equals("gbuffers_terrain") || lane.equals("gbuffers_water");
@@ -185,12 +199,14 @@ public final class FamilyAdapterRegistry {
     }
 
     /**
-     * The program whose lane {@code name} runs on: a Colorwheel program on its stand-in's, a shadow terrain program
-     * on shadow's, any other on its own.
+     * The program whose lane {@code name} runs on: a Colorwheel or LOD program on its stand-in's, a shadow terrain
+     * program on shadow's, any other on its own.
      */
     public static String laneProgram(String name) {
         ColorwheelProgram colorwheel = ColorwheelProgram.forName(name);
         if (colorwheel != null) return colorwheel.laneProgram();
+        LodProgram lod = LodProgram.forName(name);
+        if (lod != null) return lod.laneProgram();
         return isShadowTerrain(name) ? "shadow" : name;
     }
 

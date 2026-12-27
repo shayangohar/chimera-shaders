@@ -191,10 +191,11 @@ final class TerrainVertexBridge {
 
     /**
      * The preamble a stage compiles against: a shadow stage that reads neither the extended terrain
-     * inputs nor the entity layout takes the plain shadow terrain inputs, any other stage the lane's.
+     * inputs nor the entity layout takes the plain shadow terrain inputs, any other stage the lane's or the LODs'.
      */
     private static String stagePreamble(String preamble, String source, boolean shadowStage, boolean entityInputs) {
-        boolean plainShadow = shadowStage && !entityInputs && !usesExtendedShadowInputs(source);
+        boolean plainShadow = shadowStage && !entityInputs && !preamble.equals(LodStages.PREAMBLE)
+                && !usesExtendedShadowInputs(source);
         return plainShadow ? GlslVertexPreambles.SHADOW_VERTEX_PREAMBLE : preamble;
     }
 

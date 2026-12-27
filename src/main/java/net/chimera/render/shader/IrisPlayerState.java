@@ -19,10 +19,7 @@ import java.util.HashMap;
 import java.util.Map;
 import java.util.Set;
 
-/**
- * Iris's player, HUD, clock and Distant Horizons uniforms, captured once per frame. The {@code dh*} values are
- * the ones Iris serves without Distant Horizons.
- */
+/** Iris's player, HUD and clock uniforms, captured once per frame. */
 final class IrisPlayerState implements FrameValueSource {
     /** Matrices stay with the frame state. */
     static final Set<String> NAMES = Set.of(
@@ -32,11 +29,8 @@ final class IrisPlayerState implements FrameValueSource {
             "playerMood", "constantMood", "pi", "lastFrameTime", "currentColorSpace",
             "playerBodyVector",
             "currentDate", "currentTime", "currentYearTime",
-            "dhNearPlane", "dhFarPlane", "dhRenderDistance", "blockEntityId", "currentRenderedItemId", "entityId",
+            "blockEntityId", "currentRenderedItemId", "entityId",
             "is_burning", "is_hurt", "is_invisible", "is_on_ground", "is_sneaking", "is_sprinting");
-
-    /** DHCompat's planes without Distant Horizons. */
-    static final float DH_ABSENT_PLANE = 0.01f;
 
     private boolean hideGui;
     private boolean rightHanded = true;
@@ -51,7 +45,6 @@ final class IrisPlayerState implements FrameValueSource {
     private float mood;
     private float constantMood;
     private float lastFrameTime;
-    private int renderDistance;
     private int colorSpace;
     private final float[] bodyVector = new float[3];
     private final int[] date = new int[3];
@@ -86,7 +79,6 @@ final class IrisPlayerState implements FrameValueSource {
         this.rightHanded = minecraft.options.mainHand().get() == HumanoidArm.RIGHT;
         CameraType camera = minecraft.options.getCameraType();
         this.firstPerson = camera != CameraType.THIRD_PERSON_BACK && camera != CameraType.THIRD_PERSON_FRONT;
-        this.renderDistance = minecraft.options.getEffectiveRenderDistance();
         this.colorSpace = ChimeraConfig.get().colorSpace().ordinal();
         this.spectator = minecraft.gameMode != null
                 && minecraft.gameMode.getPlayerMode() == GameType.SPECTATOR;
@@ -151,8 +143,6 @@ final class IrisPlayerState implements FrameValueSource {
             case "currentDate" -> c < 3 ? this.date[c] : Double.NaN;
             case "currentTime" -> c < 3 ? this.time[c] : Double.NaN;
             case "currentYearTime" -> c < 2 ? this.yearTime[c] : Double.NaN;
-            case "dhNearPlane", "dhFarPlane" -> DH_ABSENT_PLANE;
-            case "dhRenderDistance" -> this.renderDistance;
             // Iris's values between draws; entity-layout programs read these per vertex (EntityDeclarations)
             case "blockEntityId", "currentRenderedItemId" -> -1;
             case "entityId" -> 0;

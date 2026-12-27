@@ -41,7 +41,8 @@ final class LodFrame {
     private final Vector3f seenFrom = new Vector3f();
     /**
      * Whether the draws leave each quad in its place. Packs may bend the world, and Distant Horizons lays it on a
-     * globe: that brings tops, bottoms and whole sections into view, but shows no other sides of anything.
+     * globe: that brings tops, bottoms and whole sections into view, but shows no other sides of anything that is
+     * less than halfway round.
      */
     private boolean placed;
     private final FrustumIntersection view = new FrustumIntersection();
@@ -55,8 +56,11 @@ final class LodFrame {
         end();
         this.param = param;
         this.camera = camera;
-        LodFrameValues.clip(param.mcProjectionMatrix, param.dhProjectionMatrix, param.mcModelViewMatrix)
-                .perspectiveOrigin(seenFrom);
+        Matrix4f clip = LodFrameValues.clip(param.mcProjectionMatrix, param.dhProjectionMatrix,
+                param.mcModelViewMatrix);
+        // rounding would find a parallel view some point
+        if (clip.m03() == 0 && clip.m13() == 0 && clip.m23() == 0) whole();
+        else clip.perspectiveOrigin(seenFrom);
     }
 
     /** Has all of the sections drawn. */

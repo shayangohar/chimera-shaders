@@ -158,6 +158,22 @@ final class LodFrameTest {
     @Test
     void aParallelViewDrawsAll() {
         Matrix4f projection = new Matrix4f().ortho(-100, 100, -100, 100, 0.05F, 1000);
-        assertEquals(HILLS.length / 32, drawn(projection, new Matrix4f().rotateX(1), new Vec3(-300, 90, 1200)));
+        for (float yaw = 0; yaw < 6; yaw += 0.37F) {
+            Matrix4f view = new Matrix4f().rotateX(1).rotateY(yaw);
+            assertEquals(HILLS.length / 32, drawn(projection, view, new Vec3(-300, 90, 1200)));
+        }
+    }
+
+    /** The light may see the sides that the camera doesn't. */
+    @Test
+    void whatCastsShadowsStaysWhole() {
+        LodFrame frame = new LodFrame();
+        frame.begin(seen(new Matrix4f().perspective(1.2F, 16 / 9F, 0.05F, Float.POSITIVE_INFINITY), new Matrix4f()),
+                new Vec3(-300, 90, 1200));
+        int section = frame.section(new DhApiVec3i(0, 0, 0));
+        for (LodDraws casters : List.of(frame.casters, frame.waterCasters)) {
+            casters.add(stored(HILLS), section);
+            assertEquals(HILLS.length / 32, runs(casters).stream().mapToInt(run -> run[1]).sum());
+        }
     }
 }

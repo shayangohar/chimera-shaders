@@ -368,8 +368,12 @@ final class LodEngine extends AbstractDhApiRenderDefinition {
         DhApiRenderParam param = frame.param;
         Matrix4f clip = LodFrameValues.clip(param.mcProjectionMatrix, param.dhProjectionMatrix,
                 param.mcModelViewMatrix);
-        if (LodFrameValues.globe(settings) == 0) {
+        float globe = LodFrameValues.globe(settings);
+        if (globe == 0) {
             frame.place(clip, LodFrameValues.nearCut(param.nearClipPlane, settings), models.reach());
+        } else if (param.farClipPlane > 2 * Math.abs(globe)) {
+            // halfway round it sides turn over, and sooner high up in a hollow one
+            frame.whole();
         }
         Matrix4f gameClip = LodFrameValues.gameClip(param.mcProjectionMatrix, param.mcModelViewMatrix);
         plain.draw(new PlainLods.Inputs(frame, models.buffer(), atlas.image()), new LodFrameValues.View(clip, gameClip,

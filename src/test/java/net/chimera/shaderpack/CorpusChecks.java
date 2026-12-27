@@ -11,6 +11,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
 
@@ -18,7 +19,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * Corpus pack checks: each pack is analysed once and goes through every per-pack check, the compile check
- * (PackCompileTest) last since it may change the report; then again with DLSS's jitter (WorldJitterTest).
+ * (PackCompileTest) last since it may change the report; then again with DLSS's jitter (WorldJitterTest) and with
+ * Distant Horizons drawing (LodCorpus).
  * Gradle forks a JVM per test class, so keep one CorpusShardNTest class per {@link #SHARDS} shard.
  */
 final class CorpusChecks {
@@ -32,7 +34,9 @@ final class CorpusChecks {
         List<Path> packs = TestPacks.shard(TestPacks.corpus(), shard, SHARDS);
         Path baselinePath = PackCompileTest.baselinePath();
         TreeMap<String, TreeSet<String>> baseline = PackCompileTest.readBaseline(baselinePath);
+        TreeMap<String, TreeSet<String>> lodBaseline = PackCompileTest.readBaseline(LodCorpus.baselinePath());
         Map<String, TreeSet<String>> recorded = new TreeMap<>();
+        Map<String, TreeSet<String>> lodRecorded = new TreeMap<>();
         List<String> failures = new ArrayList<>();
         int paths = 0;
         int steps = 0;
@@ -46,11 +50,13 @@ final class CorpusChecks {
             GlslTreeCorpusTest.checkPack(pack, analysis, failures);
             paths += ClipDepthTest.checkPack(pack, analysis, failures);
             steps += FlipSidesCorpus.check(pack, analysis, failures);
-            PackCompileTest.checkPack(pack, analysis, baseline, recorded, failures);
+            Set<String> rejected = PackCompileTest.checkPack(pack, analysis, baseline, recorded, failures);
             jittered += WorldJitterTest.checkCorpusPack(pack, analysis, failures);
+            LodCorpus.check(pack, analysis, rejected, lodBaseline, lodRecorded, failures);
         }
         if (Boolean.getBoolean("chimera.packCompile.updateAdmission") && !recorded.isEmpty()) {
             PackCompileTest.writeBaseline(baselinePath, recorded);
+            PackCompileTest.writeBaseline(LodCorpus.baselinePath(), lodRecorded, false);
         }
         System.out.printf("[chimera] corpus shard %d of %d: %d packs, %d rasterizer paths, %d flip steps,"
                 + " %d jittered world paths %s%n", shard, SHARDS, packs.size(), paths, steps, jittered,

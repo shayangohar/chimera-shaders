@@ -120,7 +120,7 @@ final class PackCompileTest {
         if (analysis.plan() == null) return new Result(0, List.of());
         int compiled = 0;
         List<String> failures = new ArrayList<>();
-        var compiler = new ProgramCompiler(pack, analysis.plan(), failures, snapshot);
+        var compiler = new ProgramCompiler(pack, analysis.plan(), failures, snapshot, true);
         for (PackProgramPlan program : analysis.plan().activePrograms()) {
             // the runtime also admits by the report, so compiling alone cannot prove a program runs
             if (analysis.plan().shouldAttempt(program.name())
@@ -162,8 +162,14 @@ final class PackCompileTest {
      * the pack's listed defects.
      */
     static List<String> compilePrograms(Path pack, PackProbe.Analysis analysis, Predicate<String> selected) {
+        return compilePrograms(pack, analysis, selected, true);
+    }
+
+    /** The same, each program's other builds, such as for instances, only with {@code variants}. */
+    static List<String> compilePrograms(Path pack, PackProbe.Analysis analysis, Predicate<String> selected,
+                                        boolean variants) {
         List<String> failures = new ArrayList<>();
-        var compiler = new ProgramCompiler(pack, analysis.plan(), failures, null);
+        var compiler = new ProgramCompiler(pack, analysis.plan(), failures, null, variants);
         for (PackProgramPlan program : analysis.plan().activePrograms()) {
             if (selected.test(program.name()) && compilable(analysis.plan(), program)) compiler.compiles(program);
         }
@@ -211,13 +217,16 @@ final class PackCompileTest {
         private final boolean separateAo;
         private final List<String> failures;
         private final ConvertedOutputSnapshot snapshot;
+        private final boolean variants;
 
-        ProgramCompiler(Path pack, PackPlan plan, List<String> failures, ConvertedOutputSnapshot snapshot) {
+        ProgramCompiler(Path pack, PackPlan plan, List<String> failures, ConvertedOutputSnapshot snapshot,
+                        boolean variants) {
             this.pack = pack;
             this.resources = plan.advancedResources();
             this.separateAo = plan.terrainShading().separateAo();
             this.failures = failures;
             this.snapshot = snapshot;
+            this.variants = variants;
         }
 
         /** Compiles one prepared stage and records it under {@code key}; returns the error, or null. */
@@ -254,7 +263,7 @@ final class PackCompileTest {
             boolean betweenCompiles = prepared.between().present().stream()
                     .map(between -> checkBetween(program.name(), between)).toList().stream().allMatch(ok -> ok);
             boolean variantsCompile = LodProgram.isLod(program.name()) ? compileOnLods(program, prepared)
-                    : compileInputVariants(program, stage)
+                    : !variants || compileInputVariants(program, stage)
                     & compileObjectMotion(program, stage, "object motion", prepared, movingLayout(program, stage))
                     & compileTerrainMotion(program, stage, prepared)
                     & compileDepthFirst(program, stage, "", prepared.vertex(), prepared.fragment());
@@ -540,6 +549,9 @@ final class PackCompileTest {
                 compiles = !refusal.getMessage().contains("doesn't parse")
                         && !pack.getFileName().toString().startsWith("BSL_");
                 if (!compiles) failures.add(program.name() + label + " depth first: " + refusal.getMessage());
+            } catch (HostPipelineLayout.ShaderCompilationFailure failure) {
+                // the program's own stages, whose failure is recorded already
+                return false;
             }
             System.out.printf("[chimera] depth first %s %s%s: %s%n", pack.getFileName(), program.name(), label, result);
             return compiles;
@@ -745,10 +757,10 @@ final class PackCompileTest {
      * Every compiled shader must also match its converted-output baseline; {@code -Pchimera.snapshot.update=true}
      * rewrites that, and {@code -Pchimera.snapshot.spirvOnly=true} compares SPIR-V alone.
      * {@code -Pchimera.device=amd} or {@code intel} compiles for that GPU against its own admission baseline,
-     * with no converted-output check.
+     * with no converted-output check. Returns the rejected set.
      */
-    static void checkPack(Path pack, PackProbe.Analysis analysis, Map<String, TreeSet<String>> baseline,
-                          Map<String, TreeSet<String>> recorded, List<String> failures) {
+    static SortedSet<String> checkPack(Path pack, PackProbe.Analysis analysis, Map<String, TreeSet<String>> baseline,
+                                       Map<String, TreeSet<String>> recorded, List<String> failures) {
         String key = pack.getFileName().toString();
         boolean defaultProfile = PackDevice.current().profile().equals(PackDevice.DEFAULT_PROFILE);
         ConvertedOutputSnapshot snapshot = defaultProfile ? new ConvertedOutputSnapshot(key) : null;
@@ -773,6 +785,7 @@ final class PackCompileTest {
                 .filter(defect -> defect.startsWith(key + " ") && result.packDefects().stream().noneMatch(
                         failure -> failure.startsWith(defect.substring(key.length() + 1) + " ")))
                 .forEach(defect -> failures.add(defect + " no longer fails; drop it from PACK_DEFECTS"));
+        return rejected;
     }
 
     /** The admission baseline of the current device profile: each pack's rejected programs. */
@@ -811,8 +824,15 @@ final class PackCompileTest {
         return Files.isRegularFile(path) ? GSON.fromJson(Files.readString(path), BASELINE_TYPE) : new TreeMap<>();
     }
 
-    /** Merges one shard's packs into the baseline; the shards write one at a time, under a file lock. */
     static void writeBaseline(Path path, Map<String, TreeSet<String>> recorded) throws IOException {
+        writeBaseline(path, recorded, true);
+    }
+
+    /**
+     * Merges one shard's packs into the baseline, those with nothing rejected only with {@code empty}; the shards
+     * write one at a time, under a file lock.
+     */
+    static void writeBaseline(Path path, Map<String, TreeSet<String>> recorded, boolean empty) throws IOException {
         // the lock file stays in build/; a shard waiting on the lock holds it open, so it is never deleted
         Path lock = Files.createDirectories(Path.of("build")).resolve(path.getFileName() + ".lock");
         try (FileChannel channel = FileChannel.open(lock, StandardOpenOption.CREATE, StandardOpenOption.WRITE)) {
@@ -820,6 +840,7 @@ final class PackCompileTest {
             try {
                 TreeMap<String, TreeSet<String>> baseline = readBaseline(path);
                 baseline.putAll(recorded);
+                if (!empty) baseline.values().removeIf(TreeSet::isEmpty);
                 Files.writeString(path, GSON.toJson(baseline) + System.lineSeparator());
             } finally {
                 held.release();

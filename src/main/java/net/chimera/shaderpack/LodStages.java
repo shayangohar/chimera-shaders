@@ -27,13 +27,11 @@ public final class LodStages {
             """;
     private static final String DRAWN_INPUTS = """
             ChimeraLodVertex chimeraLod = %s();
-            const vec3 CHIMERA_LOD_NORMALS[6] = vec3[6](vec3(0.0, -1.0, 0.0), vec3(0.0, 1.0, 0.0),
-                    vec3(0.0, 0.0, -1.0), vec3(0.0, 0.0, 1.0), vec3(-1.0, 0.0, 0.0), vec3(1.0, 0.0, 0.0));
             vec3 chimeraLodPosition = chimeraLod.position;
             vec4 chimeraLodColor = chimeraLod.color;
             vec2 chimeraLodLight = chimeraLod.light;
             // a block's model too has one of the six, as Iris gives packs its face's
-            vec3 chimeraLodNormal = CHIMERA_LOD_NORMALS[min(chimeraLod.normalIndex, 5u)];
+            vec3 chimeraLodNormal = chimera_dhFaceNormal(min(chimeraLod.normalIndex, 5u));
             int chimeraLodMaterial = int(chimeraLod.material);
             """;
     static final String PREAMBLE = INPUTS + """

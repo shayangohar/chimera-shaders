@@ -7,7 +7,7 @@ ChimeraLodVertex chimera_lodBoxVertex() {
     uint face = uint(gl_VertexIndex % 24) / 4u;
     uvec4 first = chimera_dhQuads[gl_VertexIndex / 24 * 2];
     uvec4 second = chimera_dhQuads[gl_VertexIndex / 24 * 2 + 1];
-    uint bits = CHIMERA_DH_CORNERS[face] >> (uint(gl_VertexIndex & 3) * 2u);
+    uint bits = chimera_dhCorners(face) >> (uint(gl_VertexIndex & 3) * 2u);
     vec2 along = vec2(bits & 1u, bits >> 1 & 1u);
     float side = float(face & 1u);
     vec3 corner = face < 2u ? vec3(along.x, side, along.y) : face < 4u ? vec3(along, side) : vec3(side, along.yx);

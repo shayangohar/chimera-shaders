@@ -15,8 +15,9 @@ layout(location = 4) flat out uvec2 face; // tile and flags
 
 // lays the flat world on a globe, as Distant Horizons' curvature setting asks
 vec3 bend(vec3 flatPosition) {
+    if (globe == 0.0) return flatPosition;
     float away = length(flatPosition.xz);
-    if (globe == 0.0 || away == 0.0) return flatPosition;
+    if (away == 0.0) return flatPosition;
     float fromCentre = globe + cameraHeight + flatPosition.y;
     float angle = away / fromCentre;
     float drop = 2.0 * sin(angle * 0.5) * sin(angle * 0.5);

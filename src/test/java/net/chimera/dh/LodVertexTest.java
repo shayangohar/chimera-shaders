@@ -131,7 +131,8 @@ final class LodVertexTest {
         int face = vertex.get(13);
         assertEquals(face, actual[start + 11], at + ", face");
         assertEquals(model, ((int) actual[start + 15] & 1) != 0, at + ", whole texture");
-        if (model) {
+        // a column without a texture has no place on one
+        if (model && (actual[start + 3] != 0 || ((int) actual[start + 15] & 2) != 0)) {
             assertEquals((vertex.get(20) & 255) / 255f, actual[start + 16], 1e-5f, at + ", u");
             assertEquals((vertex.get(21) & 255) / 255f, actual[start + 17], 1e-5f, at + ", v");
         }

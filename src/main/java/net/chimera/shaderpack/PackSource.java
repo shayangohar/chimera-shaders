@@ -67,6 +67,8 @@ public final class PackSource {
         private final int mipmapLevel = PackEngineDefines.mipmapLevel();
         /** Whether this load's world programs take DLSS's jitter, decided when the load began. */
         private final boolean jitter = WorldJitter.enabled();
+        /** Whether this load's programs see Distant Horizons, decided likewise. */
+        private final boolean distantHorizons = PackEngineDefines.distantHorizons();
         /** Analyses of the dimensions this load selected; the load's inputs never change, so each holds as long. */
         private final Map<String, AnalyzedDimension> analyzed = new LinkedHashMap<>(8, 0.75F, true) {
             @Override
@@ -121,11 +123,13 @@ public final class PackSource {
 
         /**
          * Puts the load's mipmap level back in the engine macros, so every dimension it analyses and the id maps
-         * read right after take the same level, even if the game's level changed since; the jitter likewise.
+         * read right after take the same level, even if the game's level changed since; the jitter and Distant
+         * Horizons likewise.
          */
         void pinLoadInputs() {
             PackEngineDefines.setMipmapLevel(mipmapLevel);
             WorldJitter.setEnabled(jitter);
+            PackEngineDefines.setDistantHorizons(distantHorizons);
         }
 
         /** Keeps the selected dimension's analysis, with the preparation it leaves the sources in. */

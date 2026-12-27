@@ -18,6 +18,7 @@ import java.util.TreeSet;
 public final class PackEngineDefines {
     public static final String IS_IRIS = "IS_IRIS";
     public static final String CUSTOM_IMAGES = "IRIS_FEATURE_CUSTOM_IMAGES";
+    static final String DISTANT_HORIZONS = "DISTANT_HORIZONS";
 
     /** Distant Horizons' block kinds, each at the number Iris gives its name. */
     private static final List<String> DISTANT_BLOCKS = List.of("UNKNOWN", "LEAVES", "STONE", "WOOD", "METAL", "DIRT",
@@ -33,6 +34,8 @@ public final class PackEngineDefines {
     private static volatile int mipmapLevel = 4;
     /** Whether Chimera's Flywheel backend draws Create this session, so packs see Colorwheel's macros. */
     private static volatile boolean colorwheel;
+    /** Whether Distant Horizons draws its LODs through the pack, for packs loading from now on. */
+    private static volatile boolean distantHorizons;
 
     private PackEngineDefines() {}
 
@@ -76,6 +79,8 @@ public final class PackEngineDefines {
         result.put("MC_MIPMAP_LEVEL", Integer.toString(mipmapLevel));
         result.putAll(PackDeviceMacros.macros(PackDevice.current()));
         if (colorwheel) result.putAll(ColorwheelProgram.macros());
+        // empty as Iris defines it, so Bloop's #elif DISTANT_HORIZONS does not hold
+        if (distantHorizons) result.put(DISTANT_HORIZONS, "");
         return Collections.unmodifiableMap(result);
     }
 
@@ -94,6 +99,19 @@ public final class PackEngineDefines {
 
     public static boolean colorwheel() {
         return colorwheel;
+    }
+
+    /**
+     * Defines DISTANT_HORIZONS and runs a pack's dh_* programs (LodProgram), as Iris does while Distant Horizons
+     * draws. Set before a load, which keeps it (PackSource.LoadResult); a pack already loaded has to load again.
+     */
+    public static void setDistantHorizons(boolean drawing) {
+        distantHorizons = drawing;
+    }
+
+    /** Whether packs loading now, and so the loaded pack, see Distant Horizons. */
+    public static boolean distantHorizons() {
+        return distantHorizons;
     }
 
     /** The mipmap level the macros carry now; a pack load pins it (PackSource.LoadResult). */

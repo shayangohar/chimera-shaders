@@ -62,6 +62,7 @@
     "ChimeraTerrainBufferBuilderAccessor",
     "ChimeraBlockRendererMixin",
     "ChimeraQuadVerticesMixin",
+    "ChimeraQuadIndicesMixin",
     "ChimeraBuildTaskMixin",
     "ChimeraBlockSeparateAoMixin",
     "ChimeraClientLevelShadeMixin",

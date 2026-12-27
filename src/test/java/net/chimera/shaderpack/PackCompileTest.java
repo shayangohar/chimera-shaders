@@ -757,10 +757,10 @@ final class PackCompileTest {
      * Every compiled shader must also match its converted-output baseline; {@code -Pchimera.snapshot.update=true}
      * rewrites that, and {@code -Pchimera.snapshot.spirvOnly=true} compares SPIR-V alone.
      * {@code -Pchimera.device=amd} or {@code intel} compiles for that GPU against its own admission baseline,
-     * with no converted-output check. Returns the rejected set.
+     * with no converted-output check.
      */
-    static SortedSet<String> checkPack(Path pack, PackProbe.Analysis analysis, Map<String, TreeSet<String>> baseline,
-                                       Map<String, TreeSet<String>> recorded, List<String> failures) {
+    static void checkPack(Path pack, PackProbe.Analysis analysis, Map<String, TreeSet<String>> baseline,
+                          Map<String, TreeSet<String>> recorded, List<String> failures) {
         String key = pack.getFileName().toString();
         boolean defaultProfile = PackDevice.current().profile().equals(PackDevice.DEFAULT_PROFILE);
         ConvertedOutputSnapshot snapshot = defaultProfile ? new ConvertedOutputSnapshot(key) : null;
@@ -785,7 +785,6 @@ final class PackCompileTest {
                 .filter(defect -> defect.startsWith(key + " ") && result.packDefects().stream().noneMatch(
                         failure -> failure.startsWith(defect.substring(key.length() + 1) + " ")))
                 .forEach(defect -> failures.add(defect + " no longer fails; drop it from PACK_DEFECTS"));
-        return rejected;
     }
 
     /** The admission baseline of the current device profile: each pack's rejected programs. */
@@ -824,15 +823,8 @@ final class PackCompileTest {
         return Files.isRegularFile(path) ? GSON.fromJson(Files.readString(path), BASELINE_TYPE) : new TreeMap<>();
     }
 
+    /** Merges one shard's packs into the baseline; the shards write one at a time, under a file lock. */
     static void writeBaseline(Path path, Map<String, TreeSet<String>> recorded) throws IOException {
-        writeBaseline(path, recorded, true);
-    }
-
-    /**
-     * Merges one shard's packs into the baseline, those with nothing rejected only with {@code empty}; the shards
-     * write one at a time, under a file lock.
-     */
-    static void writeBaseline(Path path, Map<String, TreeSet<String>> recorded, boolean empty) throws IOException {
         // the lock file stays in build/; a shard waiting on the lock holds it open, so it is never deleted
         Path lock = Files.createDirectories(Path.of("build")).resolve(path.getFileName() + ".lock");
         try (FileChannel channel = FileChannel.open(lock, StandardOpenOption.CREATE, StandardOpenOption.WRITE)) {
@@ -840,7 +832,6 @@ final class PackCompileTest {
             try {
                 TreeMap<String, TreeSet<String>> baseline = readBaseline(path);
                 baseline.putAll(recorded);
-                if (!empty) baseline.values().removeIf(TreeSet::isEmpty);
                 Files.writeString(path, GSON.toJson(baseline) + System.lineSeparator());
             } finally {
                 held.release();

@@ -9,8 +9,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.TreeSet;
-import net.chimera.testing.TestPacks;
+import java.util.TreeMap;
 
 /**
  * The corpus packs once more with Distant Horizons drawing, in each dimension they have sources for: the dh_* programs
@@ -29,20 +28,12 @@ final class LodCorpus {
 
     private LodCorpus() {}
 
-    /** The admission baseline of the current device profile: what the first one lacks, by pack. */
-    static Path baselinePath() {
-        String profile = PackDevice.current().profile();
-        return TestPacks.baseline("pack_admission_lods" + (profile.equals(PackDevice.DEFAULT_PROFILE)
-                ? "" : "-" + profile));
-    }
-
     /**
-     * Checks one pack after its checks without Distant Horizons, which made {@code without} and rejected
-     * {@code known}. What only this rejects has to match {@code baseline}; a pack it lacks rejects nothing more.
+     * Checks one pack after its checks without Distant Horizons, which made {@code without}. No dh_* program may be
+     * rejected, and no other that runs without it in the same dimension; none is, so there is no baseline of those
+     * that may.
      */
-    static void check(Path pack, PackProbe.Analysis without, Set<String> known,
-                      Map<String, TreeSet<String>> baseline, Map<String, TreeSet<String>> recorded,
-                      List<String> failures) {
+    static void check(Path pack, PackProbe.Analysis without, List<String> failures) {
         String key = pack.getFileName().toString();
         long start = System.nanoTime();
         Set<List<String>> compiled = new HashSet<>();
@@ -50,7 +41,7 @@ final class LodCorpus {
         without.passComputes().computes().stream().filter(PassComputePlan.PassCompute::supported)
                 .forEach(compute -> compiled.add(List.of(compute.source())));
         int before = compiled.size();
-        TreeSet<String> rejected = new TreeSet<>();
+        Map<String, Map<String, List<String>>> rejected = new LinkedHashMap<>();
         List<String> broken = new ArrayList<>();
         PackEngineDefines.setDistantHorizons(true);
         try (PackSource.LoadResult loaded = PackSource.loadResult(pack)) {
@@ -65,27 +56,48 @@ final class LodCorpus {
                     failures.add(key + place + ": no plan with Distant Horizons");
                     continue;
                 }
-                PackCompileTest.rejectedProgramsIn(loaded.shadersDir(), analysis).stream()
-                        .filter(name -> name.startsWith("dh_") || !known.contains(name))
-                        .forEach(name -> rejected.add(name + place));
+                rejected.put(dimension, rejected(analysis));
                 ClipDepthTest.checkPack(pack, analysis, failures);
                 broken.addAll(compile(pack, analysis, compiled, place.isEmpty()));
             }
         } finally {
             PackEngineDefines.setDistantHorizons(false);
         }
-        System.out.printf("[chimera] pack with LODs %s: %d new sources, %d failures, rejected %s, %d ms%n", key,
-                compiled.size() - before, broken.size(), rejected, (System.nanoTime() - start) / 1_000_000);
+        Map<String, List<String>> known = rejected(without);
+        rejected.forEach((dimension, programs) -> {
+            // the overworld's for the same reason; seldom any others, which are worth another analysis
+            programs.entrySet().removeIf(each -> each.getValue().equals(known.get(each.getKey())));
+            if (!programs.isEmpty()) programs.keySet().removeAll(rejectedWithout(pack, dimension));
+            programs.forEach((name, why) -> failures.add(key + ": Distant Horizons rejects " + name + " in "
+                    + dimension + " " + why));
+        });
+        System.out.printf("[chimera] pack with LODs %s: %d new sources, %d failures, %d ms%n", key,
+                compiled.size() - before, broken.size(), (System.nanoTime() - start) / 1_000_000);
         broken.stream().filter(failure -> !defect(key, failure)).distinct()
                 .forEach(failure -> failures.add(key + " with LODs " + failure));
         PACK_DEFECTS.keySet().stream().filter(defect -> defect.startsWith(key + " ")
                         && broken.stream().noneMatch(failure -> defect(key, failure)))
                 .forEach(defect -> failures.add(defect + " no longer fails; drop it from LodCorpus.PACK_DEFECTS"));
-        if (Boolean.getBoolean("chimera.packCompile.updateAdmission")) {
-            recorded.put(key, rejected);
-        } else if (!rejected.equals(baseline.getOrDefault(key, new TreeSet<>()))) {
-            failures.add(key + ": Distant Horizons rejects " + rejected + ", recorded as "
-                    + baseline.getOrDefault(key, new TreeSet<>()));
+    }
+
+    /** The programs and pass computes that do not run, with the reasons; dh_* ones only while they count. */
+    private static Map<String, List<String>> rejected(PackProbe.Analysis analysis) {
+        Map<String, List<String>> rejected = new TreeMap<>();
+        for (PackProgramPlan program : analysis.plan().activePrograms()) {
+            if (!analysis.plan().shouldAttempt(program.name()) && (PackEngineDefines.distantHorizons()
+                    || !program.name().startsWith("dh_"))) {
+                rejected.put(program.name(), PackCompileTest.rejectionReasons(analysis, program.name()));
+            }
+        }
+        analysis.passComputes().computes().stream().filter(compute -> !compute.supported())
+                .forEach(compute -> rejected.put(compute.name(), compute.deviations()));
+        return rejected;
+    }
+
+    private static Set<String> rejectedWithout(Path pack, String dimension) {
+        try (PackSource.LoadResult loaded = PackSource.loadResult(pack)) {
+            loaded.selectDimension(dimension);
+            return rejected(PackProbe.analyze(pack, loaded)).keySet();
         }
     }
 

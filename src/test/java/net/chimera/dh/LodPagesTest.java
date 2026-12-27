@@ -41,7 +41,7 @@ final class LodPagesTest {
     private static final int FRAMES = 3;
 
     /** Pages without memory behind them, and frames that end when told. */
-    private static class Pretend implements LodPages.Memory {
+    static final class Pretend implements LodPages.Memory {
         final ArrayDeque<Runnable> later = new ArrayDeque<>();
         final List<LodPages.Page> destroyed = new ArrayList<>();
         final ByteBuffer staging = MemoryUtil.memCalloc(LodPages.STAGING_BYTES);

@@ -2,11 +2,14 @@
 
 package net.chimera.dh;
 
+import com.seibel.distanthorizons.api.enums.rendering.EDhApiBlockMaterial;
 import com.seibel.distanthorizons.api.enums.rendering.EDhApiFogFalloff;
 import com.seibel.distanthorizons.api.enums.rendering.EDhApiHeightFogDirection;
 import com.seibel.distanthorizons.api.enums.rendering.EDhApiHeightFogMixMode;
 import com.seibel.distanthorizons.api.interfaces.config.IDhApiConfigValue;
 import com.seibel.distanthorizons.api.methods.events.sharedParameterObjects.DhApiFogRenderParam;
+import com.seibel.distanthorizons.api.objects.math.DhApiVec3d;
+import com.seibel.distanthorizons.api.objects.render.DhApiRenderableBox;
 import com.seibel.distanthorizons.core.enums.EDhDirection;
 import net.chimera.render.shader.GlslCompiler;
 import net.chimera.testing.GpuDraw;
@@ -24,6 +27,7 @@ import org.lwjgl.vulkan.VkCommandBuffer;
 import java.awt.Color;
 import java.lang.reflect.Proxy;
 import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -129,6 +133,12 @@ final class LodDrawTest {
 
         Scene lods(byte[] quads, boolean blend, float... origin) {
             return add("lods", quads, blend, 1, origin);
+        }
+
+        Scene boxes(ByteBuffer boxes, float... group) {
+            byte[] bytes = new byte[boxes.remaining()];
+            boxes.get(bytes);
+            return add("boxes", bytes, true, 6, group);
         }
 
         private Scene add(String shader, byte[] records, boolean blend, int quadsEach, float... origins) {
@@ -374,5 +384,27 @@ final class LodDrawTest {
         assertEquals(flat, top[0], 1.5F);
         assertEquals(dropped, top[1], 1.5F);
         assertTrue(top[1] > top[0]);
+    }
+
+    @Test
+    void aCloudIsShadedByItsFaces() {
+        HeadlessVulkan.assumeEnabled();
+        DhApiVec3d base = new DhApiVec3d(1000, 0, 1000);
+        ByteBuffer boxes = ByteBuffer.allocateDirect(LodBoxBuffer.BOX_BYTES).order(ByteOrder.nativeOrder());
+        LodBoxBuffer.put(boxes, new DhApiRenderableBox(new DhApiVec3d(1000, 0, 1000), new DhApiVec3d(1100, 40, 1100),
+                new Color(255, 255, 255), EDhApiBlockMaterial.UNKNOWN), base);
+        try (Scene scene = new Scene(null)) {
+            // where the group lies and its full light, then down, up, north, south, west and east
+            Vector3f[][] picture = scene.view(projection(7.5F, 4000), 80, 20, settings(0, false), null)
+                    .boxes(boxes.flip(), -50, -20, -300, 15 | 15 << 4, 0.1F, 0.2F, 0.3F, 0.4F, 0.6F, 0.7F, 0, 0)
+                    .draw();
+            same(new Vector3f(0.4F, 0.4F, 0.4F), picture[SIZE / 2][SIZE / 2], "the south face");
+        }
+        ByteBuffer again = boxes.rewind();
+        try (Scene scene = new Scene(null)) {
+            Vector3f[][] picture = scene.view(projection(7.5F, 4000), 80, 20, settings(0, false), null)
+                    .boxes(again, -50, -140, -300, 15 | 15 << 4, 0.1F, 0.2F, 0.3F, 0.4F, 0.6F, 0.7F, 0, 0).draw();
+            same(new Vector3f(0.2F, 0.2F, 0.2F), picture[SIZE * 4 / 5][SIZE / 2], "the top, from above");
+        }
     }
 }

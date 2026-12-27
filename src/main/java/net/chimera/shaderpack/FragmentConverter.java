@@ -259,19 +259,28 @@ public final class FragmentConverter {
                 return postOutputDeclarations(request.targetPlan());
             }
             if (request.geometryOutputPlan() != null) {
-                src = convertGeometryOutputs(src, request.geometryOutputPlan());
-                return geometryOutputDeclarations(request.geometryOutputPlan());
+                return rewriteGeometryOutputs(request.geometryOutputPlan());
             }
             if (stage.shadowPass()) {
                 return rewriteShadowOutputs();
             }
             if (src.contains("gl_FragColor") || src.contains("gl_FragData")) {
-                src = GlslTokenRewriter.rewriteSingleOutput(src);
+                String output = loneOutputName(src);
+                src = GlslTokenRewriter.rewriteSingleOutput(src, output);
                 // a single-attachment pass has nothing past target 0; drop gl_FragData writes beyond it
                 src = src.replaceAll("gl_FragData\\s*\\[\\s*[1-9][0-9]*\\s*\\]\\s*=\\s*[^;]+;\\s*", "");
-                return "layout(location = 0) out vec4 fragColor;";
+                return "layout(location = 0) out vec4 " + output + ";";
             }
             return null;
+        }
+
+        private String rewriteGeometryOutputs(GeometryOutputPlan outputPlan) {
+            src = convertPostOutputs(src, outputPlan.targetPlan());
+            String declarations = postOutputDeclarations(outputPlan.targetPlan());
+            if (outputPlan.targetSlots().size() != 1) return declarations;
+            Map<String, String> name = Map.of("chimeraFragColor0", loneOutputName(src));
+            src = GlslTokenRewriter.replaceIdentifiers(src, name);
+            return GlslTokenRewriter.replaceIdentifiers(declarations, name);
         }
 
         /**
@@ -411,23 +420,12 @@ public final class FragmentConverter {
         return GlslTokenRewriter.rewritePostOutputs(result, targetPlan);
     }
 
-    /** A one-target geometry output is named {@code fragColor}, as on the single-output path. */
-    static String convertGeometryOutputs(String source, GeometryOutputPlan outputPlan) {
-        String result = convertPostOutputs(source, outputPlan.targetPlan());
-        if (outputPlan.targetSlots().size() == 1) {
-            result = GlslTokenRewriter.replaceIdentifiers(result,
-                    Map.of("chimeraFragColor0", "fragColor"));
-        }
-        return result;
-    }
-
-    static String geometryOutputDeclarations(GeometryOutputPlan outputPlan) {
-        String result = postOutputDeclarations(outputPlan.targetPlan());
-        if (outputPlan.targetSlots().size() == 1) {
-            result = GlslTokenRewriter.replaceIdentifiers(result,
-                    Map.of("chimeraFragColor0", "fragColor"));
-        }
-        return result;
+    /**
+     * The name a world stage's only output takes: {@code fragColor}, or another when the pack uses that one itself,
+     * since a local of the same name hides the output and the stage then writes nothing.
+     */
+    private static String loneOutputName(String source) {
+        return GlslTokenRewriter.uniqueIdentifier(source, "fragColor");
     }
 
     static String rewriteModernOutputs(String source, PostTargetPlan targetPlan) {
@@ -675,8 +673,8 @@ public final class FragmentConverter {
     }
 
     /**
-     * A modern terrain fragment's single {@code out vec4} becomes {@code fragColor} at location 0; more than one
-     * is unsupported.
+     * A modern terrain fragment's single {@code out vec4} takes {@link #loneOutputName} at location 0; more than
+     * one is unsupported.
      */
     static String convertModernGeometryOutputs(String source) {
         GlslTree tree = GlslTree.parse(source);
@@ -702,11 +700,10 @@ public final class FragmentConverter {
         }
         String result = GlslDeclarations.apply(source, removals);
         String name = names.get(0);
-        if (!name.equals("fragColor")) {
-            result = GlslTokenRewriter.replaceIdentifiers(result, Map.of(name, "fragColor"));
-        }
+        String lone = name.equals("fragColor") ? name : loneOutputName(result);
+        if (!name.equals(lone)) result = GlslTokenRewriter.replaceIdentifiers(result, Map.of(name, lone));
         // after the version line, where assemble also puts the other generated declarations
-        return LegacyGlslConverter.insertAfterFirstLine(result, "layout(location = 0) out vec4 fragColor;\n");
+        return LegacyGlslConverter.insertAfterFirstLine(result, "layout(location = 0) out vec4 " + lone + ";\n");
     }
 
     /** {@code [layout(...)] uniform sampler name;} for this one name, with the binding written onto it. */

@@ -549,12 +549,13 @@ public final class GlslTokenRewriter {
         return (discarded ? DISCARDED_OUTPUT : "chimeraFragColor") + location;
     }
 
-    static String rewriteSingleOutput(String source) {
+    /** Writes to {@code gl_FragColor} or {@code gl_FragData[0]} go to {@code output}. */
+    static String rewriteSingleOutput(String source, String output) {
         List<GlslLexer.Token> tokens = new ArrayList<>(GlslLexer.lex(source));
         for (int index = 0; index < tokens.size(); index++) {
             GlslLexer.Token token = tokens.get(index);
             if (token.identifier("gl_FragColor")) {
-                tokens.set(index, identifier("fragColor"));
+                tokens.set(index, identifier(output));
                 continue;
             }
             if (!token.identifier("gl_FragData")) {
@@ -572,7 +573,7 @@ public final class GlslTokenRewriter {
             if (!tokens.get(number).text().equals("0")) {
                 continue;
             }
-            tokens.set(index, identifier("fragColor"));
+            tokens.set(index, identifier(output));
             tokens.set(open, raw(""));
             tokens.set(number, raw(""));
             tokens.set(close, raw(""));

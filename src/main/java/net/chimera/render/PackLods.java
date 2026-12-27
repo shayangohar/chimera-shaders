@@ -4,6 +4,7 @@ package net.chimera.render;
 
 import net.chimera.ChimeraMod;
 import net.chimera.shaderpack.ConformanceReport;
+import net.chimera.shaderpack.GeometryOutputPlan;
 import net.chimera.shaderpack.LodPlan;
 import net.chimera.shaderpack.LodProgram;
 import net.chimera.shaderpack.PackPipelines.RoutedPipeline;
@@ -46,7 +47,11 @@ public final class PackLods {
         void record(GraphicsPipeline pipeline);
     }
 
-    private record Part(RoutedPipeline program, Draws draws) {}
+    private record Part(RoutedPipeline program, Draws draws) {
+        GeometryOutputPlan outputs() {
+            return program.outputPlan() != null ? program.outputPlan() : GeometryOutputPlan.empty("lods");
+        }
+    }
 
     private static Runnable water;
 
@@ -183,15 +188,14 @@ public final class PackLods {
 
     /** Whether one window serves both, as neither reads a target it writes. */
     private static boolean sameTargets(Part first, Part second) {
-        return first.program().outputPlan().snapshotTargets().isEmpty()
-                && second.program().outputPlan().snapshotTargets().isEmpty()
-                && first.program().outputPlan().targetSlots().equals(second.program().outputPlan().targetSlots());
+        return first.outputs().snapshotTargets().isEmpty() && second.outputs().snapshotTargets().isEmpty()
+                && first.outputs().targetSlots().equals(second.outputs().targetSlots());
     }
 
     private void draw(List<Part> parts) {
         boolean opened = pass.windows.drawAgainst(depth, !drawn,
                 () -> parts.forEach(part -> pass.images.prepareProgramImages(part.program().pipeline())),
-                parts.get(0).program().outputPlan(), () -> {
+                parts.get(0).outputs(), () -> {
                     pass.rebindMainTarget();
                     parts.forEach(part -> part.draws().record(part.program().pipeline()));
                 });

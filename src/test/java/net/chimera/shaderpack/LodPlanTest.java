@@ -88,6 +88,30 @@ final class LodPlanTest {
         assertFalse(SkippedPrograms.expected(analysis.report().program("dh_water")), "the player is told");
     }
 
+    /** Without a reader once water is drawn, both of the LODs' depths stay one image. */
+    @Test
+    void aCopyOfTheDepthIsKeptOnlyForItsReaders(@TempDir Path root) throws IOException {
+        Path shaders = pack(root, "dh_terrain");
+        // dh_water draws with dh_terrain's program, which reads it
+        assertTrue(LodPlan.readsOpaqueDepth(PackProbe.analyze(root).plan()));
+        String blind = FRAGMENT.replace("texelFetch(dhDepthTex1, ivec2(gl_FragCoord.xy), 0).r", "1.0");
+        write(shaders, "dh_water", VERTEX, blind);
+        assertFalse(LodPlan.readsOpaqueDepth(PackProbe.analyze(root).plan()), "terrain comes before the water");
+        write(shaders, "dh_terrain", VERTEX, blind);
+        String post = """
+                #version 330 compatibility
+                uniform sampler2D %s;
+                /* RENDERTARGETS: 0 */
+                layout(location = 0) out vec4 color;
+                void main() { color = texelFetch(%s, ivec2(gl_FragCoord.xy), 0); }
+                """;
+        Files.writeString(shaders.resolve("deferred.fsh"), post.replace("%s", "dhDepthTex1"));
+        Files.writeString(shaders.resolve("composite.fsh"), post.replace("%s", "dhDepthTex0"));
+        assertFalse(LodPlan.readsOpaqueDepth(PackProbe.analyze(root).plan()));
+        Files.writeString(shaders.resolve("composite.fsh"), post.replace("%s", "dhDepthTex1"));
+        assertTrue(LodPlan.readsOpaqueDepth(PackProbe.analyze(root).plan()));
+    }
+
     /** The pipelines are laid out around the records the draws bind, without a device to create them on. */
     @Test
     void itsProgramsBuildAroundTheRecords(@TempDir Path root) throws IOException {

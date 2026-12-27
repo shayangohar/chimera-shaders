@@ -45,7 +45,7 @@ final class LodPages {
         final int start;
         final int quads;
 
-        private Range(Page page, int start, int quads) {
+        Range(Page page, int start, int quads) {
             this.page = page;
             this.start = start;
             this.quads = quads;
@@ -96,7 +96,7 @@ final class LodPages {
 
     /** Keeps a copy of {@code quads}, or returns null without room for them. */
     Range store(ByteBuffer quads, boolean water) {
-        if (quads.remaining() > STAGING_BYTES) throw new IllegalArgumentException(quads.remaining() + " bytes");
+        if (quads.remaining() > STAGING_BYTES || !quads.isDirect()) throw new IllegalArgumentException("" + quads);
         Range range = take(quads.remaining() / QUAD_BYTES, water);
         if (range == null) return null;
         int bytes = range.quads * QUAD_BYTES;

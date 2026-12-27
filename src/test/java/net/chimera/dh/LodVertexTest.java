@@ -8,10 +8,7 @@ import com.seibel.distanthorizons.core.dataObjects.render.bufferBuilding.LodQuad
 import com.seibel.distanthorizons.core.dataObjects.render.textures.BlockFaceTexture;
 import com.seibel.distanthorizons.core.dataObjects.render.textures.BlockRenderSet;
 import com.seibel.distanthorizons.core.dataObjects.render.textures.DhBlockModelQuad;
-import com.seibel.distanthorizons.core.dataObjects.render.textures.DhModelQuadTable;
 import com.seibel.distanthorizons.core.enums.EDhDirection;
-import com.seibel.distanthorizons.core.util.objects.pooling.PhantomArrayList.PhantomArrayListCheckout;
-import com.seibel.distanthorizons.core.wrapperInterfaces.world.IClientLevelWrapper;
 import net.chimera.render.shader.GlslCompiler;
 import net.chimera.testing.GpuCompute;
 import net.chimera.testing.HeadlessVulkan;
@@ -22,14 +19,8 @@ import org.lwjgl.system.MemoryStack;
 import org.lwjgl.system.MemoryUtil;
 import org.lwjgl.util.shaderc.Shaderc;
 
-import java.io.ByteArrayOutputStream;
-import java.io.IOException;
-import java.io.InputStream;
-import java.lang.reflect.Proxy;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
-import java.nio.charset.StandardCharsets;
-import java.util.List;
 import java.util.Random;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
@@ -42,11 +33,8 @@ import static org.lwjgl.vulkan.VK10.*;
  * in its format with everything a vertex holds written out.
  */
 final class LodVertexTest {
-    private static final EDhApiTerrainVertexFormat COMPACT =
-            EDhApiTerrainVertexFormat.INDEXED_POS_TEXTURE_SIZE_COLORS_OFFSET_BLOCK_MATERIAL_META;
     private static final EDhApiTerrainVertexFormat WRITTEN_OUT =
             EDhApiTerrainVertexFormat.POS_META_COLOR_MATERIAL_NORMAL_TEXTURE_OFFSET;
-    private static final int DIRT = 0xFF6B4A2F;
     private static final EDhDirection[] SIDES = {EDhDirection.NORTH, EDhDirection.SOUTH, EDhDirection.WEST,
             EDhDirection.EAST};
     private static final float[][] ORIGINS = {{0, 0, 0}, {-812.25f, -90.5f, 377.75f}, {4096.5f, -64, -2048.25f}};
@@ -72,57 +60,11 @@ final class LodVertexTest {
             }
             """;
 
-    private interface Terrain {
-        void build(LodQuadBuilder builder);
-    }
-
-    private static IClientLevelWrapper level() {
-        return (IClientLevelWrapper) Proxy.newProxyInstance(LodVertexTest.class.getClassLoader(),
-                new Class<?>[]{IClientLevelWrapper.class}, (proxy, method, arguments) -> switch (method.getName()) {
-                    case "getShade" -> 0.75f;
-                    case "getDirtBlockColor" -> DIRT;
-                    default -> throw new AssertionError(method.getName());
-                });
-    }
-
-    /** The terrain in {@code format}: opaque quads, then see-through ones, then those without ambient occlusion. */
-    private static byte[] written(EDhApiTerrainVertexFormat format, int detail, Terrain terrain) {
-        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
-        try (LodQuadBuilder builder = LodQuadBuilder.getBuilder(true, level(), new FormatOnly(format), (byte) detail)) {
-            terrain.build(builder);
-            builder.mergeQuads();
-            for (int pass = 0; pass < 3; pass++) {
-                try (PhantomArrayListCheckout checkout = LodQuadBuilder.ARRAY_LIST_POOL.checkoutByteBuffers(0)) {
-                    List<ByteBuffer> buffers = switch (pass) {
-                        case 0 -> builder.makeOpaqueVertexBuffers(checkout);
-                        case 1 -> builder.makeTransparentVertexBuffers(checkout);
-                        default -> builder.makeWithoutSsaoVertexBuffers(checkout);
-                    };
-                    for (ByteBuffer buffer : buffers) {
-                        assertEquals(ByteOrder.nativeOrder(), buffer.order());
-                        byte[] copy = new byte[buffer.remaining()];
-                        buffer.get(copy);
-                        bytes.writeBytes(copy);
-                    }
-                }
-            }
-        }
-        return bytes.toByteArray();
-    }
-
-    private static String decoder() throws IOException {
-        try (InputStream source = LodVertexTest.class.getResourceAsStream("/assets/chimera/dh/lod_vertex.glsl")) {
-            return new String(source.readAllBytes(), StandardCharsets.UTF_8);
-        }
-    }
-
     /** What the decoder makes of {@code quads}, {@link #FLOATS} a vertex. */
-    private static float[] decoded(byte[] quads) throws IOException {
-        DhModelQuadTable.INSTANCE.resetPendingUploads();
-        DhModelQuadTable.PendingEntries entries = DhModelQuadTable.INSTANCE.getAndClearPendingUploadEntries();
-        int[] models = entries == null ? new int[DhModelQuadTable.WORDS_PER_ENTRY] : entries.words;
+    private static float[] decoded(byte[] quads) {
+        int[] models = Quads.models();
         int vertices = quads.length / 8;
-        ByteBuffer module = GlslCompiler.compile("lod_vertex", READ_ALL.formatted(decoder()),
+        ByteBuffer module = GlslCompiler.compile("lod_vertex", READ_ALL.formatted(LodShaders.source("lod_vertex.glsl")),
                 Shaderc.shaderc_glsl_compute_shader, GlslCompiler.Settings.OPTIMIZED);
         int storage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT;
         try (HeadlessVulkan.Device gpu = new HeadlessVulkan.Device("chimera-lod-vertex", VK_QUEUE_COMPUTE_BIT);
@@ -152,9 +94,9 @@ final class LodVertexTest {
     }
 
     /** Compares every vertex, and returns how many there were. */
-    private static int matches(int detail, Terrain terrain) throws IOException {
-        byte[] compact = written(COMPACT, detail, terrain);
-        ByteBuffer expected = ByteBuffer.wrap(written(WRITTEN_OUT, detail, terrain)).order(ByteOrder.nativeOrder());
+    private static int matches(int detail, Quads.Terrain terrain) {
+        byte[] compact = Quads.compact(detail, terrain);
+        ByteBuffer expected = ByteBuffer.wrap(Quads.written(WRITTEN_OUT, detail, terrain));
         float[] actual = decoded(compact);
         int vertices = expected.remaining() / WRITTEN_OUT.bytesPerVertex;
         assertEquals(vertices * FLOATS, actual.length);
@@ -291,7 +233,7 @@ final class LodVertexTest {
     }
 
     @Test
-    void columnsReadAsDistantHorizonsWritesThem() throws IOException {
+    void columnsReadAsDistantHorizonsWritesThem() {
         HeadlessVulkan.assumeEnabled();
         for (int detail : new int[]{0, 1, 4, 8}) {
             int vertices = matches(detail, builder -> columns(builder, detail));
@@ -300,16 +242,16 @@ final class LodVertexTest {
     }
 
     @Test
-    void modelsReadAsDistantHorizonsWritesThem() throws IOException {
+    void modelsReadAsDistantHorizonsWritesThem() {
         HeadlessVulkan.assumeEnabled();
         assertTrue(matches(0, LodVertexTest::models) > 5000);
     }
 
     /** What only the compact format holds. */
     @Test
-    void blockIdsAndFarDetailLevelsRead() throws IOException {
+    void blockIdsAndFarDetailLevelsRead() {
         HeadlessVulkan.assumeEnabled();
-        float[] read = decoded(written(COMPACT, 14, builder -> builder.addQuadUp((short) 63, (short) 300, (short) 5,
+        float[] read = decoded(Quads.compact(14, builder -> builder.addQuadUp((short) 63, (short) 300, (short) 5,
                 (short) 1, -1, (short) 0, (byte) 0, 0xABCDEF, (byte) 15, (byte) 0, (short) 0)));
         assertEquals(0xABCDEF, (int) read[18]);
         // the second corner is the far one along z
@@ -319,13 +261,13 @@ final class LodVertexTest {
 
     /** A texture lies on a column's face as Minecraft lays it on a block's. */
     @Test
-    void texturesLieAsOnBlocks() throws IOException {
+    void texturesLieAsOnBlocks() {
         HeadlessVulkan.assumeEnabled();
         for (EDhDirection side : SIDES) {
             float[][] read = new float[2][];
             for (int whole = 0; whole < 2; whole++) {
                 boolean stretched = whole == 1;
-                read[whole] = decoded(written(COMPACT, 0, builder -> builder.addQuadAdj(side, (short) 3, (short) 9,
+                read[whole] = decoded(Quads.compact(0, builder -> builder.addQuadAdj(side, (short) 3, (short) 9,
                         (short) 5, (short) 1, (short) 1, -1, (short) 4, (byte) 0, 0, (byte) 0, (byte) 0, (short) 0,
                         null, stretched)));
             }
@@ -339,9 +281,9 @@ final class LodVertexTest {
             }
         }
         // on a block's top the texture's rows run south, on its bottom north
-        float[] top = decoded(written(COMPACT, 0, builder -> builder.addQuadUp((short) 3, (short) 9, (short) 5,
+        float[] top = decoded(Quads.compact(0, builder -> builder.addQuadUp((short) 3, (short) 9, (short) 5,
                 (short) 1, -1, (short) 4, (byte) 0, 0, (byte) 0, (byte) 0, (short) 0)));
-        float[] bottom = decoded(written(COMPACT, 0, builder -> builder.addQuadDown((short) 3, (short) 9, (short) 5,
+        float[] bottom = decoded(Quads.compact(0, builder -> builder.addQuadDown((short) 3, (short) 9, (short) 5,
                 (short) 1, -1, (short) 4, (byte) 0, 0, (byte) 0, (byte) 0)));
         for (int corner = 0; corner < 4; corner++) {
             int at = corner * FLOATS;
@@ -353,12 +295,12 @@ final class LodVertexTest {
 
     /** A model's normal is kept in two bytes. */
     @Test
-    void modelNormalsPointOffTheirQuads() throws IOException {
+    void modelNormalsPointOffTheirQuads() {
         HeadlessVulkan.assumeEnabled();
         Random random = new Random(11);
         DhBlockModelQuad[] quads = new DhBlockModelQuad[200];
         for (int i = 0; i < quads.length; i++) quads[i] = model(random, null);
-        float[] read = decoded(written(COMPACT, 0, builder -> {
+        float[] read = decoded(Quads.compact(0, builder -> {
             for (DhBlockModelQuad quad : quads) {
                 quad.ambientOcclusion = true;
                 builder.addModelQuad(quad, (short) 0, (short) 0, (short) 0, 0, 0, 0, -1, (short) 1, (byte) 0, 0,

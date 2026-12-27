@@ -6,6 +6,7 @@ import net.chimera.config.ChimeraConfig;
 import net.chimera.config.CreateShadows;
 import net.chimera.flywheel.FlywheelMod;
 import net.chimera.mixin.ChimeraSectionGridAccessor;
+import net.chimera.render.shader.CameraPair;
 import net.chimera.render.shader.ChimeraTerrainPipelines;
 import net.chimera.render.shader.InstancedPasses;
 import net.chimera.render.shader.PackGeometryContext;
@@ -117,7 +118,10 @@ final class PackShadowPass {
                 GpuTimer.pop("setup");
                 ShadowCasterDirectives casters = packShadow && pass.packPlan != null
                         ? pass.packPlan.shadowCasters() : ShadowCasterDirectives.DEFAULTS;
-                if (casters.terrain()) drawShadowTerrain(frame);
+                if (casters.terrain()) {
+                    if (packShadow) castLods(false);
+                    drawShadowTerrain(frame);
+                }
                 if (packShadow) {
                     renderShadowCasters(cameraX, cameraY, cameraZ);
                     ShadowPassUse use = pass.session.shadowUse;
@@ -181,6 +185,7 @@ final class PackShadowPass {
             if (draw) PackVulkanBarriers.betweenDepthPasses(frame.cmd());
         }
         if (!draw) return bindings;
+        castLods(true);
         ProgramImageBindingTransaction<ChimeraTextureBindingState.Snapshot> open = bindings;
         GraphicsPipeline translucent = layerPipeline(TerrainRenderType.TRANSLUCENT);
         if (translucent != layerPipeline(TerrainLayers.OPAQUE)) {
@@ -196,6 +201,15 @@ final class PackShadowPass {
                     this.shadowMap.getPackLightProjection());
         }
         return open;
+    }
+
+    /**
+     * LODs come before the game's terrain of a layer, as Distant Horizons draws them in Iris's shadow pass on NeoForge.
+     * On Fabric it draws none there, which packs call broken.
+     */
+    private void castLods(boolean water) {
+        pass.lods().castShadows(water);
+        PackUniformProvider.updateDrawAlphaReference(water ? 0.0F : SHADOW_CUTOUT_ALPHA);
     }
 
     /** Redirects terrain into the shadow pass, with the light's matrices and its sections. */
@@ -449,8 +463,24 @@ final class PackShadowPass {
         int renderDistance = Minecraft.getInstance().options.getEffectiveRenderDistance() * 16;
         int shadowChunks = ChimeraConfig.get().maxShadowRenderDistance();
         ShadowCullingPlan.Culler culler = volume.of(culling, renderDistance, shadowChunks);
-        return new ShadowCullingFrustum(culler, PackUniformProvider.currentCameraViewProjection(new Matrix4f()),
-                PackUniformProvider.currentSunLightVector(), ground);
+        return new ShadowCullingFrustum(culler, cameraViewProjection(), PackUniformProvider.currentSunLightVector(),
+                ground);
+    }
+
+    /**
+     * The view that shows what is shaded. For a pack that asks for LOD shadows outright Iris takes the LODs' own, whose
+     * near plane has it cull casters close by; here it only reaches as far.
+     */
+    private Matrix4f cameraViewProjection() {
+        PackLodInputs.Distances lods = PackLodInputs.distances();
+        if (lods == null || !pass.lods().draws() || !pass.lods().plan().farShadows()) {
+            return PackUniformProvider.currentCameraViewProjection(new Matrix4f());
+        }
+        CameraPair camera = PackUniformProvider.cameraPair();
+        Matrix4f projection = camera.projection();
+        return new Matrix4f().setPerspective(projection.perspectiveFov(), projection.m11() / projection.m00(),
+                FrameGenerationCamera.near(projection), PackLodInputs.farPlane(lods.renderDistance()))
+                .mul(camera.modelView());
     }
 
     /**
@@ -471,6 +501,9 @@ final class PackShadowPass {
         }
 
         VkCommandBuffer cmd = Renderer.getCommandBuffer();
+        if (usePackShadowRuntime()) {
+            pass.lods().gatherShadows(() -> shadowCullingFrustum(ShadowCullingPlan::terrain));
+        }
         InterruptedGeometry interrupted = InterruptedGeometry.capture();
         GpuTimer.push("shadow");
         try {

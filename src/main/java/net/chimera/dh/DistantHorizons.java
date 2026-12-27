@@ -12,6 +12,7 @@ import com.seibel.distanthorizons.api.methods.events.sharedParameterObjects.DhAp
 import com.seibel.distanthorizons.api.methods.events.sharedParameterObjects.DhApiEventParam;
 import com.seibel.distanthorizons.api.methods.events.sharedParameterObjects.DhApiRenderParam;
 import com.seibel.distanthorizons.api.objects.math.DhApiMat4f;
+import java.util.function.Supplier;
 import net.chimera.ChimeraMod;
 import net.chimera.render.ChimeraDevice;
 import net.chimera.render.ChimeraRenderer;
@@ -19,12 +20,14 @@ import net.chimera.render.HiddenTerrain;
 import net.chimera.render.PackLodInputs;
 import net.chimera.render.PackLods;
 import net.chimera.render.ResumedVariants;
+import net.chimera.render.ShadowCullingFrustum;
 import net.chimera.render.shader.ChimeraSkyBridge;
 import net.minecraft.client.Minecraft;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.client.event.RenderFrameEvent;
 import net.neoforged.neoforge.common.NeoForge;
 import net.vulkanmod.gl.GlFramebuffer;
+import net.vulkanmod.vulkan.shader.GraphicsPipeline;
 import org.joml.Matrix4f;
 
 /**
@@ -64,6 +67,10 @@ public final class DistantHorizons {
     private boolean packOpened;
     /** What Distant Horizons was asked for this frame, for its water to follow under a pack; null for none. */
     private Pass water;
+    /** What the level that began last asks for, should its shadow map need LODs. */
+    private Supplier<Pass> level = () -> null;
+    /** What Distant Horizons was asked for before the shadow map, whose opaque LODs are still to be drawn. */
+    private Pass gathered;
     /** Distant Horizons wanted the game's clouds gone, as they would cover the LODs. */
     private boolean takesClouds;
     /** LODs found no room, and Distant Horizons takes them for uploaded. */
@@ -115,10 +122,22 @@ public final class DistantHorizons {
             }
         });
         PackLods.onWater(LODS::drawWater);
+        PackLods.onShadows(new PackLods.Shadows() {
+            @Override
+            public void gather(ShadowCullingFrustum casting) {
+                LODS.guarded(() -> LODS.gatherLods(casting));
+            }
+
+            @Override
+            public void cast(GraphicsPipeline pipeline, boolean water) {
+                if (LODS.gathered != null) LODS.engine.cast(pipeline, water);
+            }
+        });
         NeoForge.EVENT_BUS.addListener(RenderFrameEvent.Pre.class, event -> {
             LODS.viewed = false;
             LODS.packOpened = false;
             LODS.water = null;
+            LODS.gathered = null;
         });
         NeoForge.EVENT_BUS.addListener(ClientTickEvent.Post.class, event -> LODS.tick(PackLods.showing(),
                 Minecraft.getInstance().level != null, System.nanoTime()));
@@ -268,28 +287,57 @@ public final class DistantHorizons {
         DhApi.Delayed.renderProxy.clearRenderDataCache();
     }
 
+    /** A level starts, which may be another view's. Its shadow map, if any, comes before its sky. */
+    public static void beginLevel(Matrix4f view, Matrix4f projection, float partialTick) {
+        LODS.level = () -> pass(view, projection, partialTick);
+    }
+
+    /** Null outside a world that Distant Horizons knows. */
+    private static Pass pass(Matrix4f view, Matrix4f projection, float partialTick) {
+        IDhApiLevelWrapper level = DhApi.Delayed.worldProxy.worldLoaded()
+                ? DhApi.Delayed.worldProxy.getSinglePlayerLevel() : null;
+        return level == null ? null : new Pass(converted(view), converted(projection), partialTick, level);
+    }
+
+    /** Asks for the frame's LODs before the shadow map, once for both, as the pack has them cast shadows. */
+    private void gatherLods(ShadowCullingFrustum casting) {
+        if (showing != PackLods.Showing.PACK || viewed) return;
+        gathered = level.get();
+        Minecraft minecraft = Minecraft.getInstance();
+        if (gathered == null || minecraft.level == null) return;
+        engine.gather(() -> gathered.ask(false), casting,
+                minecraft.gameRenderer.getMainCamera().getPosition(), minecraft.level);
+    }
+
     /**
      * The start of a frame's terrain. Distant Horizons is always asked, as it also frees and uploads its buffers
      * here; {@link #mayDraw} decides whether it draws.
      */
     public static void drawLods(Matrix4f view, Matrix4f projection, float partialTick) {
         if (!LODS.started || LODS.engine == null) return;
-        LODS.guarded(() -> {
-            // another view has what this frame's own drew
-            PackLods pack = LODS.showing == PackLods.Showing.PACK && !LODS.viewed
-                    ? ChimeraRenderer.getMainPass().lods() : null;
-            if (pack != null) pack.beginFrame();
-            IDhApiLevelWrapper level = DhApi.Delayed.worldProxy.worldLoaded()
-                    ? DhApi.Delayed.worldProxy.getSinglePlayerLevel() : null;
-            Pass pass = level == null ? null : new Pass(converted(view), converted(projection), partialTick, level);
-            if (pass != null) pass.ask(false);
-            if (pack == null) return;
-            pack.settle();
-            if (LODS.packOpened) LODS.water = pass;
-        });
+        LODS.guarded(() -> LODS.drawOpaque(view, projection, partialTick));
     }
 
-    /** The second part of a frame that {@link #draw} began, which only a pack has. */
+    private void drawOpaque(Matrix4f view, Matrix4f projection, float partialTick) {
+        Pass pass = gathered;
+        gathered = null;
+        // another view has what this frame's own drew
+        PackLods pack = showing == PackLods.Showing.PACK && (pass != null || !viewed)
+                ? ChimeraRenderer.getMainPass().lods() : null;
+        if (pack != null) pack.beginFrame();
+        if (pass != null) {
+            engine.drawGathered();
+        } else {
+            engine.gatherNone();
+            pass = pass(view, projection, partialTick);
+            if (pass != null) pass.ask(false);
+        }
+        if (pack == null) return;
+        pack.settle();
+        if (packOpened) water = pass;
+    }
+
+    /** The second part of a frame that {@link #drawOpaque} began, which only a pack has. */
     private void drawWater() {
         if (water == null) return;
         guarded(() -> water.ask(true));

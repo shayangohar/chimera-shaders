@@ -23,6 +23,9 @@ final class LodFrame {
     final LodDraws boxes = new LodDraws(QUADS_PER_BOX);
     /** Near to far as well, to be drawn the other way round. */
     final LodDraws water = new LodDraws(1);
+    /** What casts shadows, in the view or not: opaque LODs, and water. */
+    final LodDraws casters = new LodDraws(1);
+    final LodDraws waterCasters = new LodDraws(1);
     private float[] origins = new float[1024];
     private int entries;
     private Vec3 camera = Vec3.ZERO;
@@ -41,6 +44,8 @@ final class LodFrame {
         solid.clear();
         boxes.clear();
         water.clear();
+        casters.clear();
+        waterCasters.clear();
         entries = 0;
         param = null;
         fog = null;

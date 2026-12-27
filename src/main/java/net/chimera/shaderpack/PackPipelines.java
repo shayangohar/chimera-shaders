@@ -930,7 +930,8 @@ public final class PackPipelines {
         Supplier<GraphicsPipeline> compiled = compileRouted(
                 "pack_" + plan.name() + (variant == null ? "" : "_instanced"), format,
                 rebuilt.descriptors(), rebuilt.vertex(), prepared.between(), rebuilt.fragment(), attachmentFormats,
-                plan.blendPlan().shadowAttachments(attachmentFormats.length),
+                plan.blendPlan().shadowAttachments(attachmentFormats.length,
+                        LodProgram.isLod(plan.name()) ? null : PackBlendPlan.Mode.OFF),
                 blendFuncOverride(plan, UniformRegistry.Stage.SHADOW));
         return () -> new PackShadow(compiled.get(), slots, rebuilt.fragment(), prepared.imageBindings());
     }

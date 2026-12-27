@@ -23,7 +23,7 @@ final class FastestWayTest {
 
     private record Timed(int way, long ticks) {}
 
-    private final FastestWay ways = new FastestWay(0, 0, 0, 0);
+    private FastestWay ways = new FastestWay(0, 0, 0, 0);
     private final Random random = new Random(3);
     private final Deque<Timed> underWay = new ArrayDeque<>();
     private final int[] drawn = new int[4];
@@ -70,12 +70,13 @@ final class FastestWayTest {
 
     /** The first trial of a card on which a way costs far more, and what comes after it. */
     @Test
-    void aFarSlowerWayIsLeftAtAGlanceAndNotTriedAgain() {
+    void aFarSlowerWayIsLeftAtAGlanceAndTriedAgainInTime() {
         draw(5, 0b11, 30, 54);
         assertEquals(0, ways.fastest());
         assertEquals(FastestWay.GLANCE, drawn[1], "long frames");
         draw(3600, 0b11, 30, 54);
-        assertEquals(0, drawn[1], "the scene is the same");
+        assertEquals(11 * FastestWay.GLANCE, drawn[1], "every five minutes");
+        assertEquals(1, longestRow);
         sections = 3000;
         draw(120, 0b11, 30, 54);
         // once on the way to the new count of sections, and once near it
@@ -83,11 +84,59 @@ final class FastestWayTest {
     }
 
     @Test
-    void theWayLeftBehindIsNotTriedAgainEither() {
+    void theWayLeftBehindIsTriedAsRarely() {
         draw(10, 0b11, 54, 30);
         assertEquals(1, ways.fastest());
         draw(3600, 0b11, 54, 30);
-        assertEquals(0, drawn[0]);
+        assertEquals(11 * FastestWay.GLANCE, drawn[0]);
+    }
+
+    /** Every trial of one takes a row of slow frames. */
+    @Test
+    void aSlowerWayThatWarmsUpWaitsForAnotherScene() {
+        ways = new FastestWay(0, 0, 14, 14);
+        draw(60, ALL, 25, 13, 26, 10);
+        assertEquals(3, ways.fastest());
+        draw(3600, ALL, 25, 13, 26, 10);
+        assertEquals(0, drawn[2]);
+        assertTrue(drawn[0] > 0, "the others needn't");
+        sections = 3000;
+        draw(120, ALL, 25, 13, 26, 10);
+        assertTrue(drawn[2] > 0);
+    }
+
+    /** Plains and a forest can have as many sections. */
+    @Test
+    void aSceneThatLooksTheSameIsNoticedInTime() {
+        draw(10, 0b11, 54, 30);
+        assertEquals(1, ways.fastest());
+        draw(400, 0b11, 20, 30);
+        assertEquals(0, ways.fastest());
+    }
+
+    /** Hidden terrain on plains, then in a forest of as many sections. */
+    @Test
+    void aSlowerWayThatWarmsUpIsTriedAgainWithMoreToGain() {
+        ways = new FastestWay(0, 14);
+        ways.gain(30_000);
+        draw(60, 0b11, 15, 17);
+        assertEquals(0, ways.fastest());
+        ways.gain(40_000);
+        draw(3600, 0b11, 41, 33);
+        assertEquals(0, drawn[1], "little more than when it lost");
+        ways.gain(80_000);
+        draw(30, 0b11, 41, 33);
+        assertEquals(1, ways.fastest());
+    }
+
+    @Test
+    void withMoreToGainAWayInUseNeedsNoTrial() {
+        ways = new FastestWay(0, 0, 14, 14);
+        ways.gain(30_000);
+        draw(60, ALL, 25, 13, 26, 10);
+        ways.gain(80_000);
+        draw(3600, ALL, 25, 13, 26, 10);
+        assertEquals(0, drawn[2]);
     }
 
     @Test
@@ -181,6 +230,66 @@ final class FastestWayTest {
         assertEquals(0, ways.fastest());
     }
 
+    /** An integrated GPU's times for terrain, once the view hides too little to leave any out. */
+    @Test
+    void theNextBestTakesOverFromAWayNoLongerAllowed() {
+        draw(60, ALL, 25, 13, 26, 10);
+        assertEquals(3, ways.fastest());
+        draw(5, 0b0011, 25, 13, 26, 10);
+        assertEquals(1, ways.fastest());
+        assertTrue(drawn[0] <= FastestWay.GLANCE, drawn[0] + " frames of the slowest");
+    }
+
+    /** Looking to and fro between a forest and open land, where nothing is hidden. */
+    @Test
+    void aWayAllowedAgainGoesOnWithoutATrial() {
+        ways = new FastestWay(0, 0, 14, 14);
+        draw(60, ALL, 25, 13, 26, 10);
+        longestRow = 0;
+        int trials = 0;
+        for (int i = 0; i < 30; i++) {
+            sections = 300;
+            draw(10, 0b0011, 25, 13, 26, 10);
+            assertTrue(drawn[0] <= FastestWay.GLANCE, drawn[0] + " frames of the slowest");
+            sections = 1000;
+            draw(5, ALL, 25, 13, 26, 10);
+            assertEquals(3, ways.fastest());
+            if (others() > 0) trials++;
+        }
+        assertEquals(1, trials, "in eight minutes, as without looking away");
+        assertEquals(1, longestRow);
+    }
+
+    @Test
+    void whatWasKnownOfAWayAllowedAgainGrowsOldAllTheSame() {
+        ways = new FastestWay(0, 0, 14, 14);
+        draw(60, ALL, 25, 13, 26, 10);
+        for (int i = 0; i < 15; i++) {
+            draw(10, 0b0011, 25, 9, 26, 12);
+            draw(15, ALL, 25, 9, 26, 12);
+        }
+        assertEquals(1, ways.fastest(), "after six minutes");
+    }
+
+    @Test
+    void anotherLevelGoesByTheOldOrderWhileItsChunksLoad() {
+        draw(60, ALL, 25, 13, 26, 10);
+        ways.hold(true);
+        draw(20, 0b0011, 25, 13, 26, 10);
+        assertEquals(0, drawn[0]);
+        ways.hold(false);
+        draw(10, 0b0011, 13, 25, 26, 10);
+        assertEquals(0, ways.fastest(), "and has a trial of its own then");
+    }
+
+    @Test
+    void anotherResolutionForgetsTheOrder() {
+        draw(60, ALL, 25, 13, 26, 10);
+        ways.anotherView();
+        assertEquals(3, ways.fastest(), "the way in use stays until a trial");
+        assertEquals(0, ways.next(0b0011));
+    }
+
     @Test
     void aWayThatWarmsUpIsTriedForFramesInARow() {
         FastestWay warming = new FastestWay(0, 8);
@@ -213,7 +322,7 @@ final class FastestWayTest {
     @Test
     void anotherResolutionIsTriedAnew() {
         draw(20, 0b11, 54, 30);
-        ways.restart();
+        ways.anotherView();
         draw(5, 0b11, 20, 30);
         assertEquals(0, ways.fastest());
     }

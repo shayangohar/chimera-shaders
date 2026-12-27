@@ -32,7 +32,7 @@ public final class FlywheelBackend {
      */
     private static final int PRIORITY = 900;
     private static Backend backend;
-    private static volatile boolean demoted;
+    private static final Demotion DEMOTION = new Demotion();
 
     private FlywheelBackend() {
     }
@@ -79,19 +79,26 @@ public final class FlywheelBackend {
      * VulkanMod's own is turned on.
      */
     static boolean supported() {
-        return ChimeraConfig.get().flywheelInstancing() && !demoted;
+        return ChimeraConfig.get().flywheelInstancing() && !DEMOTION.holds(packLoad());
     }
 
     static boolean packLoaded() {
         return ChimeraRenderer.loadedPack() != null;
     }
 
-    /** Stops instancing after a failed draw, says so once, and hands Create's drawing back to Flywheel. */
+    private static Object packLoad() {
+        ChimeraMainPass pass = ChimeraRenderer.getMainPass();
+        return pass == null ? null : pass.packLoad();
+    }
+
+    /**
+     * Stops instancing after a failed draw, says so once, and hands Create's drawing back to Flywheel. A pack change
+     * reloads the level with the new pack in place, so Flywheel asks {@link #supported} again by itself.
+     */
     static void demote(RuntimeException cause) {
-        if (demoted) return;
-        demoted = true;
+        if (!DEMOTION.failed(packLoad())) return;
         ChimeraMod.LOGGER.error("[chimera] Flywheel instancing stopped after a failed draw. Everything draws"
-                + " without it until the switch is turned off and on again", cause);
+                + " without it until a pack loads or the switch is turned off and on again", cause);
         reloadLevel(true);
     }
 
@@ -106,7 +113,7 @@ public final class FlywheelBackend {
 
     /** The settings switch changed: a failure is forgiven, a failed build is tried again, Flywheel chooses again. */
     public static void switched() {
-        demoted = false;
+        DEMOTION.forgive();
         ChimeraMainPass pass = ChimeraRenderer.getMainPass();
         if (pass != null) pass.forgetLaneVariants();
         reloadLevel(false);

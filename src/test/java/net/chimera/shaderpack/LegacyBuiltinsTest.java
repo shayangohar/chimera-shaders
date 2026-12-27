@@ -48,6 +48,31 @@ final class LegacyBuiltinsTest {
         assertNull(PackCompileTest.compile(converted, false), converted);
     }
 
+    /** Vulkan GLSL has types of these names. A pack may also only add an overload to GL's functions. */
+    @Test
+    void aPacksOwnTexture2DAndTexture3DCompile(@TempDir Path root) throws IOException {
+        Path shaders = Files.createDirectory(root.resolve("shaders"));
+        for (String program : List.of("composite", "gbuffers_terrain", "gbuffers_entities")) {
+            Files.writeString(shaders.resolve(program + ".fsh"), """
+                    #version 330 compatibility
+                    uniform sampler2D noisetex;
+                    out vec4 color;
+                    vec4 texture2D(sampler2D s, vec2 uv) { return texture(s, uv); }
+                    vec4 texture3D(sampler2D s, vec3 cell) { return texture2D(s, cell.xy + cell.z); }
+                    void main() { color = texture3D(noisetex, vec3(0.5)); }
+                    """);
+        }
+        Files.writeString(shaders.resolve("composite1.fsh"), """
+                #version 120
+                uniform sampler2D noisetex;
+                vec4 texture2D(sampler2D s, vec2 uv, vec2 size) { return texture2D(s, uv + 0.5 / size); }
+                void main() {
+                    gl_FragData[0] = texture2D(noisetex, vec2(0.5), vec2(64.0)) + texture2D(noisetex, vec2(0.5));
+                }
+                """);
+        assertEveryProgramCompiles(root);
+    }
+
     /** No vertex format carries a coordinate past the lightmap's, so those read GL's default. */
     @Test
     void everyWorldLaneReadsTheInverseMatricesAndUnusedCoordinates(@TempDir Path root) throws IOException {

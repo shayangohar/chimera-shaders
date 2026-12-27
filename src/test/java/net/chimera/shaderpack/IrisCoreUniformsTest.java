@@ -100,6 +100,60 @@ final class IrisCoreUniformsTest {
                 + "unsetPlain;"), initialized.source());
     }
 
+    /** A constant may be declared only once; an initializer on any of the declarations counts. */
+    @Test
+    void anUnsetUniformDeclaredTwiceBecomesOneConstant() {
+        ServedUniforms.Initialized initialized = ServedUniforms.readInitializers("""
+                #version 460 compatibility
+                uniform mat3 turn;
+                uniform float scale, viewWidth;
+                uniform mat3 turn;
+                uniform float scale = 2.0;
+                void main() { gl_Position = vec4(turn[0] * scale, viewWidth); }
+                """, name -> UniformRegistry.irisSets(name, Map.of()));
+        assertEquals(List.of("turn", "scale"), initialized.names());
+        assertEquals("""
+                #version 460 compatibility
+                const mat3 turn = mat3(0);
+                const float scale = 2.0;
+                uniform float viewWidth;
+
+
+                void main() { gl_Position = vec4(turn[0] * scale, viewWidth); }
+                """, initialized.source());
+    }
+
+    /** The uniform block carries none of these types, whether a stage reads them or only includes them. */
+    @Test
+    void everyLaneTakesUnsetUniformsOfTheOtherTypes(@TempDir Path root) throws IOException {
+        Path shaders = Files.createDirectory(root.resolve("shaders"));
+        Files.writeString(shaders.resolve("uniforms.glsl"), """
+                uniform uint ticks;
+                uniform uvec2 cell;
+                uniform bvec2 flags;
+                uniform mat3 turn;
+                uniform mat2x3 skew;
+                uniform mat3 turn;
+                """);
+        for (String program : List.of("composite", "gbuffers_basic", "gbuffers_terrain", "shadow")) {
+            Files.writeString(shaders.resolve(program + ".vsh"), """
+                    #version 330 compatibility
+                    #include "/uniforms.glsl"
+                    void main() { gl_Position = ftransform(); }
+                    """);
+            Files.writeString(shaders.resolve(program + ".fsh"), """
+                    #version 330 compatibility
+                    #include "/uniforms.glsl"
+                    out vec4 color;
+                    void main() { color = vec4(turn * skew * vec2(cell), flags.x ? 1.0 : float(ticks)); }
+                    """);
+        }
+        PackProbe.Analysis analysis = PackProbe.analyze(root);
+        PackCompileTest.Result compiled = PackCompileTest.run(root, analysis);
+        assertEquals(List.of(), compiled.failures());
+        assertTrue(analysis.plan().shouldAttempt("gbuffers_entities"), "drawn with gbuffers_basic");
+    }
+
     /** A compute drops a set uniform's initializer, which Vulkan GLSL rejects; an unset one becomes a constant. */
     @Test
     void aComputeDropsTheInitializerOfAUniformIrisSets() {

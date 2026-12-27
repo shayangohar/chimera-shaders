@@ -5,6 +5,9 @@ package net.chimera.render;
 import net.chimera.render.PlacedCheck.Findings;
 import net.chimera.render.PlacedCheck.Verdict;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
+
+import java.util.concurrent.Semaphore;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -63,5 +66,20 @@ final class PlacedCheckTest {
         assertEquals(Verdict.REFUSED, findings.verdict());
         clean(100);
         assertEquals(Verdict.REFUSED, findings.verdict(), "for good");
+    }
+
+    @Test
+    @Timeout(10)
+    void whatWasBuiltForItGoesWithIt() throws InterruptedException {
+        Semaphore compiled = new Semaphore(0);
+        LaneVariants variants = new LaneVariants(variant -> {
+            compiled.release();
+            return () -> null;
+        }, new LoadWait(() -> false));
+        variants.start("a build", null);
+        compiled.acquire();
+        new PlacedCheck("gbuffers_terrain", variants).cleanUp();
+        variants.start("a build", null);
+        compiled.acquire();
     }
 }

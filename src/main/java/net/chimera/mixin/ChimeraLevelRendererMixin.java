@@ -2,6 +2,7 @@
 
 package net.chimera.mixin;
 
+import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.llamalad7.mixinextras.sugar.Local;
@@ -85,6 +86,18 @@ public abstract class ChimeraLevelRendererMixin {
             ObjectMotionHistory.shared().clear();
         }
         chimera$frustumCulling(cullNothing);
+    }
+
+    /** A mod that cancels the level would leave its window open while the interface draws. */
+    @WrapMethod(method = "renderLevel")
+    private void chimera$closeWindow(DeltaTracker deltaTracker, boolean renderBlockOutline, Camera camera,
+                                     GameRenderer gameRenderer, LightTexture lightTexture, Matrix4f modelView,
+                                     Matrix4f projection, Operation<Void> original) {
+        try {
+            original.call(deltaTracker, renderBlockOutline, camera, gameRenderer, lightTexture, modelView, projection);
+        } finally {
+            ChimeraEntityBridge.endWorldWindow();
+        }
     }
 
     /**

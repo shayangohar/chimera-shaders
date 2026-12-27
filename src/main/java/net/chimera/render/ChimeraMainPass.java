@@ -203,6 +203,11 @@ public final class ChimeraMainPass implements MainPass {
         return sessions.loadedPack();
     }
 
+    /** Stands for the programs running now; another object after every load, a reload or a dimension's own included. */
+    public Object packLoad() {
+        return this.session;
+    }
+
     public void renderShadowSegment(double cameraX, double cameraY, double cameraZ) {
         shadowPass.renderShadowSegment(cameraX, cameraY, cameraZ);
     }
@@ -935,10 +940,10 @@ public final class ChimeraMainPass implements MainPass {
                 : this.targets.compositeFramebuffer;
     }
 
-    /** Whether draws reach the world's own image or the shadow map, not one a mod bound to draw into. */
-    public boolean drawsToWorld() {
-        Framebuffer bound = boundFramebuffer();
-        return bound == null || this.shadowPass.shadowPassActive || bound == currentFramebuffer();
+    /** Whether a pack's window opens in place of {@code framebuffer}: the current target or the shadow map's. */
+    public boolean opensWindows(Framebuffer framebuffer) {
+        return framebuffer == currentFramebuffer()
+                || framebuffer == this.shadowPass.shadowMap.getShadowFramebuffer();
     }
 
     /** The framebuffer VulkanMod is recording into, or null between passes. */

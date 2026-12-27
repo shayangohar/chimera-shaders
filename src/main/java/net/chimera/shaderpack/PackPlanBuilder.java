@@ -519,13 +519,13 @@ public final class PackPlanBuilder {
             boolean post = stage == UniformRegistry.Stage.POST;
             List<String> names = post ? ServedUniforms.POST_VALUES : List.of(PackAlphaTestPlan.IRIS_REFERENCE);
             try {
-                ServedUniforms.Initialized initialized = ServedUniforms.readInitializers(
-                        IrisCoreProfile.expandIncludes(source, file),
+                String included = IrisCoreProfile.expandIncludes(source, file);
+                ServedUniforms.Initialized initialized = ServedUniforms.readInitializers(included,
                         value -> UniformRegistry.irisSets(value, settings().runtimeSettings().customDescriptors()));
                 initialized.names().forEach(value -> deviations.add("UNIFORM_UNSET_INITIALIZER:" + value));
                 String expanded = initialized.source();
                 if (names.stream().noneMatch(served -> GlslTokenRewriter.containsIdentifier(expanded, served))) {
-                    return initialized.names().isEmpty() ? source : expanded;
+                    return expanded.equals(included) ? source : expanded;
                 }
                 // Iris's FinalPassRenderer and ShadowCompositeRenderer apply no blend directive
                 boolean blends = !directiveProgram.equals("final") && !directiveProgram.startsWith("shadowcomp");

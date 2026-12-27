@@ -2,6 +2,7 @@
 
 package net.chimera.shaderpack;
 
+import net.chimera.shaderpack.options.OptionDiscovery;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -115,6 +116,30 @@ final class ColorwheelProgramsTest {
         PackProbe.Analysis without = PackProbe.analyze(root);
         assertNull(without.plan().program("clrwl_gbuffers"));
         assertTrue(SkippedPrograms.expected(without.report().program("clrwl_gbuffers")), "nothing to tell the player");
+    }
+
+    /** A setting repeated in each program's file, as Mellow has them: Colorwheel adds its programs to Iris's scan. */
+    @Test
+    void thePlayersValuesReachWhatOnlyColorwheelProgramsInclude(@TempDir Path dir) throws IOException {
+        Path shaders = Files.createDirectories(dir.resolve("Repeats/shaders/world0"));
+        Path programs = Files.createDirectories(shaders.resolveSibling("program"));
+        for (String program : List.of("gbuffers_terrain", "clrwl_gbuffers")) {
+            Files.writeString(shaders.resolve(program + ".vsh"), VERTEX);
+            Files.writeString(shaders.resolve(program + ".fsh"), "#include \"/program/" + program + ".glsl\"\n");
+            Files.writeString(programs.resolve(program + ".glsl"), FRAGMENT.replace("void main",
+                    "#define GLOW 1 // [1 2 3]\nvoid main"));
+        }
+        Files.writeString(dir.resolve("Repeats.txt"), "GLOW=3\n");
+        try (PackSource.LoadResult loaded = PackSource.loadResult(dir.resolve("Repeats"))) {
+            for (String program : List.of("gbuffers_terrain", "clrwl_gbuffers")) {
+                String staged = Files.readString(loaded.shadersDir().resolve("program/" + program + ".glsl"));
+                assertTrue(staged.contains("#define GLOW 3"), program + ":\n" + staged);
+            }
+        }
+        PackEngineDefines.setColorwheel(false);
+        assertFalse(OptionDiscovery.discover(shaders.getParent()).sourceFiles()
+                .contains("/program/clrwl_gbuffers.glsl"),
+                "Iris alone reads none of them");
     }
 
     @Test

@@ -101,6 +101,9 @@ dependencies {
     sable "maven.modrinth:sable:${project.sable_version}"
     compileOnly fileTree(layout.buildDirectory.dir('sable')) { builtBy sableLibraries }
 
+    // the game has it from inside NeoForge's loader; tests that apply mixins need it as they run
+    testRuntimeOnly files({ configurations.testCompileClasspath.filter { it.name.startsWith('mixinextras-') } })
+
     testImplementation platform('org.junit:junit-bom:5.13.4')
     testImplementation 'org.junit.jupiter:junit-jupiter'
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'

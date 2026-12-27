@@ -27,6 +27,12 @@ public final class ShadowCullingFrustum {
 
     /** How far from the camera the ground in view can reach, in blocks: to its sides, below it and above it. */
     public record Extent(double side, double below, double above) {
+        /** With room for a box, which is relative to the camera. */
+        public Extent with(double minX, double minY, double minZ, double maxX, double maxY, double maxZ) {
+            return new Extent(Math.max(side, Math.hypot(Math.max(-minX, maxX), Math.max(-minZ, maxZ))),
+                    Math.max(below, -minY), Math.max(above, maxY));
+        }
+
         /** The farthest any of it lies ahead of a camera whose far plane's inward normal is {@code back}. */
         private double ahead(Vector4fc back) {
             return Math.hypot(back.x(), back.z()) * side + Math.abs(back.y()) * (back.y() > 0 ? below : above);

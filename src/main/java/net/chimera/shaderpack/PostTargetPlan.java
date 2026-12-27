@@ -23,7 +23,7 @@ public final class PostTargetPlan {
     private static final List<String> PASS_FAMILIES =
             List.of("setup", "begin", "shadowcomp", "prepare", "deferred", "composite");
 
-    private static final Pattern TARGET_COMMENT = Pattern.compile(
+    static final Pattern TARGET_COMMENT = Pattern.compile(
             "(?is)/\\*\\s*(DRAWBUFFERS|RENDERTARGETS)\\s*:\\s*([^*]*?)\\*/");
     /** The route Iris gives a shadow-pass source with no target directive: shadowcolor0 and shadowcolor1. */
     private static final String SHADOW_DEFAULT_TARGETS = "/* DRAWBUFFERS:01 */";

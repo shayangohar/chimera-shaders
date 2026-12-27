@@ -7,10 +7,13 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.io.IOException;
+import net.chimera.shaderpack.MixinBytecode;
 import net.vulkanmod.render.chunk.build.task.ChunkTask;
 import org.joml.Vector3d;
 import org.joml.Vector3dc;
 import org.junit.jupiter.api.Test;
+import org.objectweb.asm.tree.MethodInsnNode;
 
 /** When a ship's section asks for a build, and what it makes of the answer. */
 final class ShipSectionTest {
@@ -26,6 +29,15 @@ final class ShipSectionTest {
         assertFalse(section.due(), "one build at a time");
         section.ended(false);
         assertTrue(section.due());
+    }
+
+    /** While a pack loads Sable still shows every ship, and building them all at once would hold up the game. */
+    @Test
+    void onlyAShipThatNothingShowsIsBuiltAtOnce() throws IOException {
+        var build = MixinBytecode.instructionsThrough(MixinBytecode.nativeClass("net/chimera/sable/ShipBuilds"),
+                "build");
+        assertTrue(build.stream().anyMatch(instruction -> instruction instanceof MethodInsnNode call
+                && call.owner.equals("net/chimera/sable/Ships") && call.name.equals("drawing")));
     }
 
     @Test

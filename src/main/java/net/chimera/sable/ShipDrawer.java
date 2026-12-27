@@ -105,8 +105,9 @@ final class ShipDrawer implements ShipPasses.Drawer {
     }
 
     @Override
-    public boolean anyShip() {
-        return Ships.any();
+    public ShadowCullingFrustum.Extent withShips(ShadowCullingFrustum.Extent ground, double cameraX, double cameraY,
+                                                 double cameraZ) {
+        return Ships.withShips(ground, cameraX, cameraY, cameraZ);
     }
 
     /** Whether there is something in sight to draw, or, while Sable draws, a pipeline to ask the driver for. */

@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Predicate;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 /**
@@ -232,8 +233,8 @@ public final class GlslTokenRewriter {
     /**
      * Splits {@code [layout(...)] [writeonly] uniform T a, b[2], c = x;} into one declaration per name, so every
      * per-name rewriter finds each one, and a stage's inputs and outputs likewise. Each has a line of its own, with
-     * no block comment before, in or after it, and its array size after the name. Interface blocks and struct-typed
-     * lists are left alone.
+     * no block comment before, in or after it, and its array size after the name. A target directive inside one,
+     * where Iris still finds it, moves to the line before. Interface blocks and struct-typed lists are left alone.
      */
     static String splitInterfaceDeclarators(String source) {
         if (source == null) return null;
@@ -253,7 +254,8 @@ public final class GlslTokenRewriter {
             }
             if (declaration.declarators().size() > 1 || !declaration.type().arrays().isEmpty()
                     || !withoutComments(tree, declaration.range()).equals(tree.text(declaration.range()))) {
-                edits.add(new GlslTree.Edit(declaration.range(), onePerName(tree, declaration)));
+                edits.add(new GlslTree.Edit(declaration.range(),
+                        targetDirectives(tree, declaration.range()) + onePerName(tree, declaration)));
             }
             if (blockCommentFollows(tree, end)) edits.add(new GlslTree.Edit(new GlslTree.Range(end, end), "\n"));
         }
@@ -286,6 +288,12 @@ public final class GlslTokenRewriter {
         }).collect(Collectors.joining("\n"));
     }
 
+    private static String targetDirectives(GlslTree tree, GlslTree.Range range) {
+        return tree.tokens().subList(range.start(), range.end()).stream().filter(GlslTokenRewriter::comment)
+                .map(GlslLexer.Token::text).filter(PostTargetPlan.TARGET_COMMENT.asPredicate())
+                .map(directive -> directive + "\n").collect(Collectors.joining());
+    }
+
     private static String withoutComments(GlslTree tree, GlslTree.Range range) {
         return tree.tokens().subList(range.start(), range.end()).stream()
                 .map(token -> comment(token) ? " " : token.text()).collect(Collectors.joining());
@@ -304,10 +312,14 @@ public final class GlslTokenRewriter {
         return false;
     }
 
+    /** Any built-in but the limits and a compute's group size, which are constants. */
+    private static final Pattern BUILT_IN_VARIABLE = Pattern.compile("gl_(?!M(?:ax|in)[A-Z]|WorkGroupSize$)\\w+");
+
     /**
-     * Drops {@code const} from globals whose initializer reads a variable or calls a function of the source, which
-     * desktop GL drivers accept and Vulkan GLSL refuses. Every other global keeps it, for the array sizes that need
-     * it and the settings read from lines such as {@code const int colortex0Format = RGBA16F;}.
+     * Drops {@code const} from globals whose initializer reads a variable, a built-in one included, or calls a
+     * function of the source, which desktop GL drivers accept and Vulkan GLSL refuses. Every other global keeps it,
+     * for the array sizes that need it and the settings read from lines such as
+     * {@code const int colortex0Format = RGBA16F;}.
      */
     static String relaxNonConstantGlobals(String source) {
         if (source == null || !source.contains("const")) return source;
@@ -344,12 +356,13 @@ public final class GlslTokenRewriter {
                 .filter(value -> tree.text(value.keyword()).equals("const")).findFirst().orElse(null);
     }
 
-    /** Whether {@code range} names one of {@code variables}, field accesses aside. */
+    /** Whether {@code range} names one of {@code variables} or a built-in variable, field accesses aside. */
     private static boolean readsAny(GlslTree tree, GlslTree.Range range, Set<String> variables) {
         if (range == null) return false;
         for (int index = range.start(); index < range.end(); index++) {
+            String name = tree.text(index);
             if (tree.tokens().get(index).kind() != GlslLexer.Kind.IDENTIFIER
-                    || !variables.contains(tree.text(index))) {
+                    || !variables.contains(name) && !BUILT_IN_VARIABLE.matcher(name).matches()) {
                 continue;
             }
             int before = GlslLexer.previousSignificant(tree.tokens(), index);

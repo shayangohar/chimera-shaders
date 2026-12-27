@@ -53,6 +53,8 @@ public final class HiddenTerrain {
      */
     private record Plan(GraphicsPipeline whole, GraphicsPipeline depth, boolean culls, PlacedCheck placed) {}
 
+    /** In blocks a frame. Fast flight is no cut, as after any move this frame's depth alone leaves a section out. */
+    private static final double CUT_DISTANCE = 32;
     private static final List<ChunkArea> AREAS = new ArrayList<>();
     private static final HiddenHistory HISTORY = new HiddenHistory();
     private static final HiddenWorth WORTH = new HiddenWorth();
@@ -92,7 +94,6 @@ public final class HiddenTerrain {
         plan = null;
         // else they would keep a level alive that has gone
         AREAS.clear();
-        ResumedVariants.beginFrame(wanted());
         // what was seen before frames that left nothing out says little of now
         if (!culled) HISTORY.forget();
         culled = false;
@@ -124,6 +125,11 @@ public final class HiddenTerrain {
     /** Whether enough is hidden for that to be worth a trial. */
     static boolean pays() {
         return ALWAYS || WORTH.worth();
+    }
+
+    /** The quads there are to leave out, by the last few tests. */
+    static int hidden() {
+        return WORTH.hidden();
     }
 
     /** Whether the view became another since the last call. */
@@ -162,7 +168,9 @@ public final class HiddenTerrain {
                             double x, double y, double z) {
         layer = null;
         drawn = 0;
-        if (plan == null || !lists(type)) return;
+        if (!lists(type)) return;
+        if (areas.size() > 0) ResumedVariants.drawsTerrain();
+        if (plan == null) return;
         Turn turn = DepthFirst.turn();
         if (!turn.checks()) drawPart(0, 1);
         if (type == TerrainLayers.OPAQUE && (turn == Turn.ONLY || turn == Turn.DEPTH)) {
@@ -197,7 +205,7 @@ public final class HiddenTerrain {
         int id = entity == null ? 0 : entity.getId();
         CameraType type = minecraft.options.getCameraType();
         boolean moved = id != lastEntity || type != lastType
-                || Vector3d.distance(x, y, z, lastX, lastY, lastZ) > DlssHistory.CUT_DISTANCE;
+                || Vector3d.distance(x, y, z, lastX, lastY, lastZ) > CUT_DISTANCE;
         lastX = x;
         lastY = y;
         lastZ = z;

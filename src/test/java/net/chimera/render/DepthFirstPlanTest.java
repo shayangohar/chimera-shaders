@@ -73,6 +73,18 @@ final class DepthFirstPlanTest {
         assertEquals(4, checks, "and in part as always");
     }
 
+    /** As when a world is joined at a resolution the program has not passed at. */
+    @Test
+    void anEmptyFrameChecksNoView() {
+        plan.trust();
+        for (int i = 0; i < 100; i++) {
+            assertEquals(DepthFirst.TODAY_CHECKED, plan.next(ON, false, VIEW));
+            plan.checked(Turn.CHECK_DEPTH, 0);
+        }
+        plan.checked(Turn.CHECK_DEPTH, 1);
+        assertTrue(first(plan.next(ON, false, VIEW)));
+    }
+
     @Test
     void alwaysOnChecksEveryPartInTurn() {
         prove();
@@ -155,6 +167,16 @@ final class DepthFirstPlanTest {
         plan.next(AUTO, true, VIEW);
         assertEquals(BOTH, plan.way());
         assertEquals(DepthFirstPlan.HIDDEN, draw(AUTO, 2000, 1000, 1300, 700, 950), "and leaves it for a faster one");
+    }
+
+    @Test
+    void anotherViewForgetsWhichWayWasFaster() {
+        prove();
+        assertEquals(BOTH, draw(AUTO, 2000, 1000, 800, 900, 700));
+        plan.next(AUTO, false, "another");
+        plan.checked(Turn.CHECK_DEPTH, 100);
+        plan.next(AUTO, false, "another");
+        assertEquals(DepthFirstPlan.TODAY, plan.way());
     }
 
     @Test

@@ -5,7 +5,6 @@
 package net.chimera.flywheel;
 
 import com.mojang.blaze3d.systems.RenderSystem;
-import com.mojang.blaze3d.vertex.VertexFormat;
 import dev.engine_room.flywheel.api.backend.Engine;
 import dev.engine_room.flywheel.api.material.Material;
 import dev.engine_room.flywheel.api.material.Transparency;
@@ -38,7 +37,6 @@ import net.minecraft.client.renderer.texture.TextureManager;
 import net.minecraft.client.resources.model.ModelBakery;
 import net.minecraft.resources.ResourceLocation;
 import net.vulkanmod.vulkan.Renderer;
-import net.vulkanmod.vulkan.VRenderSystem;
 import net.vulkanmod.vulkan.shader.GraphicsPipeline;
 import net.vulkanmod.vulkan.shader.descriptor.UBO;
 import net.vulkanmod.vulkan.texture.VTextureSelector;
@@ -62,16 +60,18 @@ final class VulkanDrawer implements FlywheelEngine.Drawer, InstancedPasses.Drawe
     private static final Predicate<InstancedDraw> BLOCK_GEOMETRY = draw -> PackLanes.blockGeometry(draw.material);
     private static final Predicate<InstancedDraw> UNORDERED =
             draw -> draw.material.transparency() == Transparency.ORDER_INDEPENDENT;
+    /** The lane that stands in for each of the others, so the one a pack has to install. */
+    static final Family STAND_IN = Family.BLOCK;
     /** The game's entity models that blend, which a pack's separateEntityDraws holds back. */
     private static final Group BLENDED = new Group(SOLID.and(drawnBy(Program.ENTITY_TRANSLUCENT)),
-            List.of(Family.ENTITY_TRANSLUCENT, Family.ENTITY, Family.BLOCK));
+            List.of(Family.ENTITY_TRANSLUCENT, Family.ENTITY, STAND_IN));
     /** The opaque pass's draws; gbuffers_block stands in for a terrain program that does not build. */
-    private static final List<Group> SOLIDS = List.of(
-            new Group(SOLID.and(BLOCK_GEOMETRY), List.of(Family.TERRAIN, Family.BLOCK)),
-            new Group(SOLID.and(drawnBy(Program.BLOCK_ENTITY)), List.of(Family.BLOCK)),
-            new Group(SOLID.and(drawnBy(Program.ENTITY)), List.of(Family.ENTITY, Family.BLOCK)), BLENDED);
+    static final List<Group> SOLIDS = List.of(
+            new Group(SOLID.and(BLOCK_GEOMETRY), List.of(Family.TERRAIN, STAND_IN)),
+            new Group(SOLID.and(drawnBy(Program.BLOCK_ENTITY)), List.of(STAND_IN)),
+            new Group(SOLID.and(drawnBy(Program.ENTITY)), List.of(Family.ENTITY, STAND_IN)), BLENDED);
 
-    private record Group(Predicate<InstancedDraw> draws, List<Family> lanes) {
+    record Group(Predicate<InstancedDraw> draws, List<Family> lanes) {
     }
 
     private static Predicate<InstancedDraw> drawnBy(Program program) {
@@ -85,6 +85,7 @@ final class VulkanDrawer implements FlywheelEngine.Drawer, InstancedPasses.Drawe
     private final MeshBuffers<GrownBuffer> meshes = new MeshBuffers<>(() -> new GrownBuffer(true));
     private final Uploads uploads = new Uploads();
     private final InstanceCulling culling = new InstanceCulling();
+    private final FirstBlockEntities first = new FirstBlockEntities();
     /** The current slot is laid out for culling, and the pass is still to be recorded. */
     private boolean cullDue;
     /** This frame's opaque draws come through the cull lists. */
@@ -117,13 +118,13 @@ final class VulkanDrawer implements FlywheelEngine.Drawer, InstancedPasses.Drawe
         cullDue = false;
         listing = false;
         current = frame.draws().isEmpty() ? null : sync(frame);
-        if (!underPack()) return;
-        // every frame, or a load would last until the first part came into view
+        if (!packLevel()) return;
+        // every frame, or a load would last until the first part came into view; shadow programs wait in it too
         LoadWait.GAME.frame(Minecraft.getInstance().screen instanceof ReceivingLevelScreen, System.nanoTime());
         if (current == null) return;
         InstancedPasses.set(this);
         // the level's take longest, and the shadow pass waits for its own first
-        if (LoadWait.GAME.left() > 0) {
+        if (underPack() && LoadWait.GAME.left() > 0) {
             SOLIDS.forEach(group -> byLanes(group.lanes, calls(frame, group.draws), false).forEach(PackLanes::start));
         }
     }
@@ -170,6 +171,7 @@ final class VulkanDrawer implements FlywheelEngine.Drawer, InstancedPasses.Drawe
     }
 
     private void drawLevel(FlywheelEngine.Frame frame) {
+        if (underPack()) first.prepare(List.of(Family.BLOCK), frame.context().modelView());
         if (current == null) return;
         if (!underPack()) {
             // a pack that turned itself off since the frame was laid out left the lists unfilled
@@ -189,15 +191,21 @@ final class VulkanDrawer implements FlywheelEngine.Drawer, InstancedPasses.Drawe
         Matrix4fc view = frame.context().modelView();
         for (Group group : SOLIDS) {
             if (group == BLENDED && ChimeraRenderer.packSeparatesEntityDraws()) continue;
-            if (!drawPack(group.lanes, calls(frame, group.draws), view, false)) {
-                throw new IllegalStateException("the shader pack has no block-entity program");
-            }
+            drawPack(group.lanes, calls(frame, group.draws), view, false);
         }
     }
 
     /** A pack draws the level only; a scene in a screen is drawn as without one. */
-    private static boolean underPack() {
+    private static boolean packLevel() {
         return FlywheelBackend.packLoaded() && ChimeraEntityBridge.renderingLevel();
+    }
+
+    /**
+     * Whether the pack draws the level's instances. One with no program for block entities, with only shadow and post
+     * passes say, does not: like the game's own draws, they then go to the world's image, which the post passes read.
+     */
+    private static boolean underPack() {
+        return packLevel() && PackLanes.installed(STAND_IN);
     }
 
     /** The frame's draws {@code wanted} whose mesh has something to draw. */
@@ -236,6 +244,7 @@ final class VulkanDrawer implements FlywheelEngine.Drawer, InstancedPasses.Drawe
 
     @Override
     public void drawShadowCasters(FlywheelEngine.Frame frame, InstancedPasses.Casters casters) {
+        if (casters.gameBlockEntities()) first.prepare(List.of(Family.SHADOW_BLOCK, Family.SHADOW_ENTITIES), null);
         if (current == null) return;
         // inside the shadow pass nothing can be culled any more
         if (cullDue) unlist(frame);
@@ -327,12 +336,8 @@ final class VulkanDrawer implements FlywheelEngine.Drawer, InstancedPasses.Drawe
     }
 
     /** As the other {@code drawPack}, each draw first trying its material's Colorwheel lane. */
-    private boolean drawPack(List<Family> lanes, List<DrawCall> calls, Matrix4fc view, boolean shadow) {
-        boolean drawn = true;
-        for (Map.Entry<List<Family>, List<DrawCall>> each : byLanes(lanes, calls, shadow).entrySet()) {
-            drawn &= drawPack(each.getKey(), each.getValue(), view);
-        }
-        return drawn;
+    private void drawPack(List<Family> lanes, List<DrawCall> calls, Matrix4fc view, boolean shadow) {
+        byLanes(lanes, calls, shadow).forEach((tried, some) -> drawPack(tried, some, view));
     }
 
     /** {@code calls} by the lanes they try in turn: the material's Colorwheel one, if any, then {@code lanes}. */
@@ -354,9 +359,9 @@ final class VulkanDrawer implements FlywheelEngine.Drawer, InstancedPasses.Drawe
         return byLanes;
     }
 
-    /** With the pack's programs, in its pass; false when the pack installed none of {@code lanes}. */
-    private boolean drawPack(List<Family> lanes, List<DrawCall> calls, Matrix4fc view) {
-        return PackLanes.draw(lanes, calls, view, this::begin, new PackLanes.Recorder() {
+    /** With the pack's programs, in its pass. */
+    private void drawPack(List<Family> lanes, List<DrawCall> calls, Matrix4fc view) {
+        PackLanes.draw(lanes, calls, view, this::begin, new PackLanes.Recorder() {
             @Override
             public void expect(DrawCall call, PackProgram program, boolean atDepth) {
                 state(call.material(), atDepth);
@@ -374,9 +379,8 @@ final class VulkanDrawer implements FlywheelEngine.Drawer, InstancedPasses.Drawe
 
     /** Binds the meshes and the game's overlay and light textures for the draws that follow. */
     private void begin() {
-        // whatever drew last may have left strips, lines or another unit behind
-        VRenderSystem.setPrimitiveTopology(VertexFormat.Mode.TRIANGLES);
-        VRenderSystem.setPolygonModeGL(GL11.GL_FILL);
+        MaterialState.triangles();
+        // whatever drew last may have left another unit behind
         RenderSystem.activeTexture(GL13.GL_TEXTURE0);
         GameRenderer game = Minecraft.getInstance().gameRenderer;
         game.overlayTexture().setupOverlayColor();

@@ -17,8 +17,12 @@ public final class ShipPasses {
         void draw(TerrainRenderType layer, ShadowCullingFrustum culling, RenderType type, double cameraX,
                   double cameraY, double cameraZ, Matrix4f view, Matrix4f projection);
 
-        /** Whether the level has any ship, whoever draws it. */
-        boolean anyShip();
+        /**
+         * {@code ground} with room for every ship of the level, whoever draws it, or null while where one stands is
+         * not known.
+         */
+        ShadowCullingFrustum.Extent withShips(ShadowCullingFrustum.Extent ground, double cameraX, double cameraY,
+                                              double cameraZ);
     }
 
     /** Draws a block entity with {@code poses} at {@code origin}, in the coordinates its level keeps it at. */
@@ -54,9 +58,10 @@ public final class ShipPasses {
                 projection);
     }
 
-    /** Whether ships may show, which go past the world's own terrain. */
-    static boolean anyShip() {
-        return drawer != null && drawer.anyShip();
+    /** All there is to shade: {@code ground}, and ships, which go past it. Null when that is not known. */
+    static ShadowCullingFrustum.Extent withShips(ShadowCullingFrustum.Extent ground, double cameraX, double cameraY,
+                                                 double cameraZ) {
+        return drawer == null ? ground : drawer.withShips(ground, cameraX, cameraY, cameraZ);
     }
 
     static void castBlockEntities(ShadowCullingFrustum culling, double cameraX, double cameraY, double cameraZ,

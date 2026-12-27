@@ -19,7 +19,7 @@ final class GenerationFrames {
 
         int marker(int marker, long token);
 
-        int setConstants(long token, Streamline.Constants frame);
+        int setConstants(long token, FrameInputs.Camera frame);
 
         int tag(long token, long command, List<Streamline.Tag> tags);
 
@@ -73,7 +73,7 @@ final class GenerationFrames {
     }
 
     /** The frame's camera and images while {@code command} records it, taken once a frame; the sl::Result. */
-    int inputs(long command, Streamline.Constants constants, List<Streamline.Tag> tags) {
+    int inputs(long command, FrameInputs.Camera constants, List<Streamline.Tag> tags) {
         if (!wantsInputs()) return Streamline.OK;
         int result = calls.setConstants(token, constants);
         if (result == Streamline.OK) result = calls.tag(token, command, tags);

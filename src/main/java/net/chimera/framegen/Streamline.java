@@ -130,20 +130,8 @@ public final class Streamline implements AutoCloseable, GenerationFrames.Calls {
         }
     }
 
-    /** A Vulkan image Streamline reads, in {@code layout} when it does. */
-    public record Image(long image, long view, int layout, int format, int width, int height, int usage) {}
-
     /** {@code image}, whole, as one of a frame's inputs. */
-    public record Tag(int buffer, Image image) {}
-
-    /**
-     * sl::Constants for one frame. Matrices are row-major, sixteen floats, and carry no jitter; the motion scale
-     * turns the stored motion into fractions of the screen.
-     */
-    public record Constants(float[] viewToClip, float[] clipToView, float[] clipToPreviousClip,
-            float[] previousClipToClip, float jitterX, float jitterY, float motionScaleX, float motionScaleY,
-            float[] position, float[] up, float[] right, float[] forward, float near, float far, float fov,
-            float aspect, boolean reset) {}
+    public record Tag(int buffer, FrameInputs.Image image) {}
 
     /** sl::DLSSGState: a zero status is fine. */
     public record GenerationState(int status, int framesPresented, int maxFramesToGenerate) {}
@@ -345,7 +333,7 @@ public final class Streamline implements AutoCloseable, GenerationFrames.Calls {
 
     /** The frame's camera, once a frame. */
     @Override
-    public int setConstants(long token, Constants frame) {
+    public int setConstants(long token, FrameInputs.Camera frame) {
         CONSTANTS.init(constants);
         matrix("Constants.cameraViewToClip", frame.viewToClip());
         matrix("Constants.clipToCameraView", frame.clipToView());
@@ -413,7 +401,7 @@ public final class Streamline implements AutoCloseable, GenerationFrames.Calls {
         }
     }
 
-    private static long resource(MemoryStack stack, Image image) {
+    private static long resource(MemoryStack stack, FrameInputs.Image image) {
         long address = memAddress(stack.calloc(8, RESOURCE.size()));
         RESOURCE.init(address);
         // type stays sl::ResourceType::eTex2d, zero

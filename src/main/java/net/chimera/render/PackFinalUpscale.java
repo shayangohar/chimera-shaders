@@ -7,6 +7,7 @@ import net.chimera.framegen.FrameGeneration;
 import net.chimera.render.shader.ChimeraEntityBridge;
 import net.chimera.render.shader.PackUniformProvider;
 import net.chimera.shaderpack.GeometryOutputPlan;
+import net.chimera.shaderpack.IrisColorFormats;
 import net.chimera.shaderpack.WorldJitter;
 import net.chimera.upscale.Upscale;
 import net.chimera.upscale.UpscaleFrame;
@@ -45,6 +46,8 @@ final class PackFinalUpscale {
     /** Things' own motion this frame, depth-tagged (CameraMotion). */
     private VulkanImage objectMotion;
     private VulkanImage output;
+    /** The colour in half floats, while the pack's own format is one the upscaler can't read. */
+    private VulkanImage readable;
     private CameraMotion cameraMotion;
     /** Whether the camera motion pass was built, or failed to, this session. */
     private boolean cameraMotionBuilt;
@@ -104,10 +107,10 @@ final class PackFinalUpscale {
         return jitters ? WorldMipBias.of(upscale.width(), windowWidth) + offset : 0.0F;
     }
 
-    /** Whether {@code source} is upscaled this frame. */
+    /** Whether {@code source} is upscaled this frame; integers are no colour to show. */
     boolean runs(VulkanImage source) {
-        return runs(pass.targets.upscale(), Upscaler.on(), pass.targets.compositeFramebuffer != null, source.width,
-                source.height);
+        return !IrisColorFormats.integer(source.format) && runs(pass.targets.upscale(), Upscaler.on(),
+                pass.targets.compositeFramebuffer != null, source.width, source.height);
     }
 
     /** Whether the upscaler takes a {@code width} x {@code height} image: it runs, and the targets have that size. */
@@ -148,20 +151,21 @@ final class PackFinalUpscale {
         Framebuffer window = pass.targets.compositeFramebuffer;
         Renderer.getInstance().endRenderPass(command);
         try (MemoryStack stack = MemoryStack.stackPush()) {
+            VulkanImage taken = readable(stack, command, source);
             Use use = new Use(pass.targets.upscale(), Upscaler.variant(), window.getWidth(), window.getHeight(),
-                    source.format, hdr, alpha);
+                    taken.format, hdr, alpha);
             boolean newInstance = !use.equals(this.instanceUse);
             UpscaleInstance upscaler = instance(use);
             prepareImages(stack, command, source.width, source.height, window.getWidth(), window.getHeight(),
                     outputFormat);
-            source.transitionImageLayout(stack, command, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+            taken.transitionImageLayout(stack, command, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
             VulkanImage depth = pass.depth.sampledHdrDepth(stack, command);
             CameraMotion camera = cameraMotion();
             if (camera != null) {
                 camera.record(stack, command, depth, this.objectMotion, this.motion);
                 this.motionFrame = this.worldFrame;
             }
-            UpscaleFrame.Image colour = colour(source);
+            UpscaleFrame.Image colour = colour(taken);
             UpscaleFrame.Image depthView = new UpscaleFrame.Image(depth.getSampledImageView(), depth.getId(),
                     depth.format, depth.width, depth.height, VK_IMAGE_ASPECT_DEPTH_BIT);
             int outputLayout = this.output.getCurrentLayout();
@@ -180,6 +184,21 @@ final class PackFinalUpscale {
             Upscaler.fail("the upscale", failure);
             return source;
         }
+    }
+
+    /** {@code source}, or a copy where the upscaler has no name for its format, as FSR has none for RGBA16. */
+    private VulkanImage readable(MemoryStack stack, VkCommandBuffer command, VulkanImage source) {
+        if (Upscaler.reads(source.format)) return source;
+        if (this.readable == null || this.readable.width != source.width || this.readable.height != source.height) {
+            VulkanImage made = VulkanImage.builder(source.width, source.height)
+                    .setFormat(VK_FORMAT_R16G16B16A16_SFLOAT)
+                    .setUsage(VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT)
+                    .setLinearFiltering(true).setClamp(true).createVulkanImage();
+            if (this.readable != null) this.readable.free();
+            this.readable = made;
+        }
+        PackTargetImages.blit(stack, command, source, this.readable);
+        return this.readable;
     }
 
     /** The world's camera, and the time since the last upscale. */
@@ -359,10 +378,12 @@ final class PackFinalUpscale {
     void cleanUp() {
         releaseInstance();
         if (this.output != null) this.output.free();
+        if (this.readable != null) this.readable.free();
         if (this.motion != null) this.motion.free();
         if (this.sharpened != null) this.sharpened.free();
         if (this.objectMotion != null) this.objectMotion.free();
         this.output = null;
+        this.readable = null;
         this.motion = null;
         this.objectMotion = null;
         this.sharpened = null;

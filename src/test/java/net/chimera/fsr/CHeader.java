@@ -2,6 +2,8 @@
 
 package net.chimera.fsr;
 
+import org.lwjgl.vulkan.VkSwapchainCreateInfoKHR;
+
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -16,7 +18,11 @@ final class CHeader {
     private static final Pattern STRUCT = Pattern.compile("struct\\s+(\\w+)\\s*\\{((?:[^{}]|\\{[^{}]*})*)}");
     private static final Pattern UNION = Pattern.compile("union\\s*\\{([^;]*;)[^}]*}\\s*;");
     private static final Pattern ALIAS = Pattern.compile("typedef\\s+(\\w+)\\s+(\\w+)\\s*;");
-    private static final Pattern MEMBER = Pattern.compile("(.*?)(\\w+)$", Pattern.DOTALL);
+    private static final Pattern MEMBER = Pattern.compile("(.*?)(\\w+)(\\[\\d+])?$", Pattern.DOTALL);
+    private static final Pattern ARRAY = Pattern.compile("(.*)\\[(\\d+)]");
+    /** Structs of other headers, all of which align as a pointer does. */
+    private static final Map<String, Integer> FOREIGN = Map.of("VkSwapchainCreateInfoKHR",
+            VkSwapchainCreateInfoKHR.SIZEOF);
     private static final Map<String, Integer> SCALARS = Map.of("uint32_t", 4, "int32_t", 4, "float", 4, "bool", 1,
             "uint64_t", 8);
 
@@ -67,18 +73,24 @@ final class CHeader {
             if (!member.matches()) continue;
             String type = member.group(1).replaceAll("\\b(const|struct)\\b", "").strip();
             type = aliases.getOrDefault(type, type);
-            boolean plain = SCALARS.containsKey(type) || bodies.containsKey(type);
-            members.put(member.group(2), plain ? type : "void*");
+            boolean plain = SCALARS.containsKey(type) || FOREIGN.containsKey(type) || bodies.containsKey(type);
+            String array = member.group(3) == null ? "" : member.group(3);
+            members.put(member.group(2), (plain ? type : "void*") + array);
         }
         return members;
     }
 
     private int typeSize(String type) {
+        Matcher array = ARRAY.matcher(type);
+        if (array.matches()) return typeSize(array.group(1)) * Integer.parseInt(array.group(2));
+        if (FOREIGN.containsKey(type)) return FOREIGN.get(type);
         return type.equals("void*") ? 8 : SCALARS.containsKey(type) ? SCALARS.get(type) : size(type);
     }
 
     private int alignment(String type) {
-        if (type.equals("void*")) return 8;
+        Matcher array = ARRAY.matcher(type);
+        if (array.matches()) return alignment(array.group(1));
+        if (type.equals("void*") || FOREIGN.containsKey(type)) return 8;
         if (SCALARS.containsKey(type)) return SCALARS.get(type);
         return members(type).values().stream().mapToInt(this::alignment).max().orElse(1);
     }

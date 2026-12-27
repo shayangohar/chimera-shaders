@@ -3,11 +3,13 @@
 package net.chimera.gui;
 
 import net.chimera.config.ChimeraConfig;
+import net.chimera.framegen.FrameGeneration;
+import net.chimera.framegen.FrameGenerationMethod;
 import net.minecraft.client.Minecraft;
 import net.minecraft.network.chat.contents.TranslatableContents;
 import net.vulkanmod.config.option.Option;
 
-/** Keeps VulkanMod's VSync from turning on under Frame Generation, which generates nothing beside it. */
+/** Keeps VulkanMod's VSync from turning on under DLSS Frame Generation, which generates nothing beside it. */
 public final class VsyncLock {
     private VsyncLock() {}
 
@@ -17,9 +19,17 @@ public final class VsyncLock {
                 && "options.vsync".equals(name.getKey());
     }
 
-    /** Greys the option out while Frame Generation is on; a VSync still on can always be turned off. */
+    static boolean locks() {
+        return locks(ChimeraConfig.get().frameGeneration().method(), FrameGeneration.unavailable());
+    }
+
+    /** Whether the saved {@code method} is DLSS's and can run: {@code noDlss} is why it can't, or null. */
+    static boolean locks(FrameGenerationMethod method, String noDlss) {
+        return method == FrameGenerationMethod.DLSS && noDlss == null;
+    }
+
+    /** Greys the option out while it {@link #locks}; a VSync still on can always be turned off. */
     public static void apply(Option<?> option) {
-        option.setActivationFn(() -> !ChimeraConfig.get().frameGeneration().enabled()
-                || Minecraft.getInstance().options.enableVsync().get());
+        option.setActivationFn(() -> !locks() || Minecraft.getInstance().options.enableVsync().get());
     }
 }

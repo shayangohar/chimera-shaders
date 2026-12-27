@@ -12,7 +12,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class GenerationFramesTest {
-    private static final Streamline.Constants CAMERA = null;
+    private static final FrameInputs.Camera CAMERA = null;
     private static final List<Streamline.Tag> IMAGES = List.of();
 
     /** Streamline's calls in the order they came. */
@@ -43,7 +43,7 @@ class GenerationFramesTest {
         }
 
         @Override
-        public int setConstants(long frame, Streamline.Constants constants) {
+        public int setConstants(long frame, FrameInputs.Camera constants) {
             calls.add("constants");
             return inputsResult;
         }

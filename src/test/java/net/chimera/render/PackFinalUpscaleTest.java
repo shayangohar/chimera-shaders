@@ -14,6 +14,7 @@ import org.objectweb.asm.tree.VarInsnNode;
 
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -85,6 +86,21 @@ final class PackFinalUpscaleTest {
 
     private static boolean resolves(AbstractInsnNode instruction) {
         return calls(instruction, PASS, "resolvePackWorldToOutput");
+    }
+
+    /** The upscaler gets the image whose format it can read, which is a copy where the pack's own has no name. */
+    @Test
+    void theUpscalerTakesTheReadableImage() throws IOException {
+        List<AbstractInsnNode> code = MixinBytecode.nativeClass(UPSCALE).methods.stream()
+                .filter(method -> method.name.equals("upscale"))
+                .map(method -> Arrays.stream(method.instructions.toArray()).filter(node -> node.getOpcode() >= 0)
+                        .toList())
+                .filter(body -> body.stream().anyMatch(node -> calls(node, UPSCALE, "instance")))
+                .findFirst().orElseThrow();
+        int readable = firstCall(code, 0, UPSCALE, "readable");
+        int colour = firstCall(code, readable, UPSCALE, "colour");
+        assertTrue(code.get(readable + 1) instanceof VarInsnNode stored && stored.getOpcode() == Opcodes.ASTORE
+                && code.get(colour - 1) instanceof VarInsnNode loaded && loaded.var == stored.var);
     }
 
     /** DLSS takes only an image at the size the targets were made for, while it still runs. */

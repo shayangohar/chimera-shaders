@@ -235,10 +235,22 @@ public final class HeadlessVulkan {
 
         /** Ends the command buffer, submits it, and waits for the GPU to finish it. */
         public void submitAndWait(MemoryStack stack) {
+            submitAndWait(VkSubmitInfo.calloc(stack).sType$Default()
+                    .pCommandBuffers(stack.pointers(command.address())));
+        }
+
+        /** Behind the semaphore {@code acquired} and ahead of {@code rendered}, as a frame of a swapchain goes. */
+        public void submitAndWait(MemoryStack stack, long acquired, long rendered) {
+            submitAndWait(VkSubmitInfo.calloc(stack).sType$Default().waitSemaphoreCount(1)
+                    .pWaitSemaphores(stack.longs(acquired))
+                    .pWaitDstStageMask(stack.ints(VK_PIPELINE_STAGE_ALL_COMMANDS_BIT))
+                    .pCommandBuffers(stack.pointers(command.address())).pSignalSemaphores(stack.longs(rendered)));
+        }
+
+        private void submitAndWait(VkSubmitInfo frame) {
             ok(vkEndCommandBuffer(command));
             ok(vkResetFences(device, fence));
-            ok(vkQueueSubmit(queue, VkSubmitInfo.calloc(stack).sType$Default()
-                    .pCommandBuffers(stack.pointers(command.address())), fence));
+            ok(vkQueueSubmit(queue, frame, fence));
             ok(vkWaitForFences(device, fence, true, 10_000_000_000L));
         }
 

@@ -201,7 +201,7 @@
   "options.chimera.fsr.version.auto.now": "Now: FSR %s.",
   "options.chimera.fsr.version.auto.now.restart": "Now: FSR %s. FSR 4.1 after a restart.",
   "options.chimera.fsr.version.fsr4": "FSR 4.1",
-  "options.chimera.fsr.version.fsr4.tooltip": "Upscales with AI.\n§a[+]§r Sharper and steadier in motion\n§c[-]§r Lower FPS than FSR 3.1\n§e[*]§r For Radeon RX 6000 and newer, and recent Ryzen AI and Z2 chips",
+  "options.chimera.fsr.version.fsr4.tooltip": "Upscales with AI.\n§a[+]§r Sharper and steadier in motion\n§c[-]§r Lower FPS than FSR 3.1, by far on cards older than RX 9000\n§e[*]§r Only recommended for Radeon RX 9000 cards and newer\n§e[*]§r Runs on Radeon RX 6000 and newer, and recent Ryzen AI and Z2 chips",
   "options.chimera.fsr.version.fsr4.unavailable": "%s Falling back to FSR 3.1.",
   "options.chimera.fsr.version.fsr3": "FSR 3.1",
   "options.chimera.fsr.version.fsr3.tooltip": "Runs on any graphics card.",

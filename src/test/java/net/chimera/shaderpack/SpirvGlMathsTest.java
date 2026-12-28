@@ -13,6 +13,7 @@ import org.lwjgl.util.shaderc.Shaderc;
 
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
+import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -61,6 +62,32 @@ final class SpirvGlMathsTest {
                 """, 6));
     }
 
+    @Test
+    void aValueThatIsNotItselfIsANan() {
+        HeadlessVulkan.assumeEnabled();
+        assertArrayEquals(new float[] {1, 0, 1, 0, 1, 0}, run("""
+                float nan = sqrt(negative) * two;
+                vec3 colour = vec3(one, nan, two);
+                results[0] = nan != nan ? 1.0 : 0.0;
+                results[1] = nan == nan ? 1.0 : 0.0;
+                results[2] = colour != colour ? 1.0 : 0.0;
+                results[3] = colour == colour ? 1.0 : 0.0;
+                float number = two * three;
+                results[4] = number == number ? 1.0 : 0.0;
+                results[5] = number != number ? 1.0 : 0.0;
+                """, 6));
+    }
+
+    /** Unoptimised, as a pack's compute stages are, two reads are one value unless a write comes between them. */
+    @Test
+    void twoReadsAreOneValueUntilAWrite() {
+        for (var reads : Map.of("v != v", 1, "v != (v = two, v)", 0, "v != two", 0).entrySet()) {
+            int[] module = compiled("float v = one; results[0] = " + reads.getKey() + " ? 1.0 : 0.0;",
+                    GlslCompiler.Settings.PLAIN);
+            assertEquals(reads.getValue(), nanTests(SpirvGlMaths.apply(module)), reads.getKey());
+        }
+    }
+
     private static int[] words(ByteBuffer module) {
         int[] words = new int[module.remaining() / 4];
         module.duplicate().order(ByteOrder.LITTLE_ENDIAN).asIntBuffer().get(words);
@@ -68,8 +95,12 @@ final class SpirvGlMathsTest {
     }
 
     private static int[] compiled(String statements) {
+        return compiled(statements, GlslCompiler.Settings.OPTIMIZED);
+    }
+
+    private static int[] compiled(String statements, GlslCompiler.Settings settings) {
         ByteBuffer module = GlslCompiler.compile("maths", SHADER.formatted(statements),
-                Shaderc.shaderc_glsl_compute_shader, GlslCompiler.Settings.OPTIMIZED);
+                Shaderc.shaderc_glsl_compute_shader, settings);
         try {
             return words(module);
         } finally {
@@ -83,6 +114,12 @@ final class SpirvGlMathsTest {
         for (int at = 5; at < module.length; at += module[at] >>> 16) {
             if ((module[at] & 0xFFFF) == 12 && module[at + 4] >= 43 && module[at + 4] <= 45) count++;
         }
+        return count;
+    }
+
+    private static int nanTests(int[] module) {
+        int count = 0;
+        for (int at = 5; at < module.length; at += module[at] >>> 16) if ((module[at] & 0xFFFF) == 156) count++;
         return count;
     }
 

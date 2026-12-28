@@ -17,6 +17,8 @@ import java.util.Set;
  * <ul>
  * <li>{@code clamp(x, low, high)} becomes {@code max(min(x, high), low)}: {@code high} for a NaN, and {@code low} for
  * bounds out of order. OpenGL saturates where {@code high} is 1, so a NaN gives {@code low} there, as it does here.
+ * <li>{@code x != x} becomes {@code isnan(x)}, and {@code x == x} its opposite. NVIDIA's Vulkan compiler takes them
+ * as never and always true, so a pack's NaN filter would do nothing.
  * </ul>
  */
 public final class SpirvGlMaths {
@@ -29,6 +31,15 @@ public final class SpirvGlMaths {
     private static final int OP_CONSTANT = 43;
     private static final int OP_CONSTANT_COMPOSITE = 44;
     private static final int OP_CONSTANT_NULL = 46;
+    private static final int OP_FUNCTION_CALL = 57;
+    private static final int OP_LOAD = 61;
+    private static final int OP_STORE = 62;
+    private static final int OP_COPY_MEMORY = 63;
+    private static final int OP_IS_NAN = 156;
+    private static final int OP_LOGICAL_NOT = 168;
+    private static final int OP_F_ORD_EQUAL = 180;
+    private static final int OP_F_UNORD_NOT_EQUAL = 183;
+    private static final int OP_LABEL = 248;
     /** GLSL.std.450 FMin, UMin and SMin, then FMax, UMax and SMax, then FClamp, UClamp and SClamp. */
     private static final int FIRST_MIN = 37;
     private static final int FIRST_MAX = 40;
@@ -41,6 +52,8 @@ public final class SpirvGlMaths {
     private final Set<Integer> scalars = new HashSet<>();
     /** The bits of each constant's components; a null constant has none. */
     private final Map<Integer, int[]> constants = new HashMap<>();
+    /** The pointer each value was loaded from, for as long as nothing may have written through one since. */
+    private final Map<Integer, Integer> loads = new HashMap<>();
     private int bound;
 
     private SpirvGlMaths(int[] words) {
@@ -82,7 +95,7 @@ public final class SpirvGlMaths {
         return out.toIntArray();
     }
 
-    /** Notes what the instruction at {@code at} declares: constants come before anything that uses them. */
+    /** Notes what the instruction at {@code at} declares or loads; constants come before anything that uses them. */
     private void record(int at, int count) {
         switch (words[at] & 0xFFFF) {
             case OP_EXT_INST_IMPORT -> {
@@ -96,6 +109,8 @@ public final class SpirvGlMaths {
             }
             case OP_CONSTANT_COMPOSITE -> recordVector(at, count - 3);
             case OP_CONSTANT_NULL -> constants.put(words[at + 2], new int[0]);
+            case OP_LOAD -> loads.put(words[at + 2], words[at + 3]);
+            case OP_STORE, OP_COPY_MEMORY, OP_FUNCTION_CALL, OP_LABEL -> loads.clear();
             default -> { }
         }
     }
@@ -116,7 +131,8 @@ public final class SpirvGlMaths {
 
     /** The instructions to write in place of the one at {@code at}; null where it stays. */
     private int[] replacement(int at) {
-        return isLooseClamp(at) ? clamp(at) : null;
+        if (isLooseClamp(at)) return clamp(at);
+        return comparesItself(at) ? nanTest(at) : null;
     }
 
     /** Whether the instruction at {@code at} is a clamp whose result can depend on the order it is taken in. */
@@ -149,5 +165,24 @@ public final class SpirvGlMaths {
         return new int[] {
                 opcode, words[at + 1], least, words[at + 3], FIRST_MIN + kind, words[at + 5], words[at + 7],
                 opcode, words[at + 1], words[at + 2], words[at + 3], FIRST_MAX + kind, least, words[at + 6]};
+    }
+
+    /** Whether the instruction at {@code at} asks if a float equals itself. */
+    private boolean comparesItself(int at) {
+        int opcode = words[at] & 0xFFFF;
+        if (opcode != OP_F_ORD_EQUAL && opcode != OP_F_UNORD_NOT_EQUAL) return false;
+        int left = words[at + 3];
+        int right = words[at + 4];
+        return left == right || loads.containsKey(left) && loads.get(left).equals(loads.get(right));
+    }
+
+    private int[] nanTest(int at) {
+        int opcode = 4 << 16 | OP_IS_NAN;
+        if ((words[at] & 0xFFFF) == OP_F_UNORD_NOT_EQUAL) {
+            return new int[] {opcode, words[at + 1], words[at + 2], words[at + 3]};
+        }
+        int nan = bound++;
+        return new int[] {opcode, words[at + 1], nan, words[at + 3],
+                4 << 16 | OP_LOGICAL_NOT, words[at + 1], words[at + 2], nan};
     }
 }

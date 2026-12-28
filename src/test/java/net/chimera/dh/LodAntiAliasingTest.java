@@ -73,7 +73,8 @@ final class LodAntiAliasingTest {
         final ScreenDraw.Image empty = new ScreenDraw.Image(VK_FORMAT_A2B10G10R10_UNORM_PACK32, WIDTH, HEIGHT,
                 new int[WIDTH * HEIGHT]);
         ScreenDraw.Image history = empty;
-        Vec3 before = Vec3.ZERO;
+        final LodAntiAliasing.Last last = new LodAntiAliasing.Last();
+        Matrix4f clip = Ground.LODS;
         int count;
 
         Frames(boolean bottomUp) {
@@ -86,19 +87,19 @@ final class LodAntiAliasingTest {
 
         /** The picture that the frame leaves, over one that is all white. */
         int[] next(Function<Vector3f, Vector3f> surface, Scene scene, Vec3 camera) {
-            Seen seen = seen(surface, scene, camera, LodAntiAliasing.off(Ground.LODS, count, WIDTH, HEIGHT));
+            last.beginFrame();
+            Seen seen = seen(surface, scene, camera, LodAntiAliasing.off(clip, count++, WIDTH, HEIGHT));
             ScreenDraw.Image world = turned(new ScreenDraw.Image(VK_FORMAT_R8G8B8A8_UNORM, WIDTH, HEIGHT,
                     seen.colours));
             ScreenDraw.Image depth = turned(ScreenDraw.Image.depth(WIDTH, HEIGHT, seen.depths));
-            Matrix4f back = LodAntiAliasing.back(Ground.LODS, before, Ground.LODS, camera);
-            float kept = count == 0 ? 0 : LodAntiAliasing.KEPT;
+            Matrix4f back = last.back(clip, camera);
+            float kept = last.kept(bottomUp);
             history = empty.with(screen.draw("antialias", empty, new int[0], LodAntiAliasing.BYTES,
                     to -> LodAntiAliasing.write(to, back, WIDTH, HEIGHT, bottomUp, kept), world, depth, history));
             int[] picture = screen.draw("antialias_apply", ScreenDraw.Image.plain(WIDTH, HEIGHT, -1), OVER,
                     LodAntiAliasing.BYTES, to -> LodAntiAliasing.write(to, back, WIDTH, HEIGHT, bottomUp, kept),
                     history);
-            before = camera;
-            count++;
+            last.drew(clip, camera, bottomUp);
             return bottomUp ? ScreenDraw.turnedOver(WIDTH, picture) : picture;
         }
 
@@ -112,13 +113,20 @@ final class LodAntiAliasingTest {
         return colour >> 8 & 255;
     }
 
+    /** The LODs' projection of a view that is turned. */
+    private static Matrix4f turned(double degrees) {
+        Matrix4f view = new Matrix4f().rotateX(0.35F).rotateY(0.6F + (float) Math.toRadians(degrees));
+        return LodFrameValues.clip(LodFrameValuesTest.converted(LodFrameValuesTest.game()),
+                LodFrameValuesTest.planes(LodFrameValuesTest.game()), LodFrameValuesTest.converted(view));
+    }
+
     /** What a picture without steps would show: the mean of many samples in each pixel. */
-    private static double[] truth(Vec3 camera) {
+    private static double[] truth(Vec3 camera, Matrix4f clip) {
         double[] mean = new double[WIDTH * HEIGHT];
         for (int i = 0; i < 64; i++) {
             float x = ((i & 7) + 0.5F) / 8 - 0.5F;
             float y = ((i >> 3) + 0.5F) / 8 - 0.5F;
-            Matrix4f moved = new Matrix4f().m30(2 * x / WIDTH).m31(2 * y / HEIGHT).mul(Ground.LODS);
+            Matrix4f moved = new Matrix4f().m30(2 * x / WIDTH).m31(2 * y / HEIGHT).mul(clip);
             int[] colours = seen(LodAntiAliasingTest::plain, LodAntiAliasingTest::chequered, camera, moved).colours;
             for (int at = 0; at < mean.length; at++) mean[at] += green(colours[at]) / 64;
         }
@@ -142,22 +150,64 @@ final class LodAntiAliasingTest {
     @Test
     void edgesSettleStandingAndMoving() {
         HeadlessVulkan.assumeEnabled();
-        for (double step : new double[]{0, 0.4}) {
+        for (double[] way : new double[][]{{0, 0}, {0.4, 0}, {0, 0.25}}) {
             Vec3 camera = Vec3.ZERO;
+            Matrix4f clip = null;
             int[] picture = null;
             try (Frames frames = new Frames(false)) {
                 for (int i = 0; i < 24; i++) {
-                    camera = new Vec3(step * i, 0, step * i / 3);
+                    camera = new Vec3(way[0] * i, 0, way[0] * i / 3);
+                    frames.clip = clip = turned(way[1] * i);
                     picture = frames.next(LodAntiAliasingTest::plain, LodAntiAliasingTest::chequered, camera);
                 }
             }
-            double[] truth = truth(camera);
-            Seen still = seen(LodAntiAliasingTest::plain, LodAntiAliasingTest::chequered, camera, Ground.LODS);
+            double[] truth = truth(camera, clip);
+            Seen still = seen(LodAntiAliasingTest::plain, LodAntiAliasingTest::chequered, camera, clip);
             double without = off(still.colours, truth, still.depths);
             double with = off(picture, truth, still.depths);
-            assertTrue(with < without * (step == 0 ? 0.6 : 0.7),
-                    with + " with, " + without + " without, " + step + " blocks a frame");
+            assertTrue(with < without * (way[0] + way[1] == 0 ? 0.55 : 0.7), with + " with, " + without
+                    + " without, " + way[0] + " blocks and " + way[1] + " degrees a frame");
         }
+    }
+
+    /** A camera at rest shows next to nothing of the steps within a pixel. */
+    @Test
+    void aStillPictureStaysStill() {
+        HeadlessVulkan.assumeEnabled();
+        int[] steps = new int[256];
+        try (Frames frames = new Frames(false)) {
+            int[] before = null;
+            for (int i = 0; i < 40; i++) {
+                int[] now = frames.next(LodAntiAliasingTest::plain, LodAntiAliasingTest::chequered, Vec3.ZERO);
+                for (int at = 0; i >= 32 && at < now.length; at++) {
+                    // not the edge, whose background is the test's
+                    if (at >= 3 * WIDTH && now[at - 3 * WIDTH] != -1) {
+                        steps[(int) Math.abs(green(now[at]) - green(before[at]))]++;
+                    }
+                }
+                before = now;
+            }
+        }
+        long all = Arrays.stream(steps).asLongStream().sum();
+        long large = Arrays.stream(steps).skip(17).asLongStream().sum();
+        assertTrue(all > 100_000 && large < all / 250, large + " steps over 16 of " + all);
+    }
+
+    @Test
+    void onlyAFrameThatFollowsIsMixed() {
+        LodAntiAliasing.Last last = new LodAntiAliasing.Last();
+        last.beginFrame();
+        assertEquals(0, last.kept(false), "the first");
+        last.drew(Ground.LODS, Vec3.ZERO, false);
+        last.beginFrame();
+        assertEquals(LodAntiAliasing.KEPT, last.kept(false));
+        assertEquals(0, last.kept(true), "rows the other way");
+        last.beginFrame();
+        assertEquals(0, last.kept(false), "after a frame without LODs");
+        last.drew(Ground.LODS, Vec3.ZERO, false);
+        last.forget();
+        last.beginFrame();
+        assertEquals(0, last.kept(false), "after the images went");
     }
 
     /** One pixel round LODs is mixed, as their edge moves that far. */

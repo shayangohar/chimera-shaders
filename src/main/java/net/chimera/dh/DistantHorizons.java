@@ -149,6 +149,7 @@ public final class DistantHorizons {
             LODS.water = null;
             LODS.plain = null;
             LODS.gathered = null;
+            if (LODS.engine != null) LODS.engine.beginFrame();
         });
         NeoForge.EVENT_BUS.addListener(ClientTickEvent.Post.class, event -> {
             Minecraft minecraft = Minecraft.getInstance();
@@ -353,7 +354,6 @@ public final class DistantHorizons {
         boolean own = pass != null || !viewed;
         PackLods pack = showing == PackLods.Showing.PACK && own ? ChimeraRenderer.getMainPass().lods() : null;
         if (pack != null) pack.beginFrame();
-        if (own) engine.beginFrame();
         if (pass != null) {
             engine.drawGathered();
         } else {

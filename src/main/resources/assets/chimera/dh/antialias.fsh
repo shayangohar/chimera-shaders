@@ -78,18 +78,11 @@ void main() {
     vec3 now = split(here);
     vec3 least = now;
     vec3 most = now;
-    vec3 sum = now;
-    vec3 squares = now * now;
-    for (int i = 0; i < 4; i++) {
-        float side = float(i & 1) * 2.0 - 1.0;
-        vec3 other = split(i < 2 ? colour(side, 0.0) : colour(0.0, side));
+    for (int i = 0; i < 9; i++) {
+        if (i == 4) continue;
+        vec3 other = split(colour(float(i % 3 - 1), float(i / 3 - 1)));
         least = min(least, other);
         most = max(most, other);
-        sum += other;
-        squares += other * other;
     }
-    vec3 mean = sum / 5.0;
-    vec3 spread = sqrt(max(squares / 5.0 - mean * mean, 0.0)) * 1.25;
-    vec3 old = clamp(split(historyAt(place)), max(least, mean - spread), min(most, mean + spread));
-    result.rgb = joined(mix(now, old, kept));
+    result.rgb = joined(mix(now, clamp(split(historyAt(place)), least, most), kept));
 }

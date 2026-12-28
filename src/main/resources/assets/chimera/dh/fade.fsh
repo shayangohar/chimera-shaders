@@ -34,14 +34,10 @@ void main() {
         if (depth == 1.0) discard;
         share = smoothstep(start, end, length(surfaceAt(fromGame, pixel, texel, depth)));
         if (share == 0.0) discard;
-        // the edge of a mountain stays whole against the sky and the clouds
-        if (off == 0) {
-            if (open(texel)) discard;
-        } else {
-            // an edge that moves would flicker
-            int land = 0;
-            for (int i = 0; i < 9; i++) if (!open(texel + ivec2(i % 3, i / 3) - 1)) land++;
-            share *= float(land) / 9.0;
+        // the edge of a mountain stays whole against the sky and the clouds, which are mixed into the pixels next to
+        // an edge that moves
+        for (int y = -off; y <= off; y++) {
+            for (int x = -off; x <= off; x++) if (open(texel + ivec2(x, y))) discard;
         }
     }
     result = vec4(texelFetch(lods, texel, 0).rgb, share);

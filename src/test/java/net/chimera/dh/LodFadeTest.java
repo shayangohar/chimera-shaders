@@ -101,23 +101,23 @@ final class LodFadeTest {
         assertTrue(Arrays.stream(below).anyMatch(Objects::nonNull));
     }
 
-    /** With anti-aliasing an edge of LODs moves by a pixel from frame to frame, and the fade there by a part. */
+    /** With anti-aliasing an edge of LODs moves by a pixel, and the pixels on both sides of it are partly sky. */
     @Test
-    void anEdgeThatMovesFadesByParts() {
+    void nothingFadesNextToAnEdgeThatMoves() {
         HeadlessVulkan.assumeEnabled();
         Vector3f[] mountain = Ground.seen(ray -> ray.mul(300, new Vector3f()));
         Vector3f[] below = Ground.seen(ray -> Ground.level(ray, 150));
         int[] picture = faded(below, mountain, new LodFade.Kind(false, true), false);
-        int parts = 0;
+        int kept = 0;
         for (int row = 1; row < Ground.HEIGHT - 1; row++) {
             for (int i = row * Ground.WIDTH + 1; i < (row + 1) * Ground.WIDTH - 1; i++) {
                 int land = 0;
                 for (int j = 0; j < 9; j++) if (below[i + (j / 3 - 1) * Ground.WIDTH + j % 3 - 1] != null) land++;
-                assertEquals(255 * land / 9.0, picture[i] & 255, 2, i % Ground.WIDTH + ", " + row);
-                if (land % 9 != 0) parts++;
+                assertEquals(land == 9 ? LOD_COLOUR : GAME_COLOUR, picture[i], i % Ground.WIDTH + ", " + row);
+                if (land < 9 && below[i] != null) kept++;
             }
         }
-        assertTrue(parts > 100, parts + " on the edge");
+        assertTrue(kept > 100, kept + " on the edge");
     }
 
     @Test

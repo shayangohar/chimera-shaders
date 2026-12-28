@@ -197,7 +197,7 @@ final class LodEngine extends AbstractDhApiRenderDefinition {
         plain.prepare();
     }
 
-    /** Before Distant Horizons is asked for the LODs of the frame's own view. */
+    /** Once a frame, whether or not it shows a world. */
     void beginFrame() {
         plain.beginFrame();
     }

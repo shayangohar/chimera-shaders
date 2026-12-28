@@ -28,6 +28,43 @@ final class LodAntiAliasing {
     static final float KEPT = 0.93F;
     private static final float SHARPNESS = 0.5F;
 
+    /** The frame before, which the next one can only be mixed with if it drew too. */
+    static final class Last {
+        private Vec3 camera = Vec3.ZERO;
+        private Matrix4f clip = new Matrix4f();
+        private boolean bottomUp;
+        private boolean drew;
+        private boolean follows;
+
+        void beginFrame() {
+            follows = drew;
+            drew = false;
+        }
+
+        void forget() {
+            follows = false;
+            drew = false;
+        }
+
+        /** How much of it stays in a frame whose rows go as {@code bottomUp} says. */
+        float kept(boolean bottomUp) {
+            return follows && this.bottomUp == bottomUp ? KEPT : 0;
+        }
+
+        /** From the clip space of a frame seen from {@code camera} to its own; neither is off. */
+        Matrix4f back(Matrix4f clip, Vec3 camera) {
+            return new Matrix4f().set(new Matrix4d(this.clip).translate(camera.x - this.camera.x,
+                    camera.y - this.camera.y, camera.z - this.camera.z).mul(new Matrix4d(clip).invert()));
+        }
+
+        void drew(Matrix4f clip, Vec3 camera, boolean bottomUp) {
+            this.clip = new Matrix4f(clip);
+            this.camera = camera;
+            this.bottomUp = bottomUp;
+            drew = true;
+        }
+    }
+
     private final ScreenPass mix = new ScreenPass("antialias", BYTES, ScreenPass.Blend.REPLACE, "sampler2D",
             "sampler2D", "sampler2D");
     private final ScreenPass apply = new ScreenPass("antialias_apply", BYTES, ScreenPass.Blend.OVER, "sampler2D");
@@ -35,14 +72,8 @@ final class LodAntiAliasing {
     private final List<GrownBuffer> values = new ArrayList<>();
     private VulkanImage smoothed;
     private VulkanImage before;
-    private boolean bottomUp;
-    /** Where the last frame was seen from, and how. */
-    private Vec3 camera = Vec3.ZERO;
-    private Matrix4f clip = new Matrix4f();
+    private final Last last = new Last();
     private int step;
-    private boolean drawn;
-    /** Whether the last frame drew too, so that there is something to mix with. */
-    private boolean follows;
 
     static boolean fits(VulkanImage world) {
         return (world.getUsage() & VK_IMAGE_USAGE_SAMPLED_BIT) != 0;
@@ -54,8 +85,7 @@ final class LodAntiAliasing {
     }
 
     void beginFrame() {
-        follows = drawn;
-        drawn = false;
+        last.beginFrame();
     }
 
     /** {@code clip} with everything a part of a pixel off, by another part in each frame. */
@@ -66,12 +96,6 @@ final class LodAntiAliasing {
     static Matrix4f off(Matrix4f clip, int step, int width, int height) {
         float[] units = UpscaleJitter.clipUnits(UpscaleJitter.offset(step, STEPS), width, height);
         return new Matrix4f().m30(units[0]).m31(units[1]).mul(clip);
-    }
-
-    /** From the clip space of a frame seen from {@code to} to that of the one before; neither is off. */
-    static Matrix4f back(Matrix4f from, Vec3 before, Matrix4f clip, Vec3 to) {
-        return new Matrix4f().set(new Matrix4d(from).translate(to.x - before.x, to.y - before.y, to.z - before.z)
-                .mul(new Matrix4d(clip).invert()));
     }
 
     static void write(long to, Matrix4f back, int width, int height, boolean bottomUp, float kept) {
@@ -88,21 +112,17 @@ final class LodAntiAliasing {
             smoothed = image(world.width, world.height);
             before = image(world.width, world.height);
         }
-        VulkanImage last = smoothed;
+        VulkanImage newest = smoothed;
         smoothed = before;
-        before = last;
+        before = newest;
         int index = Renderer.getCurrentFrame();
         while (values.size() <= index) values.add(new GrownBuffer(false));
         GrownBuffer slot = values.get(index);
         slot.ensure(BYTES);
-        write(slot.address(), back(this.clip, this.camera, clip, camera), world.width, world.height, bottomUp,
-                follows && this.bottomUp == bottomUp ? KEPT : 0);
+        write(slot.address(), last.back(clip, camera), world.width, world.height, bottomUp, last.kept(bottomUp));
         mix.draw(smoothed, bottomUp, slot.buffer(), world, depth, before);
         apply.draw(world, bottomUp, slot.buffer(), smoothed);
-        this.clip = new Matrix4f(clip);
-        this.camera = camera;
-        this.bottomUp = bottomUp;
-        drawn = true;
+        last.drew(clip, camera, bottomUp);
     }
 
     private static VulkanImage image(int width, int height) {
@@ -117,7 +137,6 @@ final class LodAntiAliasing {
         if (before != null) before.free();
         smoothed = null;
         before = null;
-        follows = false;
-        drawn = false;
+        last.forget();
     }
 }

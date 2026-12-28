@@ -41,12 +41,16 @@ final class LodFadeTest {
     }
 
     private static int[] faded(Vector3f[] lods, Vector3f[] game, boolean lodsOnly, boolean bottomUp) {
+        return faded(lods, game, new LodFade.Kind(lodsOnly, false), bottomUp);
+    }
+
+    private static int[] faded(Vector3f[] lods, Vector3f[] game, LodFade.Kind kind, boolean bottomUp) {
         LodFrameValues.View view = new LodFrameValues.View(Ground.LODS, Ground.GAME, 143, NEAR, 9000, 4096, 320);
         ScreenDraw.Image behind = image(Ground.depths(lods, Ground.LODS, 0));
         ScreenDraw.Image before = image(Ground.depths(game, Ground.GAME, 1));
         try (ScreenDraw screen = new ScreenDraw()) {
             return screen.draw("fade", plain(GAME_COLOUR), OVER, LodFade.BYTES,
-                    to -> LodFade.write(to, view, lodsOnly, Ground.WIDTH, Ground.HEIGHT, bottomUp),
+                    to -> LodFade.write(to, view, kind, Ground.WIDTH, Ground.HEIGHT, bottomUp),
                     plain(LOD_COLOUR), bottomUp ? behind.turnedOver() : behind,
                     bottomUp ? before.turnedOver() : before);
         }
@@ -95,6 +99,25 @@ final class LodFadeTest {
             assertEquals(below[i] == null ? GAME_COLOUR : LOD_COLOUR, picture[i], "a mountain of theirs");
         }
         assertTrue(Arrays.stream(below).anyMatch(Objects::nonNull));
+    }
+
+    /** With anti-aliasing an edge of LODs moves by a pixel, and the pixels on both sides of it are partly sky. */
+    @Test
+    void nothingFadesNextToAnEdgeThatMoves() {
+        HeadlessVulkan.assumeEnabled();
+        Vector3f[] mountain = Ground.seen(ray -> ray.mul(300, new Vector3f()));
+        Vector3f[] below = Ground.seen(ray -> Ground.level(ray, 150));
+        int[] picture = faded(below, mountain, new LodFade.Kind(false, true), false);
+        int kept = 0;
+        for (int row = 1; row < Ground.HEIGHT - 1; row++) {
+            for (int i = row * Ground.WIDTH + 1; i < (row + 1) * Ground.WIDTH - 1; i++) {
+                int land = 0;
+                for (int j = 0; j < 9; j++) if (below[i + (j / 3 - 1) * Ground.WIDTH + j % 3 - 1] != null) land++;
+                assertEquals(land == 9 ? LOD_COLOUR : GAME_COLOUR, picture[i], i % Ground.WIDTH + ", " + row);
+                if (land < 9 && below[i] != null) kept++;
+            }
+        }
+        assertTrue(kept > 100, kept + " on the edge");
     }
 
     @Test

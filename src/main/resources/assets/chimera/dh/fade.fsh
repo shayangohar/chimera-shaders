@@ -11,12 +11,19 @@ layout(std140, binding = 0) uniform LodFade {
     float end;
     float ceiling; // clouds are above it, from the camera's height
     int lodsOnly;
+    int off; // 1 where LODs are drawn a part of a pixel off, so that their edges move
 };
 layout(binding = 1) uniform sampler2D lods; // the world as it was when only they were in it
 layout(binding = 2) uniform sampler2D lodDepth; // 0 where there are none
 layout(binding = 3) uniform sampler2D gameDepth;
 
 layout(location = 0) out vec4 result;
+
+// whether the sky or a cloud is behind and not LODs' land
+bool open(ivec2 texel) {
+    float depth = texelFetch(lodDepth, clamp(texel, ivec2(0), textureSize(lodDepth, 0) - 1), 0).r;
+    return depth == 0.0 || surfaceAt(fromLods, pixel, texel, depth).y > ceiling;
+}
 
 void main() {
     ivec2 texel = ivec2(gl_FragCoord.xy);
@@ -27,9 +34,11 @@ void main() {
         if (depth == 1.0) discard;
         share = smoothstep(start, end, length(surfaceAt(fromGame, pixel, texel, depth)));
         if (share == 0.0) discard;
-        // the edge of a mountain stays whole against the sky and the clouds
-        float behind = texelFetch(lodDepth, texel, 0).r;
-        if (behind == 0.0 || surfaceAt(fromLods, pixel, texel, behind).y > ceiling) discard;
+        // the edge of a mountain stays whole against the sky and the clouds, which are mixed into the pixels next to
+        // an edge that moves
+        for (int y = -off; y <= off; y++) {
+            for (int x = -off; x <= off; x++) if (open(texel + ivec2(x, y))) discard;
+        }
     }
     result = vec4(texelFetch(lods, texel, 0).rgb, share);
 }

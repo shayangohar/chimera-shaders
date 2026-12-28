@@ -54,6 +54,8 @@ final class LodFrame {
     DhApiRenderParam param;
     /** Null when Distant Horizons wants none. */
     DhApiFogRenderParam fog;
+    /** Whether the player wants the LODs' edges smoothed. */
+    boolean smooth;
 
     void begin(DhApiRenderParam param, Vec3 camera) {
         end();
@@ -153,6 +155,7 @@ final class LodFrame {
         shadow = null;
         param = null;
         fog = null;
+        smooth = false;
     }
 
     boolean empty() {
@@ -209,6 +212,10 @@ final class LodFrame {
 
     void writeOrigins(long to) {
         MemoryUtil.memFloatBuffer(to, entries * 4).put(origins, 0, entries * 4);
+    }
+
+    Vec3 camera() {
+        return camera;
     }
 
     double cameraHeight() {

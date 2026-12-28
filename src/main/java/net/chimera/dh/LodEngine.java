@@ -126,6 +126,8 @@ final class LodEngine extends AbstractDhApiRenderDefinition {
     };
     /** Comes after the terrain it applies to, which is why nothing is drawn before the pass ends. */
     private final IDhApiFogRenderer fog = (param, wanted) -> frame.fog = wanted;
+    /** Only asked for while the player has it on. A pack smooths the LODs with the rest. */
+    private final IDhApiAntiAliasRenderer smoothing = param -> frame.smooth = showing == PackLods.Showing.PLAIN;
     private final IDhApiGenericRenderer boxes = new IDhApiGenericRenderer() {
         @Override
         public void preRender(DhApiRenderParam param) {
@@ -195,7 +197,7 @@ final class LodEngine extends AbstractDhApiRenderDefinition {
         plain.prepare();
     }
 
-    /** Before Distant Horizons is asked for the LODs of the frame's own view. */
+    /** Once a frame, whether or not it shows a world. */
     void beginFrame() {
         plain.beginFrame();
     }
@@ -476,13 +478,12 @@ final class LodEngine extends AbstractDhApiRenderDefinition {
         return param -> { };
     }
 
-    // not drawn
-
-    /** Left out: two more passes and images for LODs alone, beside terrain of the game's that has none. */
     @Override
     public IDhApiAntiAliasRenderer getAntiAliasRenderer() {
-        return param -> { };
+        return smoothing;
     }
+
+    // not drawn
 
     @Override
     public IDhApiTestTriangleRenderer getTestTriangleRenderer() {

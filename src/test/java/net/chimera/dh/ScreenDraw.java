@@ -15,7 +15,9 @@ import org.lwjgl.vulkan.VkCommandBuffer;
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.function.LongConsumer;
 
 import static org.lwjgl.vulkan.VK10.*;
@@ -56,6 +58,7 @@ final class ScreenDraw implements AutoCloseable {
 
     private final HeadlessVulkan.Device gpu = new HeadlessVulkan.Device("chimera-lod-screen", VK_QUEUE_GRAPHICS_BIT);
     private final List<AutoCloseable> memory = new ArrayList<>();
+    private final Map<String, ByteBuffer> compiled = new HashMap<>();
 
     private HostBuffer host(int bytes, int usage) {
         HostBuffer buffer = new HostBuffer(gpu, bytes, usage);
@@ -106,11 +109,11 @@ final class ScreenDraw implements AutoCloseable {
         ByteBuffer fragment = compile(shader + ".fsh", Shaderc.shaderc_glsl_fragment_shader);
         GpuDraw.Pipeline pipeline = target.pipeline(vertex, fragment, 0, new int[0], new int[0], blend.length > 0,
                 types);
-        MemoryUtil.memFree(vertex);
-        MemoryUtil.memFree(fragment);
         pipeline.descriptors.writeBuffer(0, block);
         for (int i = 0; i < read.length; i++) {
-            pipeline.descriptors.writeImage(i + 1, upload(read[i]), VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+            // as LodAntiAliasing's own images are read
+            pipeline.descriptors.writeImage(i + 1, upload(read[i]), VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+                    read[i].format == VK_FORMAT_A2B10G10R10_UNORM_PACK32);
         }
         int plain = before.texels[0];
         try (MemoryStack stack = MemoryStack.stackPush()) {
@@ -129,8 +132,9 @@ final class ScreenDraw implements AutoCloseable {
         return texels;
     }
 
-    private static ByteBuffer compile(String name, int kind) {
-        return GlslCompiler.compile(name, LodShaders.source(name), kind, GlslCompiler.Settings.OPTIMIZED);
+    private ByteBuffer compile(String name, int kind) {
+        return compiled.computeIfAbsent(name, each -> GlslCompiler.compile(each, LodShaders.source(each), kind,
+                GlslCompiler.Settings.OPTIMIZED));
     }
 
     @Override
@@ -142,6 +146,7 @@ final class ScreenDraw implements AutoCloseable {
                 throw new IllegalStateException(failure);
             }
         }
+        compiled.values().forEach(MemoryUtil::memFree);
         gpu.close();
     }
 }

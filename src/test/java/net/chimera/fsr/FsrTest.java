@@ -52,7 +52,7 @@ final class FsrTest {
         assertEquals(853, Fsr.renderSize(2560, UpscaleQuality.ULTRA_PERFORMANCE));
     }
 
-    /** Auto takes the newest FSR 4, a driver's too, where it can run; a driver's own FSR 3 is one nobody has tried. */
+    /** The newest FSR 4 runs where it can, a driver's too; a driver's own FSR 3 is one nobody has tried. */
     @Test
     void theNewestVersionThatCanRunDoes() {
         FsrApi.Version drivers = new FsrApi.Version(1, "FSR 4.1.3 *");
@@ -88,9 +88,23 @@ final class FsrTest {
     void onlyASavedChoiceOfFsr4AsksTheDeviceForIt() {
         for (Upscaling method : Upscaling.values()) {
             for (FsrVersion version : FsrVersion.values()) {
-                assertEquals(method == Upscaling.FSR && version != FsrVersion.FSR3, Fsr.wantsFsr4(new UpscaleSettings(
-                        method, null, null, version, 0, null, 0, true, false)), method + " " + version);
+                for (boolean hardware : new boolean[]{true, false}) {
+                    boolean four = version == FsrVersion.FSR4 || version == FsrVersion.AUTO && hardware;
+                    assertEquals(method == Upscaling.FSR && four, Fsr.wantsFsr4(new UpscaleSettings(method, null, null,
+                            version, 0, null, 0, true, false), hardware), method + " " + version + " " + hardware);
+                }
             }
+        }
+    }
+
+    /** An RX 7000 runs FSR 4.1 too, but far slower than FSR 3.1, so there the player has to pick it. */
+    @Test
+    void autoGoesByTheCardsHardware() {
+        assertEquals(FsrVersion.FSR4, FsrVersion.AUTO.on(true));
+        assertEquals(FsrVersion.FSR3, FsrVersion.AUTO.on(false));
+        for (boolean hardware : new boolean[]{true, false}) {
+            assertEquals(FsrVersion.FSR4, FsrVersion.FSR4.on(hardware));
+            assertEquals(FsrVersion.FSR3, FsrVersion.FSR3.on(hardware));
         }
     }
 

@@ -12,6 +12,7 @@ import com.seibel.distanthorizons.api.methods.events.sharedParameterObjects.DhAp
 import com.seibel.distanthorizons.api.methods.events.sharedParameterObjects.DhApiEventParam;
 import com.seibel.distanthorizons.api.methods.events.sharedParameterObjects.DhApiRenderParam;
 import com.seibel.distanthorizons.api.objects.math.DhApiMat4f;
+import java.util.function.IntSupplier;
 import java.util.function.Supplier;
 import net.chimera.ChimeraMod;
 import net.chimera.render.ChimeraDevice;
@@ -23,6 +24,7 @@ import net.chimera.render.ResumedVariants;
 import net.chimera.render.ShadowCullingFrustum;
 import net.chimera.render.shader.ChimeraSkyBridge;
 import net.minecraft.client.Minecraft;
+import net.minecraft.network.chat.Component;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.client.event.RenderFrameEvent;
 import net.neoforged.neoforge.common.NeoForge;
@@ -56,6 +58,8 @@ public final class DistantHorizons {
     private int tries;
     private boolean asked;
     private boolean failed;
+    /** Whether the player has heard of that. */
+    private boolean told;
     /** Whether the pack is to see Distant Horizons. */
     private boolean followed;
     private PackLods.Showing showing = PackLods.Showing.PLAIN;
@@ -112,7 +116,7 @@ public final class DistantHorizons {
         DhApi.events.bind(DhApiAfterDhInitEvent.class, new DhApiAfterDhInitEvent() {
             @Override
             public void afterDistantHorizonsInit(DhApiEventParam<Void> event) {
-                LODS.start();
+                LODS.start(DhApi::getApiMajorVersion);
             }
         });
         DhApi.events.bind(DhApiBeforeRenderEvent.class, new DhApiBeforeRenderEvent() {
@@ -146,19 +150,26 @@ public final class DistantHorizons {
             LODS.plain = null;
             LODS.gathered = null;
         });
-        NeoForge.EVENT_BUS.addListener(ClientTickEvent.Post.class, event -> LODS.tick(PackLods.showing(),
-                Minecraft.getInstance().level != null, System.nanoTime()));
+        NeoForge.EVENT_BUS.addListener(ClientTickEvent.Post.class, event -> {
+            Minecraft minecraft = Minecraft.getInstance();
+            LODS.tick(PackLods.showing(), minecraft.level != null, System.nanoTime());
+            // an error before the player is in a world waits for one
+            if (minecraft.player != null && LODS.tellsOfError()) {
+                minecraft.gui.getChat().addMessage(Component.translatable("chimera.distantHorizons.stopped"));
+            }
+        });
     }
 
     /** An error thrown at Distant Horizons here would stop the game from starting. */
-    void start() {
-        guarded(this::takeOver);
+    void start(IntSupplier api) {
+        guarded(() -> takeOver(api.getAsInt()));
     }
 
-    private void takeOver() {
-        if (DhApi.getApiMajorVersion() != API) {
+    private void takeOver(int api) {
+        if (api != API) {
+            DhMod.refuse(DhMod.Refusal.API);
             ChimeraMod.LOGGER.warn("[chimera] Distant Horizons {} has API {}, but Chimera draws its terrain through {}",
-                    DhApi.getModVersion(), DhApi.getApiMajorVersion(), API);
+                    DhApi.getModVersion(), api, API);
             return;
         }
         // before any world, so that its own engine never draws a frame
@@ -416,6 +427,13 @@ public final class DistantHorizons {
         failed = true;
         ChimeraMod.LOGGER.error("[chimera] Distant Horizons' terrain is off until the game restarts, after an error",
                 failure);
+    }
+
+    /** Whether to tell the player that distant terrain is off for good, which is once. */
+    boolean tellsOfError() {
+        boolean tells = failed && !told;
+        told = failed;
+        return tells;
     }
 
     /** LODs no longer fit in memory: shows fewer until the player leaves the world. */

@@ -63,7 +63,7 @@ final class DistantHorizonsTest {
             asked.add(method.getName() + (arguments == null ? "" : Arrays.toString(arguments)));
             return null;
         });
-        lods.start();
+        lods.start(DhApi::getApiMajorVersion);
         assertEquals(List.of("setUseDhRenderInjections[false]"), asked);
         asked.clear();
     }
@@ -221,6 +221,30 @@ final class DistantHorizonsTest {
         after(1, Showing.PACK, true);
         assertFalse(PackLodInputs.followed());
         assertEquals(false, held.get(RENDERING));
+    }
+
+    @Test
+    void thePlayerHearsOfAnErrorOnce() {
+        inPlace();
+        assertFalse(lods.tellsOfError());
+        for (int i = 0; i < 2; i++) ((LodEngine) offered.get(0)).owner.failed(new IllegalStateException("test"));
+        assertTrue(lods.tellsOfError());
+        assertFalse(lods.tellsOfError());
+        DistantHorizons unstarted = new DistantHorizons();
+        unstarted.start(() -> {
+            throw new NoSuchMethodError("test");
+        });
+        assertTrue(unstarted.tellsOfError(), "an error before any world is kept for one");
+    }
+
+    /** The settings page says so, where chat would at every start. */
+    @Test
+    void anotherApiIsLeftAlone() {
+        DistantHorizons other = new DistantHorizons();
+        other.start(() -> DhApi.getApiMajorVersion() + 1);
+        assertEquals(DhMod.Refusal.API, DhMod.refusal());
+        assertEquals(List.of(), asked);
+        assertFalse(other.tellsOfError());
     }
 
     /** How often everything was built again. */

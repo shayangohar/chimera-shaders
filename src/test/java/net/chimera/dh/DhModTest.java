@@ -4,6 +4,7 @@ package net.chimera.dh;
 
 import org.junit.jupiter.api.Test;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -15,6 +16,7 @@ final class DhModTest {
             throw new NoClassDefFoundError("com/seibel/distanthorizons/api/methods/events/Gone");
         });
         assertFalse(DhMod.running());
+        assertEquals(DhMod.Refusal.INCOMPLETE, DhMod.refusal(), "which the settings page says");
         DhMod.start(() -> { });
         assertTrue(DhMod.running());
     }

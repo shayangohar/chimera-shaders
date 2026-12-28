@@ -146,7 +146,7 @@ public final class Fsr4Device {
         return hardware;
     }
 
-    /** Whether the card has hardware for FSR 4, as the RX 9000 series does. */
+    /** Whether the driver offers FSR 4's float model, as for the RX 9000 series, whose hardware runs it fast. */
     static boolean hardware() {
         return hardware;
     }

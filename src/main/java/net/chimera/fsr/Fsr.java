@@ -187,11 +187,14 @@ public final class Fsr {
         return saved.method() == Upscaling.FSR && saved.fsrVersion().on(hardware) == FsrVersion.FSR4;
     }
 
+    private static FsrVersion picked() {
+        UpscaleSettings settings = Upscaler.settings();
+        return settings == null ? FsrVersion.AUTO : settings.fsrVersion();
+    }
+
     /** The version to run now; null before AMD's library has loaded. */
     private static FsrApi.Version version() {
-        UpscaleSettings settings = Upscaler.settings();
-        FsrVersion wanted = settings == null ? FsrVersion.AUTO : settings.fsrVersion();
-        return choose(versions, wanted.on(Fsr4Device.hardware()), fsr4Unavailable() == null);
+        return choose(versions, picked().on(Fsr4Device.hardware()), fsr4Unavailable() == null);
     }
 
     /** Whether FSR can be told of a colour image in {@code format}. */
@@ -227,14 +230,14 @@ public final class Fsr {
 
     /** What AMD's library met here and what Chimera made of it. */
     private static FsrReport report() {
-        UpscaleSettings settings = Upscaler.settings();
-        String picked = settings == null ? "" : ", for Version " + settings.fsrVersion();
+        FsrVersion picked = picked();
         FsrReport report = new FsrReport("AMD FSR", FsrReport.card(Vulkan.getVkDevice().getPhysicalDevice()))
                 .add("device", Fsr4Device.describe())
-                .add("hardware for FSR 4", Fsr4Device.hardware() ? "yes" : "no")
+                .add("8-bit float model", Fsr4Device.hardware() ? "offered" : "not offered")
                 .add("library", "FSR SDK " + FsrLibraries.VERSION + ", offers " + versions)
-                .add("chosen", version() + picked);
-        return fsr4Unavailable() == null ? report : report.add("no FSR 4", fsr4Unavailable());
+                .add("chosen", version() + ", for Version " + picked);
+        boolean wanted = picked.on(Fsr4Device.hardware()) == FsrVersion.FSR4;
+        return !wanted || fsr4Unavailable() == null ? report : report.add("no FSR 4", fsr4Unavailable());
     }
 
     /**

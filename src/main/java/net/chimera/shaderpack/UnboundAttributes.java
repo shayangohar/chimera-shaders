@@ -12,6 +12,9 @@ import java.util.function.Predicate;
  * Vertex inputs with no vertex data behind them. GL then reads the current generic attribute,
  * (0, 0, 0, 1) unless set, cut to the declared type. Each such input becomes a constant of that
  * value, so the stage keeps its GLSL scoping and no bridge has to serve or refuse it.
+ *
+ * at_tangent reads a unit tangent instead. Packs normalise it, which would make a constant NaN of GL's default, and
+ * NVIDIA's Vulkan compiler then leaves the stage's other outputs unwritten.
  */
 final class UnboundAttributes {
     private UnboundAttributes() {}
@@ -37,6 +40,9 @@ final class UnboundAttributes {
             Map.entry("uint", "0u"), Map.entry("uvec2", "uvec2(0u)"), Map.entry("uvec3", "uvec3(0u)"),
             Map.entry("uvec4", "uvec4(0u, 0u, 0u, 1u)"));
 
+    /** The unit tangent to +Z, Iris's normal for a draw without one. */
+    static final String TANGENT = "vec4(0.0, -1.0, 0.0, 1.0)";
+
     private static final Set<List<String>> INPUT_QUALIFIERS = Set.of(List.of("attribute"), List.of("in"));
 
     /** Whether Iris leaves {@code name} without vertex data in every vertex format. */
@@ -49,6 +55,18 @@ final class UnboundAttributes {
         return DEFAULTS.get(type);
     }
 
+    /** What an input {@code name} reads, cut to {@code type}; {@code tangent}, a vec4, is what at_tangent reads. */
+    static String value(String name, String type, String tangent) {
+        if (!name.equals("at_tangent")) return defaultValue(type);
+        return switch (type) {
+            case "vec4" -> tangent;
+            case "vec3" -> tangent + ".xyz";
+            case "vec2" -> tangent + ".xy";
+            case "float" -> tangent + ".x";
+            default -> defaultValue(type);
+        };
+    }
+
     /**
      * Each plain {@code attribute} or {@code in} declaration whose name {@code unbound} accepts
      * becomes {@code const type name = default;}. An input with a layout keeps its declaration:
@@ -59,7 +77,7 @@ final class UnboundAttributes {
         GlslTree tree = GlslTree.parse(source);
         List<GlslDeclarations.TextEdit> edits = new ArrayList<>();
         for (GlslDeclarations.Variable variable : GlslDeclarations.variables(tree)) {
-            String value = defaultValue(variable.type());
+            String value = value(variable.name(), variable.type(), TANGENT);
             if (value == null || !variable.plain() || !INPUT_QUALIFIERS.contains(variable.qualifiers())
                     || !unbound.test(variable.name())) {
                 continue;

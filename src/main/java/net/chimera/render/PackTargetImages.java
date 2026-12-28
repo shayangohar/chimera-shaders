@@ -45,11 +45,13 @@ import static org.lwjgl.vulkan.VK10.VK_IMAGE_ASPECT_COLOR_BIT;
 import static org.lwjgl.vulkan.VK10.VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
 import static org.lwjgl.vulkan.VK10.VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
 import static org.lwjgl.vulkan.VK10.VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
+import static org.lwjgl.vulkan.VK10.VK_IMAGE_LAYOUT_UNDEFINED;
 import static org.lwjgl.vulkan.VK10.VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
 import static org.lwjgl.vulkan.VK10.VK_IMAGE_USAGE_SAMPLED_BIT;
 import static org.lwjgl.vulkan.VK10.VK_IMAGE_USAGE_STORAGE_BIT;
 import static org.lwjgl.vulkan.VK10.VK_IMAGE_USAGE_TRANSFER_DST_BIT;
 import static org.lwjgl.vulkan.VK10.VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
+import static org.lwjgl.vulkan.VK10.VK_NULL_HANDLE;
 import static org.lwjgl.vulkan.VK10.VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT;
 import static org.lwjgl.vulkan.VK10.VK_PIPELINE_STAGE_TRANSFER_BIT;
 import static org.lwjgl.vulkan.VK10.VK_QUEUE_FAMILY_IGNORED;
@@ -212,41 +214,48 @@ final class PackTargetImages {
     }
 
     /** Generates the image's mip chain and samples it through every level, as Iris does after a pass. */
-    static void buildMipChain(MemoryStack stack, VkCommandBuffer commandBuffer, VulkanImage image) {
+    static void buildMipChain(MemoryStack stack, VkCommandBuffer commandBuffer, VulkanImage image,
+                              MipScratch scratch) {
+        VulkanImage through = scratch.of(image);
         // one tracked layout covers the chain; TRANSFER_DST keeps level 0's contents
         image.transitionImageLayout(stack, commandBuffer, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
         boolean integer = IrisColorFormats.integer(image.format);
         recordMipChain(stack, commandBuffer, image.getId(), image.width, image.height, image.mipLevels,
-                integer ? VK_FILTER_NEAREST : VK_FILTER_LINEAR);
+                integer ? VK_FILTER_NEAREST : VK_FILTER_LINEAR, through == null ? VK_NULL_HANDLE : through.getId());
         image.setCurrentLayout(VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
         sampleWith(image, ChimeraSamplers.mipmapped(image.mipLevels - 1, !integer));
     }
 
-    /** glGenerateMipmap with linear downsampling: the float targets' chain. */
-    static void recordMipChain(MemoryStack stack, VkCommandBuffer commandBuffer,
-                               long image, int width, int height, int levels) {
-        recordMipChain(stack, commandBuffer, image, width, height, levels, VK_FILTER_LINEAR);
-    }
-
     /**
      * glGenerateMipmap; every level enters in TRANSFER_DST and leaves in SHADER_READ_ONLY. An integer target
-     * downsamples nearest, Chimera's choice where GL drivers disagree.
+     * downsamples nearest, Chimera's choice where GL drivers disagree. {@code scratch} is a {@link MipScratch} image
+     * of the chain's format, or VK_NULL_HANDLE.
      */
     static void recordMipChain(MemoryStack stack, VkCommandBuffer commandBuffer,
-                               long image, int width, int height, int levels, int filter) {
+                               long image, int width, int height, int levels, int filter, long scratch) {
         for (int level = 1; level < levels; level++) {
             levelBarrier(stack, commandBuffer, image, level - 1, 1,
                     VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
                     VK_ACCESS_TRANSFER_WRITE_BIT, VK_ACCESS_TRANSFER_READ_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT);
             int nextWidth = Math.max(1, width / 2);
             int nextHeight = Math.max(1, height / 2);
-            VkImageBlit.Buffer blit = VkImageBlit.calloc(1, stack);
-            blit.srcSubresource().aspectMask(VK_IMAGE_ASPECT_COLOR_BIT).mipLevel(level - 1).layerCount(1);
-            blit.srcOffsets(1).set(width, height, 1);
-            blit.dstSubresource().aspectMask(VK_IMAGE_ASPECT_COLOR_BIT).mipLevel(level).layerCount(1);
-            blit.dstOffsets(1).set(nextWidth, nextHeight, 1);
-            vkCmdBlitImage(commandBuffer, image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
-                    image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, blit, filter);
+            if (scratch != VK_NULL_HANDLE && MipScratch.helps(width, height)) {
+                int evenWidth = MipScratch.even(width);
+                int evenHeight = MipScratch.even(height);
+                levelBarrier(stack, commandBuffer, scratch, 0, 1,
+                        VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                        0, VK_ACCESS_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT);
+                blitLevel(stack, commandBuffer, image, level - 1, width, height,
+                        scratch, 0, evenWidth, evenHeight, filter);
+                levelBarrier(stack, commandBuffer, scratch, 0, 1,
+                        VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                        VK_ACCESS_TRANSFER_WRITE_BIT, VK_ACCESS_TRANSFER_READ_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT);
+                blitLevel(stack, commandBuffer, scratch, 0, evenWidth, evenHeight,
+                        image, level, nextWidth, nextHeight, filter);
+            } else {
+                blitLevel(stack, commandBuffer, image, level - 1, width, height,
+                        image, level, nextWidth, nextHeight, filter);
+            }
             width = nextWidth;
             height = nextHeight;
         }
@@ -259,6 +268,18 @@ final class PackTargetImages {
         levelBarrier(stack, commandBuffer, image, last, 1,
                 VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
                 VK_ACCESS_TRANSFER_WRITE_BIT, VK_ACCESS_SHADER_READ_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
+    }
+
+    private static void blitLevel(MemoryStack stack, VkCommandBuffer commandBuffer,
+                                  long from, int fromLevel, int width, int height,
+                                  long to, int toLevel, int toWidth, int toHeight, int filter) {
+        VkImageBlit.Buffer blit = VkImageBlit.calloc(1, stack);
+        blit.srcSubresource().aspectMask(VK_IMAGE_ASPECT_COLOR_BIT).mipLevel(fromLevel).layerCount(1);
+        blit.srcOffsets(1).set(width, height, 1);
+        blit.dstSubresource().aspectMask(VK_IMAGE_ASPECT_COLOR_BIT).mipLevel(toLevel).layerCount(1);
+        blit.dstOffsets(1).set(toWidth, toHeight, 1);
+        vkCmdBlitImage(commandBuffer, from, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                to, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, blit, filter);
     }
 
     private static void levelBarrier(MemoryStack stack, VkCommandBuffer commandBuffer, long image,

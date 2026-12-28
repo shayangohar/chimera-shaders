@@ -5,6 +5,7 @@ package net.chimera.render;
 import net.chimera.render.shader.GlslCompiler;
 import net.chimera.render.shader.PackUniformProvider;
 import net.chimera.shaderpack.ComputeValueBlock;
+import net.chimera.shaderpack.SpirvGlMaths;
 import net.chimera.shaderpack.SpirvLocalInitializer;
 import net.chimera.shaderpack.SpirvLocalSize;
 import net.chimera.shaderpack.UniformRegistry;
@@ -104,20 +105,18 @@ public final class ComputeKernel implements AutoCloseable {
 
     /** Compiles the source and builds the pipeline; null, with the reason logged, when a step fails. */
     public static ComputeKernel create(String label, String source, int[] descriptorTypes, int uniformBufferSize) {
-        ByteBuffer code = compileSpirv(label, source);
+        ByteBuffer code = module(label, source);
         if (code == null) return null;
         ComputeKernel kernel = new ComputeKernel(label, descriptorTypes, uniformBufferSize);
         kernel.localSize = SpirvLocalSize.of(code);
         try (MemoryStack stack = MemoryStack.stackPush()) {
-            if (kernel.build(stack, SpirvLocalInitializer.apply(code))) return kernel;
+            if (kernel.build(stack, code)) return kernel;
             LOGGER.warn("[chimera] {} pipeline build failed", label);
             kernel.close();
             return null;
         } catch (RuntimeException failure) {
             kernel.close();
             throw failure;
-        } finally {
-            MemoryUtil.memFree(code);
         }
     }
 
@@ -318,16 +317,23 @@ public final class ComputeKernel implements AutoCloseable {
     }
 
     /**
-     * The module, freed by the caller; null, with the error logged, when compilation fails.
+     * The module the driver gets, in a garbage-collected buffer; null, with the error logged, when compilation fails.
      * gl_MaxComputeWorkGroupSize is the device's limit, as a GL driver on that device reports it.
      */
-    private static ByteBuffer compileSpirv(String label, String source) {
+    static ByteBuffer module(String label, String source) {
+        ByteBuffer compiled;
         try {
-            return GlslCompiler.compile(label, source, Shaderc.shaderc_glsl_compute_shader,
+            compiled = GlslCompiler.compile(label, source, Shaderc.shaderc_glsl_compute_shader,
                     new GlslCompiler.Settings(false, true, workGroupLimit()));
         } catch (IllegalStateException failure) {
             LOGGER.warn("[chimera] {} shaderc compile failed: {}", label, failure.getMessage());
             return null;
+        }
+        try {
+            ByteBuffer module = SpirvGlMaths.apply(SpirvLocalInitializer.apply(compiled));
+            return ByteBuffer.allocateDirect(module.remaining()).put(module.duplicate()).flip();
+        } finally {
+            MemoryUtil.memFree(compiled);
         }
     }
 

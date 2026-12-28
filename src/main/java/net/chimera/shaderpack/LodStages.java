@@ -59,6 +59,8 @@ public final class LodStages {
             }
 
             """;
+    /** At a right angle to a LOD's normal, which lies along an axis. */
+    private static final String TANGENT = "vec4(chimeraLodNormal.yzx, 1.0)";
     /** The block texture of newer Iris versions, which Iris 1.8.14 lacks; a pack that asks is told there is none. */
     private static final Map<String, String> TEXTURE_FUNCTIONS = Map.of(
             "dh_hasTexture", "bool dh_hasTexture() { return false; }\n",
@@ -71,7 +73,7 @@ public final class LodStages {
     static String served(String source, boolean vertexStage, boolean shadow) {
         String projection = shadow ? "shadowProjection" : "dhProjection";
         String modelView = shadow ? "shadowModelView" : "gbufferModelView";
-        String result = vertexStage ? HostLayoutVertexBridge.unboundAttributes(source, name -> true) : source;
+        String result = vertexStage ? HostLayoutVertexBridge.unboundAttributes(source, name -> true, TANGENT) : source;
         // Iris's light coordinates need no matrix, so each is the identity
         result = result.replaceAll("\\bgl_TextureMatrix\\s*\\[\\s*\\d+\\s*\\]", "mat4(1.0)")
                 .replaceAll("\\bftransform\\s*\\(\\s*\\)", "(" + projection + " * " + modelView + " * gl_Vertex)");

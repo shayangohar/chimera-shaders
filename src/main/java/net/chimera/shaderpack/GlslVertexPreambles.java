@@ -472,8 +472,8 @@ final class GlslVertexPreambles {
 
     /**
      * The shadow bridge's input preamble for a host-layout shadow lane. As under Iris's VanillaTransformer,
-     * gl_Color carries the host colour modulator and the material inputs read their unbound defaults; a widened
-     * line sees +Z for gl_Normal.
+     * gl_Color carries the host colour modulator and the material inputs read their unbound defaults, but for a
+     * tangent to the normal; a widened line sees +Z for gl_Normal.
      */
     static String shadowLanePreamble(FamilyAdapterPlan.VertexContract contract) {
         String inputs = switch (contract) {
@@ -486,7 +486,9 @@ final class GlslVertexPreambles {
             case HOST_POSITION_TEX_COLOR -> TEXTURED_COLOR_VERTEX_PREAMBLE;
             default -> throw new IllegalArgumentException("no shadow lane on contract: " + contract);
         };
-        String normal = contract == FamilyAdapterPlan.VertexContract.HOST_LINE ? "vec3(0.0, 0.0, 1.0)" : "Normal";
+        boolean line = contract == FamilyAdapterPlan.VertexContract.HOST_LINE;
+        String normal = line ? "vec3(0.0, 0.0, 1.0)" : "Normal";
+        String tangent = line ? UnboundAttributes.TANGENT : "chimeraEntityTangentValue()";
         return inputs + """
                 vec4 chimeraVertexValue() {
                     return chimeraEntityVertexValue();
@@ -530,14 +532,14 @@ final class GlslVertexPreambles {
                 }
 
                 vec4 chimeraTangentValue() {
-                    return vec4(0.0, 0.0, 0.0, 1.0);
+                    return %s;
                 }
 
                 vec4 chimeraFtransform() {
                     return chimeraEntityFtransform();
                 }
 
-                """.formatted(normal);
+                """.formatted(normal, tangent);
     }
 
     /**

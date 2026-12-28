@@ -14,6 +14,7 @@ import net.chimera.shaderpack.PackDescriptorLayout;
 import net.chimera.shaderpack.PackDevice;
 import net.chimera.shaderpack.PackResourcePlan;
 import net.chimera.shaderpack.PackWorkers;
+import net.chimera.shaderpack.SpirvGlMaths;
 import net.chimera.shaderpack.SpirvLocalInitializer;
 import net.chimera.shaderpack.SpirvOutputWrites;
 import net.chimera.shaderpack.SpirvTrigPrecision;
@@ -79,8 +80,8 @@ public final class HostPipelineLayout {
     }
 
     /**
-     * Pack modules get zero-initialised locals and GL-order trigonometry (SpirvLocalInitializer,
-     * SpirvTrigPrecision); Chimera's own shaders keep their bytes.
+     * Pack modules get zero-initialised locals, GL-order trigonometry and OpenGL's results where GLSL leaves them
+     * open (SpirvLocalInitializer, SpirvTrigPrecision, SpirvGlMaths); Chimera's own shaders keep their bytes.
      */
     public static GraphicsPipeline create(String name, VertexFormat format, PackDescriptorLayout layout,
                                           String vertexSource, String fragmentSource, UniformSource uniforms,
@@ -307,7 +308,8 @@ public final class HostPipelineLayout {
             throw new ShaderCompilationFailure(failure, stage.source());
         }
         try {
-            ByteBuffer module = packModule ? SpirvTrigPrecision.apply(SpirvLocalInitializer.apply(compiled)) : compiled;
+            ByteBuffer module = packModule
+                    ? SpirvGlMaths.apply(SpirvTrigPrecision.apply(SpirvLocalInitializer.apply(compiled))) : compiled;
             byte[] bytes = new byte[module.remaining()];
             module.duplicate().get(bytes);
             return bytes;

@@ -53,9 +53,9 @@ final class VertexBridgeFailuresTest {
         assertTrue(compiled.failures().isEmpty(), compiled.failures().toString());
     }
 
-    /** The sky formats carry no mid-coordinates or tangents: Iris leaves both unbound. */
+    /** The sky formats carry no mid-coordinates, which read as unbound, or tangents, which are made from the normal. */
     @Test
-    void aSkyReadsMaterialAttributesAsUnbound(@TempDir Path root) throws IOException {
+    void aSkyStandsInForMaterialAttributes(@TempDir Path root) throws IOException {
         Path shaders = Files.createDirectory(root.resolve("shaders"));
         Files.writeString(shaders.resolve("gbuffers_skybasic.vsh"), """
                 #version 120
@@ -75,7 +75,7 @@ final class VertexBridgeFailuresTest {
         PackProbe.Analysis analysis = PackProbe.analyze(root);
         PackProgramPlan sky = analysis.plan().program("gbuffers_skybasic");
         assertTrue(sky.executable() && sky.deviations().contains("SKY_VERTEX_BRIDGE"), sky.deviations().toString());
-        assertTrue(sky.convertedVertex().contains("vec4(0.0, 0.0, 0.0, 1.0).w"), sky.convertedVertex());
+        assertTrue(sky.convertedVertex().contains("chimeraEntityTangentValue().w + vec4("), sky.convertedVertex());
         var compiled = PackCompileTest.run(root, analysis);
         assertTrue(compiled.failures().isEmpty(), compiled.failures().toString());
     }

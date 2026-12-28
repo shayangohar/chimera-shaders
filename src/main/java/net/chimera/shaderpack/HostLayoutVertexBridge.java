@@ -169,21 +169,24 @@ final class HostLayoutVertexBridge {
 
     private static final Set<String> MATERIAL_ATTRIBUTES = Set.of("mc_midTexCoord", "at_tangent");
 
-    /** {@code source} with mc_midTexCoord and at_tangent read as Iris reads them on a host layout without them. */
+    /**
+     * {@code source} with mc_midTexCoord read as Iris reads it on a host layout without it, and at_tangent as the
+     * entity preamble's tangent to the normal.
+     */
     static String unboundMaterialAttributes(String source) {
-        return unboundAttributes(source, MATERIAL_ATTRIBUTES::contains);
+        return unboundAttributes(source, MATERIAL_ATTRIBUTES::contains, "chimeraEntityTangentValue()");
     }
 
     /**
-     * {@code source} with each attribute {@code unfed} accepts read as GL's unbound default cut to the declared type.
-     * A parameter or local of the same name keeps its own.
+     * {@code source} with each attribute {@code unfed} accepts read as {@link UnboundAttributes#value} has it. A
+     * parameter or local of the same name keeps its own.
      */
-    static String unboundAttributes(String source, Predicate<String> unfed) {
+    static String unboundAttributes(String source, Predicate<String> unfed, String tangent) {
         GlslTree tree = GlslTree.parse(source);
         Map<String, String> defaults = new HashMap<>();
         List<GlslDeclarations.TextEdit> removals = new ArrayList<>();
         for (GlslDeclarations.Variable variable : GlslDeclarations.variables(tree)) {
-            String unbound = UnboundAttributes.defaultValue(variable.type());
+            String unbound = UnboundAttributes.value(variable.name(), variable.type(), tangent);
             if (!unfed.test(variable.name()) || unbound == null || !variable.plain()
                     || !variable.qualified("attribute") && !variable.qualified("in")) {
                 continue;

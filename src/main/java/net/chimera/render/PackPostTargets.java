@@ -62,6 +62,7 @@ public final class PackPostTargets {
     private final VulkanImage[] pendingImages = new VulkanImage[TARGET_COUNT];
     /** Copies a geometry window samples in place of the targets it draws into. */
     private final VulkanImage[] snapshotImages = new VulkanImage[TARGET_COUNT];
+    private final MipScratch mipScratch = new MipScratch();
     /** What world programs read (worldImages), refilled on each call. */
     private final VulkanImage[] worldImages = new VulkanImage[TARGET_COUNT];
     /** The targets the drawing post pass stores to as colorimgN, held in GENERAL for its draw. */
@@ -317,7 +318,7 @@ public final class PackPostTargets {
                 if (target == 0) this.sourceImages[0] = image(this.sides.read(0));
                 if (this.sides.mipsCurrent(side)) continue;
                 GpuTimer.push("mips");
-                PackTargetImages.buildMipChain(stack, commandBuffer, image);
+                PackTargetImages.buildMipChain(stack, commandBuffer, image, this.mipScratch);
                 GpuTimer.pop("mips");
                 this.sides.mipsBuilt(side);
                 noteMipSampling(image);
@@ -690,6 +691,7 @@ public final class PackPostTargets {
                 this.snapshotImages[target] = null;
             }
         }
+        this.mipScratch.free();
         this.mipSampling.clear();
         Arrays.fill(this.sourceImages, null);
         Arrays.fill(this.pendingImages, null);

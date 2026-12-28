@@ -157,7 +157,11 @@ final class HostLayoutVertexBridge {
             default -> throw new IllegalArgumentException("not a host-layout contract: " + contract);
         };
         if (contract != FamilyAdapterPlan.VertexContract.HOST_BEACON) {
-            return EntityVertexBridge.convertEntityVertexOrThrow(unboundMaterialAttributes(source), null,
+            // a line Chimera widens has a +Z normal, not the vertex's, which runs along it
+            String unbound = source.contains(IrisCoreProfile.PACK_LINE_MAIN)
+                    ? unboundAttributes(source, MATERIAL_ATTRIBUTES::contains, UnboundAttributes.TANGENT)
+                    : unboundMaterialAttributes(source);
+            return EntityVertexBridge.convertEntityVertexOrThrow(unbound, null,
                     fragmentSource, sharedLocations, preamble, allowStorageBuffers, uniforms, samplerPlan);
         }
         // the beam's widened layout carries the material attributes, and its mc_Entity is a moving block's

@@ -75,6 +75,7 @@
     "ChimeraPipelineSideMixin",
     "ChimeraBufferBuilderAccessor",
     "ChimeraBufferBuilderMixin",
+    "ChimeraBufferBuilderSeparateAoMixin",
     "ChimeraByteBufferBuilderAccessor",
     "ChimeraPipelineBuilderAccessor",
     "ChimeraVulkanImageAccessor",

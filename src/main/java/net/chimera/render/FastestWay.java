@@ -75,6 +75,8 @@ final class FastestWay {
     /** How long it has been too little for any way but 0, and how long that may last. */
     private long idle;
     private long patience = PATIENCE;
+    /** The way last left for way 0 as frames didn't wait; 0 for none, or once it is in use again. */
+    private int givenUp;
     private boolean held;
     /** How long to stay with the fastest before another trial, and when its last ended. */
     private long stay;
@@ -111,6 +113,7 @@ final class FastestWay {
         int ways = allowed | 1;
         if ((ways >> fastest & 1) == 0) leave(ways);
         if (start != 0 && (ways >> start & 1) != 0) goBack();
+        if (givenUp != 0 && fastest == 0 && !trying && waitedLately >= WAITING && (ways >> givenUp & 1) != 0) resume();
         if (!trying) {
             int others = ways & ~(1 << fastest) & ~ruledOut();
             if (others == 0 || held || clock - settled < stay || fastest == 0 && waitedLately < WAITING) return fastest;
@@ -164,6 +167,7 @@ final class FastestWay {
 
     /** Uses way 0, which the render thread is fastest with, until a trial while frames wait for the GPU. */
     private void giveUp() {
+        givenUp = fastest;
         fastest = 0;
         start = 0;
         left = null;
@@ -217,6 +221,15 @@ final class FastestWay {
         return step > gap() ? step - gap() > warmUps[tried] : step > gap() - counted;
     }
 
+    /** Frames wait again without the way given up, which needs no trial to be the faster one. */
+    private void resume() {
+        fastest = givenUp;
+        givenUp = 0;
+        stay = SHORTEST_STAY;
+        settled = clock;
+        loadThen = load;
+    }
+
     /** Another trial is due, but which way was faster is still a fair guess, such as in another level. */
     void restart() {
         trying = false;
@@ -230,6 +243,7 @@ final class FastestWay {
     void anotherView() {
         Arrays.fill(medians, 0);
         left = null;
+        givenUp = 0;
         restart();
     }
 
@@ -375,6 +389,7 @@ final class FastestWay {
     private void keep(int way) {
         stay = way != fastest ? SHORTEST_STAY : Math.clamp(stay * 2, SHORTEST_STAY, LONGEST_STAY);
         fastest = way;
+        givenUp = 0;
         settled = clock;
         loadThen = load;
         trying = false;

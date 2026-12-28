@@ -6,19 +6,14 @@ import net.chimera.framegen.FrameGeneration;
 
 /** How long the render thread waits for anything but itself: the GPU, the display and the player's Max Framerate. */
 public final class FrameWaits {
-    private static long limitedSince;
     private static long limited;
 
     private FrameWaits() {
     }
 
-    /** The game's own frame limiter starts to sleep. */
-    public static void limitStarts() {
-        limitedSince = System.nanoTime();
-    }
-
-    public static void limitEnds() {
-        limited += System.nanoTime() - limitedSince;
+    /** The game's own frame limiter slept for {@code nanos}. */
+    public static void limited(long nanos) {
+        limited += nanos;
     }
 
     /** All since the last call, of which VulkanMod counted {@code nanos}. */

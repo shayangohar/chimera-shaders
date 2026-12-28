@@ -216,6 +216,21 @@ final class FastestWayTest {
         assertTrue(drawn[0] < all / 50, drawn[0] + " of " + all + " frames in the slower way");
     }
 
+    /** As when walking in and out of a forest. */
+    @Test
+    void eachSceneDoesNotGiveItUpAnew() {
+        work = 30;
+        int slower = 0;
+        int all = 0;
+        for (int scene = 0; scene < 40; scene++) {
+            sections = scene % 2 == 0 ? 1000 : 2500;
+            draw(90, ALL, 30, 25, 20, 15);
+            slower += drawn[0];
+            all += Arrays.stream(drawn).sum();
+        }
+        assertTrue(slower < all / 40, slower + " of " + all + " frames in the slower way");
+    }
+
     @Test
     void waitingNowAndThenBarelyEnoughDoesNotHaveWaysTakeTurns() {
         for (int i = 0; i < 720; i++) {

@@ -88,7 +88,7 @@ public final class HostTerrain {
         QUERIES.endLayer(drawn, drawn == way);
     }
 
-    /** A frame is over that waited {@code nanos} on VulkanMod's fences for the GPU. */
+    /** A frame is over in which the render thread waited {@code nanos} for anything but itself. */
     public static void frameWaited(long nanos) {
         long now = System.nanoTime();
         if (chosen && frameEnd != 0) WAYS.frame(nanos, now - frameEnd);

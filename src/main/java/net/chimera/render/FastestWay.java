@@ -287,8 +287,8 @@ final class FastestWay {
     }
 
     /**
-     * A frame is over that lasted {@code frame} nanoseconds, {@code gpu} of them waiting for the GPU, and had
-     * {@code drawn} to draw, in any measure that doesn't depend on the way.
+     * A frame is over that lasted {@code frame} nanoseconds, {@code gpu} of them waiting for the GPU, the display or
+     * the player's Max Framerate, and had {@code drawn} to draw, in any measure that doesn't depend on the way.
      */
     void frame(long gpu, long frame, int drawn) {
         waited += gpu;
@@ -301,7 +301,12 @@ final class FastestWay {
         if (idle > patience) giveUp();
         load = load == 0 ? drawn : load + (drawn - load) * Math.min(1, (double) frame / LOAD_MEMORY);
         boolean another = load > loadThen * ANOTHER_SCENE || load < loadThen / ANOTHER_SCENE;
-        if (!trying && another && clock - settled > SHORTEST_STAY) restart();
+        if (!trying && another && clock - settled > SHORTEST_STAY) {
+            // a way that ended the waiting in one scene may well do so in the next
+            long learnt = patience / MORE_PATIENCE;
+            restart();
+            patience = Math.max(patience, learnt);
+        }
     }
 
     /** A frame that {@link #counts} was drawn in {@code way} and took {@code ticks}, maybe some frames ago. */

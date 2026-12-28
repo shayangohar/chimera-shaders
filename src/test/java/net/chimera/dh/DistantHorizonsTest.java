@@ -48,6 +48,7 @@ final class DistantHorizonsTest {
     private final DistantHorizons lods = new DistantHorizons();
     private boolean dynamicRendering;
     private long now = System.nanoTime();
+    private boolean shaded = true;
 
     @BeforeEach
     void distantHorizonsStarts() {
@@ -102,8 +103,6 @@ final class DistantHorizonsTest {
     private static FormatOnly otherEngine() {
         return new FormatOnly(EDhApiTerrainVertexFormat.POS_META_COLOR_MATERIAL_NORMAL_TEXTURE);
     }
-
-    private boolean shaded = true;
 
     private void after(double seconds, Showing world, boolean inWorld) {
         now += (long) (seconds * 1e9);

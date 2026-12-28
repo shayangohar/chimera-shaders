@@ -126,7 +126,7 @@ final class LodEngine extends AbstractDhApiRenderDefinition {
     };
     /** Comes after the terrain it applies to, which is why nothing is drawn before the pass ends. */
     private final IDhApiFogRenderer fog = (param, wanted) -> frame.fog = wanted;
-    /** Only asked for while the player has it on. A pack or an upscaler smooths the LODs with the rest. */
+    /** Only asked for while the player has it on. A pack smooths the LODs with the rest. */
     private final IDhApiAntiAliasRenderer smoothing = param -> frame.smooth = showing == PackLods.Showing.PLAIN;
     private final IDhApiGenericRenderer boxes = new IDhApiGenericRenderer() {
         @Override

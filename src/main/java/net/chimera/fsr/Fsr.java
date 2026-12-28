@@ -182,7 +182,7 @@ public final class Fsr {
         if (guard != null) guard.follow(false);
     }
 
-    /** Whether {@code saved} can run FSR 4, whose features the device then has to be made with. */
+    /** Whether {@code saved} runs FSR 4 on such a card, whose features the device then has to be made with. */
     static boolean wantsFsr4(UpscaleSettings saved, boolean hardware) {
         return saved.method() == Upscaling.FSR && saved.fsrVersion().on(hardware) == FsrVersion.FSR4;
     }

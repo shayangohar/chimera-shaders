@@ -52,7 +52,7 @@ final class FsrTest {
         assertEquals(853, Fsr.renderSize(2560, UpscaleQuality.ULTRA_PERFORMANCE));
     }
 
-    /** Auto takes the newest FSR 4, a driver's too, where it can run; a driver's own FSR 3 is one nobody has tried. */
+    /** The newest FSR 4 runs where it can, a driver's too; a driver's own FSR 3 is one nobody has tried. */
     @Test
     void theNewestVersionThatCanRunDoes() {
         FsrApi.Version drivers = new FsrApi.Version(1, "FSR 4.1.3 *");

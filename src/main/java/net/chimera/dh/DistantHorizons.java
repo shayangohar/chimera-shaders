@@ -289,7 +289,9 @@ public final class DistantHorizons {
 
     /**
      * Has the LODs drawn another way. Where they aren't, Distant Horizons' own switch is held off, with which the
-     * game's fog comes back. Each way has them built differently, so they are all built again; returns whether so.
+     * game's fog comes back. Each way has them built differently, so they are all built again.
+     *
+     * @return whether they are built again
      */
     private boolean show(PackLods.Showing next, long now) {
         boolean rested = showing == PackLods.Showing.NONE;

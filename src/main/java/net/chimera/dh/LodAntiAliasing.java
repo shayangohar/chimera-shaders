@@ -19,7 +19,7 @@ import org.lwjgl.system.MemoryUtil;
 
 /**
  * Smooths the edges and colours of LODs, which are drawn a part of a pixel off in each frame and mixed with what the
- * frames before came to. Unlike Distant Horizons' own it keeps as much of those while the camera moves.
+ * frames before came to. Distant Horizons' own keeps less of those while the camera moves.
  */
 final class LodAntiAliasing {
     static final int BYTES = 80;
@@ -70,14 +70,10 @@ final class LodAntiAliasing {
     private final ScreenPass apply = new ScreenPass("antialias_apply", BYTES, ScreenPass.Blend.OVER, "sampler2D");
     /** For each frame under way. */
     private final List<GrownBuffer> values = new ArrayList<>();
+    private final Last last = new Last();
     private VulkanImage smoothed;
     private VulkanImage before;
-    private final Last last = new Last();
     private int step;
-
-    static boolean fits(VulkanImage world) {
-        return (world.getUsage() & VK_IMAGE_USAGE_SAMPLED_BIT) != 0;
-    }
 
     void prepare(int format, boolean bottomUp) {
         mix.prepare(VK_FORMAT_A2B10G10R10_UNORM_PACK32, bottomUp);

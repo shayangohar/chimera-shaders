@@ -151,12 +151,11 @@ final class PlainLods {
         Renderer renderer = Renderer.getInstance();
         MainPass world = renderer.getMainPass();
         VulkanImage colour = world.getColorAttachment();
-        boolean smooth = inputs.frame.smooth && LodAntiAliasing.fits(colour);
+        boolean smooth = inputs.frame.smooth;
         Slot slot = slot();
         slot.values.ensure(LodFrameValues.BYTES);
-        LodFrameValues.write(slot.values.address(), smooth
-                ? view.with(smoothing.next(view.clip(), colour.width, colour.height)) : view, settings,
-                inputs.frame.fog);
+        LodFrameValues.View drawn = smooth ? view.with(smoothing.next(view.clip(), colour.width, colour.height)) : view;
+        LodFrameValues.write(slot.values.address(), drawn, settings, inputs.frame.fog);
         slot.origins.ensure(inputs.frame.originBytes());
         inputs.frame.writeOrigins(slot.origins.address());
 

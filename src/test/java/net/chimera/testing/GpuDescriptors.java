@@ -84,10 +84,10 @@ public final class GpuDescriptors implements AutoCloseable {
 
     /** The same, or through a linear one. */
     public void writeImage(int binding, GpuImage image, int imageLayout, boolean smooth) {
+        long sampler = smooth ? linear : nearest;
         try (MemoryStack stack = MemoryStack.stackPush()) {
             VkDescriptorImageInfo.Buffer info = VkDescriptorImageInfo.calloc(1, stack).imageView(image.view)
-                    .sampler(types[binding] == VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER 
-                            ? smooth ? linear : nearest : VK_NULL_HANDLE)
+                    .sampler(types[binding] == VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER ? sampler : VK_NULL_HANDLE)
                     .imageLayout(imageLayout);
             vkUpdateDescriptorSets(device, write(stack, binding).pImageInfo(info), null);
         }

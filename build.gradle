@@ -43,12 +43,12 @@ neoForge {
 }
 
 // the tests load LWJGL's natives for the machine running them
-def lwjglNatives = {
+def lwjglPlatform = {
     def os = System.getProperty('os.name').toLowerCase(Locale.ROOT)
-    def platform = os.contains('win') ? 'windows' : os.contains('mac') ? 'macos' : 'linux'
-    def arm = System.getProperty('os.arch') in ['aarch64', 'arm64']
-    return "natives-$platform${arm ? '-arm64' : ''}"
+    return os.contains('win') ? 'windows' : os.contains('mac') ? 'macos' : 'linux'
 }()
+def lwjglArm = System.getProperty('os.arch') in ['aarch64', 'arm64']
+def lwjglNatives = "natives-$lwjglPlatform${lwjglArm ? '-arm64' : ''}"
 
 configurations {
     sable
@@ -163,6 +163,16 @@ def chimeraProperties = providers.gradlePropertiesPrefixedBy('chimera.')
 def testProcessors = Runtime.runtime.availableProcessors()
 def testForks = Math.max(1, testProcessors - 2)
 
+// unpacked once for every test JVM: LWJGL does it itself, but JVMs that start together break each other's copy
+def lwjglLibraries = tasks.register('unpackLwjglLibraries', Copy) {
+    from({ sourceSets.test.runtimeClasspath.filter { it.name ==~ /lwjgl.*-natives-.*\.jar/ }.collect { zipTree(it) } }) {
+        include "$lwjglPlatform/${lwjglArm ? 'arm64' : 'x64'}/**"
+        eachFile { path = name }
+    }
+    includeEmptyDirs = false
+    into layout.buildDirectory.dir('lwjgl')
+}
+
 tasks.withType(Test).configureEach {
     // one JVM per class: plans read process-wide shader options and keep static caches
     forkEvery = 1
@@ -172,7 +182,8 @@ tasks.withType(Test).configureEach {
     systemProperty 'chimera.packWorkers', Math.max(2, Math.min(8, testProcessors.intdiv(4)))
     // no stack size override: LWJGL's default 64 KB thread stack, as in game
     jvmArgs '-ea'
-    // keep LWJGL's extracted natives out of the working directory
+    // where LWJGL looks for a copy, and would unpack one
+    dependsOn lwjglLibraries
     systemProperty 'org.lwjgl.system.SharedLibraryExtractPath', layout.buildDirectory.dir('lwjgl').get().asFile.path
     systemProperties chimeraProperties.get()
     inputs.properties chimeraProperties.get()

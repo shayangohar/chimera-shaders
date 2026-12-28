@@ -5,6 +5,7 @@ package net.chimera.shaderpack;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -40,8 +41,8 @@ public final class PackRuntimeSettings {
             List<String> deviations
     ) {
         this.values = List.copyOf(values);
-        Map<String, Integer> indexMap = new TreeMap<>();
-        Map<String, Integer> widthMap = new TreeMap<>();
+        Map<String, Integer> indexMap = new HashMap<>();
+        Map<String, Integer> widthMap = new HashMap<>();
         Map<String, UniformRegistry.UniformDescriptor> descriptors = new TreeMap<>();
         int slot = 0;
         for (Value value : this.values) {
@@ -350,10 +351,10 @@ public final class PackRuntimeSettings {
             for (int lane = 0; lane < value.width(); lane++) {
                 double result = session.lanes[lane];
                 int slot = base + lane;
-                if (!Double.isFinite(result)) {
+                if (!Double.isFinite(result) && !session.failures.containsKey(value.name())) {
                     // served as Iris serves it, since packs rely on infinities such as a fog density divided by a
                     // zero setting; recorded once per value
-                    session.failures.putIfAbsent(value.name(),
+                    session.failures.put(value.name(),
                             value.name() + (value.width() > 1 ? "." + "xyzw".charAt(lane) : "")
                                     + " is " + result + " at frame " + session.frames + ": "
                                     + value.program().source() + ", inputs " + context(value, inputs));

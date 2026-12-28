@@ -71,8 +71,13 @@ final class LodFadeTest {
             else far++;
         }
         assertTrue(near > 1000 && between > 300 && far > 100, near + " near, " + between + " between, " + far + " far");
-        int[] turned = faded(ground, loaded, false, true);
-        assertArrayEquals(picture, ScreenDraw.turnedOver(Ground.WIDTH, turned), "rows as OpenGL has them");
+        int[] turned = ScreenDraw.turnedOver(Ground.WIDTH, faded(ground, loaded, false, true));
+        for (int i = 0; i < picture.length; i++) {
+            for (int channel = 0; channel < 32; channel += 8) {
+                // a GPU may round a pixel the other way there
+                assertEquals(picture[i] >> channel & 255, turned[i] >> channel & 255, 1, "rows as OpenGL has them");
+            }
+        }
     }
 
     @Test

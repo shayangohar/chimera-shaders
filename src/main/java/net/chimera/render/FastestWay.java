@@ -113,7 +113,7 @@ final class FastestWay {
         int ways = allowed | 1;
         if ((ways >> fastest & 1) == 0) leave(ways);
         if (start != 0 && (ways >> start & 1) != 0) goBack();
-        if (givenUp != 0 && fastest == 0 && !trying && waitedLately >= WAITING && (ways >> givenUp & 1) != 0) resume();
+        resume(ways);
         if (!trying) {
             int others = ways & ~(1 << fastest) & ~ruledOut();
             if (others == 0 || held || clock - settled < stay || fastest == 0 && waitedLately < WAITING) return fastest;
@@ -221,8 +221,9 @@ final class FastestWay {
         return step > gap() ? step - gap() > warmUps[tried] : step > gap() - counted;
     }
 
-    /** Frames wait again without the way given up, which needs no trial to be the faster one. */
-    private void resume() {
+    /** Goes back to the way given up once frames wait without it: it needs no trial to be the faster one. */
+    private void resume(int ways) {
+        if (givenUp == 0 || fastest != 0 || trying || waitedLately < WAITING || (ways >> givenUp & 1) == 0) return;
         fastest = givenUp;
         givenUp = 0;
         stay = SHORTEST_STAY;

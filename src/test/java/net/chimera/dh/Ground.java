@@ -2,6 +2,7 @@
 
 package net.chimera.dh;
 
+import java.util.Arrays;
 import java.util.function.Function;
 import org.joml.Matrix4f;
 import org.joml.Vector3f;
@@ -24,11 +25,11 @@ final class Ground {
     static Vector3f[] seen(Function<Vector3f, Vector3f> surface) {
         Matrix4f back = GAME.invert(new Matrix4f());
         Vector3f[] seen = new Vector3f[WIDTH * HEIGHT];
-        for (int i = 0; i < seen.length; i++) {
+        Arrays.parallelSetAll(seen, i -> {
             Vector4f ahead = back.transform(new Vector4f((i % WIDTH + 0.5F) / WIDTH * 2 - 1,
                     1 - (i / WIDTH + 0.5F) / HEIGHT * 2, 0.5F, 1));
-            seen[i] = surface.apply(new Vector3f(ahead.x, ahead.y, ahead.z).div(ahead.w).normalize());
-        }
+            return surface.apply(new Vector3f(ahead.x, ahead.y, ahead.z).div(ahead.w).normalize());
+        });
         return seen;
     }
 

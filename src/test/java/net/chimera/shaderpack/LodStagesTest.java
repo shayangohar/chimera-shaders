@@ -5,6 +5,7 @@ package net.chimera.shaderpack;
 import net.chimera.render.shader.GlslCompiler;
 import net.chimera.testing.GpuQuad;
 import net.chimera.testing.HeadlessVulkan;
+import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.Test;
 import org.lwjgl.util.shaderc.Shaderc;
 
@@ -20,6 +21,11 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 /** What a pack's LOD program reads, on the GPU, from one of Distant Horizons' quad records. */
 final class LodStagesTest {
     private static final int MATERIAL = 12;
+
+    @AfterAll
+    static void closeDevice() {
+        GpuQuad.closeDevice();
+    }
 
     @Test
     void aPackReadsAQuadAsIrisGivesIt() {

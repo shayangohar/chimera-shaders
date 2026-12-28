@@ -13,6 +13,7 @@ import java.util.List;
 import net.chimera.render.shader.GlslCompiler;
 import net.chimera.testing.GpuQuad;
 import net.chimera.testing.HeadlessVulkan;
+import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.Test;
 import org.lwjgl.system.MemoryUtil;
 import org.lwjgl.util.shaderc.Shaderc;
@@ -23,6 +24,11 @@ final class ShipTerrainStageTest {
             new int[] {VK_FORMAT_R16G16B16A16_SINT, VK_FORMAT_R8G8B8A8_UNORM, VK_FORMAT_R16G16_UINT,
                     VK_FORMAT_R32_SINT, VK_FORMAT_R16G16_UINT, VK_FORMAT_R32_SINT, VK_FORMAT_R8G8B8A8_SNORM},
             new int[] {0, 8, 12, 16, 20, 24, 28});
+
+    @AfterAll
+    static void closeDevice() {
+        GpuQuad.closeDevice();
+    }
 
     @Test
     void everyTerrainStageDrawsShips() {

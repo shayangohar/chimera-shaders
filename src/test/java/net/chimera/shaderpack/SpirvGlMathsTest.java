@@ -27,11 +27,13 @@ final class SpirvGlMathsTest {
     private static final GlslCompiler.Settings COMPUTE = new GlslCompiler.Settings(false, true, List.of());
     private static final String SHADER = """
             #version 460
+            #extension GL_EXT_shader_explicit_arithmetic_types_float16 : enable
             layout(local_size_x = 1) in;
             layout(std430, binding = 0) readonly buffer Inputs {
                 float one, two, three, negative; int five; float nan;
             };
-            layout(std430, binding = 1) writeonly buffer Results { float results[]; };
+            layout(std430, binding = 1) coherent buffer Results { float results[]; };
+            shared int count;
             void main() {
                 %s
             }
@@ -42,7 +44,9 @@ final class SpirvGlMathsTest {
         // a clamp to 1 saturates, and integer constants in order leave nothing open
         for (String settled : new String[] {"clamp(two, 0.0, 1.0)", "clamp(two, 0.25, 1.0)", "clamp(two, 3.0, 1.0)",
                 "float(clamp(five, 0, 4))", "clamp(vec2(two, one), 0.0, 1.0).x",
-                "clamp(vec3(two), vec3(0.0, 0.5, 0.0), vec3(1.0)).y"}) {
+                "clamp(vec3(two), vec3(0.0, 0.5, 0.0), vec3(1.0)).y",
+                "float(clamp(float16_t(two), float16_t(0.0), float16_t(1.0)))",
+                "float(clamp(f16vec3(two), f16vec3(0.0), f16vec3(1.0)).x)"}) {
             for (GlslCompiler.Settings settings : List.of(GlslCompiler.Settings.OPTIMIZED, COMPUTE)) {
                 int[] kept = compiled("results[0] = " + settled + ";", settings);
                 assertEquals(1, clamps(kept), settled);
@@ -51,7 +55,7 @@ final class SpirvGlMathsTest {
         }
         for (String open : new String[] {"clamp(one, three, two)", "clamp(two, -1.0, 1.0)", "clamp(two, 0.0, 9.0)",
                 "clamp(vec2(one, two), vec2(0.0, 1.0), vec2(2.0, 0.0)).x", "float(clamp(five, int(three), int(two)))",
-                "float(clamp(uint(five), 3u, 2u))"}) {
+                "float(clamp(uint(five), 3u, 2u))", "float(clamp(float16_t(two), float16_t(0.0), float16_t(2.0)))"}) {
             int[] module = compiled("results[0] = " + open + ";");
             assertEquals(1, clamps(module), open);
             assertEquals(0, clamps(SpirvGlMaths.apply(module)), open);
@@ -118,6 +122,17 @@ final class SpirvGlMathsTest {
             int[] module = compiled("float v = one; vec2 c = vec2(one, two); results[0] = " + reads.getKey()
                     + " ? 1.0 : 0.0;", COMPUTE);
             assertEquals(reads.getValue(), nanTests(SpirvGlMaths.apply(module)), reads.getKey());
+        }
+    }
+
+    /** Another invocation may write the memory between them. */
+    @Test
+    void aBarrierOrAnAtomicComesBetweenTwoReads() {
+        String reads = "float a = results[1]; %s float b = results[1]; results[0] = a != b ? 1.0 : 0.0;";
+        for (var between : Map.of("", 1, "memoryBarrierBuffer();", 0, "barrier();", 0, "atomicAdd(count, 1);", 0)
+                .entrySet()) {
+            int[] module = compiled(reads.formatted(between.getKey()));
+            assertEquals(between.getValue(), nanTests(SpirvGlMaths.apply(module)), between.getKey());
         }
     }
 

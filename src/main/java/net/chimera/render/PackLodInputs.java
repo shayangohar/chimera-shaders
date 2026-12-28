@@ -2,6 +2,7 @@
 
 package net.chimera.render;
 
+import net.chimera.dh.DhMod;
 import net.chimera.shaderpack.PackEngineDefines;
 import net.vulkanmod.vulkan.texture.VTextureSelector;
 import net.vulkanmod.vulkan.texture.VulkanImage;
@@ -18,27 +19,48 @@ public final class PackLodInputs {
         int renderDistance();
     }
 
-    private static volatile boolean followed;
+    /** Null until a pack load or Distant Horizons itself first asks. */
+    private static volatile Boolean followed;
     private static volatile Distances distances;
     private static volatile VulkanImage depth;
     private static volatile VulkanImage opaqueDepth;
 
     private PackLodInputs() {}
 
-    /** Distant Horizons draws from now on: the loaded pack loads again to see it (PackReload). */
-    public static void follow(Distances source) {
+    /**
+     * Distant Horizons draws from now on.
+     *
+     * @return whether a pack loaded before would not see it, and so loads again (PackReload)
+     */
+    public static boolean follow(Distances source) {
+        boolean changed = !followed();
         distances = source;
         followed = true;
+        return changed;
     }
 
-    /** It draws no more; a pack that still sees it keeps its distances until it has loaded again. */
-    public static void leave() {
+    /**
+     * It draws no more; a pack that still sees it keeps its distances until it has loaded again.
+     *
+     * @return whether a pack loaded before would see it
+     */
+    public static boolean leave() {
+        boolean changed = followed();
         followed = false;
+        return changed;
     }
 
-    /** Whether a pack loaded now would see Distant Horizons. */
+    /**
+     * Whether a pack loaded now would see Distant Horizons. The first pack loads before it has started, and takes it
+     * to draw if it should, so that it need not load again; there are no distances and no depth until it does.
+     */
     public static boolean followed() {
-        return followed;
+        Boolean known = followed;
+        if (known == null) {
+            known = DhMod.expected();
+            followed = known;
+        }
+        return known;
     }
 
     /**

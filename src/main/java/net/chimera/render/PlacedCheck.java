@@ -2,6 +2,7 @@
 
 package net.chimera.render;
 
+import com.google.common.base.Throwables;
 import com.mojang.blaze3d.vertex.VertexFormat;
 import net.chimera.ChimeraMod;
 import net.chimera.render.shader.ChimeraTerrainPipelines;
@@ -14,6 +15,7 @@ import net.chimera.shaderpack.PlacedTerrainStage;
 import net.vulkanmod.render.chunk.ChunkArea;
 import net.vulkanmod.render.vertex.TerrainRenderType;
 import net.vulkanmod.vulkan.Renderer;
+import net.vulkanmod.vulkan.device.DeviceManager;
 import net.vulkanmod.vulkan.shader.GraphicsPipeline;
 import net.vulkanmod.vulkan.shader.descriptor.UBO;
 import org.lwjgl.system.MemoryUtil;
@@ -229,7 +231,9 @@ final class PlacedCheck {
                 return new Placed(built.pipeline(), buffers.get(buffers.size() - 1));
             });
         } catch (RuntimeException failure) {
-            refuse("where it draws can't be measured: " + failure.getMessage());
+            // the outer one only names the build
+            refuse("where it draws can't be measured: "
+                    + PackFailureNotices.oneLine(Throwables.getRootCause(failure).getMessage()));
             return null;
         }
     }
@@ -252,6 +256,18 @@ final class PlacedCheck {
         return reports[slot];
     }
 
+    /** {@code program}'s descriptors and the report's; {@code limit} is how many storage buffers a draw may bind. */
+    static PackDescriptorLayout descriptors(PackDescriptorLayout program, int firstBinding, int limit) {
+        List<PackDescriptorLayout.StorageBuffer> storage = new ArrayList<>(program.storageBuffers());
+        // no pack buffer has a negative index
+        storage.add(new PackDescriptorLayout.StorageBuffer(firstBinding, VK_SHADER_STAGE_VERTEX_BIT,
+                PlacedTerrainStage.BUFFER_BYTES, -1));
+        PackDescriptorLayout layout = new PackDescriptorLayout(program.uniformBlocks(), storage, program.images(),
+                program.pushConstants());
+        layout.checkStorageBuffers(limit, "this check");
+        return layout;
+    }
+
     void cleanUp() {
         variants.cleanUp();
         for (GrownBuffer report : reports) if (report != null) report.free();
@@ -269,12 +285,8 @@ final class PlacedCheck {
 
         @Override
         public PackDescriptorLayout descriptors(PackDescriptorLayout program, int firstBinding) {
-            List<PackDescriptorLayout.StorageBuffer> storage = new ArrayList<>(program.storageBuffers());
-            // no pack buffer has a negative index
-            storage.add(new PackDescriptorLayout.StorageBuffer(firstBinding, VK_SHADER_STAGE_VERTEX_BIT,
-                    PlacedTerrainStage.BUFFER_BYTES, -1));
-            return new PackDescriptorLayout(program.uniformBlocks(), storage, program.images(),
-                    program.pushConstants());
+            return PlacedCheck.descriptors(program, firstBinding,
+                    DeviceManager.deviceProperties.limits().maxDescriptorSetStorageBuffersDynamic());
         }
 
         @Override

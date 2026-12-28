@@ -68,6 +68,16 @@ final class PackReloadTest {
         assertEquals(2, requests);
     }
 
+    /** What Distant Horizons does each tick loads nothing again, nor does what the first load rightly expected. */
+    @Test
+    void onlyAChangeOfDistantHorizonsLoadsAgain() {
+        PackLodInputs.leave();
+        assertTrue(PackLodInputs.follow(null));
+        assertFalse(PackLodInputs.follow(null));
+        assertTrue(PackLodInputs.leave());
+        assertFalse(PackLodInputs.leave());
+    }
+
     private boolean asks(PackReload reload, boolean pack) {
         return reload.check(PackReload.wantsLods(pack), PackEngineDefines.distantHorizons(), this::taken);
     }

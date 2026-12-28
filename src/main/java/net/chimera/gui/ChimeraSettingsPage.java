@@ -3,10 +3,12 @@
 package net.chimera.gui;
 
 import net.chimera.ChimeraMod;
+import net.chimera.LoadedMods;
 import net.chimera.config.ChimeraConfig;
 import net.chimera.config.ColorSpace;
 import net.chimera.dh.DhMod;
 import net.chimera.render.ChimeraRenderer;
+import net.chimera.sable.SableMod;
 import net.minecraft.ChatFormatting;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
@@ -45,22 +47,26 @@ public final class ChimeraSettingsPage {
         List<OptionBlock> blocks = new ArrayList<>(List.of(
                 new OptionBlock("", new Option<?>[]{shadowDistance()}),
                 new OptionBlock("", new Option<?>[]{colorSpace()})));
-        if (DhMod.outdated() != null) {
-            blocks.add(new OptionBlock("", new Option<?>[]{oldDistantHorizons(DhMod.outdated())}));
+        if (DhMod.refusal() != null) {
+            blocks.add(unusable("options.chimera.distantHorizons", Component.translatable(
+                    "options.chimera.distantHorizons." + PerformancePage.key(DhMod.refusal()),
+                    LoadedMods.version("distanthorizons").toString(), DhMod.OLDEST)));
+        }
+        if (SableMod.unsupported() != null) {
+            blocks.add(unusable("options.chimera.sable", Component.translatable("options.chimera.sable.version",
+                    SableMod.OLDEST, SableMod.NEWEST, SableMod.unsupported())));
         }
         String page = Component.translatable("options.chimera.page.shaders").getString();
         return List.of(new OptionPage(page, blocks.toArray(OptionBlock[]::new)), PerformancePage.page(),
                 AdvancedPage.page());
     }
 
-    /** Off and locked, to say why the installed version shows no distant terrain. */
-    private static Option<Boolean> oldDistantHorizons(String installed) {
-        LockableSwitchOption option = new LockableSwitchOption(
-                Component.translatable("options.chimera.distantHorizons"), on -> { }, () -> false);
+    /** Off and locked, to say why Chimera draws nothing of the installed version of a mod. */
+    private static OptionBlock unusable(String mod, Component why) {
+        LockableSwitchOption option = new LockableSwitchOption(Component.translatable(mod), on -> { }, () -> false);
         option.setActivationFn(() -> false);
-        option.setTooltip(Component.translatable("options.chimera.distantHorizons.outdated", DhMod.OLDEST,
-                installed));
-        return option;
+        option.setTooltip(why);
+        return new OptionBlock("", new Option<?>[]{option});
     }
 
     /** Iris's Max Shadow Distance, 0 to 32 chunks; a pack that sets shadowDistanceRenderMul locks it, as in Iris. */

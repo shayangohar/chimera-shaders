@@ -54,12 +54,13 @@ public final class LodPipelines {
             storage.add(new PackDescriptorLayout.StorageBuffer(firstBinding + i, VK_SHADER_STAGE_VERTEX_BIT, 0,
                     -1 - i));
         }
+        PackDescriptorLayout layout = new PackDescriptorLayout(program.uniformBlocks(), storage, program.images(),
+                program.pushConstants());
         VkPhysicalDeviceProperties device = DeviceManager.deviceProperties;
-        if (device != null && storage.size() > device.limits().maxDescriptorSetStorageBuffersDynamic()) {
-            throw new IllegalStateException("the pack's program and LODs need " + storage.size() + " storage buffers a "
-                    + "draw; the device binds " + device.limits().maxDescriptorSetStorageBuffersDynamic());
+        if (device != null) {
+            layout.checkStorageBuffers(device.limits().maxDescriptorSetStorageBuffersDynamic(), "LODs");
         }
-        return new PackDescriptorLayout(program.uniformBlocks(), storage, program.images(), program.pushConstants());
+        return layout;
     }
 
     /** How {@code plan}'s program draws what is its own. */

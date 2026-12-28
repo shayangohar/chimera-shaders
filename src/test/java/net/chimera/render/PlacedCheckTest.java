@@ -4,14 +4,18 @@ package net.chimera.render;
 
 import net.chimera.render.PlacedCheck.Findings;
 import net.chimera.render.PlacedCheck.Verdict;
+import net.chimera.shaderpack.PackDescriptorLayout;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
+import java.util.List;
 import java.util.concurrent.Semaphore;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.lwjgl.vulkan.VK10.VK_SHADER_STAGE_VERTEX_BIT;
 
 /** Terrain is left out only on a pack program's word that is both proven and recent. */
 final class PlacedCheckTest {
@@ -66,6 +70,16 @@ final class PlacedCheckTest {
         assertEquals(Verdict.REFUSED, findings.verdict());
         clean(100);
         assertEquals(Verdict.REFUSED, findings.verdict(), "for good");
+    }
+
+    /** The report is one more storage buffer than the program draws with, which a device may not have room for. */
+    @Test
+    void aProgramWithoutRoomForTheReportIsNotMeasured() {
+        PackDescriptorLayout program = new PackDescriptorLayout(List.of(),
+                List.of(new PackDescriptorLayout.StorageBuffer(2, VK_SHADER_STAGE_VERTEX_BIT, 16, 0)), List.of(), null);
+        assertEquals(List.of(2, 3), PlacedCheck.descriptors(program, 3, 2).storageBuffers().stream()
+                .map(PackDescriptorLayout.StorageBuffer::binding).toList());
+        assertThrows(IllegalStateException.class, () -> PlacedCheck.descriptors(program, 3, 1));
     }
 
     @Test

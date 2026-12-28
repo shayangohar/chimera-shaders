@@ -83,13 +83,14 @@ final class SpirvGlMathsTest {
                 vec3 saturated = clamp(vec3(nan, two, nan), 0.0, 1.0);
                 results[3] = saturated.x;
                 results[4] = saturated.y;
-                vec3 mixed = clamp(vec3(nan), vec3(0.0), vec3(50.0, 0.5, 1.0));
+                vec4 mixed = clamp(vec4(nan), vec4(0.0, 0.0, 0.0, 0.5), vec4(50.0, 0.5, 1.0, 1.0));
                 results[5] = mixed.x;
                 results[6] = mixed.y;
                 results[7] = mixed.z;
+                results[8] = mixed.w;
                 """;
         for (GlslCompiler.Settings settings : List.of(GlslCompiler.Settings.OPTIMIZED, COMPUTE)) {
-            assertArrayEquals(new float[] {1, 9, 0, 0, 1, 50, 0.5F, 0}, run(statements, 8, settings), settings + "");
+            assertArrayEquals(new float[] {1, 9, 0, 0, 1, 50, 0.5F, 0, 1}, run(statements, 9, settings), settings + "");
         }
     }
 

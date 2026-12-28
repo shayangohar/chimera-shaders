@@ -18,8 +18,8 @@ import java.util.Set;
  * differ.
  * <ul>
  * <li>{@code clamp(x, low, high)} becomes {@code max(min(x, high), low)}: {@code low} for bounds out of order and, on
- * NVIDIA, {@code high} for a NaN. A component clamped from a constant to 1 stays, as OpenGL saturates it: a NaN gives
- * {@code low}.
+ * NVIDIA, {@code high} for a NaN. A clamp to 1 stays, and so does a component from 0 to 1 beside others, as OpenGL
+ * saturates those: a NaN gives {@code low}.
  * <li>{@code x != x} becomes {@code isnan(x)}, and {@code x == x} its opposite. NVIDIA's Vulkan compiler takes them
  * as never and always true, so a pack's NaN filter would do nothing.
  * <li>A constant zero divisor becomes the smallest normal number, and a constant infinity in a sum or a product the
@@ -63,6 +63,7 @@ public final class SpirvGlMaths {
     private static final int FMA = 50;
     /** A positive infinity's bits, which are the exponent's. */
     private static final int INFINITY = 0x7F800000;
+    private static final int ONE = 0x3F800000;
     private static final int SMALLEST_NORMAL = 0x00800000;
     private static final int LARGEST_FINITE = 0x7F7FFFFF;
 
@@ -189,7 +190,7 @@ public final class SpirvGlMaths {
     /** Whether the order a component is clamped in is OpenGL's already, or makes no difference. */
     private static boolean settled(int kind, int low, int high) {
         return switch (kind) {
-            case 0 -> Float.intBitsToFloat(low) >= 0 && Float.intBitsToFloat(high) == 1;
+            case 0 -> Float.intBitsToFloat(low) >= 0 && high == ONE;
             case 1 -> Integer.compareUnsigned(low, high) <= 0;
             default -> low <= high;
         };
@@ -202,13 +203,16 @@ public final class SpirvGlMaths {
         if (low == null || high == null) return ordered(at, words[at + 2]);
         int size = low.bits().length;
         int[] picked = new int[size];
+        int settled = 0;
         int kept = 0;
         for (int index = 0; index < size; index++) {
-            boolean settled = settled(kind, low.bits()[index], high.bits()[index]);
-            picked[index] = settled ? size + index : index;
-            if (settled) kept++;
+            if (settled(kind, low.bits()[index], high.bits()[index])) settled++;
+            // beside other bounds OpenGL saturates from 0 alone
+            boolean keep = kind == 0 && low.bits()[index] == 0 && high.bits()[index] == ONE;
+            picked[index] = keep ? size + index : index;
+            if (keep) kept++;
         }
-        if (kept == size) return null;
+        if (settled == size) return null;
         if (kept == 0) return ordered(at, words[at + 2]);
         // each component from one clamp or the other
         int most = bound++;

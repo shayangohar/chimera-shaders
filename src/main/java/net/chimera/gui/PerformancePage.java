@@ -352,7 +352,7 @@ final class PerformancePage {
         Component state = null;
         if (version == FsrVersion.AUTO && Fsr.runs() != null) {
             state = Component.translatable("options.chimera.fsr.version.auto.now"
-                    + (Fsr.fsr4AwaitsRestart() ? ".restart" : ""), Fsr.runs());
+                    + (Fsr.autoAwaitsRestart() ? ".restart" : ""), Fsr.runs());
         } else if (version == FsrVersion.FSR4 && Fsr.fsr4Unavailable() != null) {
             state = Component.translatable("options.chimera.fsr.version.fsr4.unavailable", Fsr.fsr4Unavailable());
         }

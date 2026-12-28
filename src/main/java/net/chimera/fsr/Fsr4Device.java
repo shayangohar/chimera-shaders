@@ -110,6 +110,7 @@ public final class Fsr4Device {
     }
 
     private static State state = State.OTHER_CARD;
+    private static boolean hardware;
     /** Whether {@link #state} is Frame Generation's too, which needs one feature more. */
     private static boolean forFrames;
     /** What FSR 4 asks of the game's device by Vulkan's names, and whether each is on; empty but where ready. */
@@ -137,6 +138,17 @@ public final class Fsr4Device {
             extras.retainAll(EnumSet.of(Extra.SHADER_INTEGER_DOT_PRODUCT));
         }
         return extras;
+    }
+
+    /** Looks for the hardware {@code device} may have for FSR 4's float model, before the game's device is made. */
+    static boolean findHardware(VkPhysicalDevice device) {
+        hardware = radeon(device) && extras(device, false).contains(Extra.FLOAT8_MATRIX);
+        return hardware;
+    }
+
+    /** Whether the card has hardware for FSR 4, as the RX 9000 series does. */
+    static boolean hardware() {
+        return hardware;
     }
 
     /**

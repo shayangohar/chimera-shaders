@@ -14,6 +14,7 @@ import com.seibel.distanthorizons.api.methods.events.sharedParameterObjects.DhAp
 import java.awt.Color;
 import java.util.Arrays;
 import java.util.function.LongConsumer;
+import java.util.stream.IntStream;
 import net.chimera.testing.HeadlessVulkan;
 import org.joml.Matrix4f;
 import org.joml.Vector3f;
@@ -38,8 +39,14 @@ final class LodOcclusionTest {
         return wall == null || floor != null && floor.length() < wall.length() ? floor : wall;
     }
 
-    /** What is left of white, 0 to 255. */
     private static int[] left(Vector3f[] lods, DhApiFogRenderParam fog, boolean bottomUp) {
+        try (ScreenDraw screen = new ScreenDraw()) {
+            return left(screen, lods, fog, bottomUp);
+        }
+    }
+
+    /** What is left of white, 0 to 255. */
+    private static int[] left(ScreenDraw screen, Vector3f[] lods, DhApiFogRenderParam fog, boolean bottomUp) {
         ScreenDraw.Image depth = ScreenDraw.Image.depth(Ground.WIDTH, Ground.HEIGHT,
                 Ground.depths(lods, Ground.LODS, 0));
         ScreenDraw.Image read = bottomUp ? depth.turnedOver() : depth;
@@ -50,13 +57,13 @@ final class LodOcclusionTest {
         };
         int width = LodOcclusion.half(Ground.WIDTH);
         int height = LodOcclusion.half(Ground.HEIGHT);
-        int[] picture;
-        try (ScreenDraw screen = new ScreenDraw()) {
-            int[] found = screen.draw("occlusion", new ScreenDraw.Image(VK_FORMAT_R32_UINT, width, height,
-                    new int[width * height]), new int[0], LodFrameValues.BYTES, frame, read);
-            picture = screen.draw("occlude", ScreenDraw.Image.plain(Ground.WIDTH, Ground.HEIGHT, WHITE), DARKEN,
-                    LodFrameValues.BYTES, frame, read, new ScreenDraw.Image(VK_FORMAT_R32_UINT, width, height, found));
-        }
+        ScreenDraw.Image half = new ScreenDraw.Image(VK_FORMAT_R32_UINT, width, height, new int[width * height]);
+        ScreenDraw.Image found = half.with(screen.draw("occlusion", half, new int[0], LodFrameValues.BYTES, frame,
+                read));
+        ScreenDraw.Image smoothed = half.with(screen.draw("occlusion_smooth", half, new int[0], LodFrameValues.BYTES,
+                frame, found));
+        int[] picture = screen.draw("occlude", ScreenDraw.Image.plain(Ground.WIDTH, Ground.HEIGHT, WHITE), DARKEN,
+                LodFrameValues.BYTES, frame, read, smoothed);
         if (bottomUp) picture = ScreenDraw.turnedOver(Ground.WIDTH, picture);
         for (int pixel : picture) assertEquals(255, pixel >>> 24, "its alpha stays");
         return Arrays.stream(picture).map(pixel -> pixel & 255).toArray();
@@ -110,5 +117,69 @@ final class LodOcclusionTest {
         int[] untouched = new int[fogged.length];
         Arrays.fill(untouched, 255);
         assertArrayEquals(untouched, fogged);
+    }
+
+    /** Steps of a block up a rolling hillside, from {@code camera} 40 blocks over its foot. */
+    private static Vector3f terraces(Vector3f ray, Vector3f camera) {
+        int x = (int) Math.floor(camera.x);
+        int z = (int) Math.floor(camera.z);
+        int stepX = ray.x > 0 ? 1 : -1;
+        int stepZ = ray.z > 0 ? 1 : -1;
+        float blocks = 0;
+        while (blocks < 200) {
+            float nextX = (x + (stepX + 1) / 2 - camera.x) / ray.x;
+            float nextZ = (z + (stepZ + 1) / 2 - camera.z) / ray.z;
+            double slope = 0.2 * (x * AHEAD.x + z * AHEAD.z) + 4 * Math.sin(x / 19.0) + 4 * Math.cos(z / 23.0);
+            float top = (float) Math.floor(slope) - 40 - camera.y;
+            if (ray.y * blocks <= top) return ray.mul(blocks, new Vector3f());
+            float next = Math.min(nextX, nextZ);
+            if (ray.y * next <= top) return ray.mul(top / ray.y, new Vector3f());
+            if (nextX < nextZ) x += stepX;
+            else z += stepZ;
+            blocks = next;
+        }
+        return null;
+    }
+
+    /** Where steps are a few pixels high, each bit of ground keeps its light while the camera moves over it. */
+    @Test
+    void aFarHillsideDoesNotShimmer() {
+        HeadlessVulkan.assumeEnabled();
+        int frames = 8;
+        int across = 256;
+        // of each two by two blocks, in each frame
+        double[][] light = new double[frames][across * across];
+        int[][] pixels = new int[frames][across * across];
+        try (ScreenDraw screen = new ScreenDraw()) {
+            for (int frame = 0; frame < frames; frame++) {
+                Vector3f camera = new Vector3f(0.1F, 0.03F, -0.07F).mul(frame);
+                Vector3f[] seen = Ground.seen(ray -> terraces(ray, camera));
+                int[] left = left(screen, seen, null, false);
+                for (int i = 0; i < left.length; i++) {
+                    if (seen[i] == null) continue;
+                    int place = (int) Math.floor((seen[i].x + camera.x) / 2) + across / 2
+                            + ((int) Math.floor((seen[i].z + camera.z) / 2) + across / 2) * across;
+                    light[frame][place] += left[i];
+                    pixels[frame][place]++;
+                }
+            }
+        }
+        double varied = 0;
+        double taken = 0;
+        int places = 0;
+        for (int place = 0; place < across * across; place++) {
+            int at = place;
+            if (Arrays.stream(pixels).mapToInt(frame -> frame[at]).min().orElse(0) < 40) continue;
+            double[] means = IntStream.range(0, frames).mapToDouble(frame -> light[frame][at] / pixels[frame][at])
+                    .toArray();
+            double mean = Arrays.stream(means).average().orElse(0);
+            varied += Arrays.stream(means).map(each -> (each - mean) * (each - mean)).sum() / frames;
+            taken += 255 - mean;
+            places++;
+        }
+        assertTrue(places > 300, places + " places");
+        assertTrue(taken / places > 15, taken / places + " taken");
+        double shimmer = Math.sqrt(varied / places);
+        assertTrue(shimmer < 2.5, shimmer + " of shimmer");
     }
 }

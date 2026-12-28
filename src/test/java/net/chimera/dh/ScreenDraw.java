@@ -36,6 +36,11 @@ final class ScreenDraw implements AutoCloseable {
             return new Image(VK_FORMAT_R8G8B8A8_UNORM, width, height, texels);
         }
 
+        /** An image like this one that holds {@code others}. */
+        Image with(int[] others) {
+            return new Image(format, width, height, others);
+        }
+
         /** The same with its last row at the top. */
         Image turnedOver() {
             return new Image(format, width, height, ScreenDraw.turnedOver(width, texels));

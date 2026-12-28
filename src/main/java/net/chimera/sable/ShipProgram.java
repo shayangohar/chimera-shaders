@@ -54,13 +54,11 @@ record ShipProgram(PackPipelines.RoutedPipeline built, UBO sections) {
             List<PackDescriptorLayout.StorageBuffer> storage = new ArrayList<>(program.storageBuffers());
             // no pack buffer has a negative index
             storage.add(new PackDescriptorLayout.StorageBuffer(firstBinding, VK_SHADER_STAGE_VERTEX_BIT, 0, -1));
-            int limit = DeviceManager.deviceProperties.limits().maxDescriptorSetStorageBuffersDynamic();
-            if (storage.size() > limit) {
-                throw new IllegalStateException("the device binds " + limit + " storage buffers a draw; the pack's "
-                        + "program and a ship need " + storage.size());
-            }
-            return new PackDescriptorLayout(program.uniformBlocks(), storage, program.images(),
-                    program.pushConstants());
+            PackDescriptorLayout layout = new PackDescriptorLayout(program.uniformBlocks(), storage,
+                    program.images(), program.pushConstants());
+            layout.checkStorageBuffers(
+                    DeviceManager.deviceProperties.limits().maxDescriptorSetStorageBuffersDynamic(), "a ship");
+            return layout;
         }
 
         /** As the log names it. */

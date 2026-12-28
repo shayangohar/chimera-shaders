@@ -191,6 +191,14 @@ final class LodFrameTest {
         int all = HILLS.length / 32;
         int lit = LodFacesTest.towards(HILLS, light).stream().mapToInt(run -> run[1]).sum();
         assertTrue(lit < all * 19 / 20, lit + " of " + all);
+        // looking down on them from beyond a pack's shadow distance, they still shade the ground in view
+        Matrix4f down = new Matrix4f().perspective(1.2F, 16 / 9F, 0.05F, 900).rotateX((float) Math.PI / 2);
+        LodFrame above = new LodFrame();
+        above.begin(seen(down, new Matrix4f()), new Vec3(WIDTH / 2.0, 600, WIDTH / 2.0));
+        above.casters.add(stored(HILLS), above.section(new DhApiVec3i(0, 0, 0)));
+        above.light(new ShadowCullingFrustum(new ShadowCullingPlan.Culler(ShadowCullingPlan.Mode.ADVANCED, 128, 0),
+                down, light), TerrainFaces.towards(light));
+        assertEquals(lit, count(runs(above.casters)), "from far above");
         for (int height : new int[]{150, 900}) {
             LodFrame frame = new LodFrame();
             Vec3 camera = new Vec3(WIDTH / 2.0, height, 300);

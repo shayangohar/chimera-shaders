@@ -6,8 +6,10 @@ import it.unimi.dsi.fastutil.ints.IntArrayList;
 
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
@@ -19,6 +21,9 @@ import java.util.Set;
  * bounds out of order. OpenGL saturates where {@code high} is 1, so a NaN gives {@code low} there, as it does here.
  * <li>{@code x != x} becomes {@code isnan(x)}, and {@code x == x} its opposite. NVIDIA's Vulkan compiler takes them
  * as never and always true, so a pack's NaN filter would do nothing.
+ * <li>A constant zero divisor becomes the smallest normal number, and a constant infinity in a sum or a product the
+ * largest finite one. NVIDIA's Vulkan compiler can take such a result as undefined, and then hands back whatever a
+ * register held.
  * </ul>
  */
 public final class SpirvGlMaths {
@@ -28,13 +33,20 @@ public final class SpirvGlMaths {
     private static final int OP_EXT_INST = 12;
     private static final int OP_TYPE_INT = 21;
     private static final int OP_TYPE_FLOAT = 22;
+    private static final int OP_TYPE_VECTOR = 23;
     private static final int OP_CONSTANT = 43;
     private static final int OP_CONSTANT_COMPOSITE = 44;
     private static final int OP_CONSTANT_NULL = 46;
+    private static final int OP_FUNCTION = 54;
     private static final int OP_FUNCTION_CALL = 57;
     private static final int OP_LOAD = 61;
     private static final int OP_STORE = 62;
     private static final int OP_COPY_MEMORY = 63;
+    private static final int OP_F_ADD = 129;
+    private static final int OP_F_SUB = 131;
+    private static final int OP_F_MUL = 133;
+    private static final int OP_F_DIV = 136;
+    private static final int OP_VECTOR_TIMES_SCALAR = 142;
     private static final int OP_IS_NAN = 156;
     private static final int OP_LOGICAL_NOT = 168;
     private static final int OP_F_ORD_EQUAL = 180;
@@ -44,16 +56,29 @@ public final class SpirvGlMaths {
     private static final int FIRST_MIN = 37;
     private static final int FIRST_MAX = 40;
     private static final int FIRST_CLAMP = 43;
+    private static final int FMA = 50;
+    /** A positive infinity's bits, which are the exponent's. */
+    private static final int INFINITY = 0x7F800000;
+    private static final int SMALLEST_NORMAL = 0x00800000;
+    private static final int LARGEST_FINITE = 0x7F7FFFFF;
+
+    /** A constant's type, that of its components, and the id and bits of each; a null constant's have no id. */
+    private record Constant(int type, int component, int[] ids, int[] bits) {}
 
     private final int[] words;
     private final IntArrayList out;
     private final Set<Integer> glslStd = new HashSet<>();
-    /** The int and float types of 32 bits. */
-    private final Set<Integer> scalars = new HashSet<>();
-    /** The bits of each constant's components; a null constant has none. */
-    private final Map<Integer, int[]> constants = new HashMap<>();
+    private final Set<Integer> floats = new HashSet<>();
+    private final Set<Integer> ints = new HashSet<>();
+    /** Each vector type's component type and size. */
+    private final Map<Integer, int[]> vectors = new HashMap<>();
+    /** The constants of 32-bit numbers. */
+    private final Map<Integer, Constant> constants = new HashMap<>();
     /** The pointer each value was loaded from, for as long as nothing may have written through one since. */
     private final Map<Integer, Integer> loads = new HashMap<>();
+    /** The constants made here, by type and content, and their declarations. */
+    private final Map<List<Integer>, Integer> made = new HashMap<>();
+    private final IntArrayList declarations = new IntArrayList();
     private int bound;
 
     private SpirvGlMaths(int[] words) {
@@ -81,9 +106,11 @@ public final class SpirvGlMaths {
     private int[] rewritten() {
         out.addElements(0, words, 0, HEADER_WORDS);
         boolean changed = false;
+        int functions = 0;
         for (int at = HEADER_WORDS; at < words.length; at += words[at] >>> 16) {
             int count = words[at] >>> 16;
             if (count == 0) return words;
+            if (functions == 0 && (words[at] & 0xFFFF) == OP_FUNCTION) functions = out.size();
             record(at, count);
             int[] replacement = replacement(at);
             changed |= replacement != null;
@@ -91,48 +118,53 @@ public final class SpirvGlMaths {
             else out.addElements(out.size(), replacement);
         }
         if (!changed) return words;
+        out.addAll(functions, declarations);
         out.set(3, bound);
         return out.toIntArray();
     }
 
     /** Notes what the instruction at {@code at} declares or loads; constants come before anything that uses them. */
     private void record(int at, int count) {
-        switch (words[at] & 0xFFFF) {
+        int opcode = words[at] & 0xFFFF;
+        switch (opcode) {
             case OP_EXT_INST_IMPORT -> {
                 if (SpirvTrigPrecision.literal(words, at + 2, count - 2).equals("GLSL.std.450")) {
                     glslStd.add(words[at + 1]);
                 }
             }
-            case OP_TYPE_INT, OP_TYPE_FLOAT -> { if (words[at + 2] == 32) scalars.add(words[at + 1]); }
-            case OP_CONSTANT -> {
-                if (scalars.contains(words[at + 1])) constants.put(words[at + 2], new int[] {words[at + 3]});
+            case OP_TYPE_INT, OP_TYPE_FLOAT -> {
+                if (words[at + 2] == 32) (opcode == OP_TYPE_FLOAT ? floats : ints).add(words[at + 1]);
             }
-            case OP_CONSTANT_COMPOSITE -> recordVector(at, count - 3);
-            case OP_CONSTANT_NULL -> constants.put(words[at + 2], new int[0]);
+            case OP_TYPE_VECTOR -> vectors.put(words[at + 1], new int[] {words[at + 2], words[at + 3]});
+            case OP_CONSTANT, OP_CONSTANT_COMPOSITE, OP_CONSTANT_NULL -> recordConstant(opcode, at);
             case OP_LOAD -> loads.put(words[at + 2], words[at + 3]);
             case OP_STORE, OP_COPY_MEMORY, OP_FUNCTION_CALL, OP_LABEL -> loads.clear();
             default -> { }
         }
     }
 
-    private void recordVector(int at, int size) {
-        int[] vector = new int[size];
-        for (int index = 0; index < size; index++) {
-            int[] part = constants.get(words[at + 3 + index]);
-            if (part == null || part.length > 1) return;
-            vector[index] = component(part, 0);
+    private void recordConstant(int opcode, int at) {
+        int[] vector = vectors.getOrDefault(words[at + 1], new int[] {words[at + 1], 1});
+        if (!floats.contains(vector[0]) && !ints.contains(vector[0])) return;
+        int[] ids = new int[vector[1]];
+        int[] bits = new int[vector[1]];
+        if (opcode == OP_CONSTANT) {
+            ids[0] = words[at + 2];
+            bits[0] = words[at + 3];
         }
-        constants.put(words[at + 2], vector);
-    }
-
-    private static int component(int[] constant, int index) {
-        return index < constant.length ? constant[index] : 0;
+        for (int index = 0; opcode == OP_CONSTANT_COMPOSITE && index < ids.length; index++) {
+            Constant part = constants.get(words[at + 3 + index]);
+            if (part == null) return;
+            ids[index] = words[at + 3 + index];
+            bits[index] = part.bits()[0];
+        }
+        constants.put(words[at + 2], new Constant(words[at + 1], vector[0], ids, bits));
     }
 
     /** The instructions to write in place of the one at {@code at}; null where it stays. */
     private int[] replacement(int at) {
         if (isLooseClamp(at)) return clamp(at);
-        return comparesItself(at) ? nanTest(at) : null;
+        return comparesItself(at) ? nanTest(at) : finite(at);
     }
 
     /** Whether the instruction at {@code at} is a clamp whose result can depend on the order it is taken in. */
@@ -140,11 +172,11 @@ public final class SpirvGlMaths {
         if ((words[at] & 0xFFFF) != OP_EXT_INST || !glslStd.contains(words[at + 3])) return false;
         int kind = words[at + 4] - FIRST_CLAMP;
         if (kind < 0 || kind > 2) return false;
-        int[] low = constants.get(words[at + 6]);
-        int[] high = constants.get(words[at + 7]);
+        Constant low = constants.get(words[at + 6]);
+        Constant high = constants.get(words[at + 7]);
         if (low == null || high == null) return true;
-        for (int index = 0; index < Math.max(low.length, high.length); index++) {
-            if (!settled(kind, component(low, index), component(high, index))) return true;
+        for (int index = 0; index < low.bits().length; index++) {
+            if (!settled(kind, low.bits()[index], high.bits()[index])) return true;
         }
         return false;
     }
@@ -184,5 +216,55 @@ public final class SpirvGlMaths {
         int nan = bound++;
         return new int[] {opcode, words[at + 1], nan, words[at + 3],
                 4 << 16 | OP_LOGICAL_NOT, words[at + 1], words[at + 2], nan};
+    }
+
+    /** The sum, product or quotient at {@code at} with finite constants; null where it has those already. */
+    private int[] finite(int at) {
+        int opcode = words[at] & 0xFFFF;
+        int first = switch (opcode) {
+            case OP_F_ADD, OP_F_SUB, OP_F_MUL, OP_F_DIV, OP_VECTOR_TIMES_SCALAR -> 3;
+            case OP_EXT_INST -> glslStd.contains(words[at + 3]) && words[at + 4] == FMA ? 5 : 0;
+            default -> 0;
+        };
+        if (first == 0) return null;
+        int[] instruction = Arrays.copyOfRange(words, at, at + (words[at] >>> 16));
+        boolean changed = false;
+        for (int index = first; index < instruction.length; index++) {
+            int id = instruction[index];
+            instruction[index] = finite(id, opcode == OP_F_DIV && index == 4);
+            changed |= instruction[index] != id;
+        }
+        return changed ? instruction : null;
+    }
+
+    /** The constant to use for {@code id}: itself, unless a component is infinite, or zero in a divisor. */
+    private int finite(int id, boolean divisor) {
+        Constant constant = constants.get(id);
+        if (constant == null || !floats.contains(constant.component())) return id;
+        int[] ids = constant.ids().clone();
+        boolean changed = false;
+        for (int index = 0; index < ids.length; index++) {
+            int bits = constant.bits()[index];
+            int magnitude = bits & Integer.MAX_VALUE;
+            // GPUs flush a denormal to zero
+            boolean zero = divisor && magnitude < SMALLEST_NORMAL;
+            if (!zero && magnitude != INFINITY) continue;
+            ids[index] = declare(OP_CONSTANT, constant.component(),
+                    bits & Integer.MIN_VALUE | (zero ? SMALLEST_NORMAL : LARGEST_FINITE));
+            changed = true;
+        }
+        if (!changed) return id;
+        return ids.length == 1 ? ids[0] : declare(OP_CONSTANT_COMPOSITE, constant.type(), ids);
+    }
+
+    private int declare(int opcode, int type, int... operands) {
+        IntArrayList content = IntArrayList.of(opcode, type);
+        content.addElements(2, operands);
+        return made.computeIfAbsent(content, key -> {
+            int id = bound++;
+            declarations.addAll(IntArrayList.of((3 + operands.length) << 16 | opcode, type, id));
+            declarations.addElements(declarations.size(), operands);
+            return id;
+        });
     }
 }

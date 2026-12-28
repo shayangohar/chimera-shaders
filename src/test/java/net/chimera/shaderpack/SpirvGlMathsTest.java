@@ -88,6 +88,34 @@ final class SpirvGlMathsTest {
         }
     }
 
+    /** As Escheridia's underwater fog and the handedness of its tangents have it. */
+    @Test
+    void aConstantZeroDivisorOrInfinityLeavesNothingUndefined() {
+        HeadlessVulkan.assumeEnabled();
+        assertArrayEquals(new float[] {1, 2, 3, 1, -1, 7, 1.5F}, run("""
+                vec3 colour = vec3(one, two, three);
+                vec3 absorption = vec3(0.8, 0.2, 0.1);
+                absorption *= 0.0;
+                vec3 passed = exp(-absorption * two);
+                colour = colour * passed + (colour.zxy / absorption) * (1.0 - passed);
+                results[0] = colour.x;
+                results[1] = colour.y;
+                results[2] = colour.z;
+                const float infinity = uintBitsToFloat(0x7F800000u);
+                results[3] = clamp(two * infinity, -1.0, 1.0);
+                results[4] = clamp(negative * infinity, -1.0, 1.0);
+                vec2 quotient = min(vec2(two, three) / vec2(0.0, 2.0), vec2(7.0));
+                results[5] = quotient.x;
+                results[6] = quotient.y;
+                """, 7));
+    }
+
+    @Test
+    void finiteConstantsStay() {
+        int[] module = compiled("vec2 v = vec2(one, two) / vec2(4.0, 0.5); results[0] = v.x + v.y * 3.0e38;");
+        assertSame(module, SpirvGlMaths.apply(module));
+    }
+
     private static int[] words(ByteBuffer module) {
         int[] words = new int[module.remaining() / 4];
         module.duplicate().order(ByteOrder.LITTLE_ENDIAN).asIntBuffer().get(words);

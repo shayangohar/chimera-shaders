@@ -112,8 +112,10 @@ final class SpirvGlMathsTest {
     /** Unoptimised, as a pack's compute stages are, two reads are one value unless a write comes between them. */
     @Test
     void twoReadsAreOneValueUntilAWrite() {
-        for (var reads : Map.of("v != v", 1, "v != (v = two, v)", 0, "v != two", 0).entrySet()) {
-            int[] module = compiled("float v = one; results[0] = " + reads.getKey() + " ? 1.0 : 0.0;", COMPUTE);
+        for (var reads : Map.of("v != v", 1, "v != (v = two, v)", 0, "v != two", 0, "c.x != c.x", 1, "c.x != c.y", 0,
+                "c.x != (c.x = two, c.x)", 0).entrySet()) {
+            int[] module = compiled("float v = one; vec2 c = vec2(one, two); results[0] = " + reads.getKey()
+                    + " ? 1.0 : 0.0;", COMPUTE);
             assertEquals(reads.getValue(), nanTests(SpirvGlMaths.apply(module)), reads.getKey());
         }
     }

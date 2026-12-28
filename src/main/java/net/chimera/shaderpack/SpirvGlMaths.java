@@ -43,6 +43,7 @@ public final class SpirvGlMaths {
     private static final int OP_LOAD = 61;
     private static final int OP_STORE = 62;
     private static final int OP_COPY_MEMORY = 63;
+    private static final int OP_ACCESS_CHAIN = 65;
     private static final int OP_VECTOR_SHUFFLE = 79;
     private static final int OP_COMPOSITE_CONSTRUCT = 80;
     private static final int OP_F_ADD = 129;
@@ -77,8 +78,10 @@ public final class SpirvGlMaths {
     private final Map<Integer, int[]> vectors = new HashMap<>();
     /** The constants of 32-bit numbers. */
     private final Map<Integer, Constant> constants = new HashMap<>();
-    /** The pointer each value was loaded from, for as long as nothing may have written through one since. */
-    private final Map<Integer, Integer> loads = new HashMap<>();
+    /** The variable and indices each access chain points at. */
+    private final Map<Integer, List<Integer>> chains = new HashMap<>();
+    /** What each value was loaded from, for as long as nothing may have written through a pointer since. */
+    private final Map<Integer, List<Integer>> loads = new HashMap<>();
     /** The constants made here, by type and content, and their declarations. */
     private final Map<List<Integer>, Integer> made = new HashMap<>();
     private final IntArrayList declarations = new IntArrayList();
@@ -142,7 +145,10 @@ public final class SpirvGlMaths {
             // unoptimised, as compute stages are, a literal vector is put together where it is used
             case OP_CONSTANT, OP_CONSTANT_COMPOSITE, OP_CONSTANT_NULL, OP_COMPOSITE_CONSTRUCT ->
                     recordConstant(opcode, at);
-            case OP_LOAD -> loads.put(words[at + 2], words[at + 3]);
+            case OP_ACCESS_CHAIN -> chains.put(words[at + 2],
+                    IntArrayList.wrap(Arrays.copyOfRange(words, at + 3, at + count)));
+            case OP_LOAD -> loads.put(words[at + 2],
+                    chains.getOrDefault(words[at + 3], IntArrayList.of(words[at + 3])));
             case OP_STORE, OP_COPY_MEMORY, OP_FUNCTION_CALL, OP_LABEL -> loads.clear();
             default -> { }
         }

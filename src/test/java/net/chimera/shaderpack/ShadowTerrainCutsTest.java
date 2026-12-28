@@ -128,6 +128,22 @@ final class ShadowTerrainCutsTest {
         assertEquals("shadowcomp reads the whole map", compute.sectionsOff());
     }
 
+    @Test
+    void entitiesGoByTheirOwnProgramAndTheGroundsAbove(@TempDir Path root) throws Exception {
+        Map<String, String> plain = Map.of("shadow.vsh", VSH, "shadow.fsh", FSH);
+        assertTrue(cuts(root.resolve("a"), "", plain).casters());
+        Map<String, String> storing = new HashMap<>(plain);
+        storing.putAll(Map.of("shadow_entities.vsh", STORING_VSH, "shadow_entities.fsh", FSH));
+        ShadowTerrainCuts own = cuts(root.resolve("b"), VOXELS, storing);
+        assertTrue(own.sections(), own.toString());
+        assertEquals("shadow_entities stores to images", own.castersOff());
+        assertEquals("shadow_cutout stores to images", cuts(root.resolve("c"), VOXELS,
+                Map.of("shadow.vsh", STORING_VSH, "shadow.fsh", FSH)).castersOff());
+        Map<String, String> whole = new HashMap<>(plain);
+        whole.putAll(Map.of("shadowcomp.vsh", VSH, "shadowcomp.fsh", FSH));
+        assertTrue(cuts(root.resolve("d"), "", whole).casters(), "the whole map is the same");
+    }
+
     /** What Distant Horizons' LODs cast with their own program, whatever the terrain's does. */
     @Test
     void lodsGoByTheirOwnProgram(@TempDir Path root) throws Exception {

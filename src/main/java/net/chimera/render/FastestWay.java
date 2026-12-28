@@ -12,8 +12,8 @@ import java.util.Locale;
 /**
  * Which of several ways to draw one picture is fastest. A trial times single frames of the other ways between those of
  * the way in use. Trials that change nothing come ever later. What was clearly slower is left out until the scene
- * changes, or for a while where it needs no warm-up. Way 0 is only left while frames wait for the GPU, as the others
- * may cost the render thread more.
+ * changes, or for a while where it needs no warm-up. The others may cost the render thread more than way 0, so they
+ * are only used while frames wait for the GPU.
  */
 final class FastestWay {
     /** The timed frames of a way after which it may be given up or taken, and after which it must be. */
@@ -37,6 +37,10 @@ final class FastestWay {
     static final long SHORTEST_STAY = 30_000_000_000L;
     static final long LONGEST_STAY = 300_000_000_000L;
     static final long LOAD_MEMORY = 10_000_000_000L;
+    /** How long frames may go without waiting before way 0 is used again, the first time. */
+    static final long PATIENCE = 1_000_000_000L;
+    /** How many times longer the next time, as the way given up may be why they didn't wait. */
+    static final int MORE_PATIENCE = 4;
     /** How many times more or less there is to draw in another scene. */
     static final double ANOTHER_SCENE = 1.6;
     /** How many times more a way that warms up has to gain than when it lost, for a scene to be another to it. */
@@ -68,6 +72,11 @@ final class FastestWay {
     private double waitedShare;
     /** The share lately, in a trial or not; taken for all until some frames have been seen. */
     private double waitedLately = 1;
+    /** How long it has been too little for any way but 0, and how long that may last. */
+    private long idle;
+    private long patience = PATIENCE;
+    /** The way last left for way 0 as frames didn't wait; 0 for none, or once it is in use again. */
+    private int givenUp;
     private boolean held;
     /** How long to stay with the fastest before another trial, and when its last ended. */
     private long stay;
@@ -104,6 +113,7 @@ final class FastestWay {
         int ways = allowed | 1;
         if ((ways >> fastest & 1) == 0) leave(ways);
         if (start != 0 && (ways >> start & 1) != 0) goBack();
+        resume(ways);
         if (!trying) {
             int others = ways & ~(1 << fastest) & ~ruledOut();
             if (others == 0 || held || clock - settled < stay || fastest == 0 && waitedLately < WAITING) return fastest;
@@ -155,6 +165,19 @@ final class FastestWay {
         left = null;
     }
 
+    /** Uses way 0, which the render thread is fastest with, until a trial while frames wait for the GPU. */
+    private void giveUp() {
+        givenUp = fastest;
+        fastest = 0;
+        start = 0;
+        left = null;
+        trying = false;
+        rivals = 0;
+        stay = 0;
+        idle = 0;
+        patience = Math.min(patience * MORE_PATIENCE, LONGEST_STAY);
+    }
+
     /** Which of {@code ways} took least when last timed; 0 when none was. */
     private int nextBest(int ways) {
         int best = 0;
@@ -198,18 +221,30 @@ final class FastestWay {
         return step > gap() ? step - gap() > warmUps[tried] : step > gap() - counted;
     }
 
+    /** Goes back to the way given up once frames wait without it: it needs no trial to be the faster one. */
+    private void resume(int ways) {
+        if (givenUp == 0 || fastest != 0 || trying || waitedLately < WAITING || (ways >> givenUp & 1) == 0) return;
+        fastest = givenUp;
+        givenUp = 0;
+        stay = SHORTEST_STAY;
+        settled = clock;
+        loadThen = load;
+    }
+
     /** Another trial is due, but which way was faster is still a fair guess, such as in another level. */
     void restart() {
         trying = false;
         rivals = 0;
         slower = 0;
         stay = 0;
+        patience = PATIENCE;
     }
 
     /** What was timed says nothing of what comes, such as at another resolution. The way in use stays for now. */
     void anotherView() {
         Arrays.fill(medians, 0);
         left = null;
+        givenUp = 0;
         restart();
     }
 
@@ -267,8 +302,8 @@ final class FastestWay {
     }
 
     /**
-     * A frame is over that lasted {@code frame} nanoseconds, {@code gpu} of them waiting for the GPU, and had
-     * {@code drawn} to draw, in any measure that doesn't depend on the way.
+     * A frame is over that lasted {@code frame} nanoseconds, {@code gpu} of them waiting for the GPU, the display or
+     * the player's Max Framerate, and had {@code drawn} to draw, in any measure that doesn't depend on the way.
      */
     void frame(long gpu, long frame, int drawn) {
         waited += gpu;
@@ -277,9 +312,16 @@ final class FastestWay {
         if (frame > 0) {
             waitedLately += ((double) gpu / frame - waitedLately) * Math.min(1, (double) frame / WAIT_MEMORY);
         }
+        idle = fastest == 0 || held || waitedLately >= WAITING ? 0 : idle + frame;
+        if (idle > patience) giveUp();
         load = load == 0 ? drawn : load + (drawn - load) * Math.min(1, (double) frame / LOAD_MEMORY);
         boolean another = load > loadThen * ANOTHER_SCENE || load < loadThen / ANOTHER_SCENE;
-        if (!trying && another && clock - settled > SHORTEST_STAY) restart();
+        if (!trying && another && clock - settled > SHORTEST_STAY) {
+            // a way that ended the waiting in one scene may well do so in the next
+            long learnt = patience / MORE_PATIENCE;
+            restart();
+            patience = Math.max(patience, learnt);
+        }
     }
 
     /** A frame that {@link #counts} was drawn in {@code way} and took {@code ticks}, maybe some frames ago. */
@@ -348,6 +390,7 @@ final class FastestWay {
     private void keep(int way) {
         stay = way != fastest ? SHORTEST_STAY : Math.clamp(stay * 2, SHORTEST_STAY, LONGEST_STAY);
         fastest = way;
+        givenUp = 0;
         settled = clock;
         loadThen = load;
         trying = false;

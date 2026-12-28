@@ -78,9 +78,7 @@ public final class PackGeometryContext {
             throw new IllegalArgumentException("pack geometry attachments are incomplete");
         }
         window = new Window(List.copyOf(colorImages), depthImage, clears);
-        trace("begin colors=" + window.colors().stream()
-                .map(value -> Long.toString(value.getId())).toList()
-                + " depth=" + depthImage.getId());
+        trace("begin", window);
     }
 
     public static boolean active() { return window != null; }
@@ -166,8 +164,7 @@ public final class PackGeometryContext {
     public static void endRendering(VkCommandBuffer commandBuffer, MemoryStack stack) {
         Window open = window;
         if (open == null) return;
-        trace("end colors=" + open.colors().stream().map(VulkanImage::getId).toList()
-                + " depth=" + open.depth().getId());
+        trace("end", open);
         vkCmdEndRenderingKHR(commandBuffer);
         ImageLayoutBatch layouts = new ImageLayoutBatch(stack, open.colors().size() + 1);
         for (VulkanImage color : open.colors()) layouts.add(color, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
@@ -176,12 +173,14 @@ public final class PackGeometryContext {
 
     /** Ends a logical window after its last RenderPass has closed. */
     public static void close() {
-        trace("close colors=" + colors().stream().map(VulkanImage::getId).toList()
-                + " depth=" + (window == null ? 0L : window.depth().getId()));
+        trace("close", window);
         window = null;
     }
 
-    private static void trace(String message) {
-        if (TRACE) LOGGER.info("[chimera] geometry context {}", message);
+    private static void trace(String step, Window traced) {
+        if (!TRACE) return;
+        LOGGER.info("[chimera] geometry context {} colors={} depth={}", step,
+                traced == null ? List.of() : traced.colors().stream().map(VulkanImage::getId).toList(),
+                traced == null ? 0 : traced.depth().getId());
     }
 }

@@ -412,11 +412,10 @@ public final class ChimeraMainPass implements MainPass {
         }
     }
 
-    /** A frame is over that waited {@code nanos} on VulkanMod's fences for the GPU. */
+    /** A frame is over in which the render thread waited {@code nanos} for anything but itself. */
     public void frameWaited(long nanos) {
-        long slept = FrameGeneration.takeSleptNanos();
         DepthFirstPipelines depthFirst = depthFirst();
-        if (depthFirst != null) depthFirst.frameWaited(nanos + slept);
+        if (depthFirst != null) depthFirst.frameWaited(nanos);
     }
 
     String terrainReport() {

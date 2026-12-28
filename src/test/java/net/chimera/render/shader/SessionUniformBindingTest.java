@@ -6,11 +6,14 @@ import net.chimera.shaderpack.PackProbe;
 import net.chimera.shaderpack.PackRuntimeSettings;
 import net.chimera.shaderpack.UniformRegistry;
 import net.vulkanmod.vulkan.util.MappedBuffer;
+import org.joml.Matrix4f;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.HexFormat;
+import java.util.LinkedHashMap;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -58,6 +61,44 @@ final class SessionUniformBindingTest {
         } finally {
             PackUniformProvider.resetSession();
         }
+    }
+
+    /** The shadow map gives its matrices several times a frame, and rewrites them alone. */
+    @Test
+    void nothingButItsMatricesFollowsTheShadowMap() {
+        PackUniformProvider provider = PackUniformProvider.shared();
+        try {
+            Map<String, MappedBuffer> bound = new LinkedHashMap<>();
+            for (UniformRegistry.UniformDescriptor served : UniformRegistry.catalog()) {
+                for (String type : served.acceptedTypes()) {
+                    bound.put(served.name() + " " + type, provider.supplier(served.name(), type).get());
+                }
+            }
+            Matrix4f view = new Matrix4f().rotationXYZ(0.3F, 0.5F, 0.7F).translate(1, 2, 3);
+            PackUniformProvider.updateShadowState(view, new Matrix4f().ortho(-9, 9, -8, 8, 0.05F, 90));
+            Map<String, String> given = contents(bound);
+            // which refreshes every binding
+            PackUniformProvider.installRuntimeSettings(null);
+            assertEquals(contents(bound), given);
+            assertEquals(view.m30(), bound.get("shadowModelView mat4").getFloat(48));
+            PackUniformProvider.clearShadowState();
+            Map<String, String> cleared = contents(bound);
+            PackUniformProvider.installRuntimeSettings(null);
+            assertEquals(contents(bound), cleared);
+            assertEquals(0, bound.get("shadowModelView mat4").getFloat(48));
+        } finally {
+            PackUniformProvider.resetSession();
+        }
+    }
+
+    private static Map<String, String> contents(Map<String, MappedBuffer> bound) {
+        Map<String, String> contents = new LinkedHashMap<>();
+        bound.forEach((name, values) -> {
+            byte[] bytes = new byte[values.buffer.capacity()];
+            values.buffer.get(0, bytes);
+            contents.put(name, HexFormat.of().formatHex(bytes));
+        });
+        return contents;
     }
 
     /**

@@ -197,7 +197,7 @@
   "options.chimera.fsr.mode.ultra_performance.tooltip": "Renders at 33% scale. Fastest and softest, for 8K.",
   "options.chimera.fsr.version": "Version",
   "options.chimera.fsr.version.auto": "Auto",
-  "options.chimera.fsr.version.auto.tooltip": "The newest that AMD offers for your card.",
+  "options.chimera.fsr.version.auto.tooltip": "FSR 4.1 on cards with dedicated hardware for it, and FSR 3.1 on the rest.",
   "options.chimera.fsr.version.auto.now": "Now: FSR %s.",
   "options.chimera.fsr.version.auto.now.restart": "Now: FSR %s. FSR 4.1 after a restart.",
   "options.chimera.fsr.version.fsr4": "FSR 4.1",

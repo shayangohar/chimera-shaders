@@ -8,6 +8,7 @@ import net.chimera.config.ChimeraConfig;
 import net.chimera.config.ColorSpace;
 import net.chimera.dh.DhMod;
 import net.chimera.render.ChimeraRenderer;
+import net.chimera.sable.SableMod;
 import net.minecraft.ChatFormatting;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
@@ -50,6 +51,10 @@ public final class ChimeraSettingsPage {
             blocks.add(unusable("options.chimera.distantHorizons", Component.translatable(
                     "options.chimera.distantHorizons." + PerformancePage.key(DhMod.refusal()),
                     LoadedMods.version("distanthorizons").toString(), DhMod.OLDEST)));
+        }
+        if (SableMod.unsupported() != null) {
+            blocks.add(unusable("options.chimera.sable", Component.translatable("options.chimera.sable.version",
+                    SableMod.OLDEST, SableMod.NEWEST, SableMod.unsupported())));
         }
         String page = Component.translatable("options.chimera.page.shaders").getString();
         return List.of(new OptionPage(page, blocks.toArray(OptionBlock[]::new)), PerformancePage.page(),

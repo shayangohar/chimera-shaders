@@ -4,6 +4,7 @@ package net.chimera.gui;
 
 import com.google.gson.JsonObject;
 import net.chimera.dh.DhMod;
+import net.chimera.sable.SableMod;
 import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
@@ -21,5 +22,14 @@ final class ChimeraSettingsPageTest {
                     .formatted("3.9.9", DhMod.OLDEST);
             assertTrue(why.contains("3.9.9") && why.contains(DhMod.OLDEST), why);
         }
+    }
+
+    @Test
+    void anotherSableIsToldWhichWork() throws IOException {
+        JsonObject names = PerformancePageTest.english();
+        assertTrue(names.has("options.chimera.sable"));
+        String why = names.get("options.chimera.sable.version").getAsString()
+                .formatted(SableMod.OLDEST, SableMod.NEWEST, "2.0.8");
+        assertTrue(why.contains(SableMod.OLDEST + " to " + SableMod.NEWEST) && why.contains("2.0.8"), why);
     }
 }

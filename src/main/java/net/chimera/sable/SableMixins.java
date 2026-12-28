@@ -4,8 +4,6 @@ package net.chimera.sable;
 
 import java.util.List;
 import java.util.Set;
-import net.chimera.LoadedMods;
-import org.apache.maven.artifact.versioning.ArtifactVersion;
 import org.objectweb.asm.tree.ClassNode;
 import org.slf4j.LoggerFactory;
 import org.spongepowered.asm.mixin.extensibility.IMixinConfigPlugin;
@@ -15,10 +13,10 @@ import org.spongepowered.asm.mixin.extensibility.IMixinInfo;
 public final class SableMixins implements IMixinConfigPlugin {
     @Override
     public void onLoad(String mixinPackage) {
-        ArtifactVersion version = LoadedMods.version("sable");
-        if (version != null && !SableMod.supported()) {
+        String version = SableMod.unsupported();
+        if (version != null) {
             LoggerFactory.getLogger("chimera").warn("[chimera] Sable {} loaded; drawing ships with shader packs needs "
-                    + "Sable {}", version, SableMod.WRITTEN_FOR);
+                    + "Sable {} to {}", version, SableMod.OLDEST, SableMod.NEWEST);
         }
     }
 

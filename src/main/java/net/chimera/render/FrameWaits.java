@@ -6,6 +6,8 @@ import net.chimera.framegen.FrameGeneration;
 
 /** How long the render thread waits for anything but itself: the GPU, the display and the player's Max Framerate. */
 public final class FrameWaits {
+    /** What handing a frame to the display may take of the CPU alone. */
+    private static final long PRESENTING = 500_000;
     private static long limited;
 
     private FrameWaits() {
@@ -16,9 +18,9 @@ public final class FrameWaits {
         limited += nanos;
     }
 
-    /** All since the last call, of which VulkanMod counted {@code nanos}. */
-    public static long take(long nanos) {
-        long waited = nanos + limited + FrameGeneration.takeSleptNanos();
+    /** All since the last call, with the {@code gpu} wait and the time in {@code present} that VulkanMod counted. */
+    public static long take(long gpu, long present) {
+        long waited = gpu + Math.max(0, present - PRESENTING) + limited + FrameGeneration.takeSleptNanos();
         limited = 0;
         return waited;
     }

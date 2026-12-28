@@ -167,7 +167,8 @@ final class FastestWay {
 
     /** Uses way 0, which the render thread is fastest with, until a trial while frames wait for the GPU. */
     private void giveUp() {
-        givenUp = fastest;
+        // one that only stands in for the best isn't worth going back to
+        givenUp = start != 0 ? start : fastest;
         fastest = 0;
         start = 0;
         left = null;
@@ -227,6 +228,11 @@ final class FastestWay {
         fastest = givenUp;
         givenUp = 0;
         stay = SHORTEST_STAY;
+        if (anotherScene()) {
+            // where it may be the slower one
+            slower = 0;
+            stay = 0;
+        }
         settled = clock;
         loadThen = load;
     }
@@ -315,13 +321,17 @@ final class FastestWay {
         idle = fastest == 0 || held || waitedLately >= WAITING ? 0 : idle + frame;
         if (idle > patience) giveUp();
         load = load == 0 ? drawn : load + (drawn - load) * Math.min(1, (double) frame / LOAD_MEMORY);
-        boolean another = load > loadThen * ANOTHER_SCENE || load < loadThen / ANOTHER_SCENE;
-        if (!trying && another && clock - settled > SHORTEST_STAY) {
+        if (!trying && anotherScene() && clock - settled > SHORTEST_STAY) {
             // a way that ended the waiting in one scene may well do so in the next
             long learnt = patience / MORE_PATIENCE;
             restart();
             patience = Math.max(patience, learnt);
+            loadThen = load;
         }
+    }
+
+    private boolean anotherScene() {
+        return load > loadThen * ANOTHER_SCENE || load < loadThen / ANOTHER_SCENE;
     }
 
     /** A frame that {@link #counts} was drawn in {@code way} and took {@code ticks}, maybe some frames ago. */

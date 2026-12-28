@@ -48,7 +48,7 @@ public abstract class ChimeraFrameWaitsMixin {
     @Inject(method = "endFrame", at = @At("HEAD"), require = 1)
     private static void chimera$frameWaits(float frameMs, CallbackInfo info) {
         ChimeraMainPass pass = ChimeraRenderer.getMainPass();
-        long waited = FrameWaits.take(gpuWaitNanos + presentWaitNanos);
+        long waited = FrameWaits.take(gpuWaitNanos, presentWaitNanos);
         if (pass != null) pass.frameWaited(waited);
         HostTerrain.frameWaited(waited);
         int built = workerBuildsCompleted.get();

@@ -18,6 +18,7 @@ final class DhModTest {
     /** What the JVM throws where an event or a method of the API has gone. */
     @Test
     void aVersionWithoutWhatIsNeededIsLeftAlone() {
+        PackLodInputs.follow(null);
         DhMod.start(() -> {
             throw new NoClassDefFoundError("com/seibel/distanthorizons/api/methods/events/Gone");
         });

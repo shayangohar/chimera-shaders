@@ -39,6 +39,7 @@
   "options.chimera.distantHorizons.outdated": "Distant terrain needs Distant Horizons %2$s or newer. You have %1$s.",
   "options.chimera.distantHorizons.api": "Distant Horizons %1$s is too new for this version of Chimera, so distant terrain is off. Distant Horizons %2$s works.",
   "options.chimera.distantHorizons.incomplete": "Chimera can't draw the distant terrain of Distant Horizons %1$s. The log says why. Distant Horizons %2$s works.",
+  "options.chimera.distantHorizons.driver": "Your graphics driver is too old to draw the distant terrain of Distant Horizons %1$s. Updating it may help.",
   "chimera.distantHorizons.stopped": "Chimera turned distant terrain off after an error, until the game restarts. The log says why.",
   "options.chimera.sable": "Sable",
   "options.chimera.sable.version": "Drawing ships with your shader pack needs Sable %s to %s. You have %s, so ships ignore the shader pack.",

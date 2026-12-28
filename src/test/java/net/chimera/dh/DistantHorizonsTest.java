@@ -72,6 +72,7 @@ final class DistantHorizonsTest {
     void distantHorizonsGoes() {
         ChimeraDevice.setDynamicRendering(dynamicRendering);
         PackLodInputs.leave();
+        DhMod.refuse(null);
         DhApi.Delayed.configs = null;
         DhApi.Delayed.renderProxy = null;
     }
@@ -245,6 +246,18 @@ final class DistantHorizonsTest {
         assertEquals(DhMod.Refusal.API, DhMod.refusal());
         assertEquals(List.of(), asked);
         assertFalse(other.tellsOfError());
+    }
+
+    /** Its own renderer stays off with a driver Chimera can't draw with, which would be told at every start too. */
+    @Test
+    void anOldDriverIsForTheSettingsPage() {
+        ChimeraDevice.setDynamicRendering(false);
+        after(0, Showing.PLAIN, false);
+        assertEquals(DhMod.Refusal.DRIVER, DhMod.refusal());
+        assertFalse(lods.tellsOfError());
+        assertEquals(List.of(), offered);
+        after(0, Showing.PLAIN, false);
+        assertEquals(false, held.get(RENDERING));
     }
 
     /** The first pack loaded before Distant Horizons started, expecting it to draw. */

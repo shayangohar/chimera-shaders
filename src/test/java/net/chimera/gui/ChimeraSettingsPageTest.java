@@ -9,6 +9,7 @@ import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** The Shaders page says why Chimera draws nothing of an installed mod. */
@@ -20,7 +21,9 @@ final class ChimeraSettingsPageTest {
         for (DhMod.Refusal refusal : DhMod.Refusal.values()) {
             String why = names.get("options.chimera.distantHorizons." + PerformancePage.key(refusal)).getAsString()
                     .formatted("3.9.9", DhMod.OLDEST);
-            assertTrue(why.contains("3.9.9") && why.contains(DhMod.OLDEST), why);
+            assertTrue(why.contains(refusal == DhMod.Refusal.OUTDATED ? "You have 3.9.9" : "Horizons 3.9.9"), why);
+            // no other version would do better with that driver
+            assertEquals(refusal != DhMod.Refusal.DRIVER, why.contains(DhMod.OLDEST), why);
         }
     }
 

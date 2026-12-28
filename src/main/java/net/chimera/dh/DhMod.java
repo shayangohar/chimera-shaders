@@ -25,7 +25,9 @@ public final class DhMod {
         /** Its API is another than the one Chimera draws through. */
         API,
         /** It lacks a class that Chimera's use. */
-        INCOMPLETE
+        INCOMPLETE,
+        /** The graphics driver lacks what Chimera draws it with. */
+        DRIVER
     }
 
     private static volatile boolean running;

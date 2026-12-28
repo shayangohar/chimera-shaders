@@ -114,7 +114,8 @@ public final class DistantHorizons {
         DhApi.events.bind(DhApiAfterDhInitEvent.class, new DhApiAfterDhInitEvent() {
             @Override
             public void afterDistantHorizonsInit(DhApiEventParam<Void> event) {
-                LODS.start(DhApi::getApiMajorVersion);
+                // a method reference would look the method up before start can catch that it has gone
+                LODS.start(() -> DhApi.getApiMajorVersion());
             }
         });
         DhApi.events.bind(DhApiBeforeRenderEvent.class, new DhApiBeforeRenderEvent() {
@@ -240,6 +241,7 @@ public final class DistantHorizons {
         settings = LodSettings.read();
         engine = new LodEngine(settings, owner);
         if (!ChimeraDevice.dynamicRendering()) {
+            DhMod.refuse(DhMod.Refusal.DRIVER);
             throw new IllegalStateException("the graphics driver has no VK_KHR_dynamic_rendering");
         }
         offer();
@@ -425,9 +427,9 @@ public final class DistantHorizons {
                 failure);
     }
 
-    /** Whether to tell the player that distant terrain is off for good, which is once. */
+    /** Whether to tell the player that distant terrain is off for good: once, unless the settings page says why. */
     boolean tellsOfError() {
-        boolean tells = failed && !told;
+        boolean tells = failed && !told && DhMod.refusal() == null;
         told = failed;
         return tells;
     }

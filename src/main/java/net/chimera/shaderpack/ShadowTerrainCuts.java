@@ -8,16 +8,17 @@ import java.util.Locale;
 import java.util.Set;
 
 /**
- * What the shadow pass may leave out of its terrain, though Iris draws it, without changing what the frame shows.
+ * What the shadow pass may leave out, though Iris draws it, without changing what the frame shows.
  * A cut needs shadow programs that do nothing but draw into the map, with the world the shape it has. The reason one is
  * off is null when it is on.
  *
  * @param facesOff    why quads turned away from the light, which the pipelines cull, are still sent
  * @param sectionsOff why sections whose shadow falls past the last terrain in view are still drawn
+ * @param castersOff  why entities are still drawn that solid ground keeps the light from
  * @param lodsOff     why Distant Horizons' LODs are drawn whole, turned away or not and whatever their heights
  */
-public record ShadowTerrainCuts(String facesOff, String sectionsOff, String lodsOff) {
-    public static final ShadowTerrainCuts NONE = new ShadowTerrainCuts("no pack", "no pack", "no pack");
+public record ShadowTerrainCuts(String facesOff, String sectionsOff, String castersOff, String lodsOff) {
+    public static final ShadowTerrainCuts NONE = new ShadowTerrainCuts("no pack", "no pack", "no pack", "no pack");
 
     public boolean faces() {
         return facesOff == null;
@@ -25,6 +26,10 @@ public record ShadowTerrainCuts(String facesOff, String sectionsOff, String lods
 
     public boolean sections() {
         return sectionsOff == null;
+    }
+
+    public boolean casters() {
+        return castersOff == null;
     }
 
     public boolean lods() {
@@ -42,10 +47,12 @@ public record ShadowTerrainCuts(String facesOff, String sectionsOff, String lods
         String sections = faces;
         if (sections == null && drawn(plan, "shadow_water")) sections = beyondTheMap(plan, "shadow_water");
         if (sections == null && runsShadowcomp(plan, computes)) sections = "shadowcomp reads the whole map";
+        // the map holds nothing of them, so whatever reads all of it finds the same
+        String casters = faces != null ? faces : beyondTheMap(plan, "shadow_entities");
         String lods = !plan.lods().shadows() ? "they cast none"
                 : all != null ? all : beyondTheMap(plan, LodProgram.SHADOW.programName());
         if (lods == null && runsShadowcomp(plan, computes)) lods = "shadowcomp reads the whole map";
-        return new ShadowTerrainCuts(faces, sections, lods);
+        return new ShadowTerrainCuts(faces, sections, casters, lods);
     }
 
     private static boolean drawn(PackPlan plan, String program) {

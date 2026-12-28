@@ -67,15 +67,17 @@ public final class ChimeraShadowCasters implements AutoCloseable {
     /**
      * Draws this frame's casters into the open shadow map. The light matrices are camera-relative, like the
      * terrain casters'; culling is Iris's entity shadow frustum.
+     *
+     * @param shade leaves out entities it covers; null to draw them all
      */
     static void render(double cameraX, double cameraY, double cameraZ, Matrix4f lightView,
                        Matrix4f lightProjection, ShadowCasterDirectives directives,
-                       InstancedPasses.Casters instances, ShadowCullingFrustum culling) {
+                       InstancedPasses.Casters instances, ShadowCullingFrustum culling, GroundShade shade) {
         Minecraft minecraft = Minecraft.getInstance();
         if (minecraft.level == null) return;
         if (instance == null) instance = new ChimeraShadowCasters();
         instance.draw(minecraft, minecraft.level, cameraX, cameraY, cameraZ, lightView, lightProjection,
-                directives, instances, culling);
+                directives, instances, culling, shade);
     }
 
     public static void destroy() {
@@ -87,9 +89,9 @@ public final class ChimeraShadowCasters implements AutoCloseable {
 
     private void draw(Minecraft minecraft, ClientLevel level, double cameraX, double cameraY, double cameraZ,
                       Matrix4f lightView, Matrix4f lightProjection, ShadowCasterDirectives directives,
-                      InstancedPasses.Casters instances, ShadowCullingFrustum culling) {
+                      InstancedPasses.Casters instances, ShadowCullingFrustum culling, GroundShade shade) {
         asCasters(lightView, lightProjection, () -> {
-            CasterFrustum frustum = new CasterFrustum(lightView, lightProjection, culling);
+            CasterFrustum frustum = new CasterFrustum(lightView, lightProjection, culling, shade);
             frustum.prepare(cameraX, cameraY, cameraZ);
             PoseStack poses = new PoseStack();
             DeltaTracker delta = minecraft.getTimer();
@@ -232,16 +234,19 @@ public final class ChimeraShadowCasters implements AutoCloseable {
     /**
      * Iris's entity shadow frustum, safe zone kept whole. Like Iris it tests no projection volume, since most
      * packs scale shadow clip depth and a caster past the ortho's near or far plane still lands in their map.
+     * What the ground's shade covers is left out too; vanilla asks again for a leash's other end or a beam.
      */
     private static final class CasterFrustum extends Frustum {
         private final ShadowCullingFrustum culling;
+        private final GroundShade shade;
         private double cameraX;
         private double cameraY;
         private double cameraZ;
 
-        CasterFrustum(Matrix4f view, Matrix4f projection, ShadowCullingFrustum culling) {
+        CasterFrustum(Matrix4f view, Matrix4f projection, ShadowCullingFrustum culling, GroundShade shade) {
             super(view, projection);
             this.culling = culling;
+            this.shade = shade;
         }
 
         @Override
@@ -261,7 +266,7 @@ public final class ChimeraShadowCasters implements AutoCloseable {
             float maxY = (float) (box.maxY - cameraY);
             float maxZ = (float) (box.maxZ - cameraZ);
             return culling.forced(minX, minY, minZ, maxX, maxY, maxZ)
-                    || culling.visible(minX, minY, minZ, maxX, maxY, maxZ);
+                    || culling.visible(minX, minY, minZ, maxX, maxY, maxZ) && (shade == null || !shade.covers(box));
         }
     }
 }

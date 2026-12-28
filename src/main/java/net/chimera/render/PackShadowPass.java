@@ -19,6 +19,7 @@ import net.chimera.shaderpack.ShadowCullingPlan;
 import net.chimera.shaderpack.ShadowPassUse;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.RenderType;
+import net.minecraft.world.phys.AABB;
 import net.vulkanmod.render.chunk.WorldRenderer;
 import net.vulkanmod.render.PipelineManager;
 import net.vulkanmod.render.vertex.TerrainRenderType;
@@ -254,8 +255,22 @@ final class PackShadowPass {
 
     /** The groups of faces the light may reach, or all where the pack or the player has none left out. */
     private int facesTowardsLight(boolean cuts) {
-        Vector3f light = cuts && ChimeraConfig.get().shadowTerrainCulling() ? this.shadowMap.lightDirection() : null;
+        Vector3f light = cuttingLight(cuts);
         return light == null ? TerrainFaces.ALL : TerrainFaces.towards(light);
+    }
+
+    /** Points at the light, or null where the pack or the player has nothing left out. */
+    private Vector3f cuttingLight(boolean cuts) {
+        return cuts && ChimeraConfig.get().shadowTerrainCulling() ? this.shadowMap.lightDirection() : null;
+    }
+
+    /** Null where every caster has to be drawn, or the ground casts no shadow. */
+    private GroundShade groundShade(boolean terrain, double cameraX, double cameraY, double cameraZ) {
+        Vector3f light = cuttingLight(terrain && pass.session.shadowCuts.casters());
+        if (light == null || !ShadowSectionQueue.active()) return null;
+        double reach = ShadowSectionQueue.culling().outerHalfSize();
+        return new GroundShade(GroundShade.of(WorldRenderer.getLevel()), light, new AABB(cameraX - reach,
+                cameraY - reach, cameraZ - reach, cameraX + reach, cameraY + reach, cameraZ + reach));
     }
 
     /**
@@ -421,7 +436,8 @@ final class PackShadowPass {
             pass.rebindMainTarget();
             ChimeraShadowCasters.render(cameraX, cameraY, cameraZ, this.shadowMap.getLightView(),
                     this.shadowMap.getPackLightProjection(), directives, instances,
-                    shadowCullingFrustum(ShadowCullingPlan::entities));
+                    shadowCullingFrustum(ShadowCullingPlan::entities),
+                    groundShade(directives.terrain(), cameraX, cameraY, cameraZ));
         } catch (RuntimeException failure) {
             pass.session.shadowCastersFailed = true;
             if (pass.conformanceReport != null) {

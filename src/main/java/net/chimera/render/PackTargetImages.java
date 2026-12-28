@@ -239,9 +239,9 @@ final class PackTargetImages {
                     VK_ACCESS_TRANSFER_WRITE_BIT, VK_ACCESS_TRANSFER_READ_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT);
             int nextWidth = Math.max(1, width / 2);
             int nextHeight = Math.max(1, height / 2);
-            int evenWidth = MipScratch.even(width);
-            int evenHeight = MipScratch.even(height);
-            if (scratch != VK_NULL_HANDLE && (evenWidth != width || evenHeight != height)) {
+            if (scratch != VK_NULL_HANDLE && MipScratch.helps(width, height)) {
+                int evenWidth = MipScratch.even(width);
+                int evenHeight = MipScratch.even(height);
                 levelBarrier(stack, commandBuffer, scratch, 0, 1,
                         VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
                         0, VK_ACCESS_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT);

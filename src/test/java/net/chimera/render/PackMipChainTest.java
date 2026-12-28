@@ -4,6 +4,7 @@ package net.chimera.render;
 
 import net.chimera.shaderpack.TargetSpec;
 import net.chimera.testing.HeadlessVulkan;
+import net.vulkanmod.vulkan.texture.VulkanImage;
 import org.junit.jupiter.api.Test;
 import org.lwjgl.PointerBuffer;
 import org.lwjgl.system.MemoryStack;
@@ -12,12 +13,15 @@ import org.lwjgl.vulkan.*;
 
 import java.nio.ByteBuffer;
 import java.nio.LongBuffer;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.lwjgl.vulkan.VK10.*;
 
@@ -47,6 +51,38 @@ final class PackMipChainTest {
             gpu.verifyEveryTexelCounts(5, 1);
             gpu.verifyEveryTexelCounts(3, 3);
             gpu.verifyMiddleCounts();
+            gpu.verifyRowsCountAlike(240, 135);
+        }
+    }
+
+    /** One image a format serves every target of a frame, so it only grows. */
+    @Test
+    void scratchIsSharedAndGrows() {
+        List<String> made = new ArrayList<>();
+        MipScratch scratch = new MipScratch((format, width, height) -> {
+            made.add(format + " " + width + "x" + height);
+            return image(format, width, height, 1);
+        });
+        VulkanImage first = scratch.of(image(FORMAT, 80, 45, 7));
+        assertSame(first, scratch.of(image(FORMAT, 80, 45, 7)));
+        assertSame(first, scratch.of(image(FORMAT, 40, 25, 6)), "a smaller level fits");
+        assertNull(scratch.of(image(FORMAT, 64, 64, 7)), "nothing to halve through it");
+        assertNull(scratch.of(image(VK_FORMAT_R32_UINT, 80, 45, 7)), "integers are not averaged");
+        VulkanImage grown = scratch.of(image(FORMAT, 30, 101, 7));
+        assertNotSame(first, grown);
+        assertSame(grown, scratch.of(image(FORMAT, 80, 45, 7)), "it keeps the width it had");
+        scratch.of(image(VK_FORMAT_R8G8B8A8_UNORM, 80, 45, 7));
+        assertEquals(List.of(FORMAT + " 80x44", FORMAT + " 80x100", VK_FORMAT_R8G8B8A8_UNORM + " 80x44"), made);
+    }
+
+    /** An image object with no Vulkan image behind it. */
+    private static VulkanImage image(int format, int width, int height, int levels) {
+        try {
+            var constructor = VulkanImage.class.getDeclaredConstructor(VulkanImage.Builder.class);
+            constructor.setAccessible(true);
+            return constructor.newInstance(VulkanImage.builder(width, height).setFormat(format).setMipLevels(levels));
+        } catch (ReflectiveOperationException failure) {
+            throw new AssertionError(failure);
         }
     }
 
@@ -54,7 +90,7 @@ final class PackMipChainTest {
     void scratchSizing() {
         assertArrayEquals(new int[] {80, 44}, MipScratch.size(2560, 1440, 12), "the first odd level is 80x45");
         assertArrayEquals(new int[] {240, 134}, MipScratch.size(1920, 1080, 11), "the first odd level is 240x135");
-        assertArrayEquals(new int[] {1366, 768}, MipScratch.size(1367, 769, 11), "an odd window");
+        assertArrayEquals(new int[] {84, 48}, MipScratch.size(1367, 769, 11), "an odd window, once it is small");
         assertNull(MipScratch.size(2048, 1024, 12), "a power of two halves evenly to the end");
         assertNull(MipScratch.size(4, 6, 2), "the last level is not halved");
     }
@@ -129,6 +165,18 @@ final class PackMipChainTest {
             for (int y = 20; y < 25; y++) for (int x = 36; x < 44; x++) seed[(y * 80 + x) * 4] = 1;
             float[][] read = run(80, 45, spec(80, 45, true).mipLevels(), seed, null);
             assertEquals(1 / 90.0, read[read.length - 1][0], 0.003, "the middle's share of the last level");
+        }
+
+        /** With every other row lit each level is half lit all over, the middle ones too, which some packs read. */
+        void verifyRowsCountAlike(int width, int height) {
+            float[] seed = new float[width * height * 4];
+            for (int at = 0; at < seed.length; at += 4) seed[at] = at / 4 / width % 2;
+            float[][] read = run(width, height, spec(width, height, true).mipLevels(), seed, null);
+            for (int level = 1; level < read.length; level++) {
+                for (int at = 0; at < read[level].length; at += 4) {
+                    assertEquals(0.5, read[level][at], 0.05, "level " + level + " texel " + at / 4);
+                }
+            }
         }
 
         /** Seeds level 0 (texels or a clear), poisons the rest, records the chain, reads every level. */

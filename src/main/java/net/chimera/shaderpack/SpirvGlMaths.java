@@ -52,6 +52,10 @@ public final class SpirvGlMaths {
     private static final int OP_F_DIV = 136;
     private static final int OP_VECTOR_TIMES_SCALAR = 142;
     private static final int OP_IS_NAN = 156;
+    private static final int OP_CONTROL_BARRIER = 224;
+    private static final int OP_MEMORY_BARRIER = 225;
+    private static final int FIRST_ATOMIC = 227;
+    private static final int LAST_ATOMIC = 242;
     private static final int OP_LOGICAL_NOT = 168;
     private static final int OP_F_ORD_EQUAL = 180;
     private static final int OP_F_UNORD_NOT_EQUAL = 183;
@@ -74,10 +78,11 @@ public final class SpirvGlMaths {
     private final IntArrayList out;
     private final Set<Integer> glslStd = new HashSet<>();
     private final Set<Integer> floats = new HashSet<>();
+    private final Set<Integer> halves = new HashSet<>();
     private final Set<Integer> ints = new HashSet<>();
     /** Each vector type's component type and size. */
     private final Map<Integer, int[]> vectors = new HashMap<>();
-    /** The constants of 32-bit numbers. */
+    /** The constants of 32-bit numbers, and of 16-bit floats with the bits they have as 32-bit ones. */
     private final Map<Integer, Constant> constants = new HashMap<>();
     /** The variable and indices each access chain points at. */
     private final Map<Integer, List<Integer>> chains = new HashMap<>();
@@ -141,6 +146,7 @@ public final class SpirvGlMaths {
             }
             case OP_TYPE_INT, OP_TYPE_FLOAT -> {
                 if (words[at + 2] == 32) (opcode == OP_TYPE_FLOAT ? floats : ints).add(words[at + 1]);
+                else if (words[at + 2] == 16 && opcode == OP_TYPE_FLOAT) halves.add(words[at + 1]);
             }
             case OP_TYPE_VECTOR -> vectors.put(words[at + 1], new int[] {words[at + 2], words[at + 3]});
             // unoptimised, as compute stages are, a literal vector is put together where it is used
@@ -150,14 +156,18 @@ public final class SpirvGlMaths {
                     IntArrayList.wrap(Arrays.copyOfRange(words, at + 3, at + count)));
             case OP_LOAD -> loads.put(words[at + 2],
                     chains.getOrDefault(words[at + 3], IntArrayList.of(words[at + 3])));
-            case OP_STORE, OP_COPY_MEMORY, OP_FUNCTION_CALL, OP_LABEL -> loads.clear();
-            default -> { }
+            case OP_STORE, OP_COPY_MEMORY, OP_FUNCTION_CALL, OP_LABEL, OP_CONTROL_BARRIER, OP_MEMORY_BARRIER ->
+                    loads.clear();
+            default -> {
+                if (opcode >= FIRST_ATOMIC && opcode <= LAST_ATOMIC) loads.clear();
+            }
         }
     }
 
     private void recordConstant(int opcode, int at) {
         int[] vector = vectors.getOrDefault(words[at + 1], new int[] {words[at + 1], 1});
-        if (!floats.contains(vector[0]) && !ints.contains(vector[0])) return;
+        boolean half = halves.contains(vector[0]);
+        if (!half && !floats.contains(vector[0]) && !ints.contains(vector[0])) return;
         int[] ids = new int[vector[1]];
         int[] bits = new int[vector[1]];
         boolean composite = opcode == OP_CONSTANT_COMPOSITE || opcode == OP_COMPOSITE_CONSTRUCT;
@@ -165,7 +175,7 @@ public final class SpirvGlMaths {
         if (composite && (words[at] >>> 16) - 3 != ids.length) return;
         if (opcode == OP_CONSTANT) {
             ids[0] = words[at + 2];
-            bits[0] = words[at + 3];
+            bits[0] = half ? Float.floatToRawIntBits(Float.float16ToFloat((short) words[at + 3])) : words[at + 3];
         }
         for (int index = 0; composite && index < ids.length; index++) {
             Constant part = constants.get(words[at + 3 + index]);

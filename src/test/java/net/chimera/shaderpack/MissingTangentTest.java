@@ -77,6 +77,16 @@ final class MissingTangentTest {
                 .contains("layout(location = 7) in vec4 ChimeraPackedTangent;"));
     }
 
+    /** The vertex's own normal runs along the line, so a tangent to that one can be parallel to the pack's. */
+    @Test
+    void aWidenedLineGivesOneToItsNormal() {
+        String widened = IrisCoreProfile.prepareLineVertex(VERTEX.formatted("gl_Normal"), null, false);
+        String source = HostLayoutVertexBridge.convertHostLayoutVertexChecked(VertexContract.HOST_LINE, widened,
+                FRAGMENT, LOCATIONS, false, InterfacePlanner.scanUniformDeclarations(widened), null).source();
+        assertTrue(source.contains("normalize(" + UnboundAttributes.TANGENT + ".xyz)"), source);
+        assertTrue(source.contains("shown = vec3(0.0, 0.0, 1.0)"), source);
+    }
+
     /** A shadow lane's normal is the vertex's, but for a widened line, whose is +Z. */
     @Test
     void shadowLanesGiveOneToo() {

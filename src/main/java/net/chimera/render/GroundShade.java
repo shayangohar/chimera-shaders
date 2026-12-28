@@ -17,6 +17,8 @@ import org.joml.Vector3fc;
 final class GroundShade {
     /** How many blocks towards the light the ground may begin. */
     static final int REACH = 24;
+    /** The longest side of a box worth looking for a cover of, in blocks. */
+    private static final int LARGEST = 16;
 
     @FunctionalInterface
     interface Ground {
@@ -68,6 +70,8 @@ final class GroundShade {
 
     /** Whether some layer of solid blocks, square to the axis, stops all light that would reach {@code box}. */
     boolean covers(AABB box) {
+        // also where a side is not a number
+        if (!(Math.max(box.getXsize(), Math.max(box.getYsize(), box.getZsize())) <= LARGEST)) return false;
         if (ground.open(Mth.floor(box.minX), Mth.floor(box.maxY), Mth.floor(box.minZ))) return false;
         double[] low = {box.minX, box.minY, box.minZ};
         double[] top = {box.maxX, box.maxY, box.maxZ};

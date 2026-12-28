@@ -563,7 +563,7 @@ final class HostFamilyTest {
                         && converted.contains("const vec4 Color = vec4(1.0);")
                         && converted.contains(UniformRegistry.GLINT_ALPHA)
                         && converted.contains("TextureMat")
-                        && converted.contains("tangent = vec4(0.0, 0.0, 0.0, 1.0);"),
+                        && converted.contains("tangent = chimeraEntityTangentValue();"),
                 "glint lost Iris input semantics: " + converted);
         assertTrue(plan.alphaTestPlan().perDrawReference() && plan.convertedFragment().contains("discard;"),
                 "glint lost its per-draw alpha test");

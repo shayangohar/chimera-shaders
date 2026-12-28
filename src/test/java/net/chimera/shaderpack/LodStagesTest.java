@@ -37,6 +37,8 @@ final class LodStagesTest {
         assertColour(0xFFFFFF, drawn("vec3(gl_MultiTexCoord0 == vec4(0.0, 0.0, 0.0, 1.0))"), "no texture");
         assertColour(0xFFFFFF, drawn("vec3(mc_Entity == vec4(0.0, 0.0, 0.0, 1.0), at_midBlock == ivec3(0),"
                 + " gl_MultiTexCoord3.w == 1.0)"), "what nothing feeds");
+        assertColour(0xFFFFFF, drawn("vec3(length(at_tangent.xyz) == 1.0, dot(at_tangent.xyz, gl_Normal) == 0.0,"
+                + " at_tangent.w)"), "a tangent to the face");
     }
 
     /** Iris's LODs draw with Distant Horizons' projection and the camera's view, a shadow's with the light's. */
@@ -142,6 +144,7 @@ final class LodStagesTest {
         String vertex = """
                 #version 330 compatibility
                 in vec4 mc_Entity;
+                in vec4 at_tangent;
                 in ivec3 at_midBlock;
                 out vec3 shown;
                 void main() {

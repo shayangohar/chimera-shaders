@@ -15,6 +15,9 @@ import java.nio.LongBuffer;
 import java.util.Arrays;
 import java.util.List;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.lwjgl.vulkan.VK10.*;
 
@@ -41,7 +44,19 @@ final class PackMipChainTest {
             // odd extents exercise the floor-halving the chain shares with glGenerateMipmap
             gpu.verifyConstantChain(37, 5);
             gpu.verifyAverage();
+            gpu.verifyEveryTexelCounts(5, 1);
+            gpu.verifyEveryTexelCounts(3, 3);
+            gpu.verifyMiddleCounts();
         }
+    }
+
+    @Test
+    void scratchSizing() {
+        assertArrayEquals(new int[] {80, 44}, MipScratch.size(2560, 1440, 12), "the first odd level is 80x45");
+        assertArrayEquals(new int[] {240, 134}, MipScratch.size(1920, 1080, 11), "the first odd level is 240x135");
+        assertArrayEquals(new int[] {1366, 768}, MipScratch.size(1367, 769, 11), "an odd window");
+        assertNull(MipScratch.size(2048, 1024, 12), "a power of two halves evenly to the end");
+        assertNull(MipScratch.size(4, 6, 2), "the last level is not halved");
     }
 
     private static TargetSpec spec(int width, int height, boolean mipmapped) {
@@ -97,9 +112,28 @@ final class PackMipChainTest {
                     "1x1 level is not the linear average: " + Arrays.toString(top));
         }
 
+        /** Each texel has at least half its share of the last level, where one linear blit gives some none. */
+        void verifyEveryTexelCounts(int width, int height) {
+            int count = width * height;
+            for (int texel = 0; texel < count; texel++) {
+                float[] seed = new float[count * 4];
+                seed[texel * 4] = count;
+                float[][] read = run(width, height, spec(width, height, true).mipLevels(), seed, null);
+                assertEquals(1, read[read.length - 1][0], 0.5, "texel " + texel + " of " + width + "x" + height);
+            }
+        }
+
+        /** The middle of a 2560x1440 screen, from its level of 80x45 on, a tenth across and a ninth down. */
+        void verifyMiddleCounts() {
+            float[] seed = new float[80 * 45 * 4];
+            for (int y = 20; y < 25; y++) for (int x = 36; x < 44; x++) seed[(y * 80 + x) * 4] = 1;
+            float[][] read = run(80, 45, spec(80, 45, true).mipLevels(), seed, null);
+            assertEquals(1 / 90.0, read[read.length - 1][0], 0.003, "the middle's share of the last level");
+        }
+
         /** Seeds level 0 (texels or a clear), poisons the rest, records the chain, reads every level. */
         private float[][] run(int width, int height, int levels, float[] texels, float[] clear) {
-            long image = 0, memory = 0, buffer = 0, bufferMemory = 0;
+            long image = 0, memory = 0, buffer = 0, bufferMemory = 0, scratch = 0, scratchMemory = 0;
             try (MemoryStack stack = MemoryStack.stackPush()) {
                 LongBuffer handle = stack.mallocLong(1);
                 image = createImage(stack, handle, width, height, levels);
@@ -107,6 +141,13 @@ final class PackMipChainTest {
                 vkGetImageMemoryRequirements(device, image, requirements);
                 memory = gpu.allocate(stack, requirements, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
                 ok(vkBindImageMemory(device, image, memory, 0));
+                int[] even = MipScratch.size(width, height, levels);
+                if (even != null) {
+                    scratch = createImage(stack, handle, even[0], even[1], 1);
+                    vkGetImageMemoryRequirements(device, scratch, requirements);
+                    scratchMemory = gpu.allocate(stack, requirements, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
+                    ok(vkBindImageMemory(device, scratch, scratchMemory, 0));
+                }
 
                 long bytes = chainBytes(width, height, levels);
                 ok(vkCreateBuffer(device, VkBufferCreateInfo.calloc(stack).sType$Default().size(bytes)
@@ -143,7 +184,8 @@ final class PackMipChainTest {
                         VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_ACCESS_TRANSFER_WRITE_BIT,
                         VK_ACCESS_TRANSFER_READ_BIT | VK_ACCESS_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT);
 
-                PackTargetImages.recordMipChain(stack, command, image, width, height, levels);
+                PackTargetImages.recordMipChain(stack, command, image, width, height, levels, VK_FILTER_LINEAR,
+                        scratch);
 
                 barrier(stack, image, 0, levels, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
                         VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_ACCESS_SHADER_READ_BIT,
@@ -164,6 +206,8 @@ final class PackMipChainTest {
                 if (bufferMemory != 0) vkFreeMemory(device, bufferMemory, null);
                 if (image != 0) vkDestroyImage(device, image, null);
                 if (memory != 0) vkFreeMemory(device, memory, null);
+                if (scratch != 0) vkDestroyImage(device, scratch, null);
+                if (scratchMemory != 0) vkFreeMemory(device, scratchMemory, null);
             }
         }
 

@@ -49,6 +49,7 @@ public class ChimeraShadowMap {
     /** The pack's shadowcolor directives; Iris's defaults until a pack session sets them. */
     private ShadowTargetDirectives targets = ShadowTargetDirectives.defaults();
     private List<VulkanImage> shadowColors = List.of();
+    private final MipScratch mipScratch = new MipScratch();
     /** The formats pass computes write each shadowcolor target in, none for one they only sample. */
     private Map<Integer, Set<Integer>> computeTargets = Map.of();
     /**
@@ -244,7 +245,7 @@ public class ChimeraShadowMap {
             VulkanImage image = this.shadowColors.get(index);
             ShadowTargetDirectives.ColorTarget target = this.targets.color(index);
             if (image.mipLevels > 1) {
-                PackTargetImages.buildMipChain(stack, commandBuffer, image);
+                PackTargetImages.buildMipChain(stack, commandBuffer, image, this.mipScratch);
                 PackTargetImages.sampleWith(image,
                         ChimeraSamplers.mipmapped(image.mipLevels - 1, !target.nearestFiltering()));
             } else {
@@ -729,6 +730,7 @@ public class ChimeraShadowMap {
         if (this.shadowPipeline != null) this.shadowPipeline.cleanUp();
         this.shadowColors.forEach(TargetFormatViews::free);
         this.shadowColors = List.of();
+        this.mipScratch.free();
         this.computeColors.values().forEach(TargetFormatViews::free);
         this.computeColors = Map.of();
         this.alternateColors.values().forEach(TargetFormatViews::free);

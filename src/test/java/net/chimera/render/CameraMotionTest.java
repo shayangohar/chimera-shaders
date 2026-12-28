@@ -157,8 +157,7 @@ final class CameraMotionTest {
 
     /**
      * LODs at known places, half of them past the world's far plane, as the camera walks, turns and zooms: their
-     * motion is where they were, and their depth is the world's own for that place, short of the sky's. The world, its
-     * hand and what moves in it stay as without LODs, and hide those behind them.
+     * motion is where they were, and their depth is the world's own for that place. All else stays as without LODs.
      */
     @Test
     void lodsMoveAndLieWhereTheyAre() {
@@ -350,7 +349,6 @@ final class CameraMotionTest {
             return run(depthValues, new float[WIDTH * HEIGHT], objectValues, current, previous);
         }
 
-        /** As run, with the LODs' depth. */
         float[] run(float[] depthValues, float[] lodValues, int[] objectValues, Camera current, Camera previous) {
             for (int index = 0; index < depthValues.length; index++) {
                 upload.mapped.putFloat(index * 4, depthValues[index]);
@@ -380,7 +378,6 @@ final class CameraMotionTest {
             return result;
         }
 
-        /** The last run's. */
         float[] joinedDepth() {
             float[] depths = new float[WIDTH * HEIGHT];
             joinedReadback.mapped.asFloatBuffer().get(depths);

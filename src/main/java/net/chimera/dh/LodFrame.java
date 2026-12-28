@@ -41,9 +41,8 @@ final class LodFrame {
     /** Where the frame is seen from, relative to the camera, as the view bobs; not finite where from no one point. */
     private final Vector3f seenFrom = new Vector3f();
     /**
-     * Whether the draws leave each quad in its place. Packs may bend the world, and Distant Horizons lays it on a
-     * globe: that brings tops, bottoms and whole sections into view, but shows no other sides of anything that is
-     * less than halfway round.
+     * Whether the draws leave each quad in its place. A pack's bend or Distant Horizons' globe brings tops, bottoms
+     * and whole sections into view, but no other sides of anything less than halfway round.
      */
     private boolean placed;
     private final FrustumIntersection view = new FrustumIntersection();

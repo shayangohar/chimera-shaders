@@ -12,7 +12,6 @@ import org.lwjgl.system.MemoryUtil;
  * each direction plane by plane, with the block models last, so those turned away are a few whole runs.
  */
 final class LodFaces {
-    /** Takes quads that follow each other. */
     interface Run {
         void add(int first, int quads);
     }

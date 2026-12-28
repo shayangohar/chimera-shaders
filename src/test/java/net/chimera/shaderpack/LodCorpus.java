@@ -30,8 +30,7 @@ final class LodCorpus {
 
     /**
      * Checks one pack after its checks without Distant Horizons, which made {@code without}. No dh_* program may be
-     * rejected, and no other that runs without it in the same dimension; none is, so there is no baseline of those
-     * that may.
+     * rejected, and no other that runs without it in the same dimension.
      */
     static void check(Path pack, PackProbe.Analysis without, List<String> failures) {
         String key = pack.getFileName().toString();

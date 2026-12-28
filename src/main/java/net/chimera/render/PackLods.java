@@ -73,7 +73,6 @@ public final class PackLods {
     private static Shadows shadows;
 
     private final ChimeraMainPass pass;
-    /** The last loaded pack's; null before the first. */
     private LodPlan plan;
     private boolean failed;
     private boolean shadowsFailed;
@@ -81,9 +80,8 @@ public final class PackLods {
     private GraphicsPipeline casting;
     /** Whether anything reads {@link #opaque}. */
     private boolean keepsOpaque;
-    /** Every LOD drawn so far. */
     private VulkanImage depth;
-    /** The same as water starts, where the pack reads both. */
+    /** {@link #depth} as water starts, where the pack reads both. */
     private VulkanImage opaque;
     /** Whether {@link #depth} is this frame's. */
     private boolean drawn;
@@ -311,7 +309,6 @@ public final class PackLods {
         PackFailureNotices.publish();
     }
 
-    /** Lets go of the images, which nothing samples from then on. */
     void cleanUp() {
         drawn = false;
         PackLodInputs.setDepths(null, null);

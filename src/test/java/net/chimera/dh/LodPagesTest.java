@@ -277,7 +277,6 @@ final class LodPagesTest {
             while (!later.isEmpty() && later.peek().getKey() <= frame) later.poll().getValue().run();
         }
 
-        /** What the GPU finds in {@code range}. */
         byte[] read(LodPages.Range range) {
             int bytes = range.quads * LodPages.QUAD_BYTES;
             try (MemoryStack stack = MemoryStack.stackPush();

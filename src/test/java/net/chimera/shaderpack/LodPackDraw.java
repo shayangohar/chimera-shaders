@@ -42,10 +42,9 @@ import static org.lwjgl.vulkan.VK10.*;
 
 /**
  * Draws the ground as Distant Horizons' own builder writes it with a pack's dh_terrain and dh_water, on the GPU, and
- * compares the depth each leaves with where the ground is. Then hills, whole and without the sides that are left out,
- * which have to look the same. With dh_shadow the ground has to land in the shadow map where the pack's own shadow
- * program puts it. The stages before the fragment one are those the game draws with; no colours are drawn, as those
- * would need every image a pack reads.
+ * compares the depth each leaves with where the ground is. Hills have to look the same without the sides that are left
+ * out, and with dh_shadow the ground has to land where the pack's own shadow program puts it. No colours are drawn, as
+ * those would need every image a pack reads.
  */
 final class LodPackDraw implements AutoCloseable {
     private static final int SIZE = 128;

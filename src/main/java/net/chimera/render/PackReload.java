@@ -13,17 +13,15 @@ import java.util.Objects;
 import java.util.function.BooleanSupplier;
 
 /**
- * Loads the pack again once what it takes from DLSS or Distant Horizons changes, so its jitter, TAA changes, object
- * motion and LODs match them and the player's settings: one request per change, asked again each frame until the pack
- * loader takes it.
+ * Loads the pack again once what it takes from DLSS or Distant Horizons changes: one request per change, asked again
+ * each frame until the pack loader takes it.
  */
 final class PackReload {
     /** Whether the loader took a request since the loaded pack last matched. */
     private boolean requested;
 
     /**
-     * What a pack load takes from DLSS, the jitter, the changes to its TAA and what writes its own motion, and whether
-     * it sees Distant Horizons.
+     * What a load takes from DLSS, and whether it sees Distant Horizons.
      */
     record Load(boolean jitter, boolean packTaa, boolean entityMotion, boolean terrainMotion, boolean lods) {
         /** What a pack loaded now would take; {@code pack} is whether one is loaded. */

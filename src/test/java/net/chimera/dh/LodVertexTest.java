@@ -93,7 +93,6 @@ final class LodVertexTest {
         }
     }
 
-    /** Compares every vertex, and returns how many there were. */
     private static int matches(int detail, Quads.Terrain terrain) {
         byte[] compact = Quads.compact(detail, terrain);
         ByteBuffer expected = ByteBuffer.wrap(Quads.written(WRITTEN_OUT, detail, terrain));

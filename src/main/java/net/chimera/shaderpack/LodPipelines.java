@@ -46,7 +46,6 @@ public final class LodPipelines {
 
     private LodPipelines() {}
 
-    /** {@code program}'s descriptors and the records'. */
     static PackDescriptorLayout descriptors(PackDescriptorLayout program, int firstBinding) {
         List<PackDescriptorLayout.StorageBuffer> storage = new ArrayList<>(program.storageBuffers());
         for (int i = 0; i < LodStages.BUFFERS; i++) {

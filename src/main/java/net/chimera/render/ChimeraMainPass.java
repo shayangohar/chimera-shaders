@@ -500,7 +500,6 @@ public final class ChimeraMainPass implements MainPass {
         return depthLayers;
     }
 
-    /** Where Distant Horizons' LODs draw. */
     public PackLods lods() {
         return lods;
     }

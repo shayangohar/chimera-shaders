@@ -13,14 +13,13 @@ import static org.lwjgl.vulkan.VK10.VK_IMAGE_USAGE_TRANSFER_DST_BIT;
 import static org.lwjgl.vulkan.VK10.VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
 
 /**
- * Images through which a mip level with an odd side is halved. Scaled to an even size first, every texel counts, if not
- * quite alike as in glGenerateMipmap's average. One linear blit leaves texels out, and by the last level, which packs
- * read for their exposure, that is the middle of a 1440p screen, or all but the middle of a 1080p one.
+ * Images through which a mip level with an odd side is halved. One linear blit leaves texels out, and by the last
+ * level, which packs read for their exposure, that is the middle of a 1440p screen. Scaled to an even size first, every
+ * texel counts, if not quite alike as in glGenerateMipmap's average.
  */
 final class MipScratch {
     /** The longest side of a level that goes through one; larger ones cost more and only lose lines here and there. */
     static final int LARGEST = 256;
-    /** Makes an image to blit to and from. */
     interface Maker {
         VulkanImage make(int format, int width, int height);
     }
@@ -69,7 +68,6 @@ final class MipScratch {
         return null;
     }
 
-    /** Whether a level of this size is halved through one. */
     static boolean helps(int width, int height) {
         return Math.max(width, height) <= LARGEST && (even(width) != width || even(height) != height);
     }

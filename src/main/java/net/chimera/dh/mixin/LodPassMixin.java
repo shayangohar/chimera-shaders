@@ -16,9 +16,8 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 /**
- * Has LODs drawn after the sky, once the fog for terrain is known, and before any terrain. A shadow map that they cast
- * into is drawn before the sky. Without a pack, the terrain fades into them once its solid layers are drawn, and again
- * once its water is.
+ * Has LODs drawn after the sky, once the fog for terrain is known, and before any terrain. Without a pack, terrain
+ * fades into them after its solid layers and again after its water.
  */
 @Mixin(LevelRenderer.class)
 abstract class LodPassMixin {

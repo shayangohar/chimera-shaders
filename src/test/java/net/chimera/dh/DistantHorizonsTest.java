@@ -279,7 +279,6 @@ final class DistantHorizonsTest {
         assertFalse(PackLodInputs.followed(), "no engine could be made");
     }
 
-    /** How often everything was built again. */
     private long builds() {
         return asked.stream().filter("clearRenderDataCache"::equals).count();
     }

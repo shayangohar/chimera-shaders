@@ -177,7 +177,6 @@ final class LodStagesTest {
         quad.putInt(16, colour).putInt(20, 0).putInt(24, MATERIAL << 24).putInt(28, 14 | 5 << 4 | 3 << 8);
     }
 
-    /** To within a step of rounding. */
     private static void assertColour(int expected, int actual, String message) {
         for (int shift = 0; shift < 24; shift += 8) {
             assertEquals(expected >> shift & 0xFF, actual >> shift & 0xFF, 1,

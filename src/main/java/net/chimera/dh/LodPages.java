@@ -8,9 +8,8 @@ import java.util.List;
 import org.lwjgl.system.MemoryUtil;
 
 /**
- * Distant Horizons' quads on the GPU, in a few large pages that sections share, so that draws of one page need no
- * binds between them. See-through quads have pages of their own, as they are drawn in order of distance. Render thread
- * only, in or between frames.
+ * Distant Horizons' quads on the GPU, in a few large pages that sections share, so that a page's draws need no binds
+ * between them. See-through quads have pages of their own, as they are drawn by distance. Render thread only.
  */
 final class LodPages {
     static final int QUAD_BYTES = 32;
@@ -32,7 +31,6 @@ final class LodPages {
         }
     }
 
-    /** One buffer of quads. */
     abstract static class Page {
         private final FreeRanges free;
         final Kind kind;
@@ -91,7 +89,6 @@ final class LodPages {
         /** Submits {@code copies}, which the next frame's draws wait for. */
         void copy(List<Copy> copies);
 
-        /** Waits for every copy submitted. */
         void awaitCopies();
 
         /** Runs {@code done} once the GPU has finished every frame that may have drawn before now. */

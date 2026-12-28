@@ -28,10 +28,8 @@ import org.lwjgl.vulkan.VkCommandBuffer;
 import org.lwjgl.vulkan.VkImageCopy;
 
 /**
- * Fades the game's far terrain into the LODs behind it, for which it keeps a picture of the world from before that
- * terrain. Distant Horizons asks for the fade after the solid terrain and again after the water, or only then, or
- * never, as the player set it. That is too late to begin keeping the picture, so a frame does what the last one
- * was asked for.
+ * Fades the game's far terrain into the LODs behind it, from a picture of the world kept before that terrain. Distant
+ * Horizons asks for the fade too late to begin keeping one, so a frame keeps it if the last one was asked to fade.
  */
 final class LodFade {
     static final int BYTES = 152;

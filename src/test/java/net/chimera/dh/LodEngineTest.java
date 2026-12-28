@@ -57,7 +57,6 @@ final class LodEngineTest {
     private static final byte[] WATER = Quads.compact(0, builder -> builder.addQuadUp((short) 1, (short) 2, (short) 3,
             (short) 1, 0x80123456, (short) 0, (byte) 0, 0, (byte) 15, (byte) 0, (short) 0));
 
-    /** Notes what the engine reports. */
     private static final class Owner implements LodEngine.Owner {
         final List<Throwable> failures = new ArrayList<>();
         int outOfMemory;
@@ -332,7 +331,6 @@ final class LodEngineTest {
             boxes.uploadDataToGpu();
         }
 
-        /** How many buffers of boxes the frame draws. */
         int draw() {
             engine.frame.begin(new DhApiRenderParam(), Vec3.ZERO);
             engine.getGenericRenderer().render(null, group);

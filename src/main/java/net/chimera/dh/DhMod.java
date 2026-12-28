@@ -20,7 +20,6 @@ public final class DhMod {
 
     /** Why the installed version shows no distant terrain; the settings page has a line for each. */
     public enum Refusal {
-        /** Older than {@link #OLDEST}. */
         OUTDATED,
         /** Its API is another than the one Chimera draws through. */
         API,

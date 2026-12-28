@@ -184,7 +184,6 @@ final class SpirvGlMathsTest {
         }
     }
 
-    /** How many GLSL.std.450 clamps {@code module} has. */
     private static int clamps(int[] module) {
         int count = 0;
         for (int at = 5; at < module.length; at += module[at] >>> 16) {

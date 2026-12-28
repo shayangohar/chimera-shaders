@@ -80,7 +80,6 @@ public final class SpirvGlMaths {
     private final Set<Integer> floats = new HashSet<>();
     private final Set<Integer> halves = new HashSet<>();
     private final Set<Integer> ints = new HashSet<>();
-    /** Each vector type's component type and size. */
     private final Map<Integer, int[]> vectors = new HashMap<>();
     /** The constants of 32-bit numbers, and of 16-bit floats with the bits they have as 32-bit ones. */
     private final Map<Integer, Constant> constants = new HashMap<>();

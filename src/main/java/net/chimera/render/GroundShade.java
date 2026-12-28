@@ -52,7 +52,6 @@ final class GroundShade {
     private final boolean high;
     /** How far the light goes along each axis for a block along that one. */
     private final double[] slopes;
-    /** The ground that casts shadows. */
     private final AABB drawn;
 
     /**

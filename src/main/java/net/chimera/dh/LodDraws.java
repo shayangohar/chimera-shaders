@@ -16,7 +16,6 @@ final class LodDraws {
         void draw(int first, int records, int section);
     }
 
-    /** Picks what to draw. */
     interface Eye {
         /** Gives {@code run} the quads of a section's buffer that may show. */
         void show(int section, LodFaces buffer, LodFaces.Run run);

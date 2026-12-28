@@ -11,9 +11,9 @@ import java.util.List;
 import net.chimera.ChimeraMod;
 
 /**
- * Has Distant Horizons build its terrain for a shader pack as it does beside Iris. The vertex format of Iris's packs
- * has no texture coordinates, so there Distant Horizons leaves out what would show without a texture as a solid card.
- * Its API lacks most of these settings; they are held as the API holds one, which leaves the player's choice alone.
+ * Has Distant Horizons build its terrain for a shader pack as it does beside Iris, whose vertex format has no texture
+ * coordinates: what would show as a solid card is left out. Its API lacks most of these settings, so they are held as
+ * the API holds one, which leaves the player's choice alone.
  */
 final class PackLodSettings {
     /** Shown in Distant Horizons' settings beside those that Chimera holds. */

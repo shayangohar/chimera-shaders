@@ -20,7 +20,6 @@ public final class ResumedVariants {
     private static final int LOOK_FRAMES = 64;
     /** The main pass the variants are for. */
     private static Object pass;
-    /** Whether Distant Horizons' terrain is to break the pass. */
     private static boolean wantedForLods;
     private static boolean looking;
     private static boolean terrain;

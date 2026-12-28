@@ -46,7 +46,6 @@ final class MixinsTogetherTest {
         }
     }
 
-    /** The mixins a mod's config names. */
     private static List<String> mixins(String config) throws IOException {
         try (InputStream stream = MixinsTogetherTest.class.getResourceAsStream("/" + config)) {
             JsonObject json = JsonParser.parseString(new String(stream.readAllBytes(), StandardCharsets.UTF_8))

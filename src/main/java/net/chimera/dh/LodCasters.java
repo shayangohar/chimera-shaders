@@ -45,7 +45,6 @@ final class LodCasters implements IDhApiCullingFrustum {
         shadeless.clear();
     }
 
-    /** Leaves the culling to Distant Horizons again. */
     void end() {
         if (view == null) return;
         DhApi.overrides.unbind(IDhApiCullingFrustum.class, this);
@@ -71,12 +70,10 @@ final class LodCasters implements IDhApiCullingFrustum {
         return seen || casts;
     }
 
-    /** Whether the view shows a section that Distant Horizons gave. */
     boolean seen(DhApiVec3i corner) {
         return !unseen.contains(ChunkPos.asLong(corner.x, corner.z));
     }
 
-    /** Whether it may cast a shadow. */
     boolean casts(DhApiVec3i corner) {
         return !shadeless.contains(ChunkPos.asLong(corner.x, corner.z));
     }

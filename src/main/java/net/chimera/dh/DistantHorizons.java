@@ -58,7 +58,6 @@ public final class DistantHorizons {
     private int tries;
     private boolean asked;
     private boolean failed;
-    /** Whether the player has heard of that. */
     private boolean told;
     private PackLods.Showing showing = PackLods.Showing.PLAIN;
     /** When LODs were last switched off, for {@link PackLods.Showing#NONE}. */

@@ -69,7 +69,6 @@ final class LodEngine extends AbstractDhApiRenderDefinition {
     /** A minute. */
     static final int KEPT_TICKS = 1200;
 
-    /** What the engine tells its owner. */
     interface Owner {
         /** An error the engine can't go on after. */
         void failed(Throwable failure);
@@ -211,8 +210,8 @@ final class LodEngine extends AbstractDhApiRenderDefinition {
     }
 
     /**
-     * Once a client tick, whether anything draws or not. Distant Horizons lets go of boxes without a word, such as a
-     * left world's clouds. Those in use can be missing from many frames too: it leaves out clouds behind the camera.
+     * Once a client tick, whether anything draws or not. Distant Horizons lets go of boxes without a word, and leaves
+     * those in use out of many frames too, such as clouds behind the camera.
      *
      * @param idle whether nothing is to be drawn, so that all boxes and empty pages can go
      */

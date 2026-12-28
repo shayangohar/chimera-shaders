@@ -165,7 +165,6 @@ public final class TerrainFaces {
         return mask;
     }
 
-    /** Whether {@code faces} has the group of a block's faces on {@code side}. */
     public static boolean has(int faces, Direction side) {
         int group = switch (side) {
             case DOWN -> DOWN;

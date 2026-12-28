@@ -21,6 +21,7 @@ import org.lwjgl.vulkan.VkMemoryRequirements;
 import org.lwjgl.vulkan.VkPhysicalDevice;
 import org.lwjgl.vulkan.VkPhysicalDeviceDriverProperties;
 import org.lwjgl.vulkan.VkPhysicalDeviceMemoryProperties;
+import org.lwjgl.vulkan.VkPhysicalDeviceProperties;
 import org.lwjgl.vulkan.VkPhysicalDeviceProperties2;
 import org.lwjgl.vulkan.VkQueue;
 import org.lwjgl.vulkan.VkQueueFamilyProperties;
@@ -47,6 +48,17 @@ public final class HeadlessVulkan {
     /** Skips the calling test unless {@code -Pchimera.gpu=true}. */
     public static void assumeEnabled() {
         assumeTrue(Boolean.getBoolean("chimera.gpu"), "headless Vulkan checks run with -Pchimera.gpu=true");
+    }
+
+    /** As {@link #assumeEnabled}, and skips the test on a GPU of another vendor. */
+    public static void assumeVendor(int vendorId) {
+        assumeEnabled();
+        try (Device gpu = new Device("Chimera vendor check", VK_QUEUE_COMPUTE_BIT);
+             MemoryStack stack = MemoryStack.stackPush()) {
+            VkPhysicalDeviceProperties properties = VkPhysicalDeviceProperties.malloc(stack);
+            vkGetPhysicalDeviceProperties(gpu.physical(), properties);
+            assumeTrue(properties.vendorID() == vendorId, "another vendor's GPU");
+        }
     }
 
     /**

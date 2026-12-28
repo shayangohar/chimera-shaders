@@ -17,8 +17,9 @@ import java.util.Set;
  * Gives a pack's arithmetic the result it has on NVIDIA's OpenGL driver where GLSL leaves it open and Vulkan drivers
  * differ.
  * <ul>
- * <li>{@code clamp(x, low, high)} becomes {@code max(min(x, high), low)}: {@code high} for a NaN, and {@code low} for
- * bounds out of order. OpenGL saturates where {@code high} is 1, so a NaN gives {@code low} there, as it does here.
+ * <li>{@code clamp(x, low, high)} becomes {@code max(min(x, high), low)}: {@code low} for bounds out of order and, on
+ * NVIDIA, {@code high} for a NaN. A component clamped from a constant to 1 stays, as OpenGL saturates it: a NaN gives
+ * {@code low}.
  * <li>{@code x != x} becomes {@code isnan(x)}, and {@code x == x} its opposite. NVIDIA's Vulkan compiler takes them
  * as never and always true, so a pack's NaN filter would do nothing.
  * <li>A constant zero divisor becomes the smallest normal number, and a constant infinity in a sum or a product the
@@ -42,6 +43,8 @@ public final class SpirvGlMaths {
     private static final int OP_LOAD = 61;
     private static final int OP_STORE = 62;
     private static final int OP_COPY_MEMORY = 63;
+    private static final int OP_VECTOR_SHUFFLE = 79;
+    private static final int OP_COMPOSITE_CONSTRUCT = 80;
     private static final int OP_F_ADD = 129;
     private static final int OP_F_SUB = 131;
     private static final int OP_F_MUL = 133;
@@ -136,7 +139,9 @@ public final class SpirvGlMaths {
                 if (words[at + 2] == 32) (opcode == OP_TYPE_FLOAT ? floats : ints).add(words[at + 1]);
             }
             case OP_TYPE_VECTOR -> vectors.put(words[at + 1], new int[] {words[at + 2], words[at + 3]});
-            case OP_CONSTANT, OP_CONSTANT_COMPOSITE, OP_CONSTANT_NULL -> recordConstant(opcode, at);
+            // unoptimised, as compute stages are, a literal vector is put together where it is used
+            case OP_CONSTANT, OP_CONSTANT_COMPOSITE, OP_CONSTANT_NULL, OP_COMPOSITE_CONSTRUCT ->
+                    recordConstant(opcode, at);
             case OP_LOAD -> loads.put(words[at + 2], words[at + 3]);
             case OP_STORE, OP_COPY_MEMORY, OP_FUNCTION_CALL, OP_LABEL -> loads.clear();
             default -> { }
@@ -148,11 +153,14 @@ public final class SpirvGlMaths {
         if (!floats.contains(vector[0]) && !ints.contains(vector[0])) return;
         int[] ids = new int[vector[1]];
         int[] bits = new int[vector[1]];
+        boolean composite = opcode == OP_CONSTANT_COMPOSITE || opcode == OP_COMPOSITE_CONSTRUCT;
+        // a vector can be put together from smaller ones
+        if (composite && (words[at] >>> 16) - 3 != ids.length) return;
         if (opcode == OP_CONSTANT) {
             ids[0] = words[at + 2];
             bits[0] = words[at + 3];
         }
-        for (int index = 0; opcode == OP_CONSTANT_COMPOSITE && index < ids.length; index++) {
+        for (int index = 0; composite && index < ids.length; index++) {
             Constant part = constants.get(words[at + 3 + index]);
             if (part == null) return;
             ids[index] = words[at + 3 + index];
@@ -163,28 +171,19 @@ public final class SpirvGlMaths {
 
     /** The instructions to write in place of the one at {@code at}; null where it stays. */
     private int[] replacement(int at) {
-        if (isLooseClamp(at)) return clamp(at);
+        if (isClamp(at)) return clamp(at);
         return comparesItself(at) ? nanTest(at) : finite(at);
     }
 
-    /** Whether the instruction at {@code at} is a clamp whose result can depend on the order it is taken in. */
-    private boolean isLooseClamp(int at) {
-        if ((words[at] & 0xFFFF) != OP_EXT_INST || !glslStd.contains(words[at + 3])) return false;
-        int kind = words[at + 4] - FIRST_CLAMP;
-        if (kind < 0 || kind > 2) return false;
-        Constant low = constants.get(words[at + 6]);
-        Constant high = constants.get(words[at + 7]);
-        if (low == null || high == null) return true;
-        for (int index = 0; index < low.bits().length; index++) {
-            if (!settled(kind, low.bits()[index], high.bits()[index])) return true;
-        }
-        return false;
+    private boolean isClamp(int at) {
+        return (words[at] & 0xFFFF) == OP_EXT_INST && glslStd.contains(words[at + 3])
+                && words[at + 4] >= FIRST_CLAMP && words[at + 4] <= FIRST_CLAMP + 2;
     }
 
+    /** Whether the order a component is clamped in is OpenGL's already, or makes no difference. */
     private static boolean settled(int kind, int low, int high) {
         return switch (kind) {
-            case 0 -> Float.intBitsToFloat(low) >= 0 && Float.intBitsToFloat(low) <= 1
-                    && Float.intBitsToFloat(high) == 1;
+            case 0 -> Float.intBitsToFloat(low) >= 0 && Float.intBitsToFloat(high) == 1;
             case 1 -> Integer.compareUnsigned(low, high) <= 0;
             default -> low <= high;
         };
@@ -192,11 +191,39 @@ public final class SpirvGlMaths {
 
     private int[] clamp(int at) {
         int kind = words[at + 4] - FIRST_CLAMP;
+        Constant low = constants.get(words[at + 6]);
+        Constant high = constants.get(words[at + 7]);
+        if (low == null || high == null) return ordered(at, words[at + 2]);
+        int size = low.bits().length;
+        int[] picked = new int[size];
+        int kept = 0;
+        for (int index = 0; index < size; index++) {
+            boolean settled = settled(kind, low.bits()[index], high.bits()[index]);
+            picked[index] = settled ? size + index : index;
+            if (settled) kept++;
+        }
+        if (kept == size) return null;
+        if (kept == 0) return ordered(at, words[at + 2]);
+        // each component from one clamp or the other
+        int most = bound++;
+        IntArrayList mixed = IntArrayList.wrap(ordered(at, most));
+        int own = mixed.size();
+        mixed.addElements(own, words, at, 8);
+        mixed.set(own + 2, bound++);
+        mixed.addAll(IntArrayList.of((5 + size) << 16 | OP_VECTOR_SHUFFLE, words[at + 1], words[at + 2], most,
+                mixed.getInt(own + 2)));
+        mixed.addElements(mixed.size(), picked);
+        return mixed.toIntArray();
+    }
+
+    /** The clamp at {@code at} as a min and then a max, whose id is {@code result}. */
+    private int[] ordered(int at, int result) {
+        int kind = words[at + 4] - FIRST_CLAMP;
         int least = bound++;
         int opcode = 7 << 16 | OP_EXT_INST;
         return new int[] {
                 opcode, words[at + 1], least, words[at + 3], FIRST_MIN + kind, words[at + 5], words[at + 7],
-                opcode, words[at + 1], words[at + 2], words[at + 3], FIRST_MAX + kind, least, words[at + 6]};
+                opcode, words[at + 1], result, words[at + 3], FIRST_MAX + kind, least, words[at + 6]};
     }
 
     /** Whether the instruction at {@code at} asks if a float equals itself. */

@@ -13,6 +13,7 @@ import org.lwjgl.util.shaderc.Shaderc;
 
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
+import java.util.List;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
@@ -22,10 +23,14 @@ import static org.lwjgl.vulkan.VK10.*;
 
 /** Arithmetic GLSL leaves open gives a pack what NVIDIA's OpenGL driver gives it. */
 final class SpirvGlMathsTest {
+    /** As ComputeKernel compiles a pack's compute stage. */
+    private static final GlslCompiler.Settings COMPUTE = new GlslCompiler.Settings(false, true, List.of());
     private static final String SHADER = """
             #version 460
             layout(local_size_x = 1) in;
-            layout(std430, binding = 0) readonly buffer Inputs { float one, two, three, negative; int five; };
+            layout(std430, binding = 0) readonly buffer Inputs {
+                float one, two, three, negative; int five; float nan;
+            };
             layout(std430, binding = 1) writeonly buffer Results { float results[]; };
             void main() {
                 %s
@@ -35,12 +40,17 @@ final class SpirvGlMathsTest {
     @Test
     void aClampIsTakenInOpenGlsOrder() {
         // a clamp to 1 saturates, and integer constants in order leave nothing open
-        String settled = "results[0] = clamp(two, 0.0, 1.0) + clamp(two, 0.25, 1.0) + float(clamp(five, 0, 4));";
-        int[] kept = compiled(settled);
-        assertEquals(3, clamps(kept));
-        assertSame(kept, SpirvGlMaths.apply(kept));
+        for (String settled : new String[] {"clamp(two, 0.0, 1.0)", "clamp(two, 0.25, 1.0)", "clamp(two, 3.0, 1.0)",
+                "float(clamp(five, 0, 4))", "clamp(vec2(two, one), 0.0, 1.0).x",
+                "clamp(vec3(two), vec3(0.0, 0.5, 0.0), vec3(1.0)).y"}) {
+            for (GlslCompiler.Settings settings : List.of(GlslCompiler.Settings.OPTIMIZED, COMPUTE)) {
+                int[] kept = compiled("results[0] = " + settled + ";", settings);
+                assertEquals(1, clamps(kept), settled);
+                assertSame(kept, SpirvGlMaths.apply(kept), settled);
+            }
+        }
         for (String open : new String[] {"clamp(one, three, two)", "clamp(two, -1.0, 1.0)", "clamp(two, 0.0, 9.0)",
-                "clamp(vec2(one, two), vec2(0.0, 1.0), vec2(1.0, 0.0)).x", "float(clamp(five, int(three), int(two)))",
+                "clamp(vec2(one, two), vec2(0.0, 1.0), vec2(2.0, 0.0)).x", "float(clamp(five, int(three), int(two)))",
                 "float(clamp(uint(five), 3u, 2u))"}) {
             int[] module = compiled("results[0] = " + open + ";");
             assertEquals(1, clamps(module), open);
@@ -51,15 +61,36 @@ final class SpirvGlMathsTest {
     @Test
     void aClampGivesWhatOpenGlGives() {
         HeadlessVulkan.assumeEnabled();
-        assertArrayEquals(new float[] {3, 4, 1, 9, 0, 2}, run("""
-                float nan = sqrt(negative);
+        assertArrayEquals(new float[] {3, 4, 2, 2, 0.5F, 1}, run("""
                 results[0] = clamp(one, three, two);
                 results[1] = float(clamp(five, int(three) + 1, int(two)));
-                results[2] = clamp(nan, -1.0, 1.0);
-                results[3] = clamp(nan, 0.0, 9.0);
-                results[4] = clamp(nan, 0.0, 1.0);
-                results[5] = clamp(two, one, three);
+                results[2] = clamp(two, one, three);
+                vec3 mixed = clamp(vec3(two), vec3(0.0), vec3(50.0, 0.5, 1.0));
+                results[3] = mixed.x;
+                results[4] = mixed.y;
+                results[5] = mixed.z;
                 """, 6));
+    }
+
+    /** Other vendors' drivers undo the order, as they know the bounds. */
+    @Test
+    void aClampedNanIsWhatNvidiasOpenGlGives() {
+        HeadlessVulkan.assumeVendor(PackDevice.VENDOR_NVIDIA);
+        String statements = """
+                results[0] = clamp(nan, -1.0, 1.0);
+                results[1] = clamp(nan, 0.0, 9.0);
+                results[2] = clamp(nan, 0.0, 1.0);
+                vec3 saturated = clamp(vec3(nan, two, nan), 0.0, 1.0);
+                results[3] = saturated.x;
+                results[4] = saturated.y;
+                vec3 mixed = clamp(vec3(nan), vec3(0.0), vec3(50.0, 0.5, 1.0));
+                results[5] = mixed.x;
+                results[6] = mixed.y;
+                results[7] = mixed.z;
+                """;
+        for (GlslCompiler.Settings settings : List.of(GlslCompiler.Settings.OPTIMIZED, COMPUTE)) {
+            assertArrayEquals(new float[] {1, 9, 0, 0, 1, 50, 0.5F, 0}, run(statements, 8, settings), settings + "");
+        }
     }
 
     @Test
@@ -82,8 +113,7 @@ final class SpirvGlMathsTest {
     @Test
     void twoReadsAreOneValueUntilAWrite() {
         for (var reads : Map.of("v != v", 1, "v != (v = two, v)", 0, "v != two", 0).entrySet()) {
-            int[] module = compiled("float v = one; results[0] = " + reads.getKey() + " ? 1.0 : 0.0;",
-                    GlslCompiler.Settings.PLAIN);
+            int[] module = compiled("float v = one; results[0] = " + reads.getKey() + " ? 1.0 : 0.0;", COMPUTE);
             assertEquals(reads.getValue(), nanTests(SpirvGlMaths.apply(module)), reads.getKey());
         }
     }
@@ -151,9 +181,13 @@ final class SpirvGlMathsTest {
         return count;
     }
 
-    /** What {@code statements} leave in the first results on the GPU, compiled as a pack's. */
+    /** What {@code statements} leave in the first results on the GPU, compiled as a pack's graphics stages are. */
     private static float[] run(String statements, int results) {
-        int[] words = SpirvGlMaths.apply(compiled(statements));
+        return run(statements, results, GlslCompiler.Settings.OPTIMIZED);
+    }
+
+    private static float[] run(String statements, int results, GlslCompiler.Settings settings) {
+        int[] words = SpirvGlMaths.apply(compiled(statements, settings));
         ByteBuffer module = ByteBuffer.allocateDirect(words.length * 4).order(ByteOrder.LITTLE_ENDIAN);
         module.asIntBuffer().put(words);
         int storage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT;
@@ -163,7 +197,7 @@ final class SpirvGlMathsTest {
              HostBuffer output = new HostBuffer(gpu, 64, storage);
              GpuCompute compute = new GpuCompute(gpu, module, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
                      VK_DESCRIPTOR_TYPE_STORAGE_BUFFER)) {
-            inputs.mapped.putFloat(1).putFloat(2).putFloat(3).putFloat(-1).putInt(5);
+            inputs.mapped.putFloat(1).putFloat(2).putFloat(3).putFloat(-1).putInt(5).putFloat(Float.NaN);
             compute.writeBuffer(0, inputs);
             compute.writeBuffer(1, output);
             compute.dispatch(gpu.begin(), 1, 1);

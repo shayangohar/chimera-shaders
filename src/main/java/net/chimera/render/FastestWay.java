@@ -84,6 +84,7 @@ final class FastestWay {
     /** The time of all frames so far. */
     private long clock;
     private double load;
+    /** What there was to draw at the last trial; 0 where none has seen this scene. */
     private double loadThen;
     /** What the ways that warm up have to gain, and what it was when one of them last lost. */
     private int gain;
@@ -234,7 +235,6 @@ final class FastestWay {
             stay = 0;
         }
         settled = clock;
-        loadThen = load;
     }
 
     /** Another trial is due, but which way was faster is still a fair guess, such as in another level. */
@@ -321,12 +321,12 @@ final class FastestWay {
         idle = fastest == 0 || held || waitedLately >= WAITING ? 0 : idle + frame;
         if (idle > patience) giveUp();
         load = load == 0 ? drawn : load + (drawn - load) * Math.min(1, (double) frame / LOAD_MEMORY);
-        if (!trying && anotherScene() && clock - settled > SHORTEST_STAY) {
+        if (!trying && loadThen != 0 && anotherScene() && clock - settled > SHORTEST_STAY) {
             // a way that ended the waiting in one scene may well do so in the next
             long learnt = patience / MORE_PATIENCE;
             restart();
             patience = Math.max(patience, learnt);
-            loadThen = load;
+            loadThen = 0;
         }
     }
 

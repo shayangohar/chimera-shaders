@@ -794,7 +794,11 @@ final class TerrainVertexBridge {
             }
             result = FragmentConverter.rewriteSamplerDeclaration(result, sourceName, bindingBase + index);
         }
-        return result;
+        Map<String, String> types = new TreeMap<>();
+        for (UniformRegistry.SamplerBinding sampler : interfacePlan.samplers()) {
+            types.put(sampler.name(), sampler.glslType());
+        }
+        return ShadowReferences.clamp(result, types);
     }
 
     static Map<String, String> shadowAttributeInputReplacements(String source) {

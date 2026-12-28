@@ -49,8 +49,8 @@ final class ShadowDepthViewTest {
             """;
 
     /**
-     * D32, which every device samples, and D24S8, the depth format VulkanMod gives the shadow map; its
-     * view takes the depth aspect of the combined format, where the device samples it.
+     * D32S8, which VulkanMod gives the shadow map, D32, which every device samples, and D24S8, fixed-point as Iris's;
+     * the view of a combined format takes its depth aspect, where the device samples it.
      */
     @Test
     void shadowDepthSamplesAsRedRedRedOne() {
@@ -58,7 +58,8 @@ final class ShadowDepthViewTest {
         ByteBuffer code = GlslCompiler.compile("shadow-depth-view.csh", SHADER, Shaderc.shaderc_glsl_compute_shader,
                 GlslCompiler.Settings.PLAIN);
         try {
-            for (int format : new int[] {VK_FORMAT_D32_SFLOAT, VK_FORMAT_D24_UNORM_S8_UINT}) {
+            for (int format : new int[] {VK_FORMAT_D32_SFLOAT_S8_UINT, VK_FORMAT_D32_SFLOAT,
+                    VK_FORMAT_D24_UNORM_S8_UINT}) {
                 try (Gpu gpu = new Gpu(code, format)) {
                     assertTrue(gpu.supported() || format != VK_FORMAT_D32_SFLOAT, "D32 must sample");
                     if (gpu.supported()) {
@@ -85,7 +86,7 @@ final class ShadowDepthViewTest {
 
     /** Where nothing casts, a point past the light's far plane is lit: Iris's fixed-point maps clamp its depth. */
     private static void checkPastTheFarPlane(float[] values, int format) {
-        assertEquals(format == VK_FORMAT_D32_SFLOAT ? 0 : 1, values[10], "format " + format + " as it is");
+        assertEquals(format == VK_FORMAT_D24_UNORM_S8_UINT ? 1 : 0, values[10], "format " + format + " as it is");
         assertEquals(1, values[11], "format " + format + " with the depth clamped, as ShadowReferences has it");
     }
 
@@ -113,8 +114,8 @@ final class ShadowDepthViewTest {
                     VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT);
             device = gpu.device();
             this.format = format;
-            aspects = format == VK_FORMAT_D24_UNORM_S8_UINT ? VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT
-                    : VK_IMAGE_ASPECT_DEPTH_BIT;
+            aspects = format == VK_FORMAT_D32_SFLOAT ? VK_IMAGE_ASPECT_DEPTH_BIT
+                    : VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT;
             try (MemoryStack stack = MemoryStack.stackPush()) {
                 VkFormatProperties properties = VkFormatProperties.calloc(stack);
                 vkGetPhysicalDeviceFormatProperties(gpu.physical(), format, properties);

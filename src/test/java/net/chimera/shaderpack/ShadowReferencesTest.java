@@ -69,6 +69,16 @@ final class ShadowReferencesTest {
         assertEquals(source, ShadowReferences.clamp(source, SAMPLERS));
     }
 
+    /** Terrain vertex, geometry and tessellation stages bind their samplers in a step of their own. */
+    @Test
+    void stagesBeforeTheFragmentAreClamped() {
+        String source = "uniform sampler2DShadow shadowtex0;\nvoid main() {"
+                + " gl_Position = vec4(texture(shadowtex0, vec3(2.0))); }\n";
+        String bound = TerrainVertexBridge.rewriteModernTerrainSamplers(source,
+                InterfacePlanner.planPrepared(source, UniformRegistry.Stage.GEOMETRY), false);
+        assertTrue(bound.contains("texture(shadowtex0, chimeraShadowDepth(vec3(2.0)))"), bound);
+    }
+
     /** A pack's own function of that name is called as it is, and clamps where it looks up itself. */
     @Test
     void aPacksOwnFunctionStays() {

@@ -23,6 +23,7 @@ import net.chimera.render.PackLods;
 import net.chimera.render.ResumedVariants;
 import net.chimera.render.ShadowCullingFrustum;
 import net.chimera.render.shader.ChimeraSkyBridge;
+import net.chimera.render.shader.ChimeraTerrainPipelines;
 import net.minecraft.client.Minecraft;
 import net.minecraft.network.chat.Component;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
@@ -60,6 +61,7 @@ public final class DistantHorizons {
     private boolean failed;
     private boolean told;
     private PackLods.Showing showing = PackLods.Showing.PLAIN;
+    private boolean shaded = true;
     /** When LODs were last switched off, for {@link PackLods.Showing#NONE}. */
     private long restedAt;
     /** Whether the frame has shown the game's own view; a mirror's or a camera's has targets of its own. */
@@ -150,7 +152,8 @@ public final class DistantHorizons {
         });
         NeoForge.EVENT_BUS.addListener(ClientTickEvent.Post.class, event -> {
             Minecraft minecraft = Minecraft.getInstance();
-            LODS.tick(PackLods.showing(), minecraft.level != null, System.nanoTime());
+            LODS.tick(PackLods.showing(), !ChimeraTerrainPipelines.directionalShadingDisabled(),
+                    minecraft.level != null, System.nanoTime());
             // an error before the player is in a world waits for one
             if (minecraft.player != null && LODS.tellsOfError()) {
                 minecraft.gui.getChat().addMessage(Component.translatable("chimera.distantHorizons.stopped"));
@@ -216,8 +219,12 @@ public final class DistantHorizons {
         return false;
     }
 
-    /** Once a client tick, on the render thread. */
-    void tick(PackLods.Showing world, boolean inWorld, long now) {
+    /**
+     * Once a client tick, on the render thread.
+     *
+     * @param shaded whether the game shades the sides of blocks, which LODs keep as they were built
+     */
+    void tick(PackLods.Showing world, boolean shaded, boolean inWorld, long now) {
         if (!started || engine == null && failed) {
             // mods start before ticks do, so it never will; the first pack may have counted on it
             follow(false, inWorld);
@@ -228,7 +235,10 @@ public final class DistantHorizons {
             // the player's own switch, as Chimera may hold it off
             boolean wanted = !failed && settings.rendering().getTrueValue();
             follow(wanted, inWorld);
-            show(failed ? PackLods.Showing.NONE : wanted ? world : PackLods.Showing.PLAIN, now);
+            boolean built = show(failed ? PackLods.Showing.NONE : wanted ? world : PackLods.Showing.PLAIN, now);
+            // one pack may follow another with no tick between them
+            if (!built && shaded != this.shaded) DhApi.Delayed.renderProxy.clearRenderDataCache();
+            this.shaded = shaded;
             if (showing == PackLods.Showing.PACK) packSettings.hold();
             engine.tick(!inWorld || showing == PackLods.Showing.NONE);
             ResumedVariants.wantForLods(inWorld && draws() && showing == PackLods.Showing.PLAIN);
@@ -278,11 +288,11 @@ public final class DistantHorizons {
 
     /**
      * Has the LODs drawn another way. Where they aren't, Distant Horizons' own switch is held off, with which the
-     * game's fog comes back. Each way has them built differently, so they are all built again.
+     * game's fog comes back. Each way has them built differently, so they are all built again; returns whether so.
      */
-    private void show(PackLods.Showing next, long now) {
+    private boolean show(PackLods.Showing next, long now) {
         boolean rested = showing == PackLods.Showing.NONE;
-        if (next == showing || rested && now - restedAt < HOLD_NANOS) return;
+        if (next == showing || rested && now - restedAt < HOLD_NANOS) return false;
         showing = next;
         missing = false;
         engine.show(next);
@@ -300,6 +310,7 @@ public final class DistantHorizons {
             PackLods.release();
         }
         DhApi.Delayed.renderProxy.clearRenderDataCache();
+        return true;
     }
 
     /** A level starts, which may be another view's. Its shadow map, if any, comes before its sky. */

@@ -103,9 +103,11 @@ final class DistantHorizonsTest {
         return new FormatOnly(EDhApiTerrainVertexFormat.POS_META_COLOR_MATERIAL_NORMAL_TEXTURE);
     }
 
+    private boolean shaded = true;
+
     private void after(double seconds, Showing world, boolean inWorld) {
         now += (long) (seconds * 1e9);
-        lods.tick(world, inWorld, now);
+        lods.tick(world, shaded, inWorld, now);
     }
 
     private void inPlace() {
@@ -199,6 +201,23 @@ final class DistantHorizonsTest {
         after(1, Showing.PLAIN, true);
     }
 
+    /** Whether the game shades the sides of blocks is up to the pack, and one can follow another within a tick. */
+    @Test
+    void anotherPacksShadingHasThemBuiltAgain() {
+        inPlace();
+        shaded = false;
+        after(1, Showing.PACK, true);
+        assertEquals(1, builds(), "for both at once");
+        after(1, Showing.PACK, true);
+        assertEquals(1, builds(), "another that shades alike");
+        shaded = true;
+        after(1, Showing.PACK, true);
+        after(1, Showing.PACK, true);
+        assertEquals(2, builds());
+        // which lets go of the settings held for a pack
+        after(1, Showing.PLAIN, true);
+    }
+
     /** The pack loads again for each change, and until then shows what it was loaded for. */
     @Test
     void thePackFollowsThePlayersSwitch() {
@@ -264,7 +283,7 @@ final class DistantHorizonsTest {
     @Test
     void whatAPackExpectedIsPutRight() {
         PackLodInputs.follow(null);
-        new DistantHorizons().tick(Showing.PACK, false, now);
+        new DistantHorizons().tick(Showing.PACK, true, false, now);
         assertFalse(PackLodInputs.followed(), "it never started");
         PackLodInputs.follow(null);
         chosen.put(RENDERING, false);
@@ -274,8 +293,8 @@ final class DistantHorizonsTest {
         PackLodInputs.follow(null);
         DistantHorizons broken = new DistantHorizons();
         broken.start(DhApi::getApiMajorVersion);
-        broken.tick(Showing.PACK, false, now);
-        broken.tick(Showing.PACK, false, now);
+        broken.tick(Showing.PACK, true, false, now);
+        broken.tick(Showing.PACK, true, false, now);
         assertFalse(PackLodInputs.followed(), "no engine could be made");
     }
 

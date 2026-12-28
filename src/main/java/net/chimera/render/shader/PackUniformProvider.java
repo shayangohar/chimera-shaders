@@ -177,6 +177,9 @@ public final class PackUniformProvider {
             new UniformKey("FogStart", "float"), new UniformKey("fogEnd", "float"), new UniformKey("FogEnd", "float"));
     private static final List<UniformKey> PROGRAM_FOG_KEYS = List.of(new UniformKey("fogShape", "int"),
             new UniformKey("iris_FogStart", "float"), new UniformKey("iris_FogEnd", "float"));
+    private static final List<UniformKey> SHADOW_KEYS = List.of(new UniformKey("shadowModelView", "mat4"),
+            new UniformKey("shadowModelViewInverse", "mat4"), new UniformKey("shadowProjection", "mat4"),
+            new UniformKey("shadowProjectionInverse", "mat4"));
 
     /** A null program, a compute dispatch, reads the current values. */
     private void latchProgramFog(Pipeline program) {
@@ -193,7 +196,7 @@ public final class PackUniformProvider {
     /** A null matrix keeps the current one. */
     public static void updateShadowState(Matrix4f modelView, Matrix4f projection) {
         INSTANCE.frameState.updateShadow(modelView, projection);
-        INSTANCE.refreshBindings();
+        INSTANCE.rewrite(SHADOW_KEYS);
     }
 
     /**
@@ -279,7 +282,7 @@ public final class PackUniformProvider {
     /** So stale matrices never describe a host-drawn or invalid shadow map. */
     public static void clearShadowState() {
         INSTANCE.frameState.clearShadowState();
-        INSTANCE.refreshBindings();
+        INSTANCE.rewrite(SHADOW_KEYS);
     }
 
     public static void installHeldItems(PackItemIdResolver items, boolean oldHandLight) {

@@ -209,7 +209,7 @@ public final class SpirvTrigPrecision {
         return (opcode >= 77 && opcode <= 205) || opcode == OP_LOAD || opcode == OP_VARIABLE || opcode == OP_PHI;
     }
 
-    private static String literal(int[] words, int from, int length) {
+    static String literal(int[] words, int from, int length) {
         StringBuilder text = new StringBuilder();
         for (int i = from; i < from + length; i++) {
             for (int shift = 0; shift < 32; shift += 8) {

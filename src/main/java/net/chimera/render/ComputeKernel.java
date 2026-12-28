@@ -5,6 +5,7 @@ package net.chimera.render;
 import net.chimera.render.shader.GlslCompiler;
 import net.chimera.render.shader.PackUniformProvider;
 import net.chimera.shaderpack.ComputeValueBlock;
+import net.chimera.shaderpack.SpirvGlMaths;
 import net.chimera.shaderpack.SpirvLocalInitializer;
 import net.chimera.shaderpack.SpirvLocalSize;
 import net.chimera.shaderpack.UniformRegistry;
@@ -109,7 +110,7 @@ public final class ComputeKernel implements AutoCloseable {
         ComputeKernel kernel = new ComputeKernel(label, descriptorTypes, uniformBufferSize);
         kernel.localSize = SpirvLocalSize.of(code);
         try (MemoryStack stack = MemoryStack.stackPush()) {
-            if (kernel.build(stack, SpirvLocalInitializer.apply(code))) return kernel;
+            if (kernel.build(stack, SpirvGlMaths.apply(SpirvLocalInitializer.apply(code)))) return kernel;
             LOGGER.warn("[chimera] {} pipeline build failed", label);
             kernel.close();
             return null;

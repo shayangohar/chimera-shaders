@@ -1,0 +1,111 @@
+// SPDX-License-Identifier: LGPL-3.0-only
+
+package net.chimera.shaderpack;
+
+import net.chimera.render.shader.GlslCompiler;
+import net.chimera.testing.GpuCompute;
+import net.chimera.testing.HeadlessVulkan;
+import net.chimera.testing.HostBuffer;
+import org.junit.jupiter.api.Test;
+import org.lwjgl.system.MemoryStack;
+import org.lwjgl.system.MemoryUtil;
+import org.lwjgl.util.shaderc.Shaderc;
+
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.lwjgl.vulkan.VK10.*;
+
+/** Arithmetic GLSL leaves open gives a pack what NVIDIA's OpenGL driver gives it. */
+final class SpirvGlMathsTest {
+    private static final String SHADER = """
+            #version 460
+            layout(local_size_x = 1) in;
+            layout(std430, binding = 0) readonly buffer Inputs { float one, two, three, negative; int five; };
+            layout(std430, binding = 1) writeonly buffer Results { float results[]; };
+            void main() {
+                %s
+            }
+            """;
+
+    @Test
+    void aClampIsTakenInOpenGlsOrder() {
+        // a clamp to 1 saturates, and integer constants in order leave nothing open
+        String settled = "results[0] = clamp(two, 0.0, 1.0) + clamp(two, 0.25, 1.0) + float(clamp(five, 0, 4));";
+        int[] kept = compiled(settled);
+        assertEquals(3, clamps(kept));
+        assertSame(kept, SpirvGlMaths.apply(kept));
+        for (String open : new String[] {"clamp(one, three, two)", "clamp(two, -1.0, 1.0)", "clamp(two, 0.0, 9.0)",
+                "clamp(vec2(one, two), vec2(0.0, 1.0), vec2(1.0, 0.0)).x", "float(clamp(five, int(three), int(two)))",
+                "float(clamp(uint(five), 3u, 2u))"}) {
+            int[] module = compiled("results[0] = " + open + ";");
+            assertEquals(1, clamps(module), open);
+            assertEquals(0, clamps(SpirvGlMaths.apply(module)), open);
+        }
+    }
+
+    @Test
+    void aClampGivesWhatOpenGlGives() {
+        HeadlessVulkan.assumeEnabled();
+        assertArrayEquals(new float[] {3, 4, 1, 9, 0, 2}, run("""
+                float nan = sqrt(negative);
+                results[0] = clamp(one, three, two);
+                results[1] = float(clamp(five, int(three) + 1, int(two)));
+                results[2] = clamp(nan, -1.0, 1.0);
+                results[3] = clamp(nan, 0.0, 9.0);
+                results[4] = clamp(nan, 0.0, 1.0);
+                results[5] = clamp(two, one, three);
+                """, 6));
+    }
+
+    private static int[] words(ByteBuffer module) {
+        int[] words = new int[module.remaining() / 4];
+        module.duplicate().order(ByteOrder.LITTLE_ENDIAN).asIntBuffer().get(words);
+        return words;
+    }
+
+    private static int[] compiled(String statements) {
+        ByteBuffer module = GlslCompiler.compile("maths", SHADER.formatted(statements),
+                Shaderc.shaderc_glsl_compute_shader, GlslCompiler.Settings.OPTIMIZED);
+        try {
+            return words(module);
+        } finally {
+            MemoryUtil.memFree(module);
+        }
+    }
+
+    /** How many GLSL.std.450 clamps {@code module} has. */
+    private static int clamps(int[] module) {
+        int count = 0;
+        for (int at = 5; at < module.length; at += module[at] >>> 16) {
+            if ((module[at] & 0xFFFF) == 12 && module[at + 4] >= 43 && module[at + 4] <= 45) count++;
+        }
+        return count;
+    }
+
+    /** What {@code statements} leave in the first results on the GPU, compiled as a pack's. */
+    private static float[] run(String statements, int results) {
+        int[] words = SpirvGlMaths.apply(compiled(statements));
+        ByteBuffer module = ByteBuffer.allocateDirect(words.length * 4).order(ByteOrder.LITTLE_ENDIAN);
+        module.asIntBuffer().put(words);
+        int storage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT;
+        try (HeadlessVulkan.Device gpu = new HeadlessVulkan.Device("Chimera maths test", VK_QUEUE_COMPUTE_BIT);
+             MemoryStack stack = MemoryStack.stackPush();
+             HostBuffer inputs = new HostBuffer(gpu, 32, storage);
+             HostBuffer output = new HostBuffer(gpu, 64, storage);
+             GpuCompute compute = new GpuCompute(gpu, module, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
+                     VK_DESCRIPTOR_TYPE_STORAGE_BUFFER)) {
+            inputs.mapped.putFloat(1).putFloat(2).putFloat(3).putFloat(-1).putInt(5);
+            compute.writeBuffer(0, inputs);
+            compute.writeBuffer(1, output);
+            compute.dispatch(gpu.begin(), 1, 1);
+            gpu.submitAndWait(stack);
+            float[] read = new float[results];
+            output.mapped.asFloatBuffer().get(read);
+            return read;
+        }
+    }
+}

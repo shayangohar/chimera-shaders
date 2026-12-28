@@ -824,6 +824,10 @@ final class WorldStateUniformTest {
                 "the non-finite report must carry the frame context");
         assertTrue(Double.isNaN(session.values()[nonFinite]),
                 "a non-finite derived value is served as computed, as Iris serves it");
+        String first = session.failures().get("customNonFinite");
+        settings.evaluate((name, input) -> 0.5, session, 0.05f);
+        assertEquals(first, session.failures().get("customNonFinite"), "a later frame replaced the report");
+        assertTrue(Double.isNaN(session.values()[nonFinite]), "a later frame is served as computed too");
     }
 
     /** Declarations the language refuses are reported and never served. */

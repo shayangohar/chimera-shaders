@@ -57,7 +57,7 @@ final class PackRegressionCasesTest {
                 """;
         String rewritten = GlslTokenRewriter.rewriteShadowCalls(source, Map.of("shadowtex0", "sampler2DShadow"));
         assertTrue(rewritten.contains("float texture2DShadow(sampler2DShadow shadowtex, vec3 shadowPos)")
-                        && rewritten.contains("return vec4(texture(shadowtex, shadowPos)).x;")
+                        && rewritten.contains("return vec4(texture(shadowtex, chimeraShadowDepth(shadowPos))).x;")
                         && rewritten.contains("texture2DShadow(shadowtex0, vec3(0.5))"),
                 "both overloads stay, the helper's lookup reads its parameter:\n" + rewritten);
 

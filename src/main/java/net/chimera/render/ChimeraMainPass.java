@@ -73,6 +73,7 @@ public final class ChimeraMainPass implements MainPass {
     final PackPipelineLoad load = new PackPipelineLoad(this);
     final OpaqueDepthCapture depth = new OpaqueDepthCapture(this);
     private final DepthLayers depthLayers = new DepthLayers(this);
+    private final PackLods lods = new PackLods(this);
     final MaterialMapRuntime materials = new MaterialMapRuntime();
     final PackFamilyWindows windows = new PackFamilyWindows(this);
     final PackFinalUpscale upscale = new PackFinalUpscale(this);
@@ -411,11 +412,10 @@ public final class ChimeraMainPass implements MainPass {
         }
     }
 
-    /** A frame is over that waited {@code nanos} on VulkanMod's fences for the GPU. */
+    /** A frame is over in which the render thread waited {@code nanos} for anything but itself. */
     public void frameWaited(long nanos) {
-        long slept = FrameGeneration.takeSleptNanos();
         DepthFirstPipelines depthFirst = depthFirst();
-        if (depthFirst != null) depthFirst.frameWaited(nanos + slept);
+        if (depthFirst != null) depthFirst.frameWaited(nanos);
     }
 
     String terrainReport() {
@@ -498,6 +498,10 @@ public final class ChimeraMainPass implements MainPass {
     /** Where see-through instances draw in depth order. */
     public DepthLayers depthLayers() {
         return depthLayers;
+    }
+
+    public PackLods lods() {
+        return lods;
     }
 
     /** Drops every lane's builds for other vertex stages, as when the shaders those were built from change. */

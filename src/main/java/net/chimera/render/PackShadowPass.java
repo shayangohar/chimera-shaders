@@ -6,6 +6,7 @@ import net.chimera.config.ChimeraConfig;
 import net.chimera.config.CreateShadows;
 import net.chimera.flywheel.FlywheelMod;
 import net.chimera.mixin.ChimeraSectionGridAccessor;
+import net.chimera.render.shader.CameraPair;
 import net.chimera.render.shader.ChimeraTerrainPipelines;
 import net.chimera.render.shader.InstancedPasses;
 import net.chimera.render.shader.PackGeometryContext;
@@ -18,6 +19,7 @@ import net.chimera.shaderpack.ShadowCullingPlan;
 import net.chimera.shaderpack.ShadowPassUse;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.RenderType;
+import net.minecraft.world.phys.AABB;
 import net.vulkanmod.render.chunk.WorldRenderer;
 import net.vulkanmod.render.PipelineManager;
 import net.vulkanmod.render.vertex.TerrainRenderType;
@@ -117,7 +119,10 @@ final class PackShadowPass {
                 GpuTimer.pop("setup");
                 ShadowCasterDirectives casters = packShadow && pass.packPlan != null
                         ? pass.packPlan.shadowCasters() : ShadowCasterDirectives.DEFAULTS;
-                if (casters.terrain()) drawShadowTerrain(frame);
+                if (casters.terrain()) {
+                    if (packShadow) castLods(false);
+                    drawShadowTerrain(frame);
+                }
                 if (packShadow) {
                     renderShadowCasters(cameraX, cameraY, cameraZ);
                     ShadowPassUse use = pass.session.shadowUse;
@@ -181,6 +186,7 @@ final class PackShadowPass {
             if (draw) PackVulkanBarriers.betweenDepthPasses(frame.cmd());
         }
         if (!draw) return bindings;
+        castLods(true);
         ProgramImageBindingTransaction<ChimeraTextureBindingState.Snapshot> open = bindings;
         GraphicsPipeline translucent = layerPipeline(TerrainRenderType.TRANSLUCENT);
         if (translucent != layerPipeline(TerrainLayers.OPAQUE)) {
@@ -196,6 +202,15 @@ final class PackShadowPass {
                     this.shadowMap.getPackLightProjection());
         }
         return open;
+    }
+
+    /**
+     * LODs come before the game's terrain of a layer, as Distant Horizons draws them in Iris's shadow pass on NeoForge.
+     * On Fabric it draws none there, which packs call broken.
+     */
+    private void castLods(boolean water) {
+        pass.lods().castShadows(water);
+        PackUniformProvider.updateDrawAlphaReference(water ? 0.0F : SHADOW_CUTOUT_ALPHA);
     }
 
     /** Redirects terrain into the shadow pass, with the light's matrices and its sections. */
@@ -225,9 +240,7 @@ final class PackShadowPass {
         VRenderSystem.applyModelViewMatrix(this.shadowMap.getLightView());
         VRenderSystem.calculateMVP();
         beginShadowSections(frame.cameraX(), frame.cameraY(), frame.cameraZ(), packShadow);
-        Vector3f light = packShadow && pass.session.shadowCuts.faces() && ChimeraConfig.get().shadowTerrainCulling()
-                ? this.shadowMap.lightDirection() : null;
-        int faces = light == null ? TerrainFaces.ALL : TerrainFaces.towards(light);
+        int faces = facesTowardsLight(packShadow && pass.session.shadowCuts.faces());
         TerrainBatches.drawShadowFaces(faces);
         if (packShadow && ShadowSectionQueue.active() && TerrainCpu.wantsShadowTally()) {
             TerrainCpu.tallyShadow(ShadowSectionQueue.tally(shadowCullingFrustum(ShadowCullingPlan::terrain), faces,
@@ -238,6 +251,26 @@ final class PackShadowPass {
         if (packShadow) {
             PackUniformProvider.updateDrawAlphaReference(SHADOW_CUTOUT_ALPHA);
         }
+    }
+
+    /** The groups of faces the light may reach, or all where the pack or the player has none left out. */
+    private int facesTowardsLight(boolean cuts) {
+        Vector3f light = cuttingLight(cuts);
+        return light == null ? TerrainFaces.ALL : TerrainFaces.towards(light);
+    }
+
+    /** Points at the light, or null where the pack or the player has nothing left out. */
+    private Vector3f cuttingLight(boolean cuts) {
+        return cuts && ChimeraConfig.get().shadowTerrainCulling() ? this.shadowMap.lightDirection() : null;
+    }
+
+    /** Null where every caster has to be drawn, or the ground casts no shadow. */
+    private GroundShade groundShade(boolean terrain, double cameraX, double cameraY, double cameraZ) {
+        Vector3f light = cuttingLight(terrain && pass.session.shadowCuts.casters());
+        if (light == null || !ShadowSectionQueue.active()) return null;
+        double reach = ShadowSectionQueue.culling().outerHalfSize();
+        return new GroundShade(GroundShade.of(WorldRenderer.getLevel()), light, new AABB(cameraX - reach,
+                cameraY - reach, cameraZ - reach, cameraX + reach, cameraY + reach, cameraZ + reach));
     }
 
     /**
@@ -403,7 +436,8 @@ final class PackShadowPass {
             pass.rebindMainTarget();
             ChimeraShadowCasters.render(cameraX, cameraY, cameraZ, this.shadowMap.getLightView(),
                     this.shadowMap.getPackLightProjection(), directives, instances,
-                    shadowCullingFrustum(ShadowCullingPlan::entities));
+                    shadowCullingFrustum(ShadowCullingPlan::entities),
+                    groundShade(directives.terrain(), cameraX, cameraY, cameraZ));
         } catch (RuntimeException failure) {
             pass.session.shadowCastersFailed = true;
             if (pass.conformanceReport != null) {
@@ -415,8 +449,8 @@ final class PackShadowPass {
 
     /**
      * Chooses the shadow sections with Iris's terrain shadow frustum. Its view ends at the last terrain or ship
-     * drawn, as nothing past that is left to shade. Only the host's shadow is bounded by the light
-     * volume, since a pack's shadow vertex stage may scale depth past the ortho's planes.
+     * drawn, as nothing past that is left to shade, unless the pack draws LODs. Only the host's shadow is bounded by
+     * the light volume, since a pack's shadow vertex stage may scale depth past the ortho's planes.
      */
     void beginShadowSections(double cameraX, double cameraY, double cameraZ, boolean pack) {
         WorldRenderer world = WorldRenderer.getInstance();
@@ -425,7 +459,8 @@ final class PackShadowPass {
         Matrix4f lightVolume = pack ? null
                 : new Matrix4f(this.shadowMap.getPackLightProjection()).mul(this.shadowMap.getLightView());
         var level = WorldRenderer.getLevel();
-        boolean endsView = pack && pass.session.shadowCuts.sections() && ChimeraConfig.get().shadowTerrainCulling();
+        boolean endsView = pack && pass.session.shadowCuts.sections() && ChimeraConfig.get().shadowTerrainCulling()
+                && !pass.lods().draws();
         ShadowCullingFrustum.Extent ground = !endsView ? null : ShipPasses.withShips(TerrainBatches.extent(
                 cameraY - level.getMinBuildHeight(), level.getMaxBuildHeight() - cameraY), cameraX, cameraY, cameraZ);
         ShadowSectionQueue.begin(grid.sections, ((ChimeraSectionGridAccessor) grid).chimera$width(),
@@ -449,8 +484,24 @@ final class PackShadowPass {
         int renderDistance = Minecraft.getInstance().options.getEffectiveRenderDistance() * 16;
         int shadowChunks = ChimeraConfig.get().maxShadowRenderDistance();
         ShadowCullingPlan.Culler culler = volume.of(culling, renderDistance, shadowChunks);
-        return new ShadowCullingFrustum(culler, PackUniformProvider.currentCameraViewProjection(new Matrix4f()),
-                PackUniformProvider.currentSunLightVector(), ground);
+        return new ShadowCullingFrustum(culler, cameraViewProjection(), PackUniformProvider.currentSunLightVector(),
+                ground);
+    }
+
+    /**
+     * The view that shows what is shaded. For a pack that asks for LOD shadows outright Iris takes the LODs' own, whose
+     * near plane has it cull casters close by; here it only reaches as far.
+     */
+    private Matrix4f cameraViewProjection() {
+        PackLodInputs.Distances lods = PackLodInputs.distances();
+        if (lods == null || !pass.lods().draws() || !pass.lods().plan().farShadows()) {
+            return PackUniformProvider.currentCameraViewProjection(new Matrix4f());
+        }
+        CameraPair camera = PackUniformProvider.cameraPair();
+        Matrix4f projection = camera.projection();
+        return new Matrix4f().setPerspective(projection.perspectiveFov(), projection.m11() / projection.m00(),
+                FrameGenerationCamera.near(projection), PackLodInputs.farPlane(lods.renderDistance()))
+                .mul(camera.modelView());
     }
 
     /**
@@ -471,6 +522,10 @@ final class PackShadowPass {
         }
 
         VkCommandBuffer cmd = Renderer.getCommandBuffer();
+        if (usePackShadowRuntime()) {
+            pass.lods().gatherShadows(() -> shadowCullingFrustum(ShadowCullingPlan::terrain),
+                    () -> facesTowardsLight(pass.session.shadowCuts.lods()));
+        }
         InterruptedGeometry interrupted = InterruptedGeometry.capture();
         GpuTimer.push("shadow");
         try {
@@ -521,7 +576,8 @@ final class PackShadowPass {
         boolean drawn = shadowPassObserved();
         if (this.shadowMap.isInitialized()) {
             this.shadowMap.updateLight(PackUniformProvider.currentShadowLightRotation(),
-                    cameraX, cameraY, cameraZ, Minecraft.getInstance().options.getEffectiveRenderDistance());
+                    cameraX, cameraY, cameraZ, PackLodInputs.renderDistance(
+                            Minecraft.getInstance().options.getEffectiveRenderDistance()));
             this.shadowFrameReady = prepareShadowForSampling(cameraX, cameraY, cameraZ);
             if (this.shadowFrameReady && !drawn) {
                 // no map is drawn, but Iris recomputes the shadow matrices every frame (MatrixUniforms)

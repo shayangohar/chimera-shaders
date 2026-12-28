@@ -435,6 +435,7 @@ final class MainPassTargets {
         if (this.hdrFramebuffer != null) this.hdrFramebuffer.cleanUp();
         if (this.compositeFramebuffer != null) this.compositeFramebuffer.cleanUp();
         if (this.packFinalFramebuffer != null) this.packFinalFramebuffer.cleanUp();
+        pass.lods().cleanUp();
         pass.upscale.cleanUp();
         pass.frameFeed.cleanUp();
         ChimeraRasterOrientation.unmark(this.hdrRenderPass);

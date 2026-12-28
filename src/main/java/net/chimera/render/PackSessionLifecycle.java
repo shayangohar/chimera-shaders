@@ -592,6 +592,7 @@ final class PackSessionLifecycle {
         if (fresh) {
             PackEngineDefines.setMipmapLevel(Minecraft.getInstance().options.mipmapLevels().get());
             PackEngineDefines.setColorwheel(FlywheelMod.drawsCreate());
+            PackEngineDefines.setDistantHorizons(PackLodInputs.followed());
             WorldJitter.setEnabled(Upscaler.on());
             DlssPackOverrides.setEnabled(Upscaler.changesPackTaa());
             ObjectMotionScope.set(Upscaler.objectMotion().entities(), Upscaler.objectMotion().terrain());
@@ -665,8 +666,10 @@ final class PackSessionLifecycle {
                 shadowUse.deviations().isEmpty() ? "" : " " + shadowUse.deviations());
         ShadowTerrainCuts cuts = ShadowTerrainCuts.of(pass.packPlan, pass.session.passComputes);
         pass.session.shadowCuts = cuts;
-        LOGGER.debug("[chimera] shadow terrain may skip faces turned away: {}; sections shading past the view: {}",
-                cuts.faces() ? "yes" : "no, " + cuts.facesOff(), cuts.sections() ? "yes" : "no, " + cuts.sectionsOff());
+        LOGGER.debug("[chimera] shadows may skip faces turned away: {}; sections shading past the view: {}; "
+                + "entities in the ground's shade: {}; parts of LODs: {}",
+                cuts.faces() ? "yes" : "no, " + cuts.facesOff(), cuts.sections() ? "yes" : "no, " + cuts.sectionsOff(),
+                cuts.casters() ? "yes" : "no, " + cuts.castersOff(), cuts.lods() ? "yes" : "no, " + cuts.lodsOff());
         ChimeraTerrainPipelines.setMaterialPlan(pass.packPlan.terrainMaterial());
         TerrainShadingDirectives shading = pass.packPlan.terrainShading();
         LOGGER.debug("[chimera] pack terrain shading: oldLighting={}, separateAo={}, voxelizeLightBlocks={}{}",

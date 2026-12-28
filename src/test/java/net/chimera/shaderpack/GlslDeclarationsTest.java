@@ -260,9 +260,9 @@ final class GlslDeclarationsTest {
                         + "layout(location = 0) out vec4 color;\n", "uniform float a;\n"));
     }
 
-    /** A host layout leaves mid-coordinates and tangents unbound however their declarations are written. */
+    /** A host layout has no mid-coordinates or tangents, however their declarations are written. */
     @Test
-    void unboundMaterialAttributesReadAsGlDefaults() {
+    void missingMaterialAttributesAreStoodInFor() {
         String converted = HostLayoutVertexBridge.unboundMaterialAttributes("""
                 #version 150
                 in vec2 mc_midTexCoord; // Iris attribute
@@ -275,7 +275,7 @@ final class GlslDeclarationsTest {
                  // Iris attribute
 
                 in vec3 vaNormal;
-                void main() { gl_Position = vec4(vec2(0.0), vec4(0.0, 0.0, 0.0, 1.0).w, 1.0); }
+                void main() { gl_Position = vec4(vec2(0.0), chimeraEntityTangentValue().w, 1.0); }
                 """, converted);
     }
 
@@ -292,7 +292,7 @@ final class GlslDeclarationsTest {
                 #version 140
 
                 vec3 tangentOf(vec4 at_tangent) { return at_tangent.xyz; }
-                void main() { gl_Position = vec4(tangentOf(vec4(0.0, 0.0, 0.0, 1.0)), 1.0); }
+                void main() { gl_Position = vec4(tangentOf(chimeraEntityTangentValue()), 1.0); }
                 """, converted);
     }
 }

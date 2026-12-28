@@ -171,7 +171,7 @@ public final class GlslTokenRewriter {
                 tokens.set(clear, raw(""));
             }
         }
-        return GlslLexer.render(tokens);
+        return ShadowReferences.clamp(GlslLexer.render(tokens), samplerTypes);
     }
 
     private static final Set<String> LEGACY_SHADOW_CALLS = Set.of("shadow2D", "shadow2DLod", "texture2DShadow");
@@ -471,7 +471,7 @@ public final class GlslTokenRewriter {
     }
 
     /** The type of the function parameter the identifier at {@code token} names, or null for any other name. */
-    private static String parameterType(GlslTree tree, int token) {
+    static String parameterType(GlslTree tree, int token) {
         GlslTree.Binding binding = tree.resolve(token);
         return binding != null && binding.node() instanceof GlslTree.Parameter parameter
                 ? tree.text(parameter.type().range()) : null;
@@ -549,12 +549,13 @@ public final class GlslTokenRewriter {
         return (discarded ? DISCARDED_OUTPUT : "chimeraFragColor") + location;
     }
 
-    static String rewriteSingleOutput(String source) {
+    /** Writes to {@code gl_FragColor} or {@code gl_FragData[0]} go to {@code output}. */
+    static String rewriteSingleOutput(String source, String output) {
         List<GlslLexer.Token> tokens = new ArrayList<>(GlslLexer.lex(source));
         for (int index = 0; index < tokens.size(); index++) {
             GlslLexer.Token token = tokens.get(index);
             if (token.identifier("gl_FragColor")) {
-                tokens.set(index, identifier("fragColor"));
+                tokens.set(index, identifier(output));
                 continue;
             }
             if (!token.identifier("gl_FragData")) {
@@ -572,7 +573,7 @@ public final class GlslTokenRewriter {
             if (!tokens.get(number).text().equals("0")) {
                 continue;
             }
-            tokens.set(index, identifier("fragColor"));
+            tokens.set(index, identifier(output));
             tokens.set(open, raw(""));
             tokens.set(number, raw(""));
             tokens.set(close, raw(""));

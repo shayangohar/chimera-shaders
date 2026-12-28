@@ -90,6 +90,7 @@ public final class SpirvTrigPrecision {
         private final Map<Integer, Integer> parameterCount = new HashMap<>();
         private final Map<Integer, List<int[]>> calls = new HashMap<>();         // function -> call instructions
         private final List<Integer> seeds = new ArrayList<>();
+        private final Set<Integer> decorated = new HashSet<>();                  // by the pack's own precise
         private int firstType = -1;
         private int function = -1;
 
@@ -104,6 +105,7 @@ public final class SpirvTrigPrecision {
                 int count = words[at] >>> 16;
                 if (count == 0) return false;
                 if (firstType < 0 && opcode >= FIRST_TYPE_OPCODE && opcode <= LAST_TYPE_OPCODE) firstType = at;
+                if (opcode == OP_DECORATE && words[at + 2] == DECORATION_NO_CONTRACTION) decorated.add(words[at + 1]);
                 record(opcode, at, count);
             }
             return true;
@@ -143,7 +145,7 @@ public final class SpirvTrigPrecision {
             }
         }
 
-        /** The float arithmetic results in the backward slice of every trigonometric argument. */
+        /** The float arithmetic results in the backward slice of every trigonometric argument, left to decorate. */
         private Set<Integer> trigSlice() {
             // a store through an access chain is a store into its root variable
             Map<Integer, List<Integer>> rootStores = new HashMap<>();
@@ -181,6 +183,7 @@ public final class SpirvTrigPrecision {
                     }
                 }
             }
+            decorate.removeAll(decorated);
             return decorate;
         }
 
@@ -209,7 +212,7 @@ public final class SpirvTrigPrecision {
         return (opcode >= 77 && opcode <= 205) || opcode == OP_LOAD || opcode == OP_VARIABLE || opcode == OP_PHI;
     }
 
-    private static String literal(int[] words, int from, int length) {
+    static String literal(int[] words, int from, int length) {
         StringBuilder text = new StringBuilder();
         for (int i = from; i < from + length; i++) {
             for (int shift = 0; shift < 32; shift += 8) {

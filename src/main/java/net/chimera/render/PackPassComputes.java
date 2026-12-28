@@ -4,6 +4,7 @@ package net.chimera.render;
 
 import net.chimera.shaderpack.ComputeValueBlock;
 import net.chimera.shaderpack.IrisColorFormats;
+import net.chimera.shaderpack.LodPlan;
 import net.chimera.shaderpack.PackConfig;
 import net.chimera.shaderpack.PackResourceBinding;
 import net.chimera.shaderpack.PackResourcePlan;
@@ -113,6 +114,13 @@ final class PackPassComputes implements AutoCloseable {
     /** Whether a loaded compute runs in the post chain; shadowcomp computes run with the shadow pass. */
     boolean runInPostChain() {
         return loaded.stream().anyMatch(compute -> !PassComputePlan.isShadowcomp(compute.plan().pass()));
+    }
+
+    /** Whether one that can run after the LODs' water reads their depth without it (LodPlan.readsOpaqueDepth). */
+    boolean readsOpaqueLodDepth() {
+        return loaded.stream().map(Loaded::plan).anyMatch(compute -> LodPlan.followsWater(compute.pass())
+                && compute.bindings().stream().anyMatch(binding -> binding.kind() == PassComputePlan.Kind.LOD_DEPTH
+                && binding.resource().equals(PackResourcePlan.OPAQUE_DH_DEPTH)));
     }
 
     /** The depth snapshots read by each frame pass's computes. */
@@ -421,6 +429,7 @@ final class PackPassComputes implements AutoCloseable {
             case SHADOW_COLOR_IMAGE -> sources.shadow(binding.resource());
             case TARGET_SAMPLER -> binding.target() < colors.length ? colors[binding.target()] : null;
             case DEPTH -> sources.depth(binding.resource());
+            case LOD_DEPTH -> PackLodInputs.depth(binding.resource());
             case SHADOW_DEPTH, SHADOW_COMPARE, SHADOW_COLOR -> sources.shadow(binding.resource());
             case STORAGE_BUFFER -> null;
         };
@@ -485,7 +494,7 @@ final class PackPassComputes implements AutoCloseable {
             case TARGET_IMAGE, SHADOW_COLOR_IMAGE -> storageSupported(PackConfig.FMT_TO_VK.getOrDefault(
                     binding.format().toUpperCase(Locale.ROOT), 0))
                     ? null : binding.symbol() + " format " + binding.format() + " cannot be a storage image";
-            case TARGET_SAMPLER, TEXTURE, DEPTH, SHADOW_DEPTH, SHADOW_COMPARE, SHADOW_COLOR -> null;
+            case TARGET_SAMPLER, TEXTURE, DEPTH, LOD_DEPTH, SHADOW_DEPTH, SHADOW_COMPARE, SHADOW_COLOR -> null;
         };
     }
 

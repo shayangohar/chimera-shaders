@@ -129,7 +129,7 @@ final class PackPipelineLoad {
             if (pass.conformanceReport != null) {
                 pass.conformanceReport.addDeviation("SHADOW_PROGRAM_MISSING");
             }
-            // Iris has no shadow pass for such a pack either
+            // nor has Iris, unless the pack reads the map, which Sodium's own shader then draws
             LOGGER.debug("[chimera] pack shadow: fallback=IDENTITY (SHADOW_PROGRAM_MISSING)");
         }
     }

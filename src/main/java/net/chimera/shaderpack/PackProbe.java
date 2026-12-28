@@ -138,6 +138,9 @@ public final class PackProbe {
             PackPlan packPlan = new PackPlan(packConfig, initialPlan.programs(), entityIds.resolver(),
                     settingsPlan, resolution, resourcePlan, advancedPlan);
             addPackDeviations();
+            if (PackEngineDefines.distantHorizons() && !packPlan.lods().shipped()) {
+                globalDeviations.add(LodPlan.MISSING);
+            }
             ConformanceReport report = conformanceReport();
             inventoryAliases(packPlan);
             PassComputePlan passComputes = PassComputePlan.build(packPlan, shadersDir);
@@ -512,8 +515,8 @@ public final class PackProbe {
             PackConfig.ShadowSettings shadowSettings,
             List<String> deviations
     ) {
-        Inventory shadow = inventories.get("shadow");
-        if (shadow == null || !shadow.stages.contains("fragment")) {
+        if (inventories.values().stream().noneMatch(program -> program.stages.contains("fragment")
+                && FamilyAdapterRegistry.isShadowTerrain(program.name))) {
             for (String key : shadowSettings.rawValues().keySet()) {
                 deviations.add("SHADOW_SETTING_LOGGED_ONLY:" + key);
             }
@@ -561,6 +564,7 @@ public final class PackProbe {
 
     static String familyOf(String name) {
         if (ColorwheelProgram.isColorwheel(name)) return "colorwheel";
+        if (LodProgram.isLod(name)) return "distant_horizons";
         if (name.equals("gbuffers_water")) return "gbuffers_water";
         if (name.startsWith("gbuffers_")) return "gbuffers";
         if (name.startsWith("composite")) return "composite";

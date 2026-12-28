@@ -13,6 +13,7 @@ import java.util.List;
 import net.chimera.render.shader.GlslCompiler;
 import net.chimera.testing.GpuQuad;
 import net.chimera.testing.HeadlessVulkan;
+import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.Test;
 import org.lwjgl.system.MemoryUtil;
 import org.lwjgl.util.shaderc.Shaderc;
@@ -23,6 +24,11 @@ final class ShipTerrainStageTest {
             new int[] {VK_FORMAT_R16G16B16A16_SINT, VK_FORMAT_R8G8B8A8_UNORM, VK_FORMAT_R16G16_UINT,
                     VK_FORMAT_R32_SINT, VK_FORMAT_R16G16_UINT, VK_FORMAT_R32_SINT, VK_FORMAT_R8G8B8A8_SNORM},
             new int[] {0, 8, 12, 16, 20, 24, 28});
+
+    @AfterAll
+    static void closeDevice() {
+        GpuQuad.closeDevice();
+    }
 
     @Test
     void everyTerrainStageDrawsShips() {
@@ -103,7 +109,7 @@ final class ShipTerrainStageTest {
                     for (int corner = 0; corner < 4; corner++) corner(vertices, corner);
                 },
                 // the second record, so the draw's first instance has to pick it
-                records -> record(records, ShipTerrainStage.RECORD_BYTES, blockLight));
+                List.of(records -> record(records, ShipTerrainStage.RECORD_BYTES, blockLight)));
     }
 
     /** x becomes y and y becomes -x, then 2 along x; positions are stored 4 less than they are. */

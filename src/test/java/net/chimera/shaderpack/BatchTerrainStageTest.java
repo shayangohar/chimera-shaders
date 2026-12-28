@@ -8,10 +8,12 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.lwjgl.vulkan.VK10.*;
 
 import java.nio.ByteBuffer;
+import java.util.List;
 import net.chimera.render.shader.GlslCompiler;
 import net.chimera.render.vertex.ChimeraVertexFormats;
 import net.chimera.testing.GpuQuad;
 import net.chimera.testing.HeadlessVulkan;
+import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.Test;
 import org.lwjgl.system.MemoryUtil;
 import org.lwjgl.util.shaderc.Shaderc;
@@ -24,6 +26,11 @@ final class BatchTerrainStageTest {
                     VK_FORMAT_R16G16_SINT, VK_FORMAT_R8G8B8A8_SNORM, VK_FORMAT_R16G16B16A16_UINT,
                     VK_FORMAT_R32G32_SFLOAT, VK_FORMAT_R8G8B8A8_SNORM},
             new int[] {0, 12, 16, 24, 28, 32, 40, 48});
+
+    @AfterAll
+    static void closeDevice() {
+        GpuQuad.closeDevice();
+    }
 
     @Test
     void everyTerrainStageDrawsBatches() {
@@ -73,7 +80,7 @@ final class BatchTerrainStageTest {
                 """.formatted(shown));
         return GpuQuad.colourAt(x, y, compiled(vertex), LAYOUT, vertices -> {
             for (int corner = 0; corner < 4; corner++) corner(vertices, corner);
-        }, records -> { });
+        }, List.of());
     }
 
     /** A face of the block at (1, 3, 0) that looks along z, with its texture's u along x. */

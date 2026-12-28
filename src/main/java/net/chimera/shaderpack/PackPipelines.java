@@ -198,6 +198,11 @@ public final class PackPipelines {
                 && !(typed.phase.equals("shader-compilation") && typed.reason.equals("SHADER_COMPILATION_FAILED"))) {
             throw typed;
         }
+        recordBuildFailure(program, pipeline, failure);
+    }
+
+    /** The same without the rethrow, for a program the pack can do without. */
+    static void recordBuildFailure(String program, String pipeline, Exception failure) {
         String phase = failure instanceof PreparationFailure typed ? typed.phase : "source-projection";
         String reason = failure instanceof PreparationFailure typed ? typed.reason
                 : failure.getMessage() == null || failure.getMessage().isBlank()
@@ -798,15 +803,15 @@ public final class PackPipelines {
     }
 
     /**
-     * The blend a program's draws report as blendFunc, or null for the host's. Iris's SodiumShader applies the
-     * directive before its uniforms update, so an off directive reads zero; ExtendedShader reports only an enabled
-     * one.
+     * The blend a program's draws report as blendFunc, or null for the host's. Iris's SodiumShader and its LODs'
+     * program apply the directive before the uniforms update, so an off directive reads zero; ExtendedShader reports
+     * only an enabled one.
      */
     private static PackBlendPlan.Mode blendFuncOverride(PackProgramPlan plan, UniformRegistry.Stage stage) {
         PackBlendPlan.Mode directive = plan.blendPlan().program();
         if (directive == null) return null;
         boolean sodium = IrisCoreProfile.patchFor(plan.name(), stage, false) == IrisCoreProfile.Patch.SODIUM;
-        return sodium || directive.enabled() ? directive : null;
+        return sodium || LodProgram.isLod(plan.name()) || directive.enabled() ? directive : null;
     }
 
     /** Builds a post pipeline with the session's resource and advanced-resource contracts. */
@@ -925,7 +930,8 @@ public final class PackPipelines {
         Supplier<GraphicsPipeline> compiled = compileRouted(
                 "pack_" + plan.name() + (variant == null ? "" : "_instanced"), format,
                 rebuilt.descriptors(), rebuilt.vertex(), prepared.between(), rebuilt.fragment(), attachmentFormats,
-                plan.blendPlan().shadowAttachments(attachmentFormats.length),
+                plan.blendPlan().shadowAttachments(attachmentFormats.length,
+                        LodProgram.isLod(plan.name()) ? null : PackBlendPlan.Mode.OFF),
                 blendFuncOverride(plan, UniformRegistry.Stage.SHADOW));
         return () -> new PackShadow(compiled.get(), slots, rebuilt.fragment(), prepared.imageBindings());
     }

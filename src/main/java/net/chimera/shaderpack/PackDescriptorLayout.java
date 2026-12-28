@@ -87,6 +87,17 @@ public record PackDescriptorLayout(List<UniformBlock> uniformBlocks, List<Storag
         return new PackDescriptorLayout(uniformBlocks, storageBuffers, replacement, pushConstants);
     }
 
+    /**
+     * @param limit how many storage buffers the device binds a draw, unsigned: one with no limit reports 0xFFFFFFFF
+     * @param sharer what binds some beside the pack's program
+     * @throws IllegalStateException when that is fewer than this layout has
+     */
+    public void checkStorageBuffers(int limit, String sharer) {
+        if (Integer.compareUnsigned(storageBuffers.size(), limit) <= 0) return;
+        throw new IllegalStateException("the device binds " + Integer.toUnsignedString(limit) + " storage buffers a "
+                + "draw; the pack's program and " + sharer + " need " + storageBuffers.size());
+    }
+
     /** The fields of the block at {@code binding}, none without one. */
     public List<Field> fields(int binding) {
         return uniformBlocks.stream().filter(block -> block.binding() == binding).findFirst()

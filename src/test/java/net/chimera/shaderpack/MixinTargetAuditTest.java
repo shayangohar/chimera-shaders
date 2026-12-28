@@ -38,7 +38,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  */
 final class MixinTargetAuditTest {
     /** Flywheel's own config is left out: its targets are internals the tests have no classes of. */
-    private static final List<String> CONFIGS = List.of("chimera.mixins.json", "chimera.sable.mixins.json");
+    private static final List<String> CONFIGS = List.of("chimera.mixins.json", "chimera.sable.mixins.json",
+            "chimera.dh.mixins.json");
     private static final List<String> OTHER_MODS = List.of("dev/ryanhcode/sable/", "dev/simulated_team/",
             "dev/eriksonn/", "foundry/veil/");
     private static final Set<String> INJECTORS = Set.of(

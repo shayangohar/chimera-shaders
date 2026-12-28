@@ -112,7 +112,8 @@ final class PerformancePageTest {
                 "options.chimera.dlss.mipBias", "options.chimera.dlss.mipBias.default",
                 "options.chimera.dlss.mipBias.tooltip", "options.chimera.dlss.packTaa",
                 "options.chimera.dlss.packTaa.tooltip", "options.chimera.flywheel",
-                "options.chimera.flywheel.tooltip", "options.chimera.flywheel.block", "chimera.flywheel.stopped")) {
+                "options.chimera.flywheel.tooltip", "options.chimera.flywheel.block", "chimera.flywheel.stopped",
+                "chimera.distantHorizons.stopped")) {
             assertTrue(names.has(key), key);
         }
         for (DlssPackOverrides.TaaState state : DlssPackOverrides.TaaState.values()) {
@@ -213,7 +214,7 @@ final class PerformancePageTest {
         return value.name().toLowerCase(Locale.ROOT);
     }
 
-    private static JsonObject english() throws IOException {
+    static JsonObject english() throws IOException {
         try (InputStream stream = PerformancePageTest.class.getResourceAsStream("/assets/chimera/lang/en_us.json")) {
             return JsonParser.parseReader(new InputStreamReader(stream, StandardCharsets.UTF_8)).getAsJsonObject();
         }

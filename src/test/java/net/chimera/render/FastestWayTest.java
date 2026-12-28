@@ -28,7 +28,10 @@ final class FastestWayTest {
     private final Deque<Timed> underWay = new ArrayDeque<>();
     private final int[] drawn = new int[4];
     private double noise = 0.04;
+    /** The share of each frame that waits for the GPU, unless {@link #work} says. */
     private double waiting = 0.5;
+    /** What the render thread takes for a frame, in ms, so that only longer ones wait; 0 leaves it to the share. */
+    private double work;
     private int sections = 1000;
     private int changes;
     /** The most frames in a row in a way other than the one in use. */
@@ -50,9 +53,10 @@ final class FastestWayTest {
                 Timed timed = underWay.remove();
                 if (timed.way >= 0) ways.timed(timed.way, timed.ticks);
             }
-            double frame = millis + REST;
+            double frame = Math.max(work, millis + REST);
+            double waits = work == 0 ? frame * waiting : frame - work;
             left -= frame;
-            ways.frame((long) (frame * waiting * MILLI), (long) (frame * MILLI), sections);
+            ways.frame((long) (waits * MILLI), (long) (frame * MILLI), sections);
             if (ways.fastest() != before) changes++;
         }
     }
@@ -183,9 +187,122 @@ final class FastestWayTest {
         draw(600, ALL, 30, 25, 20, 15);
         assertEquals(3, ways.fastest());
         waiting = 0;
-        sections = 3000;
-        draw(600, ALL, 30, 25, 20, 15);
-        assertEquals(3, ways.fastest(), "it may be why they no longer wait");
+        draw(15, ALL, 30, 25, 20, 15);
+        assertEquals(0, ways.fastest(), "the others take the render thread longer");
+    }
+
+    @Test
+    void aWayIsLeftWhileTheRenderThreadIsTheSlowerOne() {
+        work = 20;
+        draw(10, ALL, 30, 25, 20, 15);
+        assertEquals(3, ways.fastest());
+        work = 60;
+        draw(10, ALL, 30, 25, 20, 15);
+        assertEquals(0, ways.fastest());
+        draw(3600, ALL, 30, 25, 20, 15);
+        assertEquals(0, others(), "a trial without use");
+        work = 20;
+        draw(10, ALL, 30, 25, 20, 15);
+        assertEquals(3, ways.fastest());
+    }
+
+    /** With way 0 frames wait for the GPU, and with way 3 they don't. */
+    @Test
+    void aWayThatEndsTheWaitingIsGivenUpEverMoreRarely() {
+        work = 30;
+        draw(3600, ALL, 30, 25, 20, 15);
+        assertTrue(changes < 40, changes + " changes in an hour");
+        int all = Arrays.stream(drawn).sum();
+        assertTrue(drawn[0] < all / 50, drawn[0] + " of " + all + " frames in the slower way");
+    }
+
+    @Test
+    void aWayGivenUpDoesNotComeBackForLongWhereItIsSlower() {
+        draw(6, ALL, 30, 25, 20, 15);
+        waiting = 0;
+        sections = 2500;
+        draw(15, ALL, 30, 25, 20, 15);
+        assertEquals(0, ways.fastest());
+        waiting = 0.5;
+        draw(20, ALL, 10, 25, 20, 15);
+        assertEquals(0, ways.fastest());
+        int all = Arrays.stream(drawn).sum();
+        assertTrue(drawn[0] > all / 2, drawn[0] + " of " + all + " frames in the faster way");
+    }
+
+    /** However long ago the last trial was, and however slowly the scene changed. */
+    @Test
+    void aWayGivenUpLongAgoIsTriedAnewInAnotherScene() {
+        draw(6, ALL, 30, 25, 20, 15);
+        waiting = 0;
+        sections = 2500;
+        draw(60, ALL, 30, 25, 20, 15);
+        waiting = 0.5;
+        draw(20, ALL, 10, 25, 20, 15);
+        assertEquals(0, ways.fastest());
+        int all = Arrays.stream(drawn).sum();
+        assertTrue(drawn[0] > all / 2, drawn[0] + " of " + all + " frames in the faster way");
+    }
+
+    @Test
+    void aSceneThatDriftsIsAnotherOneInTheEnd() {
+        draw(6, ALL, 30, 25, 20, 15);
+        for (int now : new int[] {1500, 2000}) {
+            waiting = 0;
+            sections = now;
+            draw(15, ALL, 30, 25, 20, 15);
+            waiting = 0.5;
+            draw(8, ALL, 10, 25, 20, 15);
+        }
+        draw(20, ALL, 10, 25, 20, 15);
+        assertEquals(0, ways.fastest());
+        assertEquals(0, others() * 20 / Arrays.stream(drawn).sum(), "hardly a frame in another way");
+    }
+
+    /** One that only stood in while the best wasn't allowed is not what comes back. */
+    @Test
+    void theBestWayComesBackAfterItsStandIn() {
+        draw(20, ALL, 30, 25, 20, 15);
+        waiting = 0;
+        draw(8, 0b0111, 30, 25, 20, 15);
+        assertEquals(0, ways.fastest());
+        waiting = 0.5;
+        draw(5, ALL, 30, 25, 20, 15);
+        int all = Arrays.stream(drawn).sum();
+        assertTrue(drawn[3] > all * 3 / 4, drawn[3] + " of " + all + " frames in the best way");
+    }
+
+    /** As when walking in and out of a forest. */
+    @Test
+    void eachSceneDoesNotGiveItUpAnew() {
+        work = 30;
+        int slower = 0;
+        int all = 0;
+        for (int scene = 0; scene < 40; scene++) {
+            sections = scene % 2 == 0 ? 1000 : 2500;
+            draw(90, ALL, 30, 25, 20, 15);
+            slower += drawn[0];
+            all += Arrays.stream(drawn).sum();
+        }
+        assertTrue(slower < all / 40, slower + " of " + all + " frames in the slower way");
+    }
+
+    @Test
+    void waitingNowAndThenBarelyEnoughDoesNotHaveWaysTakeTurns() {
+        for (int i = 0; i < 720; i++) {
+            waiting = FastestWay.WAITING * (i % 2 == 0 ? 0.8 : 1.2);
+            draw(5, ALL, 30, 25, 20, 15);
+        }
+        assertTrue(changes < 10, changes + " changes in an hour");
+    }
+
+    @Test
+    void aWayIsNotLeftWhileHeld() {
+        draw(10, ALL, 30, 25, 20, 15);
+        waiting = 0;
+        ways.hold(true);
+        draw(60, ALL, 30, 25, 20, 15);
+        assertEquals(3, ways.fastest(), "such as a chunk reload, when the render thread is busiest");
     }
 
     /** As after a chunk reload, when the render thread is busiest. */

@@ -11,6 +11,7 @@ import net.chimera.render.ChimeraRenderer;
 import net.chimera.render.DepthFirst;
 import net.chimera.render.GpuTimer;
 import net.chimera.render.HostTerrain;
+import net.chimera.render.PackLods;
 import net.chimera.render.PreSkyPasses;
 import net.chimera.render.ShipPasses;
 import net.chimera.render.TerrainCpu;
@@ -63,7 +64,10 @@ public abstract class WorldRendererMixin {
                 // the deferred passes, then the entity batches separateEntityDraws held back for them
                 pass.captureOpaqueDepthBeforeTranslucent();
                 FamilyBufferSource.endHeldLevelBatches(pass);
-                if (!ChimeraRenderer.shadowPassActive()) InstancedPasses.drawHeld();
+                if (!ChimeraRenderer.shadowPassActive()) {
+                    InstancedPasses.drawHeld();
+                    PackLods.beforeWater();
+                }
             }
             GpuTimer.push("terrain", type.name());
             try {

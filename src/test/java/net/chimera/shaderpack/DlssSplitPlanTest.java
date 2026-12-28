@@ -3,7 +3,11 @@
 package net.chimera.shaderpack;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.List;
 import java.util.Set;
 
@@ -47,6 +51,41 @@ final class DlssSplitPlanTest {
         assertEquals("AMD FSR can't read colortex1", plan.colourRefusal("AMD FSR", false, false, List.of(), null));
         assertNull(plan.colourRefusal("AMD FSR", true, false, List.of(), null));
         assertNull(plan.colourRefusal("NVIDIA DLSS", true, true, List.of(), null));
+    }
+
+    /** After the split passes run at window size, and the LODs' depth has the size the world is drawn at. */
+    @Test
+    void aTailThatReadsTheLodsDepthKeepsDlssAfterFinal(@TempDir Path root) throws IOException {
+        Path shaders = Files.createDirectories(root.resolve("shaders"));
+        Files.writeString(shaders.resolve("composite.fsh"), """
+                #version 330 compatibility
+                uniform sampler2D colortex0;
+                /* RENDERTARGETS: 0 */
+                layout(location = 0) out vec4 color;
+                vec3 TAA(inout vec3 Color) { return Color; }
+                void main() { vec3 c = texelFetch(colortex0, ivec2(0.5 * gl_FragCoord.xy), 0).rgb; color.rgb = TAA(c); }
+                """);
+        Files.writeString(shaders.resolve("final.fsh"), """
+                #version 330 compatibility
+                uniform sampler2D colortex0;
+                uniform sampler2D dhDepthTex0;
+                in vec2 at;
+                void main() { gl_FragColor = texture(colortex0, at) * texture(dhDepthTex0, at).r; }
+                """);
+        assertNull(split(root).refusal(), "without Distant Horizons");
+        PackEngineDefines.setDistantHorizons(true);
+        try {
+            assertEquals("final reads the LODs' depth", split(root).refusal());
+        } finally {
+            PackEngineDefines.setDistantHorizons(false);
+        }
+    }
+
+    private static DlssSplitPlan split(Path root) {
+        PackProbe.Analysis analysis = PackProbe.analyze(root);
+        PackPlan plan = analysis.plan();
+        return DlssSplitPlan.of("Mellow", plan.activePrograms(), PackTargetGraphPlan.build(plan.activePrograms(),
+                analysis.config(), plan.resources(), 1280, 720, 8, 16384), plan.resources(), Set.of());
     }
 
     /** FSR upscales no alpha, so it stays after final where a pass picks the colour's. */

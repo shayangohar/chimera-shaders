@@ -17,6 +17,7 @@ import java.nio.LongBuffer;
 
 import static net.chimera.testing.HeadlessVulkan.ok;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.lwjgl.vulkan.VK10.*;
 import static org.lwjgl.vulkan.VK11.VK_FORMAT_FEATURE_TRANSFER_DST_BIT;
@@ -42,13 +43,14 @@ final class ShadowDepthViewTest {
                 values[0] = texelFetch(shadowView, ivec2(0), 0);
                 values[1] = texelFetch(identityView, ivec2(0), 0);
                 values[2] = vec4(texture(compared, vec3(0.5, 0.5, 0.1)), texture(compared, vec3(0.5, 0.5, 0.5)),
-                        0.0, 0.0);
+                        texture(compared, vec3(0.5, 0.5, 1.5)),
+                        texture(compared, vec3(0.5, 0.5, clamp(1.5, 0.0, 1.0))));
             }
             """;
 
     /**
-     * D32, which every device samples, and D24S8, the depth format VulkanMod gives the shadow map; its
-     * view takes the depth aspect of the combined format, where the device samples it.
+     * D32S8, which VulkanMod gives the shadow map, D32, which every device samples, and D24S8, fixed-point as Iris's;
+     * the view of a combined format takes its depth aspect, where the device samples it.
      */
     @Test
     void shadowDepthSamplesAsRedRedRedOne() {
@@ -56,10 +58,14 @@ final class ShadowDepthViewTest {
         ByteBuffer code = GlslCompiler.compile("shadow-depth-view.csh", SHADER, Shaderc.shaderc_glsl_compute_shader,
                 GlslCompiler.Settings.PLAIN);
         try {
-            for (int format : new int[] {VK_FORMAT_D32_SFLOAT, VK_FORMAT_D24_UNORM_S8_UINT}) {
+            for (int format : new int[] {VK_FORMAT_D32_SFLOAT_S8_UINT, VK_FORMAT_D32_SFLOAT,
+                    VK_FORMAT_D24_UNORM_S8_UINT}) {
                 try (Gpu gpu = new Gpu(code, format)) {
                     assertTrue(gpu.supported() || format != VK_FORMAT_D32_SFLOAT, "D32 must sample");
-                    if (gpu.supported()) check(gpu.run(), "format " + format);
+                    if (gpu.supported()) {
+                        check(gpu.run(DEPTH), "format " + format);
+                        checkPastTheFarPlane(gpu.run(1), format);
+                    }
                     System.out.printf("[chimera] shadow depth view, format %d: %s%n", format,
                             gpu.supported() ? "checked" : "not sampled by this device");
                 }
@@ -76,6 +82,12 @@ final class ShadowDepthViewTest {
                 format + ": an identity depth view reads (d, 0, 0, 1)");
         assertArrayEquals(new float[] {1, 0}, new float[] {values[8], values[9]}, EPSILON,
                 format + ": a compare through the shadow view still compares the depth");
+    }
+
+    /** Where nothing casts, a point past the light's far plane is lit: Iris's fixed-point maps clamp its depth. */
+    private static void checkPastTheFarPlane(float[] values, int format) {
+        assertEquals(format == VK_FORMAT_D24_UNORM_S8_UINT ? 1 : 0, values[10], "format " + format + " as it is");
+        assertEquals(1, values[11], "format " + format + " with the depth clamped, as ShadowReferences has it");
     }
 
     private static float[] slice(float[] values, int vector) {
@@ -102,8 +114,8 @@ final class ShadowDepthViewTest {
                     VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT);
             device = gpu.device();
             this.format = format;
-            aspects = format == VK_FORMAT_D24_UNORM_S8_UINT ? VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT
-                    : VK_IMAGE_ASPECT_DEPTH_BIT;
+            aspects = format == VK_FORMAT_D32_SFLOAT ? VK_IMAGE_ASPECT_DEPTH_BIT
+                    : VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT;
             try (MemoryStack stack = MemoryStack.stackPush()) {
                 VkFormatProperties properties = VkFormatProperties.calloc(stack);
                 vkGetPhysicalDeviceFormatProperties(gpu.physical(), format, properties);
@@ -223,8 +235,8 @@ final class ShadowDepthViewTest {
             vkUpdateDescriptorSets(device, writes, null);
         }
 
-        /** Clears the depth to DEPTH, samples it once, and returns the three result vectors. */
-        float[] run() {
+        /** Clears the depth to {@code depth}, samples it once, and returns the three result vectors. */
+        float[] run(float depth) {
             VkCommandBuffer command = gpu.command();
             try (MemoryStack stack = MemoryStack.stackPush()) {
                 ok(vkBeginCommandBuffer(command, VkCommandBufferBeginInfo.calloc(stack).sType$Default()));
@@ -234,7 +246,7 @@ final class ShadowDepthViewTest {
                 VkImageSubresourceRange.Buffer range = VkImageSubresourceRange.calloc(1, stack)
                         .aspectMask(VK_IMAGE_ASPECT_DEPTH_BIT).levelCount(1).layerCount(1);
                 vkCmdClearDepthStencilImage(command, image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
-                        VkClearDepthStencilValue.calloc(stack).depth(DEPTH), range);
+                        VkClearDepthStencilValue.calloc(stack).depth(depth), range);
                 transition(stack, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
                         VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT,
                         VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_ACCESS_SHADER_READ_BIT);

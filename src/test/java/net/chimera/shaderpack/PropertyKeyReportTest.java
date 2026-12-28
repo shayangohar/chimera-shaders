@@ -26,7 +26,7 @@ final class PropertyKeyReportTest {
                 "profile.HIGH", "vignette", "shadowTranslucent", "particles.ordering", "image.voxels",
                 "size.buffer.colortex1", "uniform.float.x", "shadow.culling", "shadow.enabled",
                 "separateEntityDraws", "voxelizeLightBlocks", "rain.depth", "supportsColorCorrection",
-                "frustum.culling", "weather")) {
+                "frustum.culling", "weather", "dhShadow.enabled", "dhClouds")) {
             assertNull(PackPropertyKeys.unread(applied), applied);
         }
         // source const names: Iris reads them only as const directives, so neither reader takes them here
@@ -34,8 +34,7 @@ final class PropertyKeyReportTest {
                 "sunPathRotation")) {
             assertEquals("SETTING_UNKNOWN", PackPropertyKeys.unread(constOnly), constOnly);
         }
-        for (String irisOnly : List.of("beacon.beam.depth", "backFace.solid", "dhShadow.enabled",
-                "scale.composite")) {
+        for (String irisOnly : List.of("beacon.beam.depth", "backFace.solid", "scale.composite")) {
             assertEquals("SETTING_UNSUPPORTED", PackPropertyKeys.unread(irisOnly), irisOnly);
         }
         assertEquals("SETTING_UNKNOWN", PackPropertyKeys.unread("customImage0"));

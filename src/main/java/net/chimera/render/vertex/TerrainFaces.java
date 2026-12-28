@@ -3,6 +3,7 @@
 package net.chimera.render.vertex;
 
 import net.chimera.config.ChimeraConfig;
+import net.minecraft.core.Direction;
 import org.joml.Vector3fc;
 
 import java.nio.ByteBuffer;
@@ -162,6 +163,18 @@ public final class TerrainFaces {
         if (light.y() < TURNED) mask |= 1 << DOWN;
         if (light.z() < TURNED) mask |= 1 << NORTH;
         return mask;
+    }
+
+    public static boolean has(int faces, Direction side) {
+        int group = switch (side) {
+            case DOWN -> DOWN;
+            case UP -> UP;
+            case NORTH -> NORTH;
+            case SOUTH -> SOUTH;
+            case WEST -> WEST;
+            case EAST -> EAST;
+        };
+        return (faces >> group & 1) != 0;
     }
 
     /** The groups visible from the camera's block, relative to the section's origin. */

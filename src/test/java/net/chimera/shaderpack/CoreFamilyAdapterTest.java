@@ -207,6 +207,70 @@ final class CoreFamilyAdapterTest {
                 "shadow terrain lane");
     }
 
+    /**
+     * Zephyr Starlight ships a program for each shadow terrain layer and no plain shadow. Iris draws them all, and
+     * the geometry stage of its solid one means voxels to Iris's culling.
+     */
+    @Test
+    void perLayerProgramsAloneMakeAShadowPass(@TempDir Path root) throws IOException {
+        List<String> layers = List.of("shadow_solid", "shadow_cutout", "shadow_water");
+        PackPlan plan = shadowPack(root.resolve("all"), "", layers);
+        for (String name : List.of("shadow", "shadow_cutout", "shadow_water")) {
+            assertTrue(plan.shouldAttempt(name) && plan.program(name) != null && plan.program(name).executable(),
+                    name + " draws no layer");
+        }
+        assertTrue(plan.program("shadow").program().fragmentPath().endsWith("shadow_solid.fsh"),
+                "shadow is the solid layer's program");
+        assertEquals(ShadowCullingPlan.State.DISTANCE, plan.shadowCulling().state());
+        assertTrue(plan.program("shadow_entities") == null, "entities fall back to a plain shadow alone");
+
+        plan = shadowPack(root.resolve("cutout"), "", List.of("shadow_cutout"));
+        assertTrue(plan.program("shadow") != null && plan.program("shadow").executable(), "with one layer's program");
+
+        plan = shadowPack(root.resolve("off"), "program.shadow.enabled=false\n", List.of("shadow", "shadow_solid"));
+        assertTrue(!plan.isProgramDisabled("shadow") && plan.shouldAttempt("shadow")
+                && plan.program("shadow").program().fragmentPath().endsWith("shadow_solid.fsh"),
+                "switching shadow off leaves the solid layer its own program");
+        plan = shadowPack(root.resolve("none"), "program.shadow.enabled=false\n", List.of("shadow"));
+        assertTrue(plan.isProgramDisabled("shadow") && !plan.shouldAttempt("shadow"), "nothing left to draw");
+    }
+
+    /** A pack that reads its shadow map, whose shadow programs {@code names} each have a geometry stage. */
+    private static PackPlan shadowPack(Path root, String properties, List<String> names) throws IOException {
+        Path shaders = Files.createDirectories(root.resolve("shaders"));
+        Files.writeString(shaders.resolve("shaders.properties"), "shadow.enabled=true\n" + properties);
+        for (String name : names) {
+            Files.writeString(shaders.resolve(name + ".vsh"), """
+                    #version 430 compatibility
+                    out vec2 corner;
+                    void main() { gl_Position = ftransform(); corner = gl_MultiTexCoord0.xy; }
+                    """);
+            Files.writeString(shaders.resolve(name + ".gsh"), """
+                    #version 430 compatibility
+                    layout(triangles) in;
+                    layout(triangle_strip, max_vertices = 3) out;
+                    in vec2 corner[3];
+                    out vec2 uv;
+                    void main() {
+                        for (int i = 0; i < 3; i++) {
+                            gl_Position = gl_in[i].gl_Position;
+                            uv = corner[i];
+                            EmitVertex();
+                        }
+                        EndPrimitive();
+                    }
+                    """);
+            Files.writeString(shaders.resolve(name + ".fsh"), """
+                    #version 430 compatibility
+                    uniform sampler2D gtexture;
+                    in vec2 uv;
+                    layout(location = 0) out vec4 colour;
+                    void main() { colour = texture(gtexture, uv); }
+                    """);
+        }
+        return PackProbe.analyze(root).plan();
+    }
+
     private static void verifyUnsupported(Path fixture, Path baseline) throws IOException {
         PackProbe.Analysis analysis = PackProbe.analyze(fixture);
         assertTrue(analysis.report().shouldAttempt("final"),

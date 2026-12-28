@@ -49,6 +49,7 @@ public class ChimeraShadowMap {
     /** The pack's shadowcolor directives; Iris's defaults until a pack session sets them. */
     private ShadowTargetDirectives targets = ShadowTargetDirectives.defaults();
     private List<VulkanImage> shadowColors = List.of();
+    private final MipScratch mipScratch = new MipScratch();
     /** The formats pass computes write each shadowcolor target in, none for one they only sample. */
     private Map<Integer, Set<Integer>> computeTargets = Map.of();
     /**
@@ -244,7 +245,7 @@ public class ChimeraShadowMap {
             VulkanImage image = this.shadowColors.get(index);
             ShadowTargetDirectives.ColorTarget target = this.targets.color(index);
             if (image.mipLevels > 1) {
-                PackTargetImages.buildMipChain(stack, commandBuffer, image);
+                PackTargetImages.buildMipChain(stack, commandBuffer, image, this.mipScratch);
                 PackTargetImages.sampleWith(image,
                         ChimeraSamplers.mipmapped(image.mipLevels - 1, !target.nearestFiltering()));
             } else {
@@ -269,16 +270,19 @@ public class ChimeraShadowMap {
         this.shadowSampler = ChimeraSamplers.flat(true, true);
     }
 
-    /** Builds camera-relative light-space matrices from this frame's celestial rotation, before the shadow pass. */
+    /**
+     * Builds camera-relative light-space matrices from this frame's celestial rotation, before the shadow pass. Iris
+     * takes DHCompat's render distance for one in chunks, which it is not while Distant Horizons draws.
+     */
     public void updateLight(Matrix4f lightRotation, double cameraX, double cameraY, double cameraZ,
-                            int renderDistanceChunks) {
+                            int renderDistance) {
         // terrain positions are already camera-relative, so the light view is Iris's rotation about that origin
         this.lightView.set(lightRotation);
         snapToGrid(this.lightView, this.intervalSize, cameraX, cameraY, cameraZ);
 
         // Iris's halfPlaneLength is the pack's shadowDistance itself
-        float near = this.settings.nearPlane(renderDistanceChunks);
-        float far = this.settings.farPlane(renderDistanceChunks);
+        float near = this.settings.nearPlane(renderDistance);
+        float far = this.settings.farPlane(renderDistance);
         Float fov = this.settings.fieldOfView();
         if (fov != null) {
             createPerspectiveProjection(this.packLightProjection, fov);
@@ -432,7 +436,8 @@ public class ChimeraShadowMap {
         image.transitionImageLayout(stack, commandBuffer, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
     }
 
-    private static void copyDepth(MemoryStack stack, VkCommandBuffer commandBuffer,
+    /** Copies a depth image of the same size, and leaves the copy as an image to sample. */
+    static void copyDepth(MemoryStack stack, VkCommandBuffer commandBuffer,
             VulkanImage source, VulkanImage destination) {
         source.transitionImageLayout(stack, commandBuffer, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
         destination.transitionImageLayout(stack, commandBuffer, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
@@ -725,6 +730,7 @@ public class ChimeraShadowMap {
         if (this.shadowPipeline != null) this.shadowPipeline.cleanUp();
         this.shadowColors.forEach(TargetFormatViews::free);
         this.shadowColors = List.of();
+        this.mipScratch.free();
         this.computeColors.values().forEach(TargetFormatViews::free);
         this.computeColors = Map.of();
         this.alternateColors.values().forEach(TargetFormatViews::free);

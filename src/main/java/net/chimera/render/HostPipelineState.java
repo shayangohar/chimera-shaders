@@ -10,7 +10,7 @@ import net.vulkanmod.vulkan.shader.PipelineState;
  * it and restore it after, or they would inherit the last host draw's state; a glint's blend would square a
  * depth copy.
  */
-record HostPipelineState(
+public record HostPipelineState(
         boolean depthTest,
         boolean depthMask,
         int colorMask,
@@ -22,7 +22,7 @@ record HostPipelineState(
         int blendOp,
         boolean cullEnabled
 ) {
-    static HostPipelineState capture() {
+    public static HostPipelineState capture() {
         return new HostPipelineState(
                 VRenderSystem.depthTest,
                 VRenderSystem.depthMask,
@@ -37,7 +37,7 @@ record HostPipelineState(
     }
 
     /** Opaque overwrite of every channel, no depth, no culling. */
-    static void prepareFullscreen() {
+    public static void prepareFullscreen() {
         VRenderSystem.disableDepthTest();
         VRenderSystem.depthMask(false);
         VRenderSystem.colorMask(true, true, true, true);
@@ -45,7 +45,7 @@ record HostPipelineState(
         VRenderSystem.disableCull();
     }
 
-    void restore() {
+    public void restore() {
         VRenderSystem.depthTest = depthTest;
         VRenderSystem.depthMask = depthMask;
         VRenderSystem.colorMask((colorMask & 1) != 0, (colorMask & 2) != 0,

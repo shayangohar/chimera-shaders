@@ -15,6 +15,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.function.Supplier;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.lwjgl.vulkan.VK10.*;
 
@@ -131,6 +132,28 @@ public final class UpscaleBench implements AutoCloseable {
             pixels[index] = Float.float16ToFloat(readback.mapped.getShort(index * 2));
         }
         return pixels;
+    }
+
+    /**
+     * A depth joined with Distant Horizons' goes as a colour in floats, which reads as the world's own does: the same
+     * picture of a square passing before a wall.
+     */
+    public void assertJoinedDepthReadsAsTheWorlds() {
+        Scene passing = (frame, x, y, sample) -> {
+            double left = 300 + 6 * frame;
+            boolean square = x >= left && x < left + 240;
+            sample.grey(square ? pattern(x - left, y) : pattern(y, x) * 0.5);
+            sample.depth = square ? 0.98 : 0.9999;
+            sample.motionX = square ? -3 : 0;
+        };
+        float[] world = play(Run.RIGHT, passing);
+        depth.close();
+        depth = colour(VK_FORMAT_R32_SFLOAT, RENDER_WIDTH, RENDER_HEIGHT,
+                VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT);
+        float[] joined = play(Run.RIGHT, passing);
+        double[] reference = new double[DISPLAY_WIDTH * DISPLAY_HEIGHT];
+        for (int pixel = 0; pixel < reference.length; pixel++) reference[pixel] = world[pixel * 4];
+        assertEquals(0, error(joined, reference), 5e-4, "the picture with a joined depth");
     }
 
     /** The scene as the world draws it with its content moved by the jitter, in render pixels. */

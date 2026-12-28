@@ -18,7 +18,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * Corpus pack checks: each pack is analysed once and goes through every per-pack check, the compile check
- * (PackCompileTest) last since it may change the report; then again with DLSS's jitter (WorldJitterTest).
+ * (PackCompileTest) last since it may change the report; then again with DLSS's jitter (WorldJitterTest) and with
+ * Distant Horizons drawing (LodCorpus).
  * Gradle forks a JVM per test class, so keep one CorpusShardNTest class per {@link #SHARDS} shard.
  */
 final class CorpusChecks {
@@ -48,6 +49,7 @@ final class CorpusChecks {
             steps += FlipSidesCorpus.check(pack, analysis, failures);
             PackCompileTest.checkPack(pack, analysis, baseline, recorded, failures);
             jittered += WorldJitterTest.checkCorpusPack(pack, analysis, failures);
+            LodCorpus.check(pack, analysis, failures);
         }
         if (Boolean.getBoolean("chimera.packCompile.updateAdmission") && !recorded.isEmpty()) {
             PackCompileTest.writeBaseline(baselinePath, recorded);

@@ -5,6 +5,8 @@ package net.chimera.testing;
 import static org.lwjgl.vulkan.VK10.*;
 
 import java.nio.ByteBuffer;
+import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.function.Consumer;
 import net.chimera.render.shader.GlslCompiler;
@@ -29,32 +31,66 @@ public final class GpuQuad {
     public record Layout(int stride, int[] formats, int[] offsets) {
     }
 
+    private record Stored(List<HostBuffer> buffers) implements AutoCloseable {
+        static Stored of(HeadlessVulkan.Device gpu, List<Consumer<ByteBuffer>> records) {
+            Stored stored = new Stored(new ArrayList<>());
+            for (Consumer<ByteBuffer> each : records) {
+                HostBuffer buffer = new HostBuffer(gpu, 256, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
+                stored.buffers.add(buffer);
+                MemoryUtil.memSet(buffer.mapped, 0);
+                each.accept(buffer.mapped);
+            }
+            return stored;
+        }
+
+        int[] types() {
+            int[] types = new int[1 + buffers.size()];
+            Arrays.fill(types, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER);
+            types[0] = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
+            return types;
+        }
+
+        @Override
+        public void close() {
+            buffers.forEach(HostBuffer::close);
+        }
+    }
+
+    /** For every picture of a test class: NVIDIA's driver can crash when many devices come and go. */
+    private static HeadlessVulkan.Device gpu;
+
     private GpuQuad() {
     }
 
+    /** For after a class's last picture. */
+    public static void closeDevice() {
+        if (gpu != null) gpu.close();
+        gpu = null;
+    }
+
     /**
-     * The colour at a point of a picture 16 across, its middle at 0. Binding 0 holds zeroed uniforms and binding 1 the
-     * {@code records}; the draw's first instance is 1.
+     * The colour at a point of a picture 16 across, its middle at 0. Binding 0 holds zeroed uniforms and the bindings
+     * after it a storage buffer for each of {@code records}; the draw's first instance is 1.
      */
     public static int colourAt(float x, float y, ByteBuffer vertexStage, Layout layout, Consumer<ByteBuffer> corners,
-                               Consumer<ByteBuffer> records) {
-        try (HeadlessVulkan.Device gpu = new HeadlessVulkan.Device("Chimera quad test", VK_QUEUE_GRAPHICS_BIT);
-             GpuDraw target = new GpuDraw(gpu, SIZE, SIZE);
+                               List<Consumer<ByteBuffer>> records) {
+        if (gpu == null) gpu = new HeadlessVulkan.Device("Chimera quad test", VK_QUEUE_GRAPHICS_BIT);
+        try (GpuDraw target = new GpuDraw(gpu, SIZE, SIZE);
              HostBuffer view = new HostBuffer(gpu, 160, VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT);
-             HostBuffer stored = new HostBuffer(gpu, 256, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
              HostBuffer vertices = new HostBuffer(gpu, 4 * layout.stride(), VK_BUFFER_USAGE_VERTEX_BUFFER_BIT);
              HostBuffer indices = new HostBuffer(gpu, 6 * 4, VK_BUFFER_USAGE_INDEX_BUFFER_BIT);
-             HostBuffer pixels = new HostBuffer(gpu, SIZE * SIZE * 4, VK_BUFFER_USAGE_TRANSFER_DST_BIT)) {
-            for (HostBuffer each : List.of(view, stored, vertices)) MemoryUtil.memSet(each.mapped, 0);
+             HostBuffer pixels = new HostBuffer(gpu, SIZE * SIZE * 4, VK_BUFFER_USAGE_TRANSFER_DST_BIT);
+             Stored stored = Stored.of(gpu, records)) {
+            for (HostBuffer each : List.of(view, vertices)) MemoryUtil.memSet(each.mapped, 0);
             corners.accept(vertices.mapped);
-            records.accept(stored.mapped);
             for (int index : new int[] {0, 1, 2, 0, 2, 3}) indices.mapped.putInt(index);
             var pipeline = target.pipeline(vertexStage, GlslCompiler.compile("quad", FRAGMENT,
                             Shaderc.shaderc_glsl_fragment_shader, GlslCompiler.Settings.OPTIMIZED), layout.stride(),
-                    layout.formats(), layout.offsets(), false, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,
-                    VK_DESCRIPTOR_TYPE_STORAGE_BUFFER);
+                    layout.formats(), layout.offsets(), false, stored.types());
             pipeline.descriptors.writeBuffer(0, view);
-            pipeline.descriptors.writeBuffer(1, stored);
+            for (int i = 0; i < stored.buffers().size(); i++) {
+                pipeline.descriptors.writeBuffer(1 + i, stored.buffers().get(i));
+            }
             try (MemoryStack stack = MemoryStack.stackPush()) {
                 VkCommandBuffer command = gpu.begin();
                 target.begin(stack, command, 0, 0, 0, 1);

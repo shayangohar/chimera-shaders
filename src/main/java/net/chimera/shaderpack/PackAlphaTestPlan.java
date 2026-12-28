@@ -76,6 +76,8 @@ record PackAlphaTestPlan(
     private static PackAlphaTestPlan irisDefault(String name) {
         // Colorwheel tests nothing itself, whatever alphaTest.<program> says; the material's cutout discards
         if (ColorwheelProgram.isColorwheel(name)) return null;
+        // Iris's Distant Horizons patch adds no test, and alphaTest.<program> never reaches it
+        if (LodProgram.isLod(name)) return null;
         if (FamilyAdapterRegistry.isCloudFamily(name)) {
             // Iris's ShaderKey.CLOUDS tests AlphaTests.ONE_TENTH_ALPHA
             return new PackAlphaTestPlan(Mode.FIXED, "GREATER", 0.1F, false, List.of());

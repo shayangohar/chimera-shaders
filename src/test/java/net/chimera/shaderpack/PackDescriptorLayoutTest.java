@@ -6,9 +6,11 @@ import com.google.gson.JsonParser;
 import net.chimera.render.shader.ChimeraShaderLoader;
 import org.junit.jupiter.api.Test;
 
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -84,6 +86,17 @@ final class PackDescriptorLayoutTest {
         assertEquals(List.of(new PackDescriptorLayout.UniformBlock(4, FRAGMENT, 64, List.of())), empty.uniformBlocks());
         assertThrows(IllegalArgumentException.class, () -> PackDescriptorLayout.fromJson(JsonParser.parseString(
                 "{\"samplers\":[{\"name\":\"DiffuseSampler\"}]}").getAsJsonObject()));
+    }
+
+    /** What draws with a pack's program and buffers of its own is refused only where the device can't bind them. */
+    @Test
+    void theLimitOfStorageBuffersIsUnsigned() {
+        PackDescriptorLayout nine = new PackDescriptorLayout(List.of(), Collections.nCopies(9,
+                new PackDescriptorLayout.StorageBuffer(0, VERTEX, 16, 0)), List.of(), null);
+        assertDoesNotThrow(() -> nine.checkStorageBuffers(9, "LODs"));
+        assertEquals("the device binds 8 storage buffers a draw; the pack's program and LODs need 9",
+                assertThrows(IllegalStateException.class, () -> nine.checkStorageBuffers(8, "LODs")).getMessage());
+        assertDoesNotThrow(() -> nine.checkStorageBuffers(0xFFFFFFFF, "LODs"), "a driver that reports no limit");
     }
 
     /**

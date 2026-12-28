@@ -9,8 +9,9 @@ import net.vulkanmod.vulkan.shader.GraphicsPipeline;
 import net.vulkanmod.vulkan.shader.PipelineState;
 
 /**
- * Makes the pipeline variants that draws after {@link HiddenTerrain}'s break need, one a frame and before the first
- * break. A main pass is entered again as another render pass, for which VulkanMod builds every pipeline anew.
+ * Makes the pipeline variants that draws after a break of the main pass need, one a frame and before the first break,
+ * be it {@link HiddenTerrain}'s or that of Distant Horizons' terrain. A main pass is entered again as another render
+ * pass, for which VulkanMod builds every pipeline anew.
  */
 public final class ResumedVariants {
     /** How many frames with terrain may miss no variant in a row before terrain can break the pass. */
@@ -19,6 +20,7 @@ public final class ResumedVariants {
     private static final int LOOK_FRAMES = 64;
     /** The main pass the variants are for. */
     private static Object pass;
+    private static boolean wantedForLods;
     private static boolean looking;
     private static boolean terrain;
     private static boolean made;
@@ -28,8 +30,14 @@ public final class ResumedVariants {
 
     private ResumedVariants() {}
 
+    /** Whether to get ready for Distant Horizons' terrain too. */
+    public static void wantForLods(boolean wanted) {
+        wantedForLods = wanted;
+    }
+
     /** Before the frame's {@code mainPass} begins, after any change of it. */
-    static void beginFrame(boolean wanted, Object mainPass) {
+    static void beginFrame(boolean wantedForTerrain, Object mainPass) {
+        boolean wanted = wantedForTerrain || wantedForLods;
         // once settled it stays so: what a new kind of draw needs is made early too, but holds nothing up
         if (looking && terrain && !settled()) settled = made || missing ? 0 : settled + 1;
         if (!wanted || mainPass != pass) settled = 0;
@@ -45,7 +53,7 @@ public final class ResumedVariants {
         terrain = true;
     }
 
-    static boolean settled() {
+    public static boolean settled() {
         return settled >= SETTLED_FRAMES;
     }
 

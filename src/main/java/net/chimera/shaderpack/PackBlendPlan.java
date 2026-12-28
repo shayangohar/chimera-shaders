@@ -20,6 +20,8 @@ public record PackBlendPlan(Mode program, Map<Integer, Mode> buffers, List<Strin
     /** One attachment's blend: disabled, or enabled with Vulkan blend factors and ADD ops. */
     public record Mode(boolean enabled, int srcColor, int dstColor, int srcAlpha, int dstAlpha) {
         public static final Mode OFF = new Mode(false, 0, 0, 0, 0);
+        /** SRC_ALPHA, ONE_MINUS_SRC_ALPHA, ONE, ONE_MINUS_SRC_ALPHA. */
+        static final Mode TRANSLUCENT = new Mode(true, 6, 7, 1, 7);
 
         /**
          * Whether a draw leaves just what it writes: unblended, or {@code ONE ZERO ONE ZERO}. The second is still
@@ -113,6 +115,11 @@ public record PackBlendPlan(Mode program, Map<Integer, Mode> buffers, List<Strin
                 FACTORS.get("ZERO"), FACTORS.get("ONE")), buffers, next);
     }
 
+    /** This plan with {@code mode} on every output the pack sets none for, whatever the host draws with. */
+    PackBlendPlan withDefault(Mode mode) {
+        return program != null ? this : new PackBlendPlan(mode, buffers, deviations);
+    }
+
     /**
      * The modes a fullscreen pass draws with. As in Iris, a begin, prepare, deferred or composite pass takes
      * only {@code blend.<program>}, and final and shadowcomp passes draw unblended.
@@ -183,10 +190,15 @@ public record PackBlendPlan(Mode program, Map<Integer, Mode> buffers, List<Strin
 
     /** One mode per shadowcolor attachment: the pack's directives over Iris's default of no blending. */
     public Mode[] shadowAttachments(int count) {
+        return shadowAttachments(count, Mode.OFF);
+    }
+
+    /** The same over {@code unset}, or over each draw's own blend where that is null. */
+    Mode[] shadowAttachments(int count, Mode unset) {
         Mode[] result = new Mode[count];
         for (int i = 0; i < count; i++) {
             Mode buffer = buffers.get(i);
-            result[i] = buffer != null ? buffer : program != null ? program : Mode.OFF;
+            result[i] = buffer != null ? buffer : program != null ? program : unset;
         }
         return result;
     }

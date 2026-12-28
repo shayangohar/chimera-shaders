@@ -6,6 +6,7 @@ import net.chimera.render.ChimeraMainPass;
 import net.chimera.render.ChimeraRenderer;
 import net.chimera.render.ChunkReloadTimer;
 import net.chimera.render.GpuTimer;
+import net.chimera.render.FrameWaits;
 import net.chimera.render.HostTerrain;
 import net.chimera.render.TerrainCpu;
 import net.vulkanmod.render.optimization.ChunkFrameDiagnostics;
@@ -47,8 +48,9 @@ public abstract class ChimeraFrameWaitsMixin {
     @Inject(method = "endFrame", at = @At("HEAD"), require = 1)
     private static void chimera$frameWaits(float frameMs, CallbackInfo info) {
         ChimeraMainPass pass = ChimeraRenderer.getMainPass();
-        if (pass != null) pass.frameWaited(gpuWaitNanos);
-        HostTerrain.frameWaited(gpuWaitNanos);
+        long waited = FrameWaits.take(gpuWaitNanos, presentWaitNanos);
+        if (pass != null) pass.frameWaited(waited);
+        HostTerrain.frameWaited(waited);
         int built = workerBuildsCompleted.get();
         ChunkReloadTimer.levelFrame(built, uploadedSections, uploadedBytes, readyRebuilds + delayedRebuilds);
         if (!GpuTimer.ENABLED) return;

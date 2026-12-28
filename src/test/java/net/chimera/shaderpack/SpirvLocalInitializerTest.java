@@ -293,6 +293,25 @@ final class SpirvLocalInitializerTest {
         assertTrue(scan.noContraction().size() < scan.arithmetic().size(), "arithmetic unrelated to sin was decorated");
     }
 
+    /** SPIR-V allows the decoration once, and a pack's own precise writes it too. */
+    @Test
+    void whatThePackMarksPreciseIsNotDecoratedAgain() {
+        int[] original = words(compile("""
+                #version 460
+                layout(location = 0) in vec2 p;
+                layout(location = 0) out vec4 color;
+                void main() {
+                    precise float angle = p.x * 12.9898 + p.y;
+                    color = vec4(sin(angle), cos(angle * 3.0), 0.0, 1.0);
+                }
+                """));
+        assertTrue(!PrecisionScan.of(original).noContraction().isEmpty(), "the fixture is not precise");
+        int[] decorated = SpirvTrigPrecision.apply(original);
+        assertTrue(PrecisionScan.of(decorated).noContraction().size()
+                > PrecisionScan.of(original).noContraction().size(), "the rest is decorated");
+        assertTrue(SpirvTrigPrecision.apply(decorated) == decorated, "nothing is left to decorate");
+    }
+
     /** Result ids of a module's float arithmetic, dot products and vec2 adds, and the ids it marks NoContraction. */
     private record PrecisionScan(Set<Integer> arithmetic, Set<Integer> dots, Set<Integer> vectorAdds,
                                  Set<Integer> noContraction) {
@@ -314,7 +333,7 @@ final class SpirvLocalInitializerTest {
                 }
                 if (opcode == 71 && decorated[at + 2] == 42) {
                     assertTrue(firstType < 0, "NoContraction decoration follows a type declaration");
-                    scan.noContraction.add(decorated[at + 1]);
+                    assertTrue(scan.noContraction.add(decorated[at + 1]), "decorated twice");
                 }
                 if (SpirvTrigPrecision.FLOAT_ARITHMETIC.contains(opcode)) scan.arithmetic.add(decorated[at + 2]);
                 if (opcode == 148) scan.dots.add(decorated[at + 2]);

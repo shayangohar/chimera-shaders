@@ -7,6 +7,7 @@ import org.junit.jupiter.api.io.TempDir;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.HashMap;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -125,6 +126,42 @@ final class ShadowTerrainCutsTest {
                 void main() { imageStore(shadowcolorimg0, ivec2(gl_GlobalInvocationID.xy), vec4(1.0)); }
                 """));
         assertEquals("shadowcomp reads the whole map", compute.sectionsOff());
+    }
+
+    @Test
+    void entitiesGoByTheirOwnProgramAndTheGroundsAbove(@TempDir Path root) throws Exception {
+        Map<String, String> plain = Map.of("shadow.vsh", VSH, "shadow.fsh", FSH);
+        assertTrue(cuts(root.resolve("a"), "", plain).casters());
+        Map<String, String> storing = new HashMap<>(plain);
+        storing.putAll(Map.of("shadow_entities.vsh", STORING_VSH, "shadow_entities.fsh", FSH));
+        ShadowTerrainCuts own = cuts(root.resolve("b"), VOXELS, storing);
+        assertTrue(own.sections(), own.toString());
+        assertEquals("shadow_entities stores to images", own.castersOff());
+        assertEquals("shadow_cutout stores to images", cuts(root.resolve("c"), VOXELS,
+                Map.of("shadow.vsh", STORING_VSH, "shadow.fsh", FSH)).castersOff());
+        Map<String, String> whole = new HashMap<>(plain);
+        whole.putAll(Map.of("shadowcomp.vsh", VSH, "shadowcomp.fsh", FSH));
+        assertTrue(cuts(root.resolve("d"), "", whole).casters(), "the whole map is the same");
+    }
+
+    /** What Distant Horizons' LODs cast with their own program, whatever the terrain's does. */
+    @Test
+    void lodsGoByTheirOwnProgram(@TempDir Path root) throws Exception {
+        Map<String, String> files = new HashMap<>(Map.of("shadow.vsh", STORING_VSH, "shadow.fsh", FSH, "dh_terrain.vsh",
+                LodProgramsTest.VERTEX, "dh_terrain.fsh", LodProgramsTest.FRAGMENT, "dh_shadow.vsh", VSH,
+                "dh_shadow.fsh", FSH));
+        assertEquals("they cast none", cuts(root.resolve("a"), VOXELS, files).lodsOff());
+        PackEngineDefines.setDistantHorizons(true);
+        try {
+            ShadowTerrainCuts drawn = cuts(root.resolve("b"), VOXELS, files);
+            assertTrue(drawn.lods() && !drawn.faces(), drawn.toString());
+            assertEquals("shadow.culling is SAFE_ZONE", cuts(root.resolve("c"), VOXELS + "shadow.culling=reversed\n",
+                    files).lodsOff());
+            files.put("dh_shadow.vsh", STORING_VSH);
+            assertEquals("dh_shadow stores to images", cuts(root.resolve("d"), VOXELS, files).lodsOff());
+        } finally {
+            PackEngineDefines.setDistantHorizons(false);
+        }
     }
 
     private static ShadowTerrainCuts cuts(Path root, String properties, Map<String, String> files) throws Exception {

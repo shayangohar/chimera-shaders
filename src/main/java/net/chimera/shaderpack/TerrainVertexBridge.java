@@ -191,10 +191,11 @@ final class TerrainVertexBridge {
 
     /**
      * The preamble a stage compiles against: a shadow stage that reads neither the extended terrain
-     * inputs nor the entity layout takes the plain shadow terrain inputs, any other stage the lane's.
+     * inputs nor the entity layout takes the plain shadow terrain inputs, any other stage the lane's or the LODs'.
      */
     private static String stagePreamble(String preamble, String source, boolean shadowStage, boolean entityInputs) {
-        boolean plainShadow = shadowStage && !entityInputs && !usesExtendedShadowInputs(source);
+        boolean plainShadow = shadowStage && !entityInputs && !preamble.equals(LodStages.PREAMBLE)
+                && !usesExtendedShadowInputs(source);
         return plainShadow ? GlslVertexPreambles.SHADOW_VERTEX_PREAMBLE : preamble;
     }
 
@@ -793,7 +794,11 @@ final class TerrainVertexBridge {
             }
             result = FragmentConverter.rewriteSamplerDeclaration(result, sourceName, bindingBase + index);
         }
-        return result;
+        Map<String, String> types = new TreeMap<>();
+        for (UniformRegistry.SamplerBinding sampler : interfacePlan.samplers()) {
+            types.put(sampler.name(), sampler.glslType());
+        }
+        return ShadowReferences.clamp(result, types);
     }
 
     static Map<String, String> shadowAttributeInputReplacements(String source) {

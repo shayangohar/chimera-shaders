@@ -39,12 +39,17 @@ final class PackFinalUpscale {
     private record Use(Upscale upscale, String variant, int windowWidth, int windowHeight, int format, boolean hdr,
                        boolean alpha) {}
 
+    /** A frame's depth, that of the LODs where the world is empty, and the motion of what it shows. */
+    record View(VulkanImage depth, VulkanImage motion) {}
+
     private final ChimeraMainPass pass;
     private UpscaleInstance instance;
     private Use instanceUse;
     private VulkanImage motion;
     /** Things' own motion this frame, depth-tagged (CameraMotion). */
     private VulkanImage objectMotion;
+    /** The world's depth with the LODs', in frames that have any. */
+    private VulkanImage joinedDepth;
     private VulkanImage output;
     /** The colour in half floats, while the pack's own format is one the upscaler can't read. */
     private VulkanImage readable;
@@ -61,10 +66,12 @@ final class PackFinalUpscale {
     private long upscaledAt;
     /** The world frame whose motion the motion image holds. */
     private long motionFrame = -1;
+    /** Whether the joined depth is of that frame too. */
+    private boolean depthJoined;
     /** This frame's jitter in render pixels, which the world's draws took; zero when it isn't upscaled. */
     private float jitterX;
     private float jitterY;
-    private final DlssReload reload = new DlssReload();
+    private final PackReload reload = new PackReload();
 
     PackFinalUpscale(ChimeraMainPass pass) {
         this.pass = pass;
@@ -73,13 +80,15 @@ final class PackFinalUpscale {
     /** Picks this frame's jitter before the world draws: the next in the cycle, or none when it isn't upscaled. */
     void beginFrame() {
         this.worldFrame++;
-        // a pack loads for an upscaler jittered with its own TAA off; once that or its settings change it loads again
-        DlssReload.Load wanted = DlssReload.Load.wanted();
-        DlssReload.Load loaded = DlssReload.Load.loaded();
+        // a pack loads for an upscaler jittered with its own TAA off, and for LODs; once that or its settings change it
+        // loads again
+        PackReload.Load wanted = PackReload.Load.wanted(pass.packLoaded());
+        PackReload.Load loaded = PackReload.Load.loaded();
         if (this.reload.check(wanted, loaded,
                 () -> ChimeraRenderer.reloadPack() != ChimeraRenderer.PackRequestResult.NOT_READY)) {
-            ChimeraMod.LOGGER.info("[chimera] upscaling: reloading the pack{}",
-                    wanted.jitter() == loaded.jitter() ? " for new settings" : "");
+            ChimeraMod.LOGGER.info("[chimera] {}: reloading the pack{}",
+                    wanted.lods() == loaded.lods() ? "upscaling" : "Distant Horizons",
+                    wanted.jitter() == loaded.jitter() && wanted.lods() == loaded.lods() ? " for new settings" : "");
         }
         Upscale upscale = pass.targets.upscale();
         Framebuffer window = pass.targets.compositeFramebuffer;
@@ -159,13 +168,11 @@ final class PackFinalUpscale {
             taken.transitionImageLayout(stack, command, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
             VulkanImage depth = pass.depth.sampledHdrDepth(stack, command);
             CameraMotion camera = cameraMotion();
-            if (camera != null) {
-                camera.record(stack, command, depth, this.objectMotion, this.motion);
-                this.motionFrame = this.worldFrame;
-            }
+            if (camera != null) depth = recordMotion(stack, command, camera, depth);
             UpscaleFrame.Image colour = colour(taken);
-            UpscaleFrame.Image depthView = new UpscaleFrame.Image(depth.getSampledImageView(), depth.getId(),
-                    depth.format, depth.width, depth.height, VK_IMAGE_ASPECT_DEPTH_BIT);
+            UpscaleFrame.Image depthView = depth == this.joinedDepth ? colour(depth)
+                    : new UpscaleFrame.Image(depth.getSampledImageView(), depth.getId(), depth.format, depth.width,
+                            depth.height, VK_IMAGE_ASPECT_DEPTH_BIT);
             int outputLayout = this.output.getCurrentLayout();
             // the record leaves the output sampled, even when the upscaler fails
             this.output.setCurrentLayout(VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
@@ -210,20 +217,42 @@ final class PackFinalUpscale {
     }
 
     /**
-     * This frame's motion for {@code depth}, the world's sampled depth: what the upscaler took this frame,
-     * else recorded now, outside any render pass. Null where the motion pass doesn't build.
+     * This frame as a generator sees it, for the world's sampled {@code depth}: what the upscaler took, else recorded
+     * now, outside any render pass. Null where the motion pass doesn't build.
      */
-    VulkanImage frameMotion(MemoryStack stack, VkCommandBuffer command, VulkanImage depth) {
-        if (this.motionFrame == this.worldFrame && this.motion != null && this.motion.width == depth.width
-                && this.motion.height == depth.height) {
-            return this.motion;
+    View frameView(MemoryStack stack, VkCommandBuffer command, VulkanImage depth) {
+        if (this.motionFrame != this.worldFrame || this.motion == null || this.motion.width != depth.width
+                || this.motion.height != depth.height) {
+            CameraMotion camera = cameraMotion();
+            if (camera == null) return null;
+            prepareMotion(stack, command, depth.width, depth.height);
+            recordMotion(stack, command, camera, depth);
         }
-        CameraMotion camera = cameraMotion();
-        if (camera == null) return null;
-        prepareMotion(stack, command, depth.width, depth.height);
-        camera.record(stack, command, depth, this.objectMotion, this.motion);
+        return new View(this.depthJoined ? this.joinedDepth : depth, this.motion);
+    }
+
+    /** Records the frame's motion, and returns the depth it is of: the world's {@code depth}, or with the LODs'. */
+    private VulkanImage recordMotion(MemoryStack stack, VkCommandBuffer command, CameraMotion camera,
+            VulkanImage depth) {
+        VulkanImage lods = pass.lods().drawnDepth();
+        this.depthJoined = lods != null && lods.width == depth.width && lods.height == depth.height
+                && camera.takesLods();
+        if (this.depthJoined) {
+            sizeJoinedDepth(depth.width, depth.height);
+            camera.record(stack, command, depth, lods, this.objectMotion, this.motion, this.joinedDepth);
+        } else {
+            camera.record(stack, command, depth, this.objectMotion, this.motion);
+        }
         this.motionFrame = this.worldFrame;
-        return this.motion;
+        return this.depthJoined ? this.joinedDepth : depth;
+    }
+
+    private void sizeJoinedDepth(int width, int height) {
+        if (this.joinedDepth != null && this.joinedDepth.width == width && this.joinedDepth.height == height) return;
+        VulkanImage made = VulkanImage.builder(width, height).setFormat(VK_FORMAT_R32_SFLOAT)
+                .setUsage(VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT).createVulkanImage();
+        if (this.joinedDepth != null) this.joinedDepth.free();
+        this.joinedDepth = made;
     }
 
     /** World frames begun this session; a gap in what a consumer saw means frames it missed. */
@@ -380,10 +409,12 @@ final class PackFinalUpscale {
         if (this.motion != null) this.motion.free();
         if (this.sharpened != null) this.sharpened.free();
         if (this.objectMotion != null) this.objectMotion.free();
+        if (this.joinedDepth != null) this.joinedDepth.free();
         this.output = null;
         this.readable = null;
         this.motion = null;
         this.objectMotion = null;
+        this.joinedDepth = null;
         this.sharpened = null;
         this.motionFrame = -1;
     }

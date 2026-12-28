@@ -103,11 +103,22 @@ public final class GrownBuffer implements WrittenMemory {
         }
     }
 
+    /**
+     * A buffer that never grows, freed by {@link UniformBuffer#freeBuffer}. The CPU writes it from
+     * {@link UniformBuffer#getPointer} unless it lies in device memory that is not {@link #direct}.
+     *
+     * @throws RuntimeException when the memory can't be had
+     */
+    public static UniformBuffer fixed(int bytes, boolean deviceMemory) {
+        if (deviceMemory && direct()) return new MappedDevice(bytes);
+        return new Bound(bytes, deviceMemory ? MemoryTypes.GPU_MEM : MemoryTypes.HOST_MEM);
+    }
+
     /** Whether buffers are written in device memory; the device is asked once. */
-    private static boolean direct() {
+    public static boolean direct() {
         if (direct == null) {
             direct = !Boolean.getBoolean(IGNORE_RESIZABLE_BAR) && writable(DeviceManager.memoryProperties);
-            LOGGER.info("[chimera] instance and ship buffers {}", direct ? "written in device memory"
+            LOGGER.info("[chimera] instance, ship and LOD buffers {}", direct ? "written in device memory"
                     : "staged to device memory");
         }
         return direct;

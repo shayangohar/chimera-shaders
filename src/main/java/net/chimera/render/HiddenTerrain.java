@@ -222,8 +222,8 @@ public final class HiddenTerrain {
                 && drawsToMainDepth();
     }
 
-    /** Whether the open pass can be left and entered again over the whole target, by which the test places boxes. */
-    private static boolean drawsToMainDepth() {
+    /** Whether the open pass is the main one, and can be left and entered again over its whole target. */
+    public static boolean drawsToMainDepth() {
         Framebuffer bound = ChimeraMainPass.boundFramebuffer();
         MainPass main = Renderer.getInstance().getMainPass();
         if (bound == null || bound.getDepthAttachment() == null

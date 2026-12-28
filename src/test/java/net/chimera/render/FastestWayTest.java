@@ -216,6 +216,33 @@ final class FastestWayTest {
         assertTrue(drawn[0] < all / 50, drawn[0] + " of " + all + " frames in the slower way");
     }
 
+    @Test
+    void aWayGivenUpDoesNotComeBackForLongWhereItIsSlower() {
+        draw(6, ALL, 30, 25, 20, 15);
+        waiting = 0;
+        sections = 2500;
+        draw(15, ALL, 30, 25, 20, 15);
+        assertEquals(0, ways.fastest());
+        waiting = 0.5;
+        draw(20, ALL, 10, 25, 20, 15);
+        assertEquals(0, ways.fastest());
+        int all = Arrays.stream(drawn).sum();
+        assertTrue(drawn[0] > all / 2, drawn[0] + " of " + all + " frames in the faster way");
+    }
+
+    /** One that only stood in while the best wasn't allowed is not what comes back. */
+    @Test
+    void theBestWayComesBackAfterItsStandIn() {
+        draw(20, ALL, 30, 25, 20, 15);
+        waiting = 0;
+        draw(8, 0b0111, 30, 25, 20, 15);
+        assertEquals(0, ways.fastest());
+        waiting = 0.5;
+        draw(5, ALL, 30, 25, 20, 15);
+        int all = Arrays.stream(drawn).sum();
+        assertTrue(drawn[3] > all * 3 / 4, drawn[3] + " of " + all + " frames in the best way");
+    }
+
     /** As when walking in and out of a forest. */
     @Test
     void eachSceneDoesNotGiveItUpAnew() {

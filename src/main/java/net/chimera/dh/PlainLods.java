@@ -95,6 +95,7 @@ final class PlainLods {
     private VulkanImage depth;
     private int unusedTicks;
     private final LodOcclusion occlusion = new LodOcclusion();
+    private final LodAntiAliasing smoothing = new LodAntiAliasing();
     private final LodFade fade = new LodFade();
 
     private static GraphicsPipeline pipeline(String name, boolean textured) {
@@ -135,6 +136,7 @@ final class PlainLods {
             lods.getHandle(PipelineState.getCurrentPipelineState(pass));
             boxes.getHandle(PipelineState.getCurrentPipelineState(pass));
             occlusion.prepare(colour.format, bottomUp);
+            smoothing.prepare(colour.format, bottomUp);
             fade.prepare(colour.format, bottomUp);
         } finally {
             state.restore();
@@ -146,15 +148,18 @@ final class PlainLods {
     void draw(Inputs inputs, LodFrameValues.View view, LodSettings settings) {
         prepare();
         unusedTicks = 0;
-        Slot slot = slot();
-        slot.values.ensure(LodFrameValues.BYTES);
-        LodFrameValues.write(slot.values.address(), view, settings, inputs.frame.fog);
-        slot.origins.ensure(inputs.frame.originBytes());
-        inputs.frame.writeOrigins(slot.origins.address());
-
         Renderer renderer = Renderer.getInstance();
         MainPass world = renderer.getMainPass();
         VulkanImage colour = world.getColorAttachment();
+        boolean smooth = inputs.frame.smooth && LodAntiAliasing.fits(colour);
+        Slot slot = slot();
+        slot.values.ensure(LodFrameValues.BYTES);
+        LodFrameValues.write(slot.values.address(), smooth
+                ? view.with(smoothing.next(view.clip(), colour.width, colour.height)) : view, settings,
+                inputs.frame.fog);
+        slot.origins.ensure(inputs.frame.originBytes());
+        inputs.frame.writeOrigins(slot.origins.address());
+
         VkCommandBuffer commands = Renderer.getCommandBuffer();
         VulkanImage atlasBefore = VTextureSelector.getImage(ATLAS_UNIT);
         VulkanImage lightBefore = VTextureSelector.getImage(LIGHT_UNIT);
@@ -182,7 +187,14 @@ final class PlainLods {
             } else {
                 occlusion.rest();
             }
-            fade.keep(colour, view, settings.lodsOnly().getValue(), bottomUp);
+            if (smooth) {
+                GpuTimer.push("distant horizons", "smoothing");
+                smoothing.draw(colour, depth, view.clip(), inputs.frame.camera(), bottomUp);
+                GpuTimer.pop("distant horizons", "smoothing");
+            } else {
+                smoothing.rest();
+            }
+            fade.keep(colour, view, new LodFade.Kind(settings.lodsOnly().getValue(), smooth), bottomUp);
         } finally {
             state.restore();
             VRenderSystem.depthFunc(compare);
@@ -325,6 +337,7 @@ final class PlainLods {
 
     /** A frame begins, whose LODs may not draw. */
     void beginFrame() {
+        smoothing.beginFrame();
         fade.beginFrame();
     }
 
@@ -344,6 +357,7 @@ final class PlainLods {
         if (depth != null) depth.free();
         depth = null;
         occlusion.rest();
+        smoothing.rest();
         fade.rest();
     }
 }

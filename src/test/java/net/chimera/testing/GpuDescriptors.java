@@ -26,7 +26,8 @@ public final class GpuDescriptors implements AutoCloseable {
     private long setLayout;
     private long pool;
     private long set;
-    private long sampler;
+    private long nearest;
+    private long linear;
 
     /** {@code stages}: the VK_SHADER_STAGE bits that read the set. */
     public GpuDescriptors(HeadlessVulkan.Device gpu, int stages, int... types) {
@@ -51,16 +52,21 @@ public final class GpuDescriptors implements AutoCloseable {
             ok(vkAllocateDescriptorSets(device, VkDescriptorSetAllocateInfo.calloc(stack).sType$Default()
                     .descriptorPool(pool).pSetLayouts(stack.longs(setLayout)), handle));
             set = handle.get(0);
-            ok(vkCreateSampler(device, VkSamplerCreateInfo.calloc(stack).sType$Default()
-                    .magFilter(VK_FILTER_NEAREST).minFilter(VK_FILTER_NEAREST)
-                    .addressModeU(VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE)
-                    .addressModeV(VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE)
-                    .addressModeW(VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE), null, handle));
-            sampler = handle.get(0);
+            nearest = sampler(stack, handle, VK_FILTER_NEAREST);
+            linear = sampler(stack, handle, VK_FILTER_LINEAR);
         } catch (RuntimeException | Error failure) {
             close();
             throw failure;
         }
+    }
+
+    private long sampler(MemoryStack stack, LongBuffer handle, int filter) {
+        ok(vkCreateSampler(device, VkSamplerCreateInfo.calloc(stack).sType$Default()
+                .magFilter(filter).minFilter(filter)
+                .addressModeU(VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE)
+                .addressModeV(VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE)
+                .addressModeW(VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE), null, handle));
+        return handle.get(0);
     }
 
     public long setLayout() {
@@ -73,9 +79,15 @@ public final class GpuDescriptors implements AutoCloseable {
 
     /** Points {@code binding} at {@code image}'s view in {@code imageLayout}, through a nearest, clamped sampler. */
     public void writeImage(int binding, GpuImage image, int imageLayout) {
+        writeImage(binding, image, imageLayout, false);
+    }
+
+    /** The same, or through a linear one. */
+    public void writeImage(int binding, GpuImage image, int imageLayout, boolean smooth) {
         try (MemoryStack stack = MemoryStack.stackPush()) {
             VkDescriptorImageInfo.Buffer info = VkDescriptorImageInfo.calloc(1, stack).imageView(image.view)
-                    .sampler(types[binding] == VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER ? sampler : VK_NULL_HANDLE)
+                    .sampler(types[binding] == VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER 
+                            ? smooth ? linear : nearest : VK_NULL_HANDLE)
                     .imageLayout(imageLayout);
             vkUpdateDescriptorSets(device, write(stack, binding).pImageInfo(info), null);
         }
@@ -104,7 +116,8 @@ public final class GpuDescriptors implements AutoCloseable {
 
     @Override
     public void close() {
-        if (sampler != 0) vkDestroySampler(device, sampler, null);
+        if (nearest != 0) vkDestroySampler(device, nearest, null);
+        if (linear != 0) vkDestroySampler(device, linear, null);
         if (pool != 0) vkDestroyDescriptorPool(device, pool, null);
         if (setLayout != 0) vkDestroyDescriptorSetLayout(device, setLayout, null);
     }

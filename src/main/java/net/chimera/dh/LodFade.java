@@ -32,7 +32,7 @@ import org.lwjgl.vulkan.VkImageCopy;
  * Horizons asks for the fade too late to begin keeping one, so a frame keeps it if the last one was asked to fade.
  */
 final class LodFade {
-    static final int BYTES = 152;
+    static final int BYTES = 160;
     /** Where the fade begins and ends, in near cuts: where LODs are whole, and within the least view distances. */
     private static final float START = 1.5F;
     private static final float END = 1.9F;
@@ -47,14 +47,18 @@ final class LodFade {
     private boolean kept;
     private boolean asked;
 
-    static void write(long to, LodFrameValues.View view, boolean lodsOnly, int width, int height, boolean bottomUp) {
+    /** @param off whether LODs are drawn a part of a pixel off, so that their edges move from frame to frame */
+    record Kind(boolean lodsOnly, boolean off) {}
+
+    static void write(long to, LodFrameValues.View view, Kind kind, int width, int height, boolean bottomUp) {
         LodFrameValues.writeInverse(to, view.clip());
         LodFrameValues.writeInverse(to + 64, view.gameClip());
         LodFrameValues.writePixel(to + 128, width, height, bottomUp);
         MemoryUtil.memPutFloat(to + 136, LodFrameValues.nearCut(view) * START);
         MemoryUtil.memPutFloat(to + 140, LodFrameValues.nearCut(view) * END);
         MemoryUtil.memPutFloat(to + 144, view.worldHeight() - view.cameraHeight());
-        MemoryUtil.memPutInt(to + 148, lodsOnly ? 1 : 0);
+        MemoryUtil.memPutInt(to + 148, kind.lodsOnly ? 1 : 0);
+        MemoryUtil.memPutInt(to + 152, kind.off ? 1 : 0);
     }
 
     void prepare(int format, boolean bottomUp) {
@@ -67,7 +71,7 @@ final class LodFade {
     }
 
     /** Keeps {@code world} as the LODs left it, with no render pass open. */
-    void keep(VulkanImage world, LodFrameValues.View view, boolean lodsOnly, boolean bottomUp) {
+    void keep(VulkanImage world, LodFrameValues.View view, Kind kind, boolean bottomUp) {
         if (!asked || (world.getUsage() & VK_IMAGE_USAGE_TRANSFER_SRC_BIT) == 0) {
             rest();
             return;
@@ -81,7 +85,7 @@ final class LodFade {
         }
         GrownBuffer slot = slot();
         slot.ensure(BYTES);
-        write(slot.address(), view, lodsOnly, world.width, world.height, bottomUp);
+        write(slot.address(), view, kind, world.width, world.height, bottomUp);
         VkCommandBuffer commands = Renderer.getCommandBuffer();
         try (MemoryStack stack = MemoryStack.stackPush()) {
             new ImageLayoutBatch(stack, 2).add(world, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL)

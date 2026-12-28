@@ -30,7 +30,11 @@ final class LodFrameValues {
      * @param gameClip the same for the game's own terrain
      */
     record View(Matrix4f clip, Matrix4f gameClip, float cameraHeight, float nearPlane, float farPlane,
-                int blockDistance, int worldHeight) {}
+                int blockDistance, int worldHeight) {
+        View with(Matrix4f clip) {
+            return new View(clip, gameClip, cameraHeight, nearPlane, farPlane, blockDistance, worldHeight);
+        }
+    }
 
     /** Up to where LODs give way entirely to the game's terrain; half as far again they are whole. */
     static float nearCut(View view) {

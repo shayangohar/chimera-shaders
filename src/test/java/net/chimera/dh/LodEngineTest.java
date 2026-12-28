@@ -220,6 +220,18 @@ final class LodEngineTest {
         assertEquals(-64F, places.getFloat(4));
     }
 
+    /** Distant Horizons asks for it each frame that the player has it on, whoever draws the world. */
+    @Test
+    void onlyLodsWithoutAPackAreSmoothed() {
+        for (PackLods.Showing showing : PackLods.Showing.values()) {
+            engine.show(showing);
+            engine.frame.begin(new DhApiRenderParam(), Vec3.ZERO);
+            assertFalse(engine.frame.smooth, "not asked for");
+            engine.getAntiAliasRenderer().render(null);
+            assertEquals(showing == PackLods.Showing.PLAIN, engine.frame.smooth, showing.name());
+        }
+    }
+
     /** Distant Horizons draws grass after the ambient occlusion, which a pack doesn't want. */
     @Test
     void whatComesAfterTheOcclusionStaysOutOfIt() {

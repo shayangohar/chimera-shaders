@@ -104,6 +104,11 @@ public final class ShadowCullingFrustum {
                 && reachesSweep(minX, minY, minZ, maxX, maxY, maxZ));
     }
 
+    /** The same however far away the box is, for a part of one that {@link #visible} let through. */
+    public boolean shades(float minX, float minY, float minZ, float maxX, float maxY, float maxZ) {
+        return forced(minX, minY, minZ, maxX, maxY, maxZ) || reachesSweep(minX, minY, minZ, maxX, maxY, maxZ);
+    }
+
     /** Drawn whatever the view and the light: only in the safe zone. */
     public boolean forced(float minX, float minY, float minZ, float maxX, float maxY, float maxZ) {
         return hasSafeZone && meets(outerHalfSize, minX, minY, minZ, maxX, maxY, maxZ)

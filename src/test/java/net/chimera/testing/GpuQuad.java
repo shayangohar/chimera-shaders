@@ -56,7 +56,16 @@ public final class GpuQuad {
         }
     }
 
+    /** For every picture of a test class: NVIDIA's driver can crash when many devices come and go. */
+    private static HeadlessVulkan.Device gpu;
+
     private GpuQuad() {
+    }
+
+    /** For after a class's last picture. */
+    public static void closeDevice() {
+        if (gpu != null) gpu.close();
+        gpu = null;
     }
 
     /**
@@ -65,8 +74,8 @@ public final class GpuQuad {
      */
     public static int colourAt(float x, float y, ByteBuffer vertexStage, Layout layout, Consumer<ByteBuffer> corners,
                                List<Consumer<ByteBuffer>> records) {
-        try (HeadlessVulkan.Device gpu = new HeadlessVulkan.Device("Chimera quad test", VK_QUEUE_GRAPHICS_BIT);
-             GpuDraw target = new GpuDraw(gpu, SIZE, SIZE);
+        if (gpu == null) gpu = new HeadlessVulkan.Device("Chimera quad test", VK_QUEUE_GRAPHICS_BIT);
+        try (GpuDraw target = new GpuDraw(gpu, SIZE, SIZE);
              HostBuffer view = new HostBuffer(gpu, 160, VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT);
              HostBuffer vertices = new HostBuffer(gpu, 4 * layout.stride(), VK_BUFFER_USAGE_VERTEX_BUFFER_BIT);
              HostBuffer indices = new HostBuffer(gpu, 6 * 4, VK_BUFFER_USAGE_INDEX_BUFFER_BIT);

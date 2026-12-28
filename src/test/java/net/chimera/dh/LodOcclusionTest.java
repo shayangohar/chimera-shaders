@@ -13,6 +13,7 @@ import static org.lwjgl.vulkan.VK10.VK_FORMAT_R32_UINT;
 import com.seibel.distanthorizons.api.methods.events.sharedParameterObjects.DhApiFogRenderParam;
 import java.awt.Color;
 import java.util.Arrays;
+import java.util.Comparator;
 import java.util.function.LongConsumer;
 import java.util.stream.IntStream;
 import net.chimera.testing.HeadlessVulkan;
@@ -117,6 +118,29 @@ final class LodOcclusionTest {
         int[] untouched = new int[fogged.length];
         Arrays.fill(untouched, 255);
         assertArrayEquals(untouched, fogged);
+    }
+
+    /** A box in front of a cliff far behind it draws no line round itself, whichever pixels its edges fall on. */
+    @Test
+    void whatIsFarBehindGetsNoOutline() {
+        HeadlessVulkan.assumeEnabled();
+        try (ScreenDraw screen = new ScreenDraw()) {
+            for (float moved = 0; moved < 0.4F; moved += 0.09F) noOutline(screen, 12 + moved);
+        }
+    }
+
+    private static void noOutline(ScreenDraw screen, float edge) {
+        Vector3f[] seen = Ground.seen(ray -> {
+            float blocks = 100 / ray.dot(AHEAD);
+            if (blocks <= 0) return null;
+            Vector3f near = ray.mul(blocks, new Vector3f());
+            boolean box = Math.abs(near.x - 100 * AHEAD.x) < edge && Math.abs(near.y + 36) < edge;
+            return box ? near : ray.mul(blocks * 1.3F, new Vector3f());
+        });
+        int[] left = left(screen, seen, null, false);
+        int darkest = IntStream.range(0, left.length).boxed().min(Comparator.comparingInt(i -> left[i])).orElseThrow();
+        assertTrue(left[darkest] >= 245, "%s: %s at %s, %s".formatted(edge, left[darkest], darkest % Ground.WIDTH,
+                darkest / Ground.WIDTH));
     }
 
     /** Steps of a block up a rolling hillside, from {@code camera} 40 blocks over its foot. */

@@ -103,7 +103,8 @@ final class LodFrame {
         float west = origins[section * 4] - 1;
         float bottom = origins[section * 4 + 1] - 1;
         float north = origins[section * 4 + 2] - 1;
-        if (shadow.visible(west, bottom + buffer.low(), north, west + buffer.width() + 2, bottom + buffer.high() + 2,
+        // LodCasters has seen to the distance, at any height
+        if (shadow.shades(west, bottom + buffer.low(), north, west + buffer.width() + 2, bottom + buffer.high() + 2,
                 north + buffer.width() + 2)) buffer.towards(lit, run);
     }
 

@@ -126,6 +126,9 @@ void main() {
 
     vec4 apart = (depth - nearest) / (nearest * ALIKE);
     vec4 like = vec4(greaterThan(min(depth, min(next, below)), vec4(0.0))) / (1.0 + apart * apart);
+    // where the next pixel is of something else, the step there says nothing of how a pixel's own surface lies
+    vec4 jump = max(abs(next - depth), abs(below - depth)) / max(depth * ALIKE, 1e-12);
+    like /= 1.0 + jump * jump;
     float share = dot(smoothstep(0.0, DEEPEST, sum / 3.0), like) / max(dot(like, vec4(1.0)), 0.001);
     result = packHalf2x16(vec2(share * MOST * strength, nearest));
 }

@@ -105,6 +105,7 @@ public final class SpirvTrigPrecision {
                 int count = words[at] >>> 16;
                 if (count == 0) return false;
                 if (firstType < 0 && opcode >= FIRST_TYPE_OPCODE && opcode <= LAST_TYPE_OPCODE) firstType = at;
+                if (opcode == OP_DECORATE && words[at + 2] == DECORATION_NO_CONTRACTION) decorated.add(words[at + 1]);
                 record(opcode, at, count);
             }
             return true;
@@ -114,9 +115,6 @@ public final class SpirvTrigPrecision {
             switch (opcode) {
                 case OP_EXT_INST_IMPORT -> {
                     if ("GLSL.std.450".equals(literal(words, at + 2, count - 2))) glslStd.add(words[at + 1]);
-                }
-                case OP_DECORATE -> {
-                    if (words[at + 2] == DECORATION_NO_CONTRACTION) decorated.add(words[at + 1]);
                 }
                 case OP_FUNCTION -> function = words[at + 2];
                 case OP_FUNCTION_PARAMETER -> {

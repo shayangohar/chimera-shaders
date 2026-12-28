@@ -60,8 +60,6 @@ public final class DistantHorizons {
     private boolean failed;
     /** Whether the player has heard of that. */
     private boolean told;
-    /** Whether the pack is to see Distant Horizons. */
-    private boolean followed;
     private PackLods.Showing showing = PackLods.Showing.PLAIN;
     /** When LODs were last switched off, for {@link PackLods.Showing#NONE}. */
     private long restedAt;
@@ -220,7 +218,11 @@ public final class DistantHorizons {
 
     /** Once a client tick, on the render thread. */
     void tick(PackLods.Showing world, boolean inWorld, long now) {
-        if (!started || engine == null && failed) return;
+        if (!started || engine == null && failed) {
+            // mods start before ticks do, so it never will; the first pack may have counted on it
+            follow(false, inWorld);
+            return;
+        }
         guarded(() -> {
             if (engine == null) makeEngine();
             // the player's own switch, as Chimera may hold it off
@@ -269,14 +271,8 @@ public final class DistantHorizons {
 
     /** Has the pack load again to see Distant Horizons, or to forget it; at once where no frame of a world waits. */
     private void follow(boolean wanted, boolean inWorld) {
-        if (wanted == followed) return;
-        followed = wanted;
-        if (wanted) {
-            PackLodInputs.follow(distances);
-        } else {
-            PackLodInputs.leave();
-        }
-        if (!inWorld && ChimeraRenderer.loadedPack() != null) ChimeraRenderer.reloadPack();
+        boolean changed = wanted ? PackLodInputs.follow(distances) : PackLodInputs.leave();
+        if (changed && !inWorld && ChimeraRenderer.loadedPack() != null) ChimeraRenderer.reloadPack();
     }
 
     /**

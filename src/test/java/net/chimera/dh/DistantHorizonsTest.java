@@ -247,6 +247,25 @@ final class DistantHorizonsTest {
         assertFalse(other.tellsOfError());
     }
 
+    /** The first pack loaded before Distant Horizons started, expecting it to draw. */
+    @Test
+    void whatAPackExpectedIsPutRight() {
+        PackLodInputs.follow(null);
+        new DistantHorizons().tick(Showing.PACK, false, now);
+        assertFalse(PackLodInputs.followed(), "it never started");
+        PackLodInputs.follow(null);
+        chosen.put(RENDERING, false);
+        after(0, Showing.PACK, false);
+        assertFalse(PackLodInputs.followed(), "the player switched it off");
+        DhApi.Delayed.configs = null;
+        PackLodInputs.follow(null);
+        DistantHorizons broken = new DistantHorizons();
+        broken.start(DhApi::getApiMajorVersion);
+        broken.tick(Showing.PACK, false, now);
+        broken.tick(Showing.PACK, false, now);
+        assertFalse(PackLodInputs.followed(), "no engine could be made");
+    }
+
     /** How often everything was built again. */
     private long builds() {
         return asked.stream().filter("clearRenderDataCache"::equals).count();

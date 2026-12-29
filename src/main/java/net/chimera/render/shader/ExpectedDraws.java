@@ -65,7 +65,7 @@ public final class ExpectedDraws {
             return ChimeraHandRenderer.translucentPhase() ? TRANSLUCENT_HAND : HAND;
         }
 
-        /** Text comes first, as clearing its state leaves the depth and blend state other draws start from. */
+        /** The first one's state, once cleared, leaves the depth and blend state other draws start from. */
         List<RenderType> types() {
             // the texture is not part of a variant
             ResourceLocation texture = ItemRenderer.ENCHANTED_GLINT_ENTITY;
@@ -85,7 +85,9 @@ public final class ExpectedDraws {
                 case HAND -> List.of(RenderType.text(texture), RenderType.entityTranslucentCull(texture),
                         RenderType.entityCutout(texture), RenderType.entityCutoutNoCull(texture),
                         RenderType.entityTranslucent(texture), RenderType.glint());
-                case TRANSLUCENT_HAND -> List.of(RenderType.entityTranslucentCull(texture));
+                // the see-through part and the rest of a block with both, solid or cutout in the same state
+                case TRANSLUCENT_HAND -> List.of(RenderType.entityTranslucentCull(texture),
+                        RenderType.entityCutout(texture));
             };
         }
     }

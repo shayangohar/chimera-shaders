@@ -210,6 +210,7 @@ public abstract class ChimeraDeviceFeaturesMixin {
                 added.add(ngx);
             }
         }
+        Dlss.madeWith(names);
         PackDevice packDevice = ChimeraDevice.describe(DeviceManager.physicalDevice, chimera$features, names);
         PackDevice.set(packDevice);
         LOGGER.debug("[chimera] device extensions added: {}", added);

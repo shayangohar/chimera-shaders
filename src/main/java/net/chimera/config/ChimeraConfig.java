@@ -20,8 +20,11 @@ import java.io.OutputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.util.List;
 import java.util.Optional;
 import java.util.Properties;
+import java.util.regex.Pattern;
+import java.util.stream.Stream;
 
 /** Shader settings in {@code config/chimera.properties}, under Iris's keys, and Chimera's upscaling. */
 public final class ChimeraConfig {
@@ -44,6 +47,8 @@ public final class ChimeraConfig {
     private static final String DLSS_MIP_BIAS = "dlssMipBias";
     private static final String DLSS_PACK_TAA = "dlssPackTaa";
     private static final String DLSS_FULL_RES_POST = "dlssFullResPost";
+    private static final String DLSS_EXTENSIONS = "dlssExtensions";
+    private static final Pattern VULKAN_EXTENSION = Pattern.compile("VK_\\w{1,100}");
     private static final String FRAME_GENERATION = "frameGeneration";
     /** Whose Frame Generation is on, or was last. */
     private static final String FRAME_GENERATION_METHOD = "frameGenerationMethod";
@@ -84,6 +89,7 @@ public final class ChimeraConfig {
     private volatile int dlssMipBias = UpscaleSettings.DEFAULT.mipBias();
     private volatile boolean dlssPackTaa = UpscaleSettings.DEFAULT.packTaa();
     private volatile boolean dlssFullResPost = UpscaleSettings.DEFAULT.fullResPost();
+    private volatile List<String> dlssExtensions = List.of();
     private volatile boolean frameGeneration = FrameGenerationSettings.DEFAULT.enabled();
     private volatile FrameGenerationMethod frameGenerationMethod = FrameGenerationMethod.DLSS;
     private volatile FsrVersion frameGenerationFsrVersion = FrameGenerationSettings.DEFAULT.fsrVersion();
@@ -144,6 +150,8 @@ public final class ChimeraConfig {
                     UpscaleSettings.MIP_BIAS_RANGE, config.dlssMipBias, file);
             config.dlssPackTaa = flag(properties, DLSS_PACK_TAA, config.dlssPackTaa, file);
             config.dlssFullResPost = flag(properties, DLSS_FULL_RES_POST, config.dlssFullResPost, file);
+            config.dlssExtensions = Stream.of(properties.getProperty(DLSS_EXTENSIONS, "").split(","))
+                    .filter(name -> VULKAN_EXTENSION.matcher(name).matches()).toList();
             config.frameGeneration = flag(properties, FRAME_GENERATION, config.frameGeneration, file);
             FrameGenerationMethod method = named(properties, FRAME_GENERATION_METHOD, config.frameGenerationMethod,
                     file);
@@ -313,6 +321,19 @@ public final class ChimeraConfig {
 
     public synchronized void setDlssFullResPost(boolean full) {
         this.dlssFullResPost = full;
+        save();
+    }
+
+    /** The Vulkan extensions DLSS has asked for besides those it is known to; empty with every DLSS so far. */
+    public List<String> dlssExtensions() {
+        return dlssExtensions;
+    }
+
+    /** Has the next launch ask for {@code names} too. */
+    public synchronized void rememberDlssExtensions(List<String> names) {
+        List<String> all = Stream.concat(dlssExtensions.stream(), names.stream()).distinct().toList();
+        if (all.equals(dlssExtensions)) return;
+        this.dlssExtensions = all;
         save();
     }
 
@@ -542,6 +563,7 @@ public final class ChimeraConfig {
         properties.setProperty(DLSS_MIP_BIAS, Integer.toString(dlssMipBias));
         properties.setProperty(DLSS_PACK_TAA, Boolean.toString(dlssPackTaa));
         properties.setProperty(DLSS_FULL_RES_POST, Boolean.toString(dlssFullResPost));
+        if (!dlssExtensions.isEmpty()) properties.setProperty(DLSS_EXTENSIONS, String.join(",", dlssExtensions));
         properties.setProperty(FRAME_GENERATION, Boolean.toString(frameGeneration));
         properties.setProperty(FRAME_GENERATION_METHOD, frameGenerationMethod.name());
         properties.setProperty(FRAME_GENERATION_FSR_VERSION, frameGenerationFsrVersion.name());

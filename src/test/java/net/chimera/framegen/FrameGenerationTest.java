@@ -106,9 +106,9 @@ class FrameGenerationTest {
     /** A PC with both vendors' cards has NVIDIA's driver too while the game runs on the Radeon. */
     @Test
     void nvidiasPartIsForTheCardTheGameRunsOn() {
-        DlssGpu radeon = new DlssGpu("AMD Radeon RX 7900 XTX", false, false);
-        DlssGpu older = new DlssGpu("NVIDIA GeForce RTX 3080", true, false);
-        DlssGpu newer = new DlssGpu("NVIDIA GeForce RTX 5080", true, true);
+        DlssGpu radeon = new DlssGpu("AMD Radeon RX 7900 XTX", false, false, false);
+        DlssGpu older = new DlssGpu("NVIDIA GeForce RTX 3080", true, true, false);
+        DlssGpu newer = new DlssGpu("NVIDIA GeForce RTX 5080", true, true, true);
         assertEquals(FrameGeneration.NEEDS_RTX_40, FrameGeneration.gpuBlock(radeon, true));
         assertTrue(FrameGeneration.gpuBlock(radeon, false).contains("NVIDIA"), "Reflex");
         assertTrue(FrameGeneration.gpuBlock(null, false).contains("NVIDIA"), "no NVIDIA driver");

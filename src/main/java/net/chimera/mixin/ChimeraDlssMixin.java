@@ -18,7 +18,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 
-/** DLSS's hooks into VulkanMod's start and end: NGX's instance extensions, and NGX's and Streamline's shutdown. */
+/** DLSS's hooks into VulkanMod's start and end: the instance extensions, and NGX's and Streamline's shutdown. */
 @Mixin(value = Vulkan.class, remap = false)
 public abstract class ChimeraDlssMixin {
     /** Adds NGX's instance extensions; new names live on createInstance's stack frame, which outlasts the call. */
@@ -32,12 +32,13 @@ public abstract class ChimeraDlssMixin {
     )
     private static PointerBuffer chimera$addNgxInstanceExtensions(PointerBuffer extensions) {
         List<String> ngx = Dlss.instanceExtensions();
-        if (ngx.isEmpty()) return extensions;
         Set<String> names = new HashSet<>();
         for (int index = extensions.position(); index < extensions.limit(); index++) {
             names.add(extensions.getStringUTF8(index));
         }
         List<String> added = ngx.stream().filter(name -> !names.contains(name)).toList();
+        Dlss.madeWith(names);
+        Dlss.madeWith(added);
         if (added.isEmpty()) return extensions;
         MemoryStack stack = MemoryStack.stackGet();
         PointerBuffer withNgx = stack.mallocPointer(extensions.remaining() + added.size());

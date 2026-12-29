@@ -3,6 +3,7 @@
 package net.chimera.dlss;
 
 import net.chimera.ChimeraMod;
+import net.chimera.config.ChimeraConfig;
 import net.chimera.config.Upscaling;
 import net.chimera.framegen.FrameGeneration;
 import net.chimera.render.ChimeraDevice;
@@ -13,7 +14,6 @@ import net.chimera.upscale.Upscaler;
 import net.neoforged.fml.loading.FMLPaths;
 import net.vulkanmod.vulkan.Renderer;
 import net.vulkanmod.vulkan.Vulkan;
-import net.vulkanmod.vulkan.device.DeviceManager;
 import org.lwjgl.system.MemoryStack;
 import org.lwjgl.system.Platform;
 import org.lwjgl.vulkan.VkCommandBuffer;
@@ -26,6 +26,8 @@ import java.io.IOException;
 import java.nio.IntBuffer;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Collection;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
@@ -35,9 +37,9 @@ import java.util.stream.Stream;
 import static org.lwjgl.vulkan.VK10.vkEnumerateInstanceExtensionProperties;
 
 /**
- * DLSS on VulkanMod's device. NGX's extensions go on whenever its core loads on an NVIDIA GPU, so a library added
- * later runs without a restart. NGX starts the first time the player picks DLSS; any NGX failure turns DLSS off
- * until restart.
+ * DLSS on VulkanMod's device. An RTX card's device is always made with what NGX wants, so that DLSS, and a library
+ * added later, run without a restart. NGX itself loads the first time DLSS is to run, and never for anyone else; any
+ * failure of it turns DLSS off until restart.
  */
 public final class Dlss {
     private static final Logger LOGGER = LoggerFactory.getLogger("chimera");
@@ -48,9 +50,13 @@ public final class Dlss {
     static final int ADAPTER_UNSUPPORTED = 4;
     static final int OS_UNSUPPORTED = 8;
     private static final String NEEDS_RTX = "DLSS needs an NVIDIA RTX graphics card.";
+    private static final String NEEDS_DRIVER = "DLSS needs a newer NVIDIA driver.";
+    private static final String NEEDS_RESTART = "DLSS takes effect after a restart.";
+
+    /** The extensions the instance and the device were made with. */
+    private static final Set<String> ENABLED = new HashSet<>();
 
     private static NgxCore core;
-    private static Ngx.Setup setup;
     /** For the player; null while DLSS can run. */
     private static String unavailable = "Vulkan is not up yet";
     private static boolean extensionsOn;
@@ -63,61 +69,46 @@ public final class Dlss {
 
     private Dlss() {}
 
-    /** NGX's instance extensions the loader offers; none without the NGX core. */
+    /** What NGX wants of the instance, as far as the loader offers it; none where DLSS can't run on any card. */
     public static List<String> instanceExtensions() {
         if (Ngx.renderDocLayer()) return off("DLSS can't run while RenderDoc's Vulkan layer is on.", null);
-        try {
-            Path folder = Files.createDirectories(folder());
-            setup = new Ngx.Setup(ChimeraMod.version(), folder, List.of(folder));
-            core = NgxCore.load();
-            List<String> asked = Ngx.instanceExtensions(core, setup);
-            Set<String> offered = offeredInstanceExtensions();
-            LOGGER.debug("[chimera] dlss: NGX core {}, instance extensions {}", core.path, asked);
-            if (!offered.containsAll(asked)) {
-                return off("DLSS needs a newer graphics driver.", "the Vulkan loader lacks " + asked);
-            }
-            unavailable = "NGX's device extensions are not on";
-            return asked;
-        } catch (RuntimeException | IOException failure) {
-            return off(NEEDS_RTX, "no NGX core: " + failure);
-        }
+        if (Platform.get() == Platform.MACOSX) return off(NEEDS_RTX, "NGX is for Windows and Linux");
+        unavailable = null;
+        return NgxExtensions.toEnable(NgxExtensions.INSTANCE, ChimeraConfig.get().dlssExtensions(),
+                offeredInstanceExtensions()::contains);
     }
 
-    /** NGX's device extensions for {@code physical}, library or not; none once NGX is missing or rules the GPU out. */
+    /** What NGX wants of {@code physical}'s device, library or not, as far as it offers it; only on an RTX card. */
     public static List<String> deviceExtensions(VkPhysicalDevice physical) {
-        if (core == null) return List.of();
-        try {
-            gpu = DlssGpu.of(physical);
-            if (!gpu.nvidia()) return off(NEEDS_RTX, "the game runs on " + gpu.name());
-            // without the library NGX can't say whether the GPU runs DLSS; findLibrary asks
-            boolean library = hasLibrary(setup.dataFolder());
-            String unsupported = library ? unsupportedReason(Ngx.unsupported(core, physical, setup)) : null;
-            if (unsupported != null) return off(unsupported, "NGX's feature requirements on " + gpu.name());
-            List<String> asked = Ngx.deviceExtensions(core, physical, setup);
-            LOGGER.debug("[chimera] dlss: device extensions {} on {}{}", asked, gpu, library ? "" : ", no library");
-            for (String name : asked) {
-                if (!ChimeraDevice.supportsExtension(physical, name)) {
-                    return off("DLSS needs a newer graphics driver.", "the device lacks " + name);
-                }
-            }
-            extensionsOn = true;
-            needsLibrary = !library;
-            unavailable = library ? null : missingLibrary(setup.dataFolder());
-            return asked;
-        } catch (RuntimeException failure) {
-            return off("DLSS can't start: " + failure.getMessage(), failure.toString());
+        gpu = DlssGpu.of(physical);
+        if (unavailable != null) return List.of();
+        if (!gpu.rtx()) return off(NEEDS_RTX, "the game runs on " + gpu.name());
+        needsLibrary = !hasLibrary(folder());
+        if (needsLibrary) {
+            unavailable = missingLibrary(folder());
+            makeFolder();
         }
+        extensionsOn = true;
+        List<String> wanted = NgxExtensions.toEnable(NgxExtensions.DEVICE, ChimeraConfig.get().dlssExtensions(),
+                name -> ChimeraDevice.supportsExtension(physical, name));
+        LOGGER.debug("[chimera] dlss: device extensions {} on {}{}", wanted, gpu, needsLibrary ? ", no library" : "");
+        return wanted;
+    }
+
+    /** The instance or the device is made with {@code names}, NGX's and all others. */
+    public static void madeWith(Collection<String> names) {
+        ENABLED.addAll(names);
     }
 
     /** What NGX's support bits mean for the player; null when none rules DLSS out. */
     static String unsupportedReason(int bits) {
         if ((bits & ADAPTER_UNSUPPORTED) != 0) return NEEDS_RTX;
-        if ((bits & DRIVER_UNSUPPORTED) != 0) return "DLSS needs a newer NVIDIA driver.";
+        if ((bits & DRIVER_UNSUPPORTED) != 0) return NEEDS_DRIVER;
         if ((bits & OS_UNSUPPORTED) != 0) return "DLSS needs a newer version of Windows.";
         return null;
     }
 
-    /** Whether NGX's device extensions went on, with which DLSS reads buffers by device address. */
+    /** Whether the device is made for NGX, which reads buffers by device address. */
     public static boolean deviceReady() {
         return extensionsOn;
     }
@@ -127,21 +118,26 @@ public final class Dlss {
         return needsLibrary;
     }
 
-    /**
-     * Takes the library once it's in chimera/dlss, downloaded or copied; NGX then says whether this GPU runs DLSS.
-     * True when it was just found.
-     */
+    /** Takes the library once it's in chimera/dlss, downloaded or copied; true when it was just found. */
     public static boolean findLibrary() {
-        if (!needsLibrary || !hasLibrary(setup.dataFolder())) return false;
+        if (!needsLibrary || !hasLibrary(folder())) return false;
         needsLibrary = false;
-        unavailable = unsupportedReason(Ngx.unsupported(core, DeviceManager.physicalDevice, setup));
-        if (unavailable != null) LOGGER.info("[chimera] DLSS off: {}", unavailable);
+        unavailable = null;
         return true;
     }
 
     /** Where NGX writes and finds NVIDIA's library. */
     public static Path folder() {
         return FMLPaths.GAMEDIR.get().resolve("chimera").resolve("dlss");
+    }
+
+    /** For a player who copies the library by hand. */
+    private static void makeFolder() {
+        try {
+            Files.createDirectories(folder());
+        } catch (IOException readOnly) {
+            LOGGER.debug("[chimera] dlss: no folder for the library: {}", readOnly.toString());
+        }
     }
 
     /** Why DLSS waits, for the player; Windows offers a download instead of the folder. */
@@ -220,7 +216,7 @@ public final class Dlss {
         return failed;
     }
 
-    /** Null before the device is chosen, or without NGX. */
+    /** The card the game runs on, whoever made it; null before the device is chosen. */
     public static DlssGpu gpu() {
         return gpu;
     }
@@ -243,19 +239,74 @@ public final class Dlss {
         }
     }
 
-    /** Starts NGX; false, with NGX shut down and DLSS off until restart, when it fails. */
+    /** Loads and starts NGX; false, with NGX shut down, when it rules DLSS out here, or fails, until restart. */
     private static boolean startNgx() {
         try {
-            ngx = Ngx.init(core, Vulkan.getVkDevice(), setup, FrameGeneration.streamlineRuns());
+            if (core == null) core = NgxCore.load();
+        } catch (RuntimeException failure) {
+            return ruledOut(NEEDS_DRIVER, "no NGX core: " + failure);
+        }
+        Path folder = folder();
+        Ngx.Setup setup = new Ngx.Setup(ChimeraMod.version(), folder, List.of(folder));
+        // NGX isn't thread safe, and Streamline's may be generating frames on a thread of its own
+        boolean shared = FrameGeneration.streamlineRuns();
+        try {
+            ngx = Ngx.init(core, Vulkan.getVkDevice(), setup, shared);
+            String against = ngx.owned() ? against(setup) : null;
+            if (against != null) return ruledOut(against, "NGX " + core.path + " on " + gpu);
             Ngx.Support support = ngx.support();
             if (!support.available()) throw new IllegalStateException("NGX reports DLSS unavailable: " + support);
             return true;
         } catch (RuntimeException failure) {
+            shutdown();
+            String unsupported = shared ? null
+                    : unsupportedReason(Ngx.unsupported(core, Vulkan.getVkDevice().getPhysicalDevice(), setup));
+            if (unsupported != null) return ruledOut(unsupported, failure.toString());
             LOGGER.warn("[chimera] DLSS off: NGX failed: {}", failure.toString());
             LOGGER.debug("[chimera] dlss: NGX failure", failure);
-            shutdown();
             failed = true;
             return false;
+        }
+    }
+
+    /** False, with DLSS off for {@code reason} and not for a failure, which a restart might mend. */
+    private static boolean ruledOut(String reason, String detail) {
+        shutdown();
+        off(reason, detail);
+        LOGGER.warn("[chimera] DLSS off: {} ({})", reason, detail);
+        return false;
+    }
+
+    /** What NGX, now that it runs and answers at once, has against DLSS here, for the player; null for nothing. */
+    private static String against(Ngx.Setup setup) {
+        VkPhysicalDevice physical = Vulkan.getVkDevice().getPhysicalDevice();
+        String unsupported = unsupportedReason(Ngx.unsupported(core, physical, setup));
+        if (unsupported != null) return unsupported;
+        List<String> lacking = lacking(physical, setup);
+        Set<String> instances = offeredInstanceExtensions();
+        return switch (NgxExtensions.gap(lacking,
+                name -> instances.contains(name) || ChimeraDevice.supportsExtension(physical, name))) {
+            case NONE -> null;
+            case DRIVER -> NEEDS_DRIVER;
+            case UNTIL_RESTART -> {
+                LOGGER.info("[chimera] DLSS wants {} as well, which the next launch asks for", lacking);
+                ChimeraConfig.get().rememberDlssExtensions(lacking);
+                yield NEEDS_RESTART;
+            }
+        };
+    }
+
+    /** What NGX wants that the game was made without; none where it can't say, as its support has the last word. */
+    private static List<String> lacking(VkPhysicalDevice physical, Ngx.Setup setup) {
+        try {
+            List<String> asked = new ArrayList<>(Ngx.instanceExtensions(core, setup));
+            asked.addAll(Ngx.deviceExtensions(core, physical, setup));
+            LOGGER.debug("[chimera] dlss: NGX core {} wants {}", core.path, asked);
+            return NgxExtensions.lacking(asked, ENABLED);
+        } catch (RuntimeException unanswered) {
+            LOGGER.debug("[chimera] dlss: NGX core {} doesn't say what it wants: {}", core.path,
+                    unanswered.toString());
+            return List.of();
         }
     }
 
@@ -271,7 +322,6 @@ public final class Dlss {
     /** DLSS off for this machine: {@code reason} for the player, {@code detail} for the log. */
     private static List<String> off(String reason, String detail) {
         unavailable = reason;
-        core = null;
         LOGGER.debug("[chimera] dlss: unavailable: {}{}", reason, detail == null ? "" : " (" + detail + ")");
         return List.of();
     }

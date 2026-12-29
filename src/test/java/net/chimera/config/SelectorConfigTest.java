@@ -28,6 +28,22 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** The shader selector's persisted state and Iris's rules for what a pack is. */
 final class SelectorConfigTest {
+    /** They go into the making of the game's device, so a file written by hand or by another PC names nothing else. */
+    @Test
+    void whatALaterDlssAsksForIsKept(@TempDir Path root) throws IOException {
+        Path file = root.resolve("chimera.properties");
+        ChimeraConfig config = ChimeraConfig.load(file);
+        assertEquals(List.of(), config.dlssExtensions());
+        config.rememberDlssExtensions(List.of());
+        assertFalse(Files.exists(file), "nothing to write");
+        config.rememberDlssExtensions(List.of("VK_NV_first"));
+        config.rememberDlssExtensions(List.of("VK_NV_first", "VK_NV_second"));
+        assertEquals(List.of("VK_NV_first", "VK_NV_second"), ChimeraConfig.load(file).dlssExtensions());
+        Files.writeString(file, "dlssExtensions=VK_NV_first,,nonsense, VK_NV_spaced,VK_\n",
+                StandardCharsets.ISO_8859_1);
+        assertEquals(List.of("VK_NV_first"), ChimeraConfig.load(file).dlssExtensions());
+    }
+
     @Test
     void upscalingRoundTrip(@TempDir Path root) throws IOException {
         Path file = root.resolve("config").resolve("chimera.properties");

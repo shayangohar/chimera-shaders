@@ -10,6 +10,7 @@ import dev.engine_room.flywheel.lib.backend.SimpleBackend;
 import dev.engine_room.flywheel.lib.visualization.VisualizationHelper;
 import net.chimera.ChimeraMod;
 import net.chimera.config.ChimeraConfig;
+import net.chimera.flywheel.vanilla.VanillaVisuals;
 import net.chimera.render.BlockEntityVisuals;
 import net.chimera.render.ChimeraMainPass;
 import net.chimera.render.ChimeraRenderer;
@@ -71,7 +72,10 @@ public final class FlywheelBackend {
 
     /** Pipelines hold shaders read from the game's resources, so a reload of those drops them. */
     public static ResourceManagerReloadListener reloadListener() {
-        return manager -> Programs.clear();
+        return manager -> {
+            Programs.clear();
+            VanillaVisuals.forget();
+        };
     }
 
     /**

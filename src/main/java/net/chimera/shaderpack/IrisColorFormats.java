@@ -4,14 +4,17 @@ package net.chimera.shaderpack;
 
 import java.util.HashMap;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.IntPredicate;
 
 /**
  * Iris's InternalTextureFormat tokens as colour-target formats. A format Vulkan cannot draw to as GL declares
  * it is approximated: an RGB format gains an alpha that reads 1, as GL's does, and a packed or low-precision
- * one widens. Signed normalized formats stay signed, so a write clamps to [-1, 1] as in GL.
+ * one widens. Signed normalized formats stay signed, so a write clamps to [-1, 1] as in GL, unless the device can't
+ * have targets in them ({@link #target}).
  */
 public final class IrisColorFormats {
     private IrisColorFormats() {}
@@ -106,6 +109,41 @@ public final class IrisColorFormats {
         // any case, as Iris's InternalTextureFormat.fromString reads it
         String name = token.toUpperCase(Locale.ROOT);
         return FORMATS.get(ALIASES.getOrDefault(name, name));
+    }
+
+    /**
+     * The float formats with as many channels as each signed normalized one, the better first. Near 1 a half float
+     * steps 16 times as far as 16 bits do, which shows in a depth kept there. Every device has targets in half floats.
+     */
+    private static final Map<Integer, List<String>> FLOAT_STAND_INS = Map.of(10, List.of("R16F"),
+            17, List.of("RG16F"), 38, List.of("RGBA16F"), 71, List.of("R32F", "R16F"), 78, List.of("RG32F", "RG16F"),
+            92, List.of("RGBA32F", "RGBA16F"));
+
+    /**
+     * What takes the place of each signed normalized Vulkan format that {@code fits} finds no use for as a target.
+     * A device may draw to those and still not blend.
+     */
+    public static Map<Integer, Integer> standIns(IntPredicate fits) {
+        Map<Integer, Integer> result = new HashMap<>();
+        FLOAT_STAND_INS.forEach((format, choices) -> {
+            if (fits.test(format)) return;
+            List<Integer> floats = choices.stream().map(token -> FORMATS.get(token).vkFormat()).toList();
+            result.put(format, floats.stream().filter(fits::test).findFirst().orElse(floats.getLast()));
+        });
+        return result;
+    }
+
+    /**
+     * As {@link #of}, for a colour target: in the stand-in's format where the device has one. That keeps NaN and what
+     * a write puts outside [-1, 1].
+     */
+    public static Format target(String token) {
+        Format format = of(token);
+        Integer standIn = format == null ? null : PackDevice.current().targetStandIns().get(format.vkFormat());
+        if (standIn == null) return format;
+        Format stored = stored(standIn);
+        return new Format(format.token(), stored.vkFormat(), stored.bytes(), stored.kind(), false,
+                format.paddedAlpha());
     }
 
     /** Every token Iris names, in declaration order. */

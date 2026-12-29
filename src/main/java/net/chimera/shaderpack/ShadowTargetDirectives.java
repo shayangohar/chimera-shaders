@@ -194,7 +194,7 @@ public record ShadowTargetDirectives(List<ColorTarget> colors, List<DepthSamplin
 
         /** A format Iris knows; one Vulkan cannot store exactly is stored as IrisColorFormats approximates it. */
         private void acceptFormat(int index, String value) {
-            IrisColorFormats.Format format = IrisColorFormats.of(value);
+            IrisColorFormats.Format format = IrisColorFormats.target(value);
             if (format == null) {
                 deviations.add("SHADOW_TARGET_FORMAT_IGNORED:shadowcolor" + index + "=" + value);
                 return;
@@ -218,7 +218,7 @@ public record ShadowTargetDirectives(List<ColorTarget> colors, List<DepthSamplin
         ShadowTargetDirectives build() {
             List<ColorTarget> colors = new ArrayList<>();
             for (int i = 0; i < MAX_COLOR_TARGETS; i++) {
-                colors.add(new ColorTarget(IrisColorFormats.of(formats[i]), clears[i], clearColors[i].clone(),
+                colors.add(new ColorTarget(IrisColorFormats.target(formats[i]), clears[i], clearColors[i].clone(),
                         colorMipmaps[i], colorNearest[i]));
             }
             List<DepthSampling> depths = List.of(

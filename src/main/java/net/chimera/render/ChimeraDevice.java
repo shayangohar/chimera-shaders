@@ -2,6 +2,7 @@
 
 package net.chimera.render;
 
+import net.chimera.shaderpack.IrisColorFormats;
 import net.chimera.shaderpack.PackDevice;
 import org.lwjgl.system.MemoryStack;
 import org.lwjgl.vulkan.VkExtensionProperties;
@@ -149,8 +150,9 @@ public final class ChimeraDevice {
                     .pNext(subgroup.address());
             vkGetPhysicalDeviceProperties2(device, properties);
             return new PackDevice("device", properties.properties().vendorID(), driver.driverID(),
-                    properties.properties().deviceNameString(), new TreeSet<>(features),
-                    subgroup.supportedStages(), subgroup.supportedOperations(), new TreeSet<>(extensions));
+                    properties.properties().deviceNameString(), new TreeSet<>(features), subgroup.supportedStages(),
+                    subgroup.supportedOperations(), new TreeSet<>(extensions),
+                    IrisColorFormats.standIns(format -> PackTargetImages.fits(device, format)));
         }
     }
 

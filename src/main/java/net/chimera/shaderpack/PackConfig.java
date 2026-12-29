@@ -393,7 +393,7 @@ public final class PackConfig {
 
     /** A colortex format token's Vulkan format, recording an approximation; null when unsupported. */
     private static Integer formatCode(int slot, String token, List<String> deviations) {
-        IrisColorFormats.Format format = IrisColorFormats.of(token);
+        IrisColorFormats.Format format = IrisColorFormats.target(token);
         if (format == null) return null;
         if (!format.exact()) {
             deviations.add("POST_TARGET_FORMAT_APPROXIMATED:colortex"

@@ -80,6 +80,8 @@ final class DlssTest {
         assertTrue(DlssGpu.of("NVIDIA GeForce RTX 4090", 0x10DE, 0x2684).fp8());
         assertTrue(DlssGpu.of("NVIDIA GeForce RTX 5080", 0x10DE, 0x2C02).fp8());
         assertFalse(DlssGpu.of("AMD Radeon RX 7900 XTX", 0x1002, 0x744C).fp8());
+        assertTrue(DlssGpu.of("NVIDIA GeForce RTX 2080 Ti", 0x10DE, 0x1E04).nvidia(), "Reflex runs on it");
+        assertFalse(DlssGpu.of("AMD Radeon RX 7900 XTX", 0x1002, 0x744C).nvidia());
     }
 
     /** Auto leaves NVIDIA's pick where FP8 runs M and L fast, and asks for K everywhere else. */

@@ -3,6 +3,7 @@
 package net.chimera.fsr;
 
 import net.chimera.framegen.Streamline;
+import net.chimera.shaderpack.PackDevice;
 import net.chimera.testing.HeadlessVulkan;
 import net.chimera.upscale.UpscaleBench;
 import org.junit.jupiter.api.Test;
@@ -35,7 +36,7 @@ final class FsrBesideStreamlineTest {
 
     @Test
     void fsrUpscalesOnStreamlinesDevice() {
-        HeadlessVulkan.assumeEnabled();
+        HeadlessVulkan.assumeVendor(PackDevice.VENDOR_NVIDIA);
         FsrTestDevice.sdk();
         String folder = System.getProperty("chimera.streamline.dir", "");
         assumeTrue(!folder.isEmpty(), "runs with -Pchimera.streamline.dir=<folder of Streamline's libraries>");
@@ -44,7 +45,6 @@ final class FsrBesideStreamlineTest {
         streamline.init("test", PROJECT_ID, false, null);
         try (FsrTestDevice device = new FsrTestDevice("fsr-streamline",
                 List.of(VK_KHR_SURFACE_EXTENSION_NAME, VK_KHR_WIN32_SURFACE_EXTENSION_NAME), physical -> {
-                    assumeTrue(streamline.supported(Streamline.REFLEX, physical) == Streamline.OK, "no NVIDIA GPU");
                     List<String> extensions = new ArrayList<>(FsrTestDevice.extensions(physical));
                     extensions.add(VK_KHR_SWAPCHAIN_EXTENSION_NAME);
                     return extensions;

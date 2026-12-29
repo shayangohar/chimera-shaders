@@ -2,6 +2,7 @@
 
 package net.chimera.framegen;
 
+import net.chimera.dlss.DlssGpu;
 import net.chimera.fsr.FsrVersion;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -14,6 +15,7 @@ import java.util.Arrays;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
@@ -99,6 +101,24 @@ class FrameGenerationTest {
         assertEquals(FrameGeneration.NEEDS_RTX_40, FrameGeneration.unsupportedReason(6, driver));
         assertEquals(FrameGeneration.NEEDS_RTX_40, FrameGeneration.unsupportedReason(7, driver));
         assertTrue(FrameGeneration.unsupportedReason(15, driver).contains("eErrorNGXFailed"));
+    }
+
+    /** A PC with both vendors' cards has NVIDIA's driver too while the game runs on the Radeon. */
+    @Test
+    void nvidiasPartIsForTheCardTheGameRunsOn() {
+        DlssGpu radeon = new DlssGpu("AMD Radeon RX 7900 XTX", false, false);
+        DlssGpu older = new DlssGpu("NVIDIA GeForce RTX 3080", true, false);
+        DlssGpu newer = new DlssGpu("NVIDIA GeForce RTX 5080", true, true);
+        assertEquals(FrameGeneration.NEEDS_RTX_40, FrameGeneration.gpuBlock(radeon, true));
+        assertTrue(FrameGeneration.gpuBlock(radeon, false).contains("NVIDIA"), "Reflex");
+        assertTrue(FrameGeneration.gpuBlock(null, false).contains("NVIDIA"), "no NVIDIA driver");
+        assertEquals(FrameGeneration.NEEDS_RTX_40, FrameGeneration.gpuBlock(older, true));
+        assertNull(FrameGeneration.gpuBlock(older, false), "Reflex runs on it");
+        assertNull(FrameGeneration.gpuBlock(newer, true));
+        assertTrue(FrameGeneration.reflexAlone(true, older, () -> Streamline.OK));
+        assertFalse(FrameGeneration.reflexAlone(true, radeon, () -> Streamline.OK), "Streamline says yes of any card");
+        assertFalse(FrameGeneration.reflexAlone(true, older, () -> Streamline.FEATURE_MISSING));
+        assertFalse(FrameGeneration.reflexAlone(false, older, () -> Streamline.OK), "neither on nor kept ready");
     }
 
     @Test

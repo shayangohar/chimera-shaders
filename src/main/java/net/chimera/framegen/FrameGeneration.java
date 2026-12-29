@@ -43,6 +43,7 @@ import java.nio.IntBuffer;
 import java.nio.LongBuffer;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.function.IntSupplier;
 
 import static org.lwjgl.system.APIUtil.apiCreateLibrary;
 import static org.lwjgl.system.MemoryUtil.NULL;
@@ -248,9 +249,17 @@ public final class FrameGeneration {
         return result;
     }
 
-    /** Whether Streamline stays for Reflex on a GPU that generates no frames: asked for, and supported there. */
+    /**
+     * Whether Streamline stays for Reflex on a GPU that generates no frames: asked for, and supported there. Streamline
+     * says so of any vendor's GPU, and then asks it for NVIDIA's extensions.
+     */
+    static boolean reflexAlone(boolean wanted, DlssGpu gpu, IntSupplier supported) {
+        return wanted && gpu.nvidia() && supported.getAsInt() == Streamline.OK;
+    }
+
     private static boolean reflexAlone(VkPhysicalDevice physical) {
-        return wantsReflex() && streamline.supported(Streamline.REFLEX, physical) == Streamline.OK;
+        return reflexAlone(wantsReflex(), DlssGpu.of(physical),
+                () -> streamline.supported(Streamline.REFLEX, physical));
     }
 
     /** Whether Reflex is on, or kept ready to turn on. */
@@ -550,10 +559,14 @@ public final class FrameGeneration {
     /** Why Streamline can't start here, for Frame Generation or for Reflex alone; null when it can. */
     private static String block(boolean generation) {
         String block = platformBlock();
-        if (block != null) return block;
-        DlssGpu gpu = Dlss.gpu();
-        if (gpu == null || generation && !gpu.fp8()) return generation ? NEEDS_RTX_40 : NEEDS_NVIDIA;
-        return StreamlineLibraries.ready(Dlss.folder()) ? null : NEEDS_LIBRARIES;
+        if (block == null) block = gpuBlock(Dlss.gpu(), generation);
+        return block != null || StreamlineLibraries.ready(Dlss.folder()) ? block : NEEDS_LIBRARIES;
+    }
+
+    /** Why the game's {@code gpu}, null without NVIDIA's driver, can't run Frame Generation, or Reflex; or null. */
+    static String gpuBlock(DlssGpu gpu, boolean generation) {
+        boolean runs = gpu != null && gpu.nvidia() && (gpu.fp8() || !generation);
+        return runs ? null : generation ? NEEDS_RTX_40 : NEEDS_NVIDIA;
     }
 
     /** That the start guard turned the setting off this session, for the player; else null. */

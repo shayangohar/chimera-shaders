@@ -19,7 +19,6 @@ import org.lwjgl.system.Platform;
 import org.lwjgl.vulkan.VkCommandBuffer;
 import org.lwjgl.vulkan.VkExtensionProperties;
 import org.lwjgl.vulkan.VkPhysicalDevice;
-import org.lwjgl.vulkan.VkPhysicalDeviceProperties;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -34,7 +33,6 @@ import java.util.Set;
 import java.util.stream.Stream;
 
 import static org.lwjgl.vulkan.VK10.vkEnumerateInstanceExtensionProperties;
-import static org.lwjgl.vulkan.VK10.vkGetPhysicalDeviceProperties;
 
 /**
  * DLSS on VulkanMod's device. NGX's extensions go on whenever its core loads on an NVIDIA GPU, so a library added
@@ -88,11 +86,9 @@ public final class Dlss {
     /** NGX's device extensions for {@code physical}, library or not; none once NGX is missing or rules the GPU out. */
     public static List<String> deviceExtensions(VkPhysicalDevice physical) {
         if (core == null) return List.of();
-        try (MemoryStack stack = MemoryStack.stackPush()) {
-            VkPhysicalDeviceProperties properties = VkPhysicalDeviceProperties.malloc(stack);
-            vkGetPhysicalDeviceProperties(physical, properties);
-            gpu = DlssGpu.of(properties.deviceNameString(), properties.vendorID(), properties.deviceID());
-            if (properties.vendorID() != DlssGpu.NVIDIA) return off(NEEDS_RTX, "the game runs on " + gpu.name());
+        try {
+            gpu = DlssGpu.of(physical);
+            if (!gpu.nvidia()) return off(NEEDS_RTX, "the game runs on " + gpu.name());
             // without the library NGX can't say whether the GPU runs DLSS; findLibrary asks
             boolean library = hasLibrary(setup.dataFolder());
             String unsupported = library ? unsupportedReason(Ngx.unsupported(core, physical, setup)) : null;

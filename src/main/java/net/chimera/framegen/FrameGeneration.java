@@ -64,7 +64,7 @@ public final class FrameGeneration {
     private static final String NEEDS_NVIDIA = "Needs an NVIDIA graphics card.";
     private static final String NEEDS_FSR_LIBRARIES = "Needs AMD's FSR libraries.";
     private static final String DEVICE_REFUSED = "The graphics driver refused what AMD FSR Frame Generation needs.";
-    private static final String NO_REFLEX = "Can't run on this graphics card or driver.";
+    private static final String NOT_HERE = "Can't run on this graphics card or driver.";
     private static final String FAILED = "Failed. Off until restart.";
     /** sl::Result values that rule a machine out. */
     private static final int DRIVER_OUT_OF_DATE = 2;
@@ -208,7 +208,7 @@ public final class FrameGeneration {
             amd = FsrGenerator.prepare(host, Fsr.folder(), physical, info, Vulkan.getSurface(), stack);
         }
         if (amd != null) return true;
-        fsrDown = "Needs a newer graphics driver.";
+        fsrDown = NOT_HERE;
         LOGGER.warn("[chimera] AMD FSR Frame Generation off: the driver has too few queues or no timeline semaphores");
         return false;
     }
@@ -234,7 +234,7 @@ public final class FrameGeneration {
             int supported = streamline.supported(Streamline.FRAME_GENERATION, physical);
             String noGeneration = supported == Streamline.OK ? null : unsupportedReason(supported, driverRequired());
             if (noGeneration != null && !reflexAlone(physical)) {
-                leave(noGeneration, wantsReflex() ? NO_REFLEX : null);
+                leave(noGeneration, wantsReflex() ? NOT_HERE : null);
             } else {
                 int result = createThroughStreamline(physical, createInfo, deviceOut, noGeneration);
                 if (result == VK_SUCCESS) return result;

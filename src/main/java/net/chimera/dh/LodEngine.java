@@ -207,7 +207,7 @@ final class LodEngine extends AbstractDhApiRenderDefinition {
         if (showing != PackLods.Showing.PLAIN) plain.rest();
     }
 
-    private boolean resting() {
+    boolean resting() {
         return showing == PackLods.Showing.NONE;
     }
 

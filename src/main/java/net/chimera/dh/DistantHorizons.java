@@ -49,6 +49,8 @@ public final class DistantHorizons {
     private static final long SHORTEN_NANOS = 10_000_000_000L;
     /** Distant Horizons would keep its quick switch locked if its other one were let go of within half a second. */
     private static final long HOLD_NANOS = 1_000_000_000L;
+    /** A player who looks at the world without LODs for a moment has them back at once. */
+    private static final long REST_NANOS = 30_000_000_000L;
 
     private static final DistantHorizons LODS = new DistantHorizons();
 
@@ -62,6 +64,9 @@ public final class DistantHorizons {
     private boolean told;
     private PackLods.Showing showing = PackLods.Showing.PLAIN;
     private boolean shaded = true;
+    /** When the player last had Distant Horizons' rendering switched on, and whether it has been off for long. */
+    private long wantedAt;
+    private boolean resting;
     /** When LODs were last switched off, for {@link PackLods.Showing#NONE}. */
     private long restedAt;
     /** Whether the frame has shown the game's own view; a mirror's or a camera's has targets of its own. */
@@ -211,9 +216,12 @@ public final class DistantHorizons {
         return false;
     }
 
-    /** Until the engine is in place, Distant Horizons would ask its own to draw. */
+    /**
+     * Until the engine is in place, Distant Horizons would ask its own to draw. One that rests would drop the block
+     * atlas, which Distant Horizons hands over only once.
+     */
     boolean inPlace(AbstractDhApiRenderDefinition wanted) {
-        if (showing == PackLods.Showing.NONE) return false;
+        if (resting || showing == PackLods.Showing.NONE) return false;
         if (wanted == engine) return true;
         // Distant Horizons puts an engine in place at the start of a frame
         if (!asked && engine != null) offer();
@@ -232,16 +240,17 @@ public final class DistantHorizons {
             return;
         }
         guarded(() -> {
-            if (engine == null) makeEngine();
+            if (engine == null) {
+                makeEngine();
+                wantedAt = now;
+            }
             // the player's own switch, as Chimera may hold it off
             boolean wanted = !failed && settings.rendering().getTrueValue();
             follow(wanted, inWorld);
             boolean built = show(failed ? PackLods.Showing.NONE : wanted ? world : PackLods.Showing.PLAIN, now);
-            // one pack may follow another with no tick between them
-            if (!built && shaded != this.shaded) DhApi.Delayed.renderProxy.clearRenderDataCache();
-            this.shaded = shaded;
+            renew(built, shaded, now);
             if (showing == PackLods.Showing.PACK) packSettings.hold();
-            engine.tick(!inWorld || showing == PackLods.Showing.NONE);
+            engine.tick(!inWorld || resting || showing == PackLods.Showing.NONE);
             ResumedVariants.wantForLods(inWorld && draws() && showing == PackLods.Showing.PLAIN);
             fitMemory(inWorld, now);
         });
@@ -314,6 +323,28 @@ public final class DistantHorizons {
         }
         DhApi.Delayed.renderProxy.clearRenderDataCache();
         return true;
+    }
+
+    /** Has all LODs built again, unless they just were, where they are shaded or kept another way. */
+    private void renew(boolean built, boolean shaded, long now) {
+        // one pack may follow another with no tick between them
+        if (rest(now) || !built && shaded != this.shaded) DhApi.Delayed.renderProxy.clearRenderDataCache();
+        this.shaded = shaded;
+    }
+
+    /**
+     * Keeps nothing of what Distant Horizons goes on building while the player has its rendering switched off.
+     *
+     * @return whether that changed, so that all are to be built again
+     */
+    private boolean rest(long now) {
+        if (settings.rendering().getTrueValue()) wantedAt = now;
+        boolean off = now - wantedAt >= REST_NANOS;
+        // another way of drawing them, just begun, would have the engine keep them
+        if (off || resting) engine.show(off ? PackLods.Showing.NONE : showing);
+        boolean changed = off != resting;
+        resting = off;
+        return changed;
     }
 
     /** A level starts, which may be another view's. Its shadow map, if any, comes before its sky. */

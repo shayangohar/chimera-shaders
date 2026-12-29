@@ -50,6 +50,12 @@ public final class ChimeraShadowCasters implements AutoCloseable {
     private int entitiesDrawn;
     private int blockEntitiesDrawn;
 
+    /** What casters are written to while they are drawn, for a renderer that asks the game for its own; else null. */
+    public static MultiBufferSource.BufferSource source() {
+        return instance != null && ChimeraEntityBridge.isShadowCasterPass() && !ChimeraEntityBridge.drawsElsewhere()
+                ? instance.buffers : null;
+    }
+
     /** F3's shadow caster counts, in Iris's E and BE form. */
     static String counts() {
         return instance == null ? "E: 0, BE: 0"

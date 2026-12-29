@@ -4,6 +4,9 @@ package net.chimera.fsr;
 
 import com.sun.net.httpserver.HttpServer;
 import net.chimera.config.Upscaling;
+import net.chimera.framegen.FrameGenerationMethod;
+import net.chimera.framegen.FrameGenerationSettings;
+import net.chimera.framegen.ReflexMode;
 import net.chimera.shaderpack.IrisColorFormats;
 import net.chimera.upscale.UpscaleQuality;
 import net.chimera.upscale.UpscaleSettings;
@@ -83,40 +86,29 @@ final class FsrTest {
         assertNull(Fsr.fsr4Block(both, Fsr4Device.State.READY, List.of()));
     }
 
-    /**
-     * The device speaks before AMD's library has loaded: a feature it lacks or a driver that refused stands against
-     * keeping FSR 4 ready, as a start for it would change nothing.
-     */
     @Test
-    void whatTheDeviceLacksIsNotReady() {
-        String driver = Fsr.fsr4StartBlock(null, Fsr4Device.State.READY, List.of("shaderInt8"), true);
-        assertTrue(driver.contains("newer AMD driver"), driver);
-        String refused = Fsr.fsr4StartBlock(null, Fsr4Device.State.REFUSED, List.of(), true);
-        assertTrue(refused.contains("refused"), refused);
-        assertNull(Fsr.fsr4StartBlock(null, Fsr4Device.State.READY, List.of(), true));
-        assertNull(Fsr.fsr4StartBlock(null, Fsr4Device.State.NOT_ASKED, List.of(), true), "a restart away");
-        assertTrue(Fsr.fsr4StartBlock(null, Fsr4Device.State.NOT_ASKED, List.of(), false).contains("libraries"));
-        assertTrue(Fsr.fsr4StartBlock(null, Fsr4Device.State.OTHER_CARD, List.of(), false).contains("Radeon"),
-                "the libraries wouldn't help");
-        List<FsrApi.Version> three = List.of(new FsrApi.Version(4, "3.1.6"));
-        String library = Fsr.fsr4Block(three, Fsr4Device.State.READY, List.of());
-        assertEquals(library, Fsr.fsr4StartBlock(library, Fsr4Device.State.READY, List.of(), true));
-    }
-
-    /** The device is made for FSR 4 only where the saved choice could run it, or the player keeps it ready. */
-    @Test
-    void onlyASavedChoiceOfFsr4AsksTheDeviceForIt() {
-        for (Upscaling method : Upscaling.values()) {
-            for (FsrVersion version : FsrVersion.values()) {
-                for (boolean hardware : new boolean[]{true, false}) {
-                    boolean four = version == FsrVersion.FSR4 || version == FsrVersion.AUTO && hardware;
+    void whatRunsFsr4IsKnownForBothSettings() {
+        for (FsrVersion version : FsrVersion.values()) {
+            for (boolean hardware : new boolean[]{true, false}) {
+                boolean four = version == FsrVersion.FSR4 || version == FsrVersion.AUTO && hardware;
+                String mix = version + " on a card with " + (hardware ? "" : "no ") + "hardware for it";
+                for (Upscaling method : Upscaling.values()) {
                     UpscaleSettings saved = new UpscaleSettings(method, null, null, version, 0, null, 0, true, false);
-                    String mix = method + " " + version + " " + hardware;
-                    assertEquals(method == Upscaling.FSR && four, Fsr.wantsFsr4(saved, false, hardware), mix);
-                    assertTrue(Fsr.wantsFsr4(saved, true, hardware), mix + " kept ready");
+                    assertEquals(method == Upscaling.FSR && four, Fsr4Picks.runs(saved, hardware), method + " " + mix);
+                }
+                for (FrameGenerationMethod method : FrameGenerationMethod.values()) {
+                    FrameGenerationSettings saved = new FrameGenerationSettings(method, 2, version, ReflexMode.OFF);
+                    assertEquals(method == FrameGenerationMethod.FSR && four, Fsr4Picks.runs(saved, hardware),
+                            method + " " + mix);
                 }
             }
         }
+    }
+
+    /** The way out for a driver that takes the features and fails later names itself on the page. */
+    @Test
+    void theKeyInTheFileIsTheReason() {
+        assertTrue(Fsr.deviceBlock(Fsr4Device.State.TURNED_OFF, List.of()).contains("fsr4=false"));
     }
 
     /** An RX 7000 runs FSR 4.1 too, but far slower than FSR 3.1, so there the player has to pick it. */

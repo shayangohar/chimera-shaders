@@ -52,6 +52,11 @@ public record GenerationStart(FrameGenerationMethod part, GenerationMark mark, S
                 !amds && saved.reflex() != ReflexMode.OFF ? why : null, ready == part ? why : null);
     }
 
+    /** Whether the last game was closed by what it started with. */
+    boolean plain() {
+        return turnedOff != null || reflexTurnedOff != null || readyTurnedOff != null;
+    }
+
     /**
      * Turns off in {@code config} all that asked for {@code part}, after a start that took the game down with
      * {@code running}, and takes FSR 3.1 next where that was FSR 4. The player may turn each on again; that start then

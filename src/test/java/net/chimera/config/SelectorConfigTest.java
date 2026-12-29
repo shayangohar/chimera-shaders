@@ -23,7 +23,6 @@ import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -64,18 +63,33 @@ final class SelectorConfigTest {
     @Test
     void aCrashOfFsr4LeavesFsr3ForTheNextTry(@TempDir Path root) {
         Path file = root.resolve("chimera.properties");
-        for (String ran : List.of("4.1.2", Fsr.DEVICE_MARK, "3.1.6", "")) {
+        for (String ran : List.of("4.1.2", "3.1.6", "")) {
             ChimeraConfig config = ChimeraConfig.load(file);
             config.setUpscaling(Upscaling.FSR);
             config.setFsrVersion(FsrVersion.AUTO);
             boolean fsr4 = ran.contains("4");
-            Fsr.StoodDown off = Fsr.standDown(config, ran);
-            assertEquals(fsr4, off.upscaling().contains("FSR 4"), ran);
-            assertNull(off.ready(), "FSR 4 wasn't kept ready");
+            assertEquals(fsr4, Fsr.standDown(config, ran).contains("FSR 4"), ran);
             UpscaleSettings next = ChimeraConfig.load(file).upscale();
             assertEquals(Upscaling.OFF, next.method(), ran);
             assertEquals(fsr4 ? FsrVersion.FSR3 : FsrVersion.AUTO, next.fsrVersion(), ran);
         }
+    }
+
+    /** A way out for a driver that fails later, for who wrote it into the file: it is kept there, and nobody else's. */
+    @Test
+    void fsr4IsTurnedOffInTheFileAlone(@TempDir Path root) throws IOException {
+        Path file = root.resolve("chimera.properties");
+        ChimeraConfig fresh = ChimeraConfig.load(file);
+        assertTrue(fresh.fsr4());
+        fresh.setFsrVersion(FsrVersion.FSR4);
+        assertFalse(Files.readString(file, StandardCharsets.ISO_8859_1).contains("fsr4="));
+        Files.writeString(file, "fsr4=false\n", StandardCharsets.ISO_8859_1);
+        ChimeraConfig written = ChimeraConfig.load(file);
+        assertFalse(written.fsr4());
+        written.setFsrVersion(FsrVersion.AUTO);
+        assertFalse(ChimeraConfig.load(file).fsr4(), "kept through a save");
+        Files.writeString(file, "fsr4=no\n", StandardCharsets.ISO_8859_1);
+        assertTrue(ChimeraConfig.load(file).fsr4(), "neither true nor false reads the default");
     }
 
     private static UpscaleSettings settings(Upscaling method) {
@@ -267,7 +281,6 @@ final class SelectorConfigTest {
                     assertEquals(expected, old.frameGeneration(), "loaded from " + before);
                     assertEquals(on || reflex != ReflexMode.OFF ? FrameGenerationMethod.DLSS
                             : FrameGenerationMethod.OFF, starts(old), "nothing is kept ready unasked");
-                    assertFalse(old.fsr4Ready());
                     old.setFastChunkLoading(true);
                     assertEquals(expected, ChimeraConfig.load(file).frameGeneration(), "saved from " + before);
                     assertTrue(Files.readAllLines(file, StandardCharsets.ISO_8859_1).containsAll(before),
@@ -281,7 +294,7 @@ final class SelectorConfigTest {
     @Test
     void aCrashOfFsr4sGeneratorLeavesFsr3ForTheNextTry(@TempDir Path root) {
         Path file = root.resolve("chimera.properties");
-        for (String ran : List.of("generator 4.0.2", Fsr.DEVICE_MARK, "generator 3.1.6", "the device",
+        for (String ran : List.of("generator 4.0.2", "generator 3.1.6", "the device",
                 "swapchain 4.0.0")) {
             ChimeraConfig config = ChimeraConfig.load(file);
             config.setFrameGeneration(FrameGenerationMethod.FSR);
@@ -289,8 +302,7 @@ final class SelectorConfigTest {
             GenerationStart.standDown(config, FrameGenerationMethod.FSR, ran);
             FrameGenerationSettings next = ChimeraConfig.load(file).frameGeneration();
             assertEquals(FrameGenerationMethod.OFF, next.method(), ran);
-            assertEquals(ran.equals("generator 4.0.2") || ran.equals(Fsr.DEVICE_MARK) ? FsrVersion.FSR3
-                    : FsrVersion.AUTO, next.fsrVersion(), ran);
+            assertEquals(ran.equals("generator 4.0.2") ? FsrVersion.FSR3 : FsrVersion.AUTO, next.fsrVersion(), ran);
         }
     }
 

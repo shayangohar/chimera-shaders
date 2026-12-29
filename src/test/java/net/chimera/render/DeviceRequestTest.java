@@ -12,6 +12,7 @@ import org.lwjgl.vulkan.VkPhysicalDeviceVulkan12Features;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.BooleanSupplier;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.lwjgl.vulkan.VK10.VK_ERROR_FEATURE_NOT_PRESENT;
@@ -27,6 +28,8 @@ final class DeviceRequestTest {
     private static final int REFUSED = VK_ERROR_FEATURE_NOT_PRESENT;
 
     private final List<String> heard = new ArrayList<>();
+    private final List<String> settled = new ArrayList<>();
+    private final List<String> toBlame = new ArrayList<>();
     private final VkPhysicalDeviceVulkan12Features vulkan12 = VkPhysicalDeviceVulkan12Features.calloc();
     private final VkPhysicalDeviceVulkan11Features vulkan11 = VkPhysicalDeviceVulkan11Features.calloc();
 
@@ -65,10 +68,8 @@ final class DeviceRequestTest {
                     .ppEnabledExtensionNames(stack.pointers(stack.UTF8("game")));
             int[] calls = {0};
             return DeviceRequest.create(info, List.of(
-                    new DeviceRequest.Part(() -> queues && addQueues(info, stack),
-                            result -> heard.add("queues refused " + result)),
-                    new DeviceRequest.Part(() -> features && addFeatures(info, stack),
-                            result -> heard.add("features refused " + result))), () -> {
+                    part("queues", () -> queues && addQueues(info, stack)),
+                    part("features", () -> features && addFeatures(info, stack))), () -> {
                 heard.add(asks(info));
                 return results[calls[0]++];
             });
@@ -78,10 +79,46 @@ final class DeviceRequestTest {
         }
     }
 
+    private DeviceRequest.Part part(String name, BooleanSupplier add) {
+        return new DeviceRequest.Part() {
+            @Override
+            public boolean add() {
+                return add.getAsBoolean();
+            }
+
+            @Override
+            public void refused(int result) {
+                heard.add(name + " refused " + result);
+            }
+
+            @Override
+            public void settled(boolean blamed) {
+                if (blamed) toBlame.add(name);
+                settled.add(name);
+            }
+        };
+    }
+
     @Test
     void aDeviceThatIsMadeKeepsItsParts() {
         assertEquals(VK_SUCCESS, create(true, true, VK_SUCCESS));
         assertEquals(List.of(BOTH), heard);
+        assertEquals(List.of("queues", "features"), settled);
+        assertEquals(List.of(), toBlame);
+    }
+
+    /** The part without which the device stood is to blame; one that came off before it may be innocent. */
+    @Test
+    void onlyTheLastPartToComeOffIsToBlame() {
+        create(true, true, REFUSED, VK_SUCCESS);
+        assertEquals(List.of("features"), toBlame);
+    }
+
+    @Test
+    void whatCameOffBeforeItIsNot() {
+        create(true, true, REFUSED, REFUSED, VK_SUCCESS);
+        assertEquals(List.of("queues"), toBlame);
+        assertEquals(List.of("queues", "features"), settled);
     }
 
     /** A driver that refuses only FSR 4's features costs the player only FSR 4. */
@@ -117,11 +154,12 @@ final class DeviceRequestTest {
         assertEquals(List.of(PLAIN), heard);
     }
 
-    /** The failure without any part is the game's own too. */
+    /** A part can break the driver or lose the card, so that nothing makes a device: they stay noted. */
     @Test
-    void itStopsAtTheGamesOwnRequest() {
+    void itStopsAtTheGamesOwnRequestAndClearsNobody() {
         assertEquals(REFUSED, create(true, true, REFUSED, REFUSED, REFUSED));
         assertEquals(PLAIN, heard.getLast());
         assertEquals(5, heard.size());
+        assertEquals(List.of(), settled);
     }
 }

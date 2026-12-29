@@ -9,12 +9,11 @@ import net.chimera.dlss.DlssGpu;
 import net.chimera.dlss.NativeCall;
 import net.chimera.dlss.Ngx;
 import net.chimera.fsr.Fsr;
-import net.chimera.fsr.Fsr4Device;
 import net.chimera.fsr.FsrGame;
 import net.chimera.fsr.FsrGenerator;
 import net.chimera.fsr.FsrLibraries;
-import net.chimera.fsr.FsrVersion;
 import net.chimera.render.ChimeraDevice;
+import net.chimera.render.DeviceRequest;
 import net.vulkanmod.vulkan.Renderer;
 import net.vulkanmod.vulkan.Vulkan;
 import net.vulkanmod.vulkan.device.DeviceManager;
@@ -137,12 +136,14 @@ public final class FrameGeneration {
         return begun.part() == FrameGenerationMethod.FSR;
     }
 
-    /**
-     * Whether the device is to be made for AMD's FSR 4 generator, as the saved choice could run it; known once
-     * {@link #extendDevice} has been.
-     */
-    public static boolean startsFsr4() {
-        return amd != null && settings.fsrVersion() != FsrVersion.FSR3;
+    /** Whether a vendor's library closed the last game, so that this one starts without what is only to be ready. */
+    public static boolean startsPlain() {
+        return begun.plain();
+    }
+
+    /** Whether the device is asked to be ready for AMD's; known once {@link #devicePart} has been added. */
+    public static boolean startsAmds() {
+        return amd != null;
     }
 
     /** Why AMD's can't start here, for the player; null when it can. */
@@ -196,10 +197,29 @@ public final class FrameGeneration {
     }
 
     /**
-     * Adds to {@code info} what AMD's needs of the device, where it starts; whether that is anything. {@code stack}
-     * must outlast vkCreateDevice.
+     * What AMD's needs of the device, on {@code info} where it starts. {@code stack} must outlast vkCreateDevice.
      */
-    public static boolean extendDevice(VkPhysicalDevice physical, VkDeviceCreateInfo info, MemoryStack stack) {
+    public static DeviceRequest.Part devicePart(VkPhysicalDevice physical, VkDeviceCreateInfo info,
+            MemoryStack stack) {
+        return new DeviceRequest.Part() {
+            @Override
+            public boolean add() {
+                return extendDevice(physical, info, stack);
+            }
+
+            @Override
+            public void refused(int result) {
+                deviceRefused(result);
+            }
+
+            @Override
+            public void settled(boolean blamed) {
+                // the mark goes with the device
+            }
+        };
+    }
+
+    private static boolean extendDevice(VkPhysicalDevice physical, VkDeviceCreateInfo info, MemoryStack stack) {
         if (!amdsStarts()) return false;
         begun.mark().asks("the device");
         FsrGenerator.Host host = new FsrGenerator.Host(() -> FsrGame.of(Vulkan.getVkDevice(),
@@ -214,9 +234,7 @@ public final class FrameGeneration {
         return false;
     }
 
-    /** The driver made no device with only {@link #extendDevice}'s part, and is asked for one without. */
-    public static void deviceRefused(int result) {
-        if (amd == null) return;
+    private static void deviceRefused(int result) {
         amd = null;
         fsrDown = DEVICE_REFUSED;
         LOGGER.warn("[chimera] AMD FSR Frame Generation off until restart: the driver refused a device with its queues,"
@@ -229,8 +247,6 @@ public final class FrameGeneration {
      */
     public static int createDevice(VkPhysicalDevice physical, VkDeviceCreateInfo createInfo,
             PointerBuffer deviceOut) {
-        // refused, FSR 4's part leaves its name on the mark: a crash in the next attempt also came of asking for it
-        if (amd != null && Fsr4Device.readyForFrames()) begun.mark().asks(Fsr.DEVICE_MARK);
         if (streamline != null) {
             int supported = streamline.supported(Streamline.FRAME_GENERATION, physical);
             String noGeneration = supported == Streamline.OK ? null : unsupportedReason(supported, driverRequired());
@@ -483,6 +499,7 @@ public final class FrameGeneration {
 
     /** Takes the Performance page's settings; what the device was made for changes only with the game's restart. */
     public static void configure(FrameGenerationSettings next) {
+        Fsr.applied(next);
         FrameGenerationSettings previous = settings;
         ReflexMode before = reflexMode();
         settings = next;

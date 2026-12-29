@@ -36,6 +36,7 @@ public final class ChimeraConfig {
     private static final String DLSS_MODE = "dlssMode";
     private static final String DLSS_MODEL = "dlssModel";
     private static final String FSR_VERSION = "fsrVersion";
+    private static final String FSR4 = "fsr4";
     private static final String DLSS_SHARPNESS = "dlssSharpness";
     private static final String DLSS_OBJECT_MOTION = "dlssObjectMotion";
     private static final String DLSS_MIP_BIAS = "dlssMipBias";
@@ -48,7 +49,6 @@ public final class ChimeraConfig {
     private static final String FRAME_GENERATION_MULTIPLIER = "frameGenerationMultiplier";
     private static final String REFLEX = "reflex";
     private static final String FRAME_GENERATION_READY = "frameGenerationReady";
-    private static final String FSR4_READY = "fsr4Ready";
     private static final String FRAME_GENERATION_MOST = "frameGenerationMost";
     private static final String FRAME_GENERATION_INTERFACE_MASK = "frameGenerationInterfaceMask";
     private static final String TERRAIN_FACE_CULLING = "terrainFaceCulling";
@@ -75,6 +75,7 @@ public final class ChimeraConfig {
     private volatile UpscaleMode dlssMode = UpscaleSettings.DEFAULT.mode();
     private volatile Ngx.Preset dlssModel = UpscaleSettings.DEFAULT.model();
     private volatile FsrVersion fsrVersion = UpscaleSettings.DEFAULT.fsrVersion();
+    private boolean fsr4 = true;
     private volatile int dlssSharpness = UpscaleSettings.DEFAULT.sharpness();
     private volatile ObjectMotion dlssObjectMotion = UpscaleSettings.DEFAULT.objectMotion();
     private volatile int dlssMipBias = UpscaleSettings.DEFAULT.mipBias();
@@ -86,7 +87,6 @@ public final class ChimeraConfig {
     private volatile int frameGenerationMultiplier = FrameGenerationSettings.DEFAULT.multiplier();
     private volatile ReflexMode reflex = FrameGenerationSettings.DEFAULT.reflex();
     private volatile FrameGenerationMethod frameGenerationReady = FrameGenerationMethod.OFF;
-    private volatile boolean fsr4Ready;
     private volatile int frameGenerationMost = FrameGenerationSettings.MIN_MULTIPLIER;
     private volatile boolean frameGenerationInterfaceMask = true;
     private volatile boolean terrainFaceCulling = true;
@@ -133,6 +133,7 @@ public final class ChimeraConfig {
             config.dlssMode = named(properties, DLSS_MODE, config.dlssMode, file);
             config.dlssModel = named(properties, DLSS_MODEL, config.dlssModel, file);
             config.fsrVersion = named(properties, FSR_VERSION, config.fsrVersion, file);
+            config.fsr4 = flag(properties, FSR4, config.fsr4, file);
             config.dlssSharpness = clamped(properties, DLSS_SHARPNESS, 0, 100, config.dlssSharpness, file);
             config.dlssObjectMotion = named(properties, DLSS_OBJECT_MOTION, config.dlssObjectMotion, file);
             config.dlssMipBias = clamped(properties, DLSS_MIP_BIAS, -UpscaleSettings.MIP_BIAS_RANGE,
@@ -150,7 +151,6 @@ public final class ChimeraConfig {
                     config.frameGenerationMultiplier, file);
             config.reflex = named(properties, REFLEX, config.reflex, file);
             config.frameGenerationReady = named(properties, FRAME_GENERATION_READY, config.frameGenerationReady, file);
-            config.fsr4Ready = flag(properties, FSR4_READY, config.fsr4Ready, file);
             config.frameGenerationInterfaceMask = flag(properties, FRAME_GENERATION_INTERFACE_MASK,
                     config.frameGenerationInterfaceMask, file);
             config.terrainFaceCulling = flag(properties, TERRAIN_FACE_CULLING, config.terrainFaceCulling, file);
@@ -274,6 +274,14 @@ public final class ChimeraConfig {
     public synchronized void setFsrVersion(FsrVersion version) {
         this.fsrVersion = version == null ? UpscaleSettings.DEFAULT.fsrVersion() : version;
         save();
+    }
+
+    /**
+     * Whether a Radeon's device is made for FSR 4 and FSR 4 may run; false only where the player wrote it in the file,
+     * against a driver that takes what FSR 4 needs and fails later.
+     */
+    public boolean fsr4() {
+        return fsr4;
     }
 
     public synchronized void setDlssSharpness(int percent) {
@@ -492,16 +500,6 @@ public final class ChimeraConfig {
         save();
     }
 
-    /** Whether the game starts ready for FSR 4.1 even while it isn't picked. */
-    public boolean fsr4Ready() {
-        return fsr4Ready;
-    }
-
-    public synchronized void setFsr4Ready(boolean on) {
-        this.fsr4Ready = on;
-        save();
-    }
-
     /** Writes the file through a temporary sibling; a failed write is logged, never thrown. */
     private void save() {
         Properties properties = new Properties();
@@ -513,6 +511,8 @@ public final class ChimeraConfig {
         properties.setProperty(DLSS_MODE, dlssMode.name());
         properties.setProperty(DLSS_MODEL, dlssModel.name());
         properties.setProperty(FSR_VERSION, fsrVersion.name());
+        // not a setting of the page's, so only who wrote it finds it
+        if (!fsr4) properties.setProperty(FSR4, "false");
         properties.setProperty(DLSS_SHARPNESS, Integer.toString(dlssSharpness));
         properties.setProperty(DLSS_OBJECT_MOTION, dlssObjectMotion.name());
         properties.setProperty(DLSS_MIP_BIAS, Integer.toString(dlssMipBias));
@@ -524,7 +524,6 @@ public final class ChimeraConfig {
         properties.setProperty(FRAME_GENERATION_MULTIPLIER, Integer.toString(frameGenerationMultiplier));
         properties.setProperty(REFLEX, reflex.name());
         properties.setProperty(FRAME_GENERATION_READY, frameGenerationReady.name());
-        properties.setProperty(FSR4_READY, Boolean.toString(fsr4Ready));
         properties.setProperty(FRAME_GENERATION_MOST, Integer.toString(frameGenerationMost));
         properties.setProperty(FRAME_GENERATION_INTERFACE_MASK, Boolean.toString(frameGenerationInterfaceMask));
         properties.setProperty(TERRAIN_FACE_CULLING, Boolean.toString(terrainFaceCulling));

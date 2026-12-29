@@ -346,20 +346,36 @@ final class PerformancePage {
         return text.append("\n\n").append(Component.translatable(picks, gpu.name()).withStyle(ChatFormatting.GOLD));
     }
 
-    /** Auto says what runs now and what a restart brings, and FSR 4 why it can't run. */
+    /** Auto says what runs now, what a restart brings and why it isn't FSR 4, and FSR 4 why it can't run. */
     private static Component versionTooltip(FsrVersion version) {
         MutableComponent text = Component.translatable("options.chimera.fsr.version." + key(version) + ".tooltip");
-        MutableComponent state = null;
-        if (version == FsrVersion.AUTO && Fsr.runs() != null) {
-            state = Component.translatable("options.chimera.fsr.version.auto.now"
-                    + (Fsr.autoAwaitsRestart() ? ".restart" : ""), Fsr.runs());
-        } else if (version == FsrVersion.FSR4 && Fsr.fsr4Unavailable() != null) {
-            state = Component.translatable("options.chimera.fsr.version.fsr4.unavailable", Fsr.fsr4Unavailable());
-        }
+        MutableComponent state = switch (version) {
+            case AUTO -> autoState(Fsr.runs(), Fsr.autoAwaitsRestart(), Fsr.autoLacksFsr4());
+            case FSR4 -> Fsr.fsr4Unavailable() == null ? null
+                    : Component.translatable("options.chimera.fsr.version.fsr4.unavailable", Fsr.fsr4Unavailable());
+            case FSR3 -> null;
+        };
         if (state == null) return text;
-        boolean awaits = version == FsrVersion.AUTO ? Fsr.autoAwaitsRestart() : Fsr.fsr4AwaitsRestart();
-        if (awaits) ReadyOptions.restart(state, ChimeraConfig.get().fsr4Ready());
+        if (Fsr.fsr4Refused() && (version == FsrVersion.FSR4 || Fsr.autoLacksFsr4() != null)) {
+            state.append(" ").append(retry(version == ChimeraConfig.get().upscale().fsrVersion()));
+        }
         return text.append("\n\n").append(state.withStyle(ChatFormatting.GOLD));
+    }
+
+    /** What {@code runs}, null for nothing, and what it {@code lacks} to be FSR 4 on a card made for that. */
+    static MutableComponent autoState(String runs, boolean awaitsRestart, String lacks) {
+        MutableComponent state = Component.empty();
+        if (runs != null) {
+            state.append(Component.translatable("options.chimera.fsr.version.auto.now"
+                    + (awaitsRestart ? ".restart" : ""), runs));
+        }
+        if (lacks != null) state.append((runs == null ? "" : " ") + lacks);
+        return state.getSiblings().isEmpty() ? null : state;
+    }
+
+    /** How a card that refused is asked again, for a choice that is {@code saved} already or not. */
+    static Component retry(boolean saved) {
+        return Component.translatable("options.chimera.refused.retry" + (saved ? ".saved" : ""));
     }
 
     private static Component sharpnessText(int percent) {

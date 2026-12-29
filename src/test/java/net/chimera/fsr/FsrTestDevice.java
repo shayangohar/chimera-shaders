@@ -5,6 +5,9 @@ package net.chimera.fsr;
 import net.chimera.render.ChimeraDevice;
 import net.chimera.render.ComputeDerivatives;
 import net.chimera.render.DeviceFeatureChain;
+import net.chimera.render.DriverRefusals;
+import net.chimera.render.GraphicsCard;
+import net.chimera.render.OptionalPart;
 import net.chimera.testing.HeadlessVulkan;
 import org.lwjgl.PointerBuffer;
 import org.lwjgl.system.MemoryStack;
@@ -119,7 +122,21 @@ final class FsrTestDevice implements AutoCloseable {
                 .filter(feature -> feature.read().test(offered12)).map(ChimeraDevice.Feature::name).toList(),
                 false, false);
         if (ComputeDerivatives.wanted(physical)) ComputeDerivatives.enable(create, stack);
-        Fsr4Device.enable(physical, create, true, true, stack);
+        Fsr4Device.enable(physical, create, new OptionalPart(new DriverRefusals(refusals()),
+                GraphicsCard.of(physical)), true, Fsr4Device.Ask.ALWAYS, stack);
+    }
+
+    /** A test's driver starts with a clean slate and leaves none. */
+    private static Path refusals() {
+        try {
+            Path folder = Files.createTempDirectory("chimera-fsr");
+            folder.toFile().deleteOnExit();
+            Path file = folder.resolve("part.refused");
+            file.toFile().deleteOnExit();
+            return file;
+        } catch (IOException failure) {
+            throw new UncheckedIOException(failure);
+        }
     }
 
     @Override

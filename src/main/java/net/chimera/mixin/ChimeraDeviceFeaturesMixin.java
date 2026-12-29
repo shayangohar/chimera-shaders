@@ -5,7 +5,6 @@ package net.chimera.mixin;
 import net.chimera.dlss.Dlss;
 import net.chimera.framegen.FrameGeneration;
 import net.chimera.fsr.Fsr;
-import net.chimera.fsr.Fsr4Device;
 import net.chimera.render.ChimeraDevice;
 import net.chimera.render.ComputeDerivatives;
 import net.chimera.render.DeviceFeatureChain;
@@ -39,7 +38,6 @@ import java.util.Set;
 import java.util.TreeSet;
 
 import static org.lwjgl.vulkan.KHRDynamicRendering.VK_KHR_DYNAMIC_RENDERING_EXTENSION_NAME;
-import static org.lwjgl.vulkan.VK10.VK_SUCCESS;
 import static org.lwjgl.vulkan.VK11.vkGetPhysicalDeviceFeatures2;
 
 /**
@@ -167,14 +165,10 @@ public abstract class ChimeraDeviceFeaturesMixin {
                 Dlss.deviceReady() && chimera$offersBufferDeviceAddress);
         if (ProvokingVertex.last()) ProvokingVertex.enable(info, MemoryStack.stackGet());
         if (ComputeDerivatives.wanted(physical)) ComputeDerivatives.enable(info, MemoryStack.stackGet());
-        int result = DeviceRequest.create(info, List.of(
-                new DeviceRequest.Part(() -> FrameGeneration.extendDevice(physical, info, MemoryStack.stackGet()),
-                        FrameGeneration::deviceRefused),
-                new DeviceRequest.Part(() -> Fsr.extendDevice(physical, info, FrameGeneration.startsFsr4(),
-                        MemoryStack.stackGet()), Fsr4Device::refused)),
+        MemoryStack stack = MemoryStack.stackGet();
+        return DeviceRequest.create(info, List.of(FrameGeneration.devicePart(physical, info, stack),
+                Fsr.devicePart(physical, info, FrameGeneration::startsAmds, stack)),
                 () -> FrameGeneration.createDevice(physical, info, device));
-        if (result == VK_SUCCESS) Fsr.deviceMade();
-        return result;
     }
 
     /**

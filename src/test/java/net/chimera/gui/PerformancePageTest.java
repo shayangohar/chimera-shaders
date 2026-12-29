@@ -193,10 +193,11 @@ final class PerformancePageTest {
         for (FrameGenerationMethod method : FrameGenerationMethod.values()) {
             assertTrue(names.has(stem + ".frameGeneration." + lower(method) + ".tooltip"), method.name());
         }
-        for (String key : List.of("", ".frameGeneration", ".fsr4", ".fsr4.tooltip", ".now", ".restart", ".reflexOnly",
-                ".inUse.dlss", ".inUse.fsr", ".inUse.reflex", ".hint")) {
+        for (String key : List.of("", ".frameGeneration", ".now", ".restart", ".reflexOnly", ".inUse.dlss",
+                ".inUse.fsr", ".inUse.reflex", ".hint")) {
             assertTrue(names.has(stem + key), key);
         }
+        assertTrue(names.has("options.chimera.refused.retry") && names.has("options.chimera.refused.retry.saved"));
         assertTrue(names.get(stem + ".hint").getAsString().contains(names.get(stem).getAsString()),
                 "it points to the block by its name");
     }
@@ -229,6 +230,19 @@ final class PerformancePageTest {
                 FrameGenerationMethod.FSR, new FrameGenerationSettings(true, 2, ReflexMode.ON), null, null, false)));
         assertEquals(List.of("options.chimera.ready.now"), said(ReadyOptions.frameGenerationState(
                 FrameGenerationMethod.DLSS, new FrameGenerationSettings(true, 2, ReflexMode.ON), null, null, true)));
+    }
+
+    /** Auto says why it doesn't run FSR 4 on a card made for it, as nothing else on the page would. */
+    @Test
+    void autoGivesItsReason() {
+        assertNull(PerformancePage.autoState(null, false, null));
+        assertEquals(List.of("options.chimera.fsr.version.auto.now 4.1.2"),
+                said(PerformancePage.autoState("4.1.2", false, null)));
+        assertEquals(List.of("options.chimera.fsr.version.auto.now.restart 3.1.6"),
+                said(PerformancePage.autoState("3.1.6", true, null)));
+        assertTrue(PerformancePage.autoState("3.1.6", false, "The driver refused.").getString()
+                .endsWith(" The driver refused."));
+        assertEquals("The driver refused.", PerformancePage.autoState(null, false, "The driver refused.").getString());
     }
 
     /** The keys of {@code text} and what fills them, in order. */

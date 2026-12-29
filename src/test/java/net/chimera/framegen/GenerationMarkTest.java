@@ -2,7 +2,6 @@
 
 package net.chimera.framegen;
 
-import net.chimera.fsr.Fsr;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -99,8 +98,8 @@ final class GenerationMarkTest {
     @Test
     void aRefusedPartLeavesNoMark() throws IOException {
         GenerationMark mark = begin();
-        mark.asks(Fsr.DEVICE_MARK);
-        marked(Fsr.DEVICE_MARK, "held through every attempt");
+        mark.asks("the device");
+        marked("the device", "held through every attempt");
         mark.deviceMade(false);
         unmarked("the plain device stands");
     }

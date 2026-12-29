@@ -5,13 +5,14 @@ package net.chimera.fsr;
 import net.chimera.render.ChimeraDevice;
 import net.chimera.render.ComputeDerivatives;
 import net.chimera.render.DeviceFeatureChain;
+import net.chimera.render.GraphicsCard;
+import net.chimera.render.OptionalPart;
 import org.lwjgl.PointerBuffer;
 import org.lwjgl.system.MemoryStack;
 import org.lwjgl.system.Platform;
 import org.lwjgl.vulkan.VkDeviceCreateInfo;
 import org.lwjgl.vulkan.VkPhysicalDevice;
 import org.lwjgl.vulkan.VkPhysicalDeviceFeatures2;
-import org.lwjgl.vulkan.VkPhysicalDeviceProperties;
 import org.lwjgl.vulkan.VkPhysicalDeviceVulkan11Features;
 import org.lwjgl.vulkan.VkPhysicalDeviceVulkan12Features;
 import org.slf4j.Logger;
@@ -28,20 +29,17 @@ import static org.lwjgl.system.MemoryUtil.NULL;
 import static org.lwjgl.system.MemoryUtil.memGetInt;
 import static org.lwjgl.system.MemoryUtil.memPutAddress;
 import static org.lwjgl.system.MemoryUtil.memPutInt;
-import static org.lwjgl.vulkan.VK10.vkGetPhysicalDeviceProperties;
 import static org.lwjgl.vulkan.VK11.vkGetPhysicalDeviceFeatures2;
 import static org.lwjgl.vulkan.VK12.VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_1_FEATURES;
 import static org.lwjgl.vulkan.VK12.VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES;
 
 /**
- * What the shaders of AMD's FSR 4 declare, turned on for a Radeon where its driver offers it and the player had FSR 4
- * picked or kept ready as the game started; any other device is left as it was. AMD's library asks what the GPU offers,
- * not what the device was made with, so FSR 4 may run only where {@link #state} is {@code READY} and {@link #missing}
- * is empty.
+ * What the shaders of AMD's FSR 4 declare, turned on for every Radeon whose driver offers it, so that FSR 4 can be
+ * picked without a restart; any other device is left as it was. AMD's library asks what the GPU offers, not what the
+ * device was made with, so FSR 4 may run only where {@link #state} is {@code READY} and {@link #missing} is empty.
  */
 public final class Fsr4Device {
     private static final Logger LOGGER = LoggerFactory.getLogger("chimera");
-    private static final int AMD = 0x1002;
     /** The flags of a Vulkan features struct start after its type and next pointer. */
     private static final int FIRST_FLAG = 16;
 
@@ -103,14 +101,21 @@ public final class Fsr4Device {
     enum State {
         /** No Radeon under Windows, the only GPUs with an FSR 4. */
         OTHER_CARD,
-        /** Nothing asked for FSR 4 as the game started, so the device is as for anyone else. */
+        /** The device is as for anyone else, and the next start asks for one with the features. */
         NOT_ASKED,
-        /** The driver offered the features and then made no device with them. */
+        /** The driver offered the features and then made no device with them, or closed the game over it before. */
         REFUSED,
+        /** The player's file has it that way, for a driver that takes the features and fails later. */
+        TURNED_OFF,
         READY
     }
 
-    private static State state = State.OTHER_CARD;
+    /** Whether a start asks a card that offers the features for them. */
+    enum Ask { ALWAYS, IF_WANTED, NEVER }
+
+    /** The features as asked of this card; null for any but a Radeon. */
+    private static OptionalPart part;
+    private static boolean turnedOff;
     private static boolean hardware;
     /** Whether {@link #state} is Frame Generation's too, which needs one feature more. */
     private static boolean forFrames;
@@ -121,12 +126,7 @@ public final class Fsr4Device {
 
     /** Whether {@code device} is a Radeon that AMD's library can run on, the only GPUs with an FSR 4. */
     private static boolean radeon(VkPhysicalDevice device) {
-        if (Platform.get() != Platform.WINDOWS) return false;
-        try (MemoryStack stack = MemoryStack.stackPush()) {
-            VkPhysicalDeviceProperties properties = VkPhysicalDeviceProperties.malloc(stack);
-            vkGetPhysicalDeviceProperties(device, properties);
-            return properties.vendorID() == AMD;
-        }
+        return Platform.get() == Platform.WINDOWS && GraphicsCard.of(device).amd();
     }
 
     private static Set<Extra> extras(VkPhysicalDevice device, boolean frames) {
@@ -153,17 +153,24 @@ public final class Fsr4Device {
     }
 
     /**
-     * Adds the features and their extensions to {@code info}, which already chains Chimera's own, where they are
-     * wanted for {@code upscaling} or for Frame Generation's {@code frames} and {@code device} is a Radeon; false
-     * where {@code info} stays as it is. {@code stack} must outlast vkCreateDevice.
+     * Adds the features and their extensions to {@code info}, which already chains Chimera's own, where {@code device}
+     * is a Radeon that offers any and {@code asked} may be asked for them, for Frame Generation's {@code frames} too;
+     * false where {@code info} stays as it is. {@code stack} must outlast vkCreateDevice.
      */
-    public static boolean enable(VkPhysicalDevice device, VkDeviceCreateInfo info, boolean upscaling, boolean frames,
-            MemoryStack stack) {
-        state = !radeon(device) ? State.OTHER_CARD : upscaling || frames ? State.READY : State.NOT_ASKED;
+    static boolean enable(VkPhysicalDevice device, VkDeviceCreateInfo info, OptionalPart asked, boolean frames,
+            Ask ask, MemoryStack stack) {
+        part = radeon(device) ? asked : null;
+        turnedOff = ask == Ask.NEVER;
         features = Map.of();
         forFrames = frames;
-        if (state != State.READY) return false;
+        if (part == null || turnedOff) return false;
         Set<Extra> extras = extras(device, frames);
+        if (extras.isEmpty()) {
+            // too old a card or driver, which isn't asked for what it doesn't have
+            features = Map.of(Extra.SHADER_INTEGER_DOT_PRODUCT.feature, false);
+            return false;
+        }
+        if (!part.ask(ask == Ask.IF_WANTED)) return false;
         nameExtensions(info, extras, stack);
         extras.forEach(extra -> extra.enable(info, stack));
         boolean float8 = extras.contains(Extra.FLOAT8_MATRIX);
@@ -179,9 +186,8 @@ public final class Fsr4Device {
     }
 
     /** The driver made no device with the features: it returned the VkResult {@code result}. */
-    public static void refused(int result) {
-        if (state != State.READY) return;
-        state = State.REFUSED;
+    static void refused(int result) {
+        part.refused();
         features = Map.of();
         LOGGER.warn("[chimera] the graphics driver refused a device with FSR 4's features, Vulkan result {}; making it"
                 + " without them", result);
@@ -229,24 +235,24 @@ public final class Fsr4Device {
     }
 
     static State state() {
-        return state;
-    }
-
-    /** Whether the device is made for FSR 4's generator. */
-    public static boolean readyForFrames() {
-        return stateForFrames() == State.READY;
+        if (part == null) return State.OTHER_CARD;
+        if (turnedOff) return State.TURNED_OFF;
+        if (part.refuses()) return State.REFUSED;
+        // a card that offers nothing has nothing to wait for
+        return part.on() || !features.isEmpty() ? State.READY : State.NOT_ASKED;
     }
 
     static State stateForFrames() {
-        return state == State.READY && !forFrames ? State.NOT_ASKED : state;
+        return state() == State.READY && !forFrames ? State.NOT_ASKED : state();
     }
 
     /** {@link #state}, with each feature by Vulkan's name, for the log. */
     static String describe() {
-        return switch (state) {
+        return switch (state()) {
             case OTHER_CARD -> "not a Radeon, so nothing for FSR 4";
-            case NOT_ASKED -> "a Radeon, but nothing asked for FSR 4 as the game started";
+            case NOT_ASKED -> "a Radeon, made without what FSR 4 needs until the next start";
             case REFUSED -> "the driver refused what FSR 4 needs";
+            case TURNED_OFF -> "a Radeon, with FSR 4 turned off in the settings file";
             case READY -> features.entrySet().stream().map(feature -> feature.getKey()
                     + (feature.getValue() ? " on" : " MISSING")).collect(Collectors.joining(", "));
         };

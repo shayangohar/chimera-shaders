@@ -6,8 +6,6 @@ import net.chimera.framegen.FrameGenerationMethod;
 import net.chimera.framegen.FrameGenerationSettings;
 import net.chimera.framegen.GenerationStart;
 import net.chimera.framegen.ReflexMode;
-import net.chimera.fsr.Fsr;
-import net.chimera.fsr.FsrVersion;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -24,7 +22,6 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** What the player keeps ready for every start, and what becomes of it when a start closes the game. */
 final class KeptReadyTest {
@@ -33,18 +30,13 @@ final class KeptReadyTest {
         Path file = root.resolve("chimera.properties");
         ChimeraConfig fresh = ChimeraConfig.load(file);
         assertEquals(FrameGenerationMethod.OFF, fresh.frameGenerationReady());
-        assertFalse(fresh.fsr4Ready());
         fresh.setFrameGenerationReady(FrameGenerationMethod.FSR);
-        fresh.setFsr4Ready(true);
         ChimeraConfig kept = ChimeraConfig.load(file);
         assertEquals(FrameGenerationMethod.FSR, kept.frameGenerationReady());
-        assertTrue(kept.fsr4Ready());
         assertEquals(FrameGenerationSettings.DEFAULT, kept.frameGeneration(), "ready turns nothing on");
-        assertEquals(Upscaling.OFF, kept.upscaling());
-        Files.writeString(file, "frameGenerationReady=BOTH\nfsr4Ready=yes\n", StandardCharsets.ISO_8859_1);
+        Files.writeString(file, "frameGenerationReady=BOTH\n", StandardCharsets.ISO_8859_1);
         ChimeraConfig odd = ChimeraConfig.load(file);
         assertEquals(FrameGenerationMethod.OFF, odd.frameGenerationReady(), "an unknown name reads the default");
-        assertFalse(odd.fsr4Ready(), "neither true nor false reads the default");
     }
 
     /** Only what asked for the vendor's part is turned off; the other's crashed nothing. */
@@ -139,24 +131,4 @@ final class KeptReadyTest {
         assertEquals(FrameGenerationMethod.FSR, config.frameGenerationReady());
     }
 
-    /** Whatever the mark names, as a start that crashed before it was named would crash again. */
-    @Test
-    void aCrashOfFsr4IsNotKeptReady(@TempDir Path root) {
-        Path file = root.resolve("chimera.properties");
-        for (String ran : List.of("", Fsr.DEVICE_MARK, "4.1.2", "3.1.6")) {
-            for (Upscaling method : Upscaling.values()) {
-                ChimeraConfig config = ChimeraConfig.load(file);
-                config.setUpscaling(method);
-                config.setFsrVersion(FsrVersion.AUTO);
-                config.setFsr4Ready(true);
-                Fsr.StoodDown off = Fsr.standDown(config, ran);
-                assertNotNull(off.ready(), ran);
-                assertEquals(method == Upscaling.FSR, off.upscaling() != null, method + " reads as turned off");
-                ChimeraConfig next = ChimeraConfig.load(file);
-                assertFalse(next.fsr4Ready(), method + " running '" + ran + "'");
-                assertEquals(method == Upscaling.DLSS ? Upscaling.DLSS : Upscaling.OFF, next.upscaling(),
-                        "NVIDIA's had no part in it");
-            }
-        }
-    }
 }

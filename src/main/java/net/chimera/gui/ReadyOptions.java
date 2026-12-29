@@ -6,14 +6,12 @@ import net.chimera.config.ChimeraConfig;
 import net.chimera.framegen.FrameGeneration;
 import net.chimera.framegen.FrameGenerationMethod;
 import net.chimera.framegen.FrameGenerationSettings;
-import net.chimera.fsr.Fsr;
 import net.minecraft.ChatFormatting;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
 import net.vulkanmod.config.gui.OptionBlock;
 import net.vulkanmod.config.option.CyclingOption;
 import net.vulkanmod.config.option.Option;
-import net.vulkanmod.config.option.SwitchOption;
 
 /**
  * The Advanced page's rows for what every start gets ready, so that the player can turn it on in game later. Frame
@@ -22,13 +20,11 @@ import net.vulkanmod.config.option.SwitchOption;
 final class ReadyOptions {
     private static final String KEY = "options.chimera.ready";
     private static final String FRAME_GENERATION = KEY + ".frameGeneration";
-    private static final String FSR4 = KEY + ".fsr4";
 
     private ReadyOptions() {}
 
     static OptionBlock block(ChimeraConfig config) {
-        return new OptionBlock(Component.translatable(KEY).getString(),
-                new Option<?>[]{frameGeneration(config), fsr4(config)});
+        return new OptionBlock(Component.translatable(KEY).getString(), new Option<?>[]{frameGeneration(config)});
     }
 
     private static Option<FrameGenerationMethod> frameGeneration(ChimeraConfig config) {
@@ -41,15 +37,6 @@ final class ReadyOptions {
         ready.setTooltip(next -> tooltip(FRAME_GENERATION + "." + PerformancePage.key(next),
                 frameGenerationState(next, config.frameGeneration())));
         ready.setActivationFn(() -> choices.length > 1);
-        return ready;
-    }
-
-    private static Option<Boolean> fsr4(ChimeraConfig config) {
-        SwitchOption ready = new LockableSwitchOption(Component.translatable(FSR4), config::setFsr4Ready,
-                config::fsr4Ready);
-        ready.setTooltip(on -> tooltip(FSR4, fsr4State(on)));
-        // one left on where it can't run still turns off
-        ready.setActivationFn(() -> Fsr.fsr4StartBlock() == null || config.fsr4Ready());
         return ready;
     }
 
@@ -84,13 +71,6 @@ final class ReadyOptions {
         MutableComponent state = readiness(now);
         return generation == null ? state
                 : state.append(" ").append(Component.translatable(KEY + ".reflexOnly", generation));
-    }
-
-    private static Component fsr4State(boolean on) {
-        String reason = Fsr.fsr4StartBlock();
-        if (reason == null && !on) reason = Fsr.readyTurnedOff();
-        if (reason != null) return Component.literal(reason);
-        return on ? readiness(Fsr.deviceHasFsr4()) : null;
     }
 
     private static MutableComponent readiness(boolean now) {

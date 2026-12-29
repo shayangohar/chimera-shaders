@@ -78,14 +78,18 @@ public final class AppliedMixins {
 
     /** {@code name} with its mixins, in a class loader of its own; everything it uses is shared with the test. */
     public Class<?> load(String name) throws ClassNotFoundException {
-        return loader(name::equals).loadClass(name);
+        return loader(name::equals, Set.of()).loadClass(name);
     }
 
-    /** A class loader with its own copy, mixins and all, of each class {@code own} names; the rest is shared. */
-    public ClassLoader loader(Predicate<String> own) {
+    /**
+     * A class loader with its own copy, mixins and all, of each class {@code own} names; the rest is shared, but for
+     * {@code absent}, which aren't there.
+     */
+    public ClassLoader loader(Predicate<String> own, Set<String> absent) {
         return new ClassLoader(AppliedMixins.class.getClassLoader()) {
             @Override
             protected Class<?> loadClass(String wanted, boolean resolve) throws ClassNotFoundException {
+                if (absent.contains(wanted)) throw new ClassNotFoundException(wanted);
                 synchronized (getClassLoadingLock(wanted)) {
                     if (!own.test(wanted)) return super.loadClass(wanted, resolve);
                     Class<?> loaded = findLoadedClass(wanted);

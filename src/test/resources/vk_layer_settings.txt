@@ -1,0 +1,6 @@
+# for -Pchimera.gpu.validation: every check that can see a missing barrier, shaders' accesses included
+khronos_validation.validate_core = true
+khronos_validation.validate_sync = true
+khronos_validation.syncval_full_validation = true
+khronos_validation.syncval_shader_accesses_heuristic = true
+khronos_validation.report_flags = error,warn

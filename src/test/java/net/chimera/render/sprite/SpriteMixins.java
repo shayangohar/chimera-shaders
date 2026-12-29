@@ -7,6 +7,7 @@ import net.chimera.testing.AppliedMixins;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 import java.util.function.Consumer;
 
 /**
@@ -30,7 +31,8 @@ final class SpriteMixins {
         }
         mixins.add("net.chimera.mixin.ChimeraAtlasAnimationMixin");
         mixins.addAll(List.of(others));
-        loader = new AppliedMixins(mixins).loader(name -> OWN.stream().anyMatch(name::startsWith));
+        loader = new AppliedMixins(mixins).loader(name -> OWN.stream().anyMatch(name::startsWith),
+                Set.of());
         RenderSystem.initRenderThread();
     }
 

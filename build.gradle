@@ -170,6 +170,7 @@ tasks.register('packReport', JavaExec) {
 //   -Pchimera.fsr.dir=<FidelityFX SDK>                           FSR on this GPU, with gpu, and its struct layouts
 //   -Pchimera.fsr.window=true                                    AMD's Frame Generation in a window, with fsr.dir
 //   -Pchimera.streamline.dir=<folder>                            Frame Generation in a window, with gpu
+//   -Pchimera.gpu.validation=<Vulkan SDK's Bin folder>           its validation layer, with gpu
 //   -Pchimera.sprites.mods=<folder>                             the animated textures of these mods, with gpu
 //   -Pchimera.printBaselines=true                                print what a baseline test would record
 //   -Pchimera.snapshot.update=true                               rewrite the converted-output baselines
@@ -205,6 +206,12 @@ tasks.withType(Test).configureEach {
     systemProperty 'org.lwjgl.system.SharedLibraryExtractPath', layout.buildDirectory.dir('lwjgl').get().asFile.path
     systemProperties chimeraProperties.get()
     inputs.properties chimeraProperties.get()
+    // HeadlessHost fails a test on what the layer reports
+    if (chimeraProperties.get()['chimera.gpu.validation']) {
+        environment 'VK_INSTANCE_LAYERS', 'VK_LAYER_KHRONOS_validation'
+        environment 'VK_LAYER_PATH', chimeraProperties.get()['chimera.gpu.validation']
+        environment 'VK_LAYER_SETTINGS_PATH', file('src/test/resources/vk_layer_settings.txt').path
+    }
     // read from the repository, not the classpath; declared so an edit reruns the tests
     inputs.dir('testpacks').withPropertyName('fixtures').withPathSensitivity(PathSensitivity.RELATIVE)
     inputs.dir('src/main').withPropertyName('mainSources').withPathSensitivity(PathSensitivity.RELATIVE)

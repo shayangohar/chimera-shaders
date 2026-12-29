@@ -16,7 +16,11 @@ import org.lwjgl.system.MemoryStack;
 import org.lwjgl.util.vma.Vma;
 import org.lwjgl.vulkan.VkBufferImageCopy;
 import org.lwjgl.vulkan.VkCommandBuffer;
+import org.lwjgl.vulkan.VkDebugUtilsMessengerCallbackDataEXT;
+import org.lwjgl.vulkan.VkDebugUtilsMessengerCallbackEXT;
+import org.lwjgl.vulkan.VkDebugUtilsMessengerCreateInfoEXT;
 import org.lwjgl.vulkan.VkFenceCreateInfo;
+import org.lwjgl.vulkan.VkLayerProperties;
 import org.lwjgl.vulkan.VkPhysicalDeviceMemoryProperties;
 import org.lwjgl.vulkan.VkPhysicalDeviceProperties;
 import org.lwjgl.vulkan.VkSubmitInfo;
@@ -24,23 +28,37 @@ import sun.misc.Unsafe;
 
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
+import java.nio.IntBuffer;
 import java.nio.LongBuffer;
+import java.util.ArrayList;
+import java.util.List;
 
 import static net.chimera.testing.HeadlessVulkan.ok;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.lwjgl.vulkan.EXTDebugUtils.*;
 import static org.lwjgl.vulkan.VK10.*;
 
 /**
  * VulkanMod's allocator, graphics queue, staging buffers and frames in flight on a headless device, as Vulkan and
- * Renderer set them up in game. One a JVM, as they are statics.
+ * Renderer set them up in game. One a JVM, as they are statics. With {@code -Pchimera.gpu.validation}, what the layer
+ * reports fails {@link #assertValid}.
  */
 public final class HeadlessHost implements AutoCloseable {
-    private static final int FRAMES = 2;
+    public static final int FRAMES = 2;
+    private static final String LAYER = "VK_LAYER_KHRONOS_validation";
     public final HeadlessVulkan.Device gpu;
     private final long[] fences = new long[FRAMES];
     private int frame;
+    private final List<String> reported = new ArrayList<>();
+    private VkDebugUtilsMessengerCallbackEXT callback;
+    private long messenger;
 
     public HeadlessHost(String name) throws ReflectiveOperationException {
-        gpu = new HeadlessVulkan.Device(name, VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT);
+        boolean validated = System.getProperty("chimera.gpu.validation") != null;
+        gpu = new HeadlessVulkan.Device(name, VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT,
+                validated ? List.of(VK_EXT_DEBUG_UTILS_EXTENSION_NAME) : List.of(), physical -> List.of());
+        if (validated) listen();
         DeviceManager.physicalDevice = gpu.physical();
         DeviceManager.vkDevice = gpu.device();
         DeviceManager.deviceProperties = VkPhysicalDeviceProperties.malloc();
@@ -66,6 +84,36 @@ public final class HeadlessHost implements AutoCloseable {
         MemoryTypes.createMemoryTypes();
         MemoryManager.createInstance(FRAMES);
         call(Vulkan.class, "createStagingBuffers");
+    }
+
+    private void listen() {
+        try (MemoryStack stack = MemoryStack.stackPush()) {
+            IntBuffer count = stack.mallocInt(1);
+            ok(vkEnumerateInstanceLayerProperties(count, null));
+            VkLayerProperties.Buffer layers = VkLayerProperties.malloc(count.get(0), stack);
+            ok(vkEnumerateInstanceLayerProperties(count, layers));
+            assertTrue(layers.stream().anyMatch(layer -> layer.layerNameString().equals(LAYER)), "no " + LAYER);
+            callback = VkDebugUtilsMessengerCallbackEXT.create((severity, types, data, user) -> {
+                reported.add(VkDebugUtilsMessengerCallbackDataEXT.create(data).pMessageString());
+                return VK_FALSE;
+            });
+            LongBuffer handle = stack.mallocLong(1);
+            ok(vkCreateDebugUtilsMessengerEXT(gpu.instance(), VkDebugUtilsMessengerCreateInfoEXT.calloc(stack)
+                    .sType$Default().pfnUserCallback(callback)
+                    .messageSeverity(VK_DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT
+                            | VK_DEBUG_UTILS_MESSAGE_SEVERITY_WARNING_BIT_EXT)
+                    .messageType(VK_DEBUG_UTILS_MESSAGE_TYPE_VALIDATION_BIT_EXT), null, handle));
+            messenger = handle.get(0);
+        }
+        System.out.println("[gpu] with " + LAYER);
+    }
+
+    /** Fails on what the validation layer has reported since the last call. */
+    public void assertValid() {
+        vkDeviceWaitIdle(gpu.device());
+        List<String> found = List.copyOf(reported);
+        reported.clear();
+        assertEquals(List.of(), found, "validation messages");
     }
 
     private static void set(Class<?> owner, Object instance, String name, Object value)
@@ -161,6 +209,10 @@ public final class HeadlessHost implements AutoCloseable {
         Vma.vmaDestroyAllocator(Vulkan.getAllocator());
         DeviceManager.getGraphicsQueue().cleanUp();
         for (long fence : fences) vkDestroyFence(gpu.device(), fence, null);
+        if (messenger != 0) {
+            vkDestroyDebugUtilsMessengerEXT(gpu.instance(), messenger, null);
+            callback.free();
+        }
         gpu.close();
     }
 }

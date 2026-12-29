@@ -93,6 +93,14 @@ public final class GpuDescriptors implements AutoCloseable {
         }
     }
 
+    /** Points {@code binding} at another owner's {@code view}, through a nearest, clamped sampler. */
+    public void writeView(int binding, long view, int imageLayout) {
+        try (MemoryStack stack = MemoryStack.stackPush()) {
+            vkUpdateDescriptorSets(device, write(stack, binding).pImageInfo(VkDescriptorImageInfo.calloc(1, stack)
+                    .imageView(view).sampler(nearest).imageLayout(imageLayout)), null);
+        }
+    }
+
     /** Points {@code binding} at all of {@code buffer}. */
     public void writeBuffer(int binding, HostBuffer buffer) {
         writeBuffer(binding, buffer, VK_WHOLE_SIZE);

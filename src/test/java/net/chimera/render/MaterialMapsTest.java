@@ -394,11 +394,11 @@ final class MaterialMapsTest {
                     .image() != null,
                     "stranger has no fallback");
             owner.pumpPendingBuilds(lookup, MaterialMapFixtures::decodeImageIO, source);
-            int afterNegative = lookup.siblingOpens;
+            int afterNegative = lookup.opens;
             owner.resolveDrawMaterial(contextFor(mob, 0L), "specular");
             owner.resolveDrawMaterial(contextFor(stranger, 0L), "specular");
             owner.pumpPendingBuilds(lookup, MaterialMapFixtures::decodeImageIO, source);
-            assertEquals(afterNegative, lookup.siblingOpens, "negative cache did not hold");
+            assertEquals(afterNegative, lookup.opens, "an idle pump opened files");
         } finally {
             owner.close();
         }

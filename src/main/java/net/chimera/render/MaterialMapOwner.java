@@ -329,7 +329,8 @@ public final class MaterialMapOwner implements AutoCloseable {
             due = new ArrayList<>(pendingUploads.values());
             pendingUploads.clear();
         }
-        boolean labPbr = MaterialCompanionPixels.detectLabPbr(lookup);
+        // not in an idle frame: with hundreds of mods the search through their files shows
+        boolean labPbr = !due.isEmpty() && MaterialCompanionPixels.detectLabPbr(lookup);
         for (PendingUpload pending : due) {
             try {
                 buildAtlas(pending.upload(), pending.baseImage(), lookup, decoder, labPbr);
@@ -341,7 +342,7 @@ public final class MaterialMapOwner implements AutoCloseable {
                         pending.upload().location(), failure);
             }
         }
-        pumpSimpleWanted(lookup, decoder, source, labPbr);
+        pumpSimpleWanted(lookup, decoder, source);
         flushAnimations();
         synchronized (companionsLock) {
             closeRetiredLocked();
@@ -541,13 +542,14 @@ public final class MaterialMapOwner implements AutoCloseable {
     }
 
     private void pumpSimpleWanted(ResourceLookup lookup, MapImageDecoder decoder,
-            SimpleTextureSource source, boolean labPbr) {
+            SimpleTextureSource source) {
         List<VulkanImage> due;
         synchronized (companionsLock) {
             if (closed || wantedSimple.isEmpty() || source == null) return;
             due = new ArrayList<>(wantedSimple);
             wantedSimple.clear();
         }
+        boolean labPbr = MaterialCompanionPixels.detectLabPbr(lookup);
         for (VulkanImage albedo : due) {
             try {
                 buildSimple(albedo, lookup, decoder, source, labPbr);

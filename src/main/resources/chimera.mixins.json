@@ -130,6 +130,8 @@
     "ChimeraFramebufferRenderPassMixin",
     "ChimeraRendererPipelineMixin",
     "ChimeraShadowDecalMixin",
+    "ChimeraAtlasAnimationMixin",
+    "ChimeraAtlasStorageMixin",
     "ChimeraAtlasMaterialMixin",
     "ChimeraTextureManagerAccessor",
     "ChimeraSamplerManagerAccessor",

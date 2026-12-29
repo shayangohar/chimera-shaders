@@ -170,6 +170,7 @@ tasks.register('packReport', JavaExec) {
 //   -Pchimera.fsr.dir=<FidelityFX SDK>                           FSR on this GPU, with gpu, and its struct layouts
 //   -Pchimera.fsr.window=true                                    AMD's Frame Generation in a window, with fsr.dir
 //   -Pchimera.streamline.dir=<folder>                            Frame Generation in a window, with gpu
+//   -Pchimera.sprites.mods=<folder>                             the animated textures of these mods, with gpu
 //   -Pchimera.printBaselines=true                                print what a baseline test would record
 //   -Pchimera.snapshot.update=true                               rewrite the converted-output baselines
 //   -Pchimera.snapshot.spirvOnly=true                            compare converted output by SPIR-V only

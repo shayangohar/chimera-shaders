@@ -3,6 +3,7 @@
 package net.chimera.render;
 
 import com.mojang.blaze3d.platform.NativeImage;
+import net.chimera.render.sprite.AnimatedAtlas;
 import net.minecraft.client.renderer.texture.SpriteContents;
 import net.minecraft.client.renderer.texture.TextureAtlas;
 import net.minecraft.client.renderer.texture.TextureAtlasSprite;
@@ -52,6 +53,9 @@ public final class PackAtlasMipmaps {
                     sprites, (System.nanoTime() - start) / 1_000_000);
         } catch (RuntimeException failure) {
             LOGGER.warn("[chimera] pack atlas mipmaps: {} failed", wanted ? "rewrite" : "restore", failure);
+        } finally {
+            // the animations run from a copy of the levels, and the upload put every sprite on its first frame
+            ((AnimatedAtlas) atlas).chimera$releaseAnimations();
         }
     }
 

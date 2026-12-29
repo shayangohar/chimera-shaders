@@ -11,6 +11,7 @@ import org.lwjgl.system.MemoryStack;
 import org.lwjgl.vulkan.VkClearColorValue;
 import org.lwjgl.vulkan.VkCommandBuffer;
 import org.lwjgl.vulkan.VkFormatProperties;
+import org.lwjgl.vulkan.VkPhysicalDevice;
 import org.lwjgl.vulkan.VkImageBlit;
 import org.lwjgl.vulkan.VkImageCopy;
 import org.lwjgl.vulkan.VkImageMemoryBarrier;
@@ -76,9 +77,29 @@ final class PackTargetImages {
             VK_FORMAT_B10G11R11_UFLOAT_PACK32, VK_FORMAT_R8_SNORM, VK_FORMAT_R8G8_SNORM, VK_FORMAT_R8G8B8A8_SNORM,
             VK_FORMAT_R16_SNORM, VK_FORMAT_R16G16_SNORM, VK_FORMAT_R16G16B16A16_SNORM);
 
+    /** What drawing to a target, sampling it and copying it take. */
+    private static final int TARGET_FEATURES = VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT
+            | VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT | VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT
+            | VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BLEND_BIT | VK_FORMAT_FEATURE_TRANSFER_SRC_BIT
+            | VK_FORMAT_FEATURE_TRANSFER_DST_BIT;
+
+    /** Whether {@code format} can be a target on {@code device}. */
+    static boolean fits(VkPhysicalDevice device, int format) {
+        return (features(device, format) & TARGET_FEATURES) == TARGET_FEATURES;
+    }
+
+    private static int features(VkPhysicalDevice device, int format) {
+        try (MemoryStack stack = MemoryStack.stackPush()) {
+            VkFormatProperties properties = VkFormatProperties.calloc(stack);
+            vkGetPhysicalDeviceFormatProperties(device, format, properties);
+            return properties.optimalTilingFeatures();
+        }
+    }
+
     /** Checks the device features the targets' formats rely on before any image is allocated. */
     static void verifyFormats(Collection<TargetSpec> targets) {
-        // a device without them fails the targets, since another format would store different values
+        // a device without them fails the targets, since another format would store different values; the signed
+        // normalized ones it lacks were replaced as the pack loaded (IrisColorFormats.target)
         targets.stream().map(TargetSpec::format).filter(OPTIONAL_TARGET_FORMATS::contains)
                 .distinct().forEach(PackTargetImages::verifyOptionalTargetSupport);
         targets.stream().filter(TargetSpec::mipmapped).map(TargetSpec::format)
@@ -118,26 +139,18 @@ final class PackTargetImages {
     }
 
     private static void verifyOptionalTargetSupport(int format) {
-        requireFeatures(format, VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT
-                | VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT
-                | VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT
-                | VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BLEND_BIT
-                | VK_FORMAT_FEATURE_TRANSFER_SRC_BIT | VK_FORMAT_FEATURE_TRANSFER_DST_BIT,
-                "optional target format", "sampled/linear/attachment/blend/transfer");
+        requireFeatures(format, TARGET_FEATURES, "optional target format",
+                "sampled/linear/attachment/blend/transfer");
     }
 
     private static void requireFeatures(int format, int required, String what, String support) {
         if (DeviceManager.physicalDevice == null) {
             throw new IllegalStateException("Vulkan physical device is unavailable for " + what);
         }
-        try (MemoryStack stack = MemoryStack.stackPush()) {
-            VkFormatProperties properties = VkFormatProperties.calloc(stack);
-            vkGetPhysicalDeviceFormatProperties(DeviceManager.physicalDevice, format, properties);
-            if ((properties.optimalTilingFeatures() & required) != required) {
-                throw new IllegalArgumentException(what + " " + format + " lacks " + support
-                        + " support (required=0x" + Integer.toHexString(required)
-                        + ", supported=0x" + Integer.toHexString(properties.optimalTilingFeatures()) + ")");
-            }
+        int supported = features(DeviceManager.physicalDevice, format);
+        if ((supported & required) != required) {
+            throw new IllegalArgumentException(what + " " + format + " lacks " + support + " support (required=0x"
+                    + Integer.toHexString(required) + ", supported=0x" + Integer.toHexString(supported) + ")");
         }
     }
 

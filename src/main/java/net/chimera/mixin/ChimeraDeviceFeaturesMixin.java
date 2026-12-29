@@ -11,6 +11,7 @@ import net.chimera.render.ComputeDerivatives;
 import net.chimera.render.DeviceFeatureChain;
 import net.chimera.render.DeviceRequest;
 import net.chimera.render.ProvokingVertex;
+import net.chimera.shaderpack.PackConfig;
 import net.chimera.shaderpack.PackDevice;
 import net.vulkanmod.vulkan.device.Device;
 import net.vulkanmod.vulkan.device.DeviceManager;
@@ -223,6 +224,10 @@ public abstract class ChimeraDeviceFeaturesMixin {
                         + " operations 0x{}", packDevice.name(), Integer.toHexString(packDevice.vendorId()),
                 packDevice.driverId(), packDevice.features(), Integer.toHexString(packDevice.subgroupStages()),
                 Integer.toHexString(packDevice.subgroupOperations()));
+        if (!packDevice.targetStandIns().isEmpty()) {
+            LOGGER.info("[chimera] the driver can't draw to {} as packs do; their images in those are stored as floats",
+                    packDevice.targetStandIns().keySet().stream().map(PackConfig::formatName).sorted().toList());
+        }
         if (added.isEmpty()) return extensions;
         MemoryStack stack = MemoryStack.stackGet();
         PointerBuffer withPackExtensions = stack.mallocPointer(extensions.remaining() + added.size());

@@ -13,7 +13,10 @@ record StorageForm(String format, String type) {
      */
     static StorageForm of(int vkFormat, String declared) {
         IrisColorFormats.Format own = IrisColorFormats.stored(vkFormat);
-        String view = own == null ? "" : AdvancedImageDeclarations.viewFormat(own, declared);
+        IrisColorFormats.Format meant = IrisColorFormats.target(declared);
+        // the target's own format, even where the device has it stored in another
+        boolean same = own == null || meant != null && meant.vkFormat() == vkFormat;
+        String view = same ? "" : AdvancedImageDeclarations.viewFormat(own, declared);
         if (view == null) return null;
         if (!view.isEmpty()) return new StorageForm(view, imageType(IrisColorFormats.of(view).kind()));
         String format = PassComputePlan.imageFormat(vkFormat);

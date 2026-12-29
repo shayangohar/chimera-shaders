@@ -22,9 +22,12 @@ import java.util.stream.Stream;
  * @param features the Vulkan features enabled, by their VkPhysicalDevice*Features member names
  * @param subgroupStages VkPhysicalDeviceSubgroupProperties.supportedStages
  * @param subgroupOperations VkPhysicalDeviceSubgroupProperties.supportedOperations
+ * @param targetStandIns the Vulkan formats that can't be a pack's colour targets, each with the one in its place:
+ *     KosmicKrisp on a Mac blends no signed normalized format
  */
 public record PackDevice(String profile, int vendorId, int driverId, String name, SortedSet<String> features,
-                         int subgroupStages, int subgroupOperations, SortedSet<String> extensions) {
+                         int subgroupStages, int subgroupOperations, SortedSet<String> extensions,
+                         Map<Integer, Integer> targetStandIns) {
     /** The offline profile used unless {@code chimera.device} names another. */
     public static final String DEFAULT_PROFILE = "nvidia";
     public static final int VENDOR_AMD = 0x1002;
@@ -111,6 +114,13 @@ public record PackDevice(String profile, int vendorId, int driverId, String name
     public PackDevice {
         features = sorted(features);
         extensions = sorted(extensions);
+        targetStandIns = Map.copyOf(targetStandIns);
+    }
+
+    /** A device that every colour format can be a target on. */
+    public PackDevice(String profile, int vendorId, int driverId, String name, SortedSet<String> features,
+                      int subgroupStages, int subgroupOperations, SortedSet<String> extensions) {
+        this(profile, vendorId, driverId, name, features, subgroupStages, subgroupOperations, extensions, Map.of());
     }
 
     /** The device pack GLSL compiles for now. */
@@ -135,7 +145,13 @@ public record PackDevice(String profile, int vendorId, int driverId, String name
     /** This device created with {@code enabled} as its extensions. */
     public PackDevice withExtensions(Collection<String> enabled) {
         return new PackDevice(profile, vendorId, driverId, name, features, subgroupStages, subgroupOperations,
-                sorted(enabled));
+                sorted(enabled), targetStandIns);
+    }
+
+    /** This device with {@code standIns} for colour targets. */
+    public PackDevice withTargetStandIns(Map<Integer, Integer> standIns) {
+        return new PackDevice(profile, vendorId, driverId, name, features, subgroupStages, subgroupOperations,
+                extensions, standIns);
     }
 
     /** The sized arithmetic types GlslVendorExtensions maps a pack's GL vendor extensions onto. */

@@ -132,6 +132,34 @@ final class FsrGeneratorTest {
     }
 
     /**
+     * The pack's final pass draws straight to the window unless the generator is ready, which turns on the swapchain
+     * alone: a menu, a pause or a failure leaves it as it is until the next one is made.
+     */
+    @Test
+    void theOutputIsTakenOnlyWhileTheWindowShowsGeneratedFrames() {
+        try (FakeAmd amd = new FakeAmd("3.1.7")) {
+            Session session = new Session(amd);
+            session.swapchain(false);
+            session.frames(2, 1280);
+            assertFalse(session.generator.ready(), "ready and off");
+            session.swapchain(true);
+            assertTrue(session.generator.ready(), "before the first frame with inputs");
+            session.frames(2, 1280);
+            session.generator.stop();
+            assertTrue(session.generator.ready(), "a pause, or a fullscreen change about to come");
+            session.refusals.add("AMD's generator failed");
+            session.frames(2, 1280);
+            assertTrue(session.generator.ready(), "failed, but still on the window");
+            session.swapchain(true);
+            assertFalse(session.generator.ready(), "the failure's new swapchain is the game's own");
+            session.frames(2, 1280);
+            session.generator.waitIdle();
+            session.generator.destroySwapchain(session.handle);
+            session.assertClean("a session that failed");
+        }
+    }
+
+    /**
      * Each call refused in turn. The one that can't be recovered is the question for AMD's own functions: its
      * swapchain is on the window by then and only one of them ends it. The start mark is on disk at that point.
      */

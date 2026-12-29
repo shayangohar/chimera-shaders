@@ -17,15 +17,26 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 /** Final draws straight onto the swapchain image only where nothing samples the output after it. */
 final class ScreenOutputTest {
     private static final String PASS = "net/chimera/render/ChimeraMainPass";
+    private static final String GENERATION = "net/chimera/framegen/FrameGeneration";
 
     @Test
     void whatSamplesTheOutputKeepsIt() throws IOException {
-        List<AbstractInsnNode> code = ownCode("finalDrawsToScreen");
-        assertTrue(calls(code, "net/chimera/framegen/FrameGeneration", "active"), "Frame Generation");
+        List<AbstractInsnNode> code = ownCode(PASS, "finalDrawsToScreen");
+        assertTrue(calls(code, GENERATION, "takesOutput"), "Frame Generation");
         assertTrue(code.stream().anyMatch(instruction -> instruction instanceof FieldInsnNode field
                 && field.owner.equals("net/minecraft/client/Minecraft") && field.name.equals("screen")),
                 "a screen's blur");
         assertTrue(calls(code, "net/minecraft/client/renderer/GameRenderer", "currentEffect"), "a spectator effect");
+    }
+
+    /** Frame Generation copies the output only in a frame that went through it: both turn on the same swapchain. */
+    @Test
+    void whatFrameGenerationCopiesIsInTheOutput() throws IOException {
+        for (String method : List.of("takesOutput", "mayGenerate")) {
+            assertTrue(calls(ownCode(GENERATION, method), "net/chimera/framegen/FrameGenerator", "ready"), method);
+        }
+        assertTrue(calls(ownCode(GENERATION, "wantsInputs"), GENERATION, "mayGenerate"));
+        assertTrue(calls(ownCode("net/chimera/render/FrameGenerationFeed", "capture"), GENERATION, "wantsInputs"));
     }
 
     private static boolean calls(List<AbstractInsnNode> code, String owner, String name) {
@@ -33,9 +44,9 @@ final class ScreenOutputTest {
                 && call.owner.equals(owner) && call.name.equals(name));
     }
 
-    private static List<AbstractInsnNode> ownCode(String method) throws IOException {
+    private static List<AbstractInsnNode> ownCode(String owner, String method) throws IOException {
         List<AbstractInsnNode> code = new ArrayList<>();
-        MixinBytecode.nativeClass(PASS).methods.stream().filter(candidate -> candidate.name.equals(method))
+        MixinBytecode.nativeClass(owner).methods.stream().filter(candidate -> candidate.name.equals(method))
                 .findFirst().orElseThrow().instructions.forEach(code::add);
         return code;
     }

@@ -266,9 +266,10 @@ final class MainPassTargets {
     }
 
     void createOutputFramebuffer(int width, int height, PackRenderSize render) {
-        // VK_FORMAT_R8G8B8A8_UNORM; under Frame Generation a kernel zeroes its alpha for the interface mask
+        // VK_FORMAT_R8G8B8A8_UNORM; under Streamline a kernel may zero its alpha for the interface mask, and turning
+        // Frame Generation on keeps these targets (serveSwapchain)
         this.compositeFramebuffer = framebuffer(width, height, 37,
-                FrameGeneration.active() ? VK_IMAGE_USAGE_STORAGE_BIT : 0);
+                FrameGeneration.takesMask() ? VK_IMAGE_USAGE_STORAGE_BIT : 0);
         // pack final renders here at the pack's size, in GL row order, with the output's formats
         this.packFinalFramebuffer = framebuffer(render.width(), render.height(), 37);
     }

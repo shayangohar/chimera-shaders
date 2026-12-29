@@ -454,7 +454,15 @@ public final class FrameGeneration {
         if (refused != null) fail("the frame's inputs", refused);
     }
 
-    /** Whether the interface's mask is read: AMD finds the interface by the frame before it. */
+    /**
+     * Whether the frame has to be in the output image for a generator to take: from the swapchain that shows generated
+     * frames to the next that doesn't, so never from one half of a frame to the other. A menu or VSync only pauses.
+     */
+    public static boolean takesOutput() {
+        return active() && generator.ready();
+    }
+
+    /** Whether the interface's mask is read, on or off: AMD finds the interface by the frame before it. */
     public static boolean takesMask() {
         return nvidia != null;
     }

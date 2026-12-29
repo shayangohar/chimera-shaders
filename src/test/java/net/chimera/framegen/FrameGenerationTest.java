@@ -149,23 +149,15 @@ class FrameGenerationTest {
         assertEquals(ReflexMode.OFF, new FrameGenerationSettings(false, 2, null).reflex(), "off until picked");
     }
 
-    /** What is on starts whatever else is kept ready, and with nothing on or kept ready nothing starts. */
+    /** NVIDIA's libraries load for either setting, and for neither stay out of the game. */
     @Test
-    void whatIsOnStartsBeforeWhatIsKeptReady() {
-        for (FrameGenerationMethod ready : FrameGenerationMethod.values()) {
-            for (FsrVersion version : FsrVersion.values()) {
-                for (ReflexMode reflex : ReflexMode.values()) {
-                    assertEquals(FrameGenerationMethod.DLSS, new FrameGenerationSettings(FrameGenerationMethod.DLSS, 2,
-                            version, reflex).starts(ready));
-                    assertEquals(FrameGenerationMethod.FSR, new FrameGenerationSettings(FrameGenerationMethod.FSR, 2,
-                            version, reflex).starts(ready), "AMD's leaves Reflex waiting");
-                    assertEquals(reflex == ReflexMode.OFF ? ready : FrameGenerationMethod.DLSS,
-                            new FrameGenerationSettings(FrameGenerationMethod.OFF, 2, version, reflex).starts(ready),
-                            "Reflex " + reflex + " is NVIDIA's");
-                }
-            }
+    void eitherSettingUsesStreamline() {
+        for (ReflexMode reflex : ReflexMode.values()) {
+            assertTrue(new FrameGenerationSettings(true, 2, reflex).usesStreamline());
+            assertEquals(reflex != ReflexMode.OFF, new FrameGenerationSettings(false, 2, reflex).usesStreamline());
+            assertFalse(new FrameGenerationSettings(FrameGenerationMethod.FSR, 2, FsrVersion.AUTO, reflex)
+                    .usesStreamline(), "AMD's leaves Reflex waiting");
         }
-        assertEquals(FrameGenerationMethod.OFF, FrameGenerationSettings.DEFAULT.starts(FrameGenerationMethod.OFF));
     }
 
     @Test

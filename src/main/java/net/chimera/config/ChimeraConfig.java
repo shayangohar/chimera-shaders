@@ -8,6 +8,8 @@ import net.chimera.fsr.FsrVersion;
 import net.chimera.framegen.FrameGenerationMethod;
 import net.chimera.framegen.FrameGenerationSettings;
 import net.chimera.framegen.ReflexMode;
+import net.chimera.framegen.StreamlineStart;
+import net.chimera.framegen.StreamlineUse;
 import net.chimera.upscale.UpscaleMode;
 import net.chimera.upscale.UpscaleSettings;
 import net.neoforged.fml.loading.FMLPaths;
@@ -49,6 +51,7 @@ public final class ChimeraConfig {
     private static final String FRAME_GENERATION_MULTIPLIER = "frameGenerationMultiplier";
     private static final String REFLEX = "reflex";
     private static final String FRAME_GENERATION_READY = "frameGenerationReady";
+    private static final String STREAMLINE_LAUNCHES = "streamlineLaunches";
     private static final String FRAME_GENERATION_MOST = "frameGenerationMost";
     private static final String FRAME_GENERATION_INTERFACE_MASK = "frameGenerationInterfaceMask";
     private static final String TERRAIN_FACE_CULLING = "terrainFaceCulling";
@@ -86,7 +89,8 @@ public final class ChimeraConfig {
     private volatile FsrVersion frameGenerationFsrVersion = FrameGenerationSettings.DEFAULT.fsrVersion();
     private volatile int frameGenerationMultiplier = FrameGenerationSettings.DEFAULT.multiplier();
     private volatile ReflexMode reflex = FrameGenerationSettings.DEFAULT.reflex();
-    private volatile FrameGenerationMethod frameGenerationReady = FrameGenerationMethod.OFF;
+    private volatile StreamlineStart streamlineStart = StreamlineStart.AUTO;
+    private volatile StreamlineUse streamlineUse = StreamlineUse.NONE;
     private volatile int frameGenerationMost = FrameGenerationSettings.MIN_MULTIPLIER;
     private volatile boolean frameGenerationInterfaceMask = true;
     private volatile boolean terrainFaceCulling = true;
@@ -150,10 +154,9 @@ public final class ChimeraConfig {
                     FrameGenerationSettings.MIN_MULTIPLIER, FrameGenerationSettings.MAX_MULTIPLIER,
                     config.frameGenerationMultiplier, file);
             config.reflex = named(properties, REFLEX, config.reflex, file);
-            if (named(properties, FRAME_GENERATION_READY, config.frameGenerationReady, file)
-                    == FrameGenerationMethod.DLSS) {
-                config.frameGenerationReady = FrameGenerationMethod.DLSS;
-            }
+            config.streamlineStart = named(properties, FRAME_GENERATION_READY, config.streamlineStart, file);
+            config.streamlineUse = new StreamlineUse(clamped(properties, STREAMLINE_LAUNCHES, Integer.MIN_VALUE,
+                    Integer.MAX_VALUE, 0, file));
             config.frameGenerationInterfaceMask = flag(properties, FRAME_GENERATION_INTERFACE_MASK,
                     config.frameGenerationInterfaceMask, file);
             config.terrainFaceCulling = flag(properties, TERRAIN_FACE_CULLING, config.terrainFaceCulling, file);
@@ -322,7 +325,13 @@ public final class ChimeraConfig {
     public synchronized void setFrameGeneration(FrameGenerationMethod method) {
         this.frameGeneration = method != null && method != FrameGenerationMethod.OFF;
         if (frameGeneration) this.frameGenerationMethod = method;
+        usingStreamline();
         save();
+    }
+
+    /** Keeps Streamline ready from here for who turns on what needs it. */
+    private void usingStreamline() {
+        if (frameGeneration().usesStreamline()) this.streamlineUse = StreamlineUse.NOW;
     }
 
     public synchronized void setFrameGenerationFsrVersion(FsrVersion version) {
@@ -490,16 +499,28 @@ public final class ChimeraConfig {
 
     public synchronized void setReflex(ReflexMode mode) {
         this.reflex = mode == null ? FrameGenerationSettings.DEFAULT.reflex() : mode;
+        usingStreamline();
         save();
     }
 
-    /** DLSS where the game starts ready for DLSS Frame Generation and Reflex even while both are off; else OFF. */
-    public FrameGenerationMethod frameGenerationReady() {
-        return frameGenerationReady;
+    /** When Streamline starts with the game while DLSS Frame Generation and Reflex are off. */
+    public StreamlineStart streamlineStart() {
+        return streamlineStart;
     }
 
-    public synchronized void setFrameGenerationReady(FrameGenerationMethod method) {
-        this.frameGenerationReady = method == null ? FrameGenerationMethod.OFF : method;
+    public synchronized void setStreamlineStart(StreamlineStart when) {
+        this.streamlineStart = when == null ? StreamlineStart.AUTO : when;
+        save();
+    }
+
+    public StreamlineUse streamlineUse() {
+        return streamlineUse;
+    }
+
+    /** Writes nothing where nothing changes, as this is told at every start. */
+    public synchronized void setStreamlineUse(StreamlineUse use) {
+        if (use.equals(this.streamlineUse)) return;
+        this.streamlineUse = use;
         save();
     }
 
@@ -526,7 +547,8 @@ public final class ChimeraConfig {
         properties.setProperty(FRAME_GENERATION_FSR_VERSION, frameGenerationFsrVersion.name());
         properties.setProperty(FRAME_GENERATION_MULTIPLIER, Integer.toString(frameGenerationMultiplier));
         properties.setProperty(REFLEX, reflex.name());
-        properties.setProperty(FRAME_GENERATION_READY, frameGenerationReady.name());
+        properties.setProperty(FRAME_GENERATION_READY, streamlineStart.name());
+        properties.setProperty(STREAMLINE_LAUNCHES, Integer.toString(streamlineUse.launches()));
         properties.setProperty(FRAME_GENERATION_MOST, Integer.toString(frameGenerationMost));
         properties.setProperty(FRAME_GENERATION_INTERFACE_MASK, Boolean.toString(frameGenerationInterfaceMask));
         properties.setProperty(TERRAIN_FACE_CULLING, Boolean.toString(terrainFaceCulling));

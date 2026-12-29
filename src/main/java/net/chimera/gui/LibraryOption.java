@@ -29,7 +29,7 @@ final class LibraryOption extends ButtonOption {
         static final Source DLSS = new Source("options.chimera.dlss.library", DlssDownload.DOWNLOAD,
                 DlssDownload::start, DlssDownload.LICENCE, Dlss::folder);
         static final Source FRAME_GENERATION = new Source("options.chimera.frameGeneration.library",
-                StreamlineDownload.DOWNLOAD, StreamlineDownload.DOWNLOAD::start, DlssDownload.LICENCE, Dlss::folder);
+                StreamlineDownload.DOWNLOAD, StreamlineDownload::start, DlssDownload.LICENCE, Dlss::folder);
         static final Source FSR = new Source("options.chimera.fsr.library", FsrLibraries.DOWNLOAD,
                 FsrLibraries::start, FsrLibraries.LICENCE, Fsr::folder);
         static final Source FSR_FRAME_GENERATION = new Source("options.chimera.frameGeneration.fsr.library",

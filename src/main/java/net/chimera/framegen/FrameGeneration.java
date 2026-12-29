@@ -83,8 +83,8 @@ public final class FrameGeneration {
     private static final int ADAPTER_NOT_SUPPORTED = 7;
 
     private static FrameGenerationSettings settings = FrameGenerationSettings.DEFAULT;
-    /** Whose part the player had kept ready as the game started. */
-    private static FrameGenerationMethod keptReady = FrameGenerationMethod.OFF;
+    /** Whether the player had more than what was on kept ready as the game started. */
+    private static boolean keepsReady;
     private static boolean started;
     /** How this game started, and what a crash turned off instead. */
     private static GenerationStart begun = GenerationStart.NOTHING;
@@ -124,7 +124,7 @@ public final class FrameGeneration {
         ChimeraConfig config = ChimeraConfig.get();
         begun = GenerationStart.of(config, FrameGeneration::streamlineBlock, Dlss.folder(), Fsr.folder());
         settings = config.frameGeneration();
-        keptReady = config.frameGenerationReady();
+        keepsReady = config.streamlineStart() != StreamlineStart.OFF;
         if (begun.streamline() != null) startStreamline(Dlss.folder());
     }
 
@@ -257,7 +257,9 @@ public final class FrameGeneration {
     private static void meet(VkPhysicalDevice physical) {
         int supported = streamline.supported(Streamline.FRAME_GENERATION, physical);
         noGeneration = supported == Streamline.OK ? null : unsupportedReason(supported, driverRequired());
-        if (noGeneration != null && !reflexAlone(physical)) leave(noGeneration, wantsReflex() ? NOT_HERE : null);
+        if (noGeneration == null || reflexAlone(physical)) return;
+        // another vendor's card has a reason of its own
+        leave(noGeneration, wantsReflex() && GraphicsCard.of(physical).nvidia() ? NOT_HERE : null);
     }
 
     /**
@@ -268,12 +270,24 @@ public final class FrameGeneration {
             PointerBuffer deviceOut) {
         if (streamline != null) {
             int result = createThroughStreamline(physical, createInfo, deviceOut);
-            if (result == VK_SUCCESS) return result;
-            abandon("the device", "Vulkan result " + result);
+            if (result != VK_SUCCESS) abandon("the device", "Vulkan result " + result);
         }
-        int result = VK10.vkCreateDevice(physical, createInfo, null, deviceOut);
-        if (result == VK_SUCCESS) generator = amd;
-        return result;
+        if (nvidia == null) {
+            int result = VK10.vkCreateDevice(physical, createInfo, null, deviceOut);
+            if (result != VK_SUCCESS) return result;
+            generator = amd;
+        }
+        countLaunch(physical);
+        return VK_SUCCESS;
+    }
+
+    /** Once the card is known and the device stands, settles whether the next start has Streamline ready. */
+    private static void countLaunch(VkPhysicalDevice physical) {
+        // elsewhere than on Windows nothing of this has started
+        if (!started) return;
+        ChimeraConfig config = ChimeraConfig.get();
+        config.setStreamlineUse(config.streamlineUse().next(settings, config.streamlineStart(),
+                GraphicsCard.of(physical).nvidia(), begun.streamline() != null && streamline == null));
     }
 
     /**
@@ -291,7 +305,7 @@ public final class FrameGeneration {
 
     /** Whether Reflex is on, or kept ready to turn on. */
     private static boolean wantsReflex() {
-        return settings.reflex() != ReflexMode.OFF || keptReady == FrameGenerationMethod.DLSS;
+        return settings.reflex() != ReflexMode.OFF || keepsReady;
     }
 
     private static int createThroughStreamline(VkPhysicalDevice physical, VkDeviceCreateInfo createInfo,

@@ -279,8 +279,7 @@ final class SelectorConfigTest {
                     FrameGenerationSettings expected = new FrameGenerationSettings(on, multiplier, reflex);
                     ChimeraConfig old = ChimeraConfig.load(file);
                     assertEquals(expected, old.frameGeneration(), "loaded from " + before);
-                    assertEquals(on || reflex != ReflexMode.OFF ? FrameGenerationMethod.DLSS
-                            : FrameGenerationMethod.OFF, starts(old), "nothing is kept ready unasked");
+                    assertEquals(on || reflex != ReflexMode.OFF, startsStreamline(old), "as it was before Auto");
                     old.setFastChunkLoading(true);
                     assertEquals(expected, ChimeraConfig.load(file).frameGeneration(), "saved from " + before);
                     assertTrue(Files.readAllLines(file, StandardCharsets.ISO_8859_1).containsAll(before),
@@ -318,20 +317,19 @@ final class SelectorConfigTest {
         FrameGenerationSettings amd = ChimeraConfig.load(file).frameGeneration();
         assertEquals(new FrameGenerationSettings(FrameGenerationMethod.FSR, 4, FsrVersion.FSR3, ReflexMode.BOOST),
                 amd);
-        assertEquals(FrameGenerationMethod.FSR, starts(config), "NVIDIA's libraries stay out");
+        assertFalse(startsStreamline(config), "NVIDIA's libraries stay out");
         config.setFrameGeneration(FrameGenerationMethod.OFF);
         FrameGenerationSettings off = ChimeraConfig.load(file).frameGeneration();
         assertEquals(FrameGenerationMethod.OFF, off.method(), "no queues are asked for either");
         assertEquals(ReflexMode.BOOST, off.reflex());
-        assertEquals(FrameGenerationMethod.DLSS, starts(config), "Reflex runs alone again");
+        assertTrue(startsStreamline(config), "Reflex runs alone again");
         config.setFrameGeneration(FrameGenerationMethod.DLSS);
         assertEquals(new FrameGenerationSettings(FrameGenerationMethod.DLSS, 4, FsrVersion.FSR3, ReflexMode.BOOST),
                 ChimeraConfig.load(file).frameGeneration());
     }
 
-    /** Whose part for Frame Generation the next start gets ready. */
-    private static FrameGenerationMethod starts(ChimeraConfig config) {
-        return config.frameGeneration().starts(config.frameGenerationReady());
+    private static boolean startsStreamline(ChimeraConfig config) {
+        return config.streamlineUse().starts(config.frameGeneration(), config.streamlineStart());
     }
 
     @Test

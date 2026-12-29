@@ -40,8 +40,9 @@ public record GenerationStart(GenerationMark streamline, GenerationMark amds, bo
         GenerationMark idle = GenerationMark.idle(amd);
         if (amdsCrash || nvidiasCrash) return afterCrash(config, idle, amdsCrash ? amd.left() : null, nvidiasCrash);
         FrameGenerationSettings saved = config.frameGeneration();
+        StreamlineStart ready = config.streamlineStart();
         GenerationStart without = new GenerationStart(null, idle, false, null, null, null);
-        if (saved.starts(config.frameGenerationReady()) != FrameGenerationMethod.DLSS) return without;
+        if (!config.streamlineUse().starts(saved, ready)) return without;
         String blocked = block.get();
         if (blocked != null) {
             // nothing was tried: the page asks again, as the libraries may arrive this session
@@ -49,9 +50,11 @@ public record GenerationStart(GenerationMark streamline, GenerationMark amds, bo
             return without;
         }
         nvidia.follow(true);
-        if (saved.starts(FrameGenerationMethod.OFF) == FrameGenerationMethod.OFF) {
-            LOGGER.info("[chimera] Streamline kept ready");
+        if (!saved.usesStreamline() && !nvidia.marked()) {
+            LOGGER.warn("[chimera] Streamline not kept ready: its folder can't be written, to note a crash in");
+            return without;
         }
+        if (!saved.usesStreamline()) LOGGER.info("[chimera] Streamline kept ready ({})", ready);
         return new GenerationStart(GenerationMark.held(nvidia), idle, false, null, null, null);
     }
 
@@ -72,7 +75,7 @@ public record GenerationStart(GenerationMark streamline, GenerationMark amds, bo
             FrameGenerationSettings saved = config.frameGeneration();
             if (saved.method() == FrameGenerationMethod.DLSS) generation = TURNED_OFF;
             if (saved.reflex() != ReflexMode.OFF) reflex = TURNED_OFF;
-            if (config.frameGenerationReady() == FrameGenerationMethod.DLSS) ready = TURNED_OFF;
+            if (config.streamlineStart() != StreamlineStart.OFF) ready = TURNED_OFF;
             standDown(config, FrameGenerationMethod.DLSS, "");
         }
         return new GenerationStart(null, idle, true, generation, reflex, ready);
@@ -85,9 +88,10 @@ public record GenerationStart(GenerationMark streamline, GenerationMark amds, bo
      */
     public static void standDown(ChimeraConfig config, FrameGenerationMethod part, String running) {
         if (config.frameGeneration().method() == part) config.setFrameGeneration(FrameGenerationMethod.OFF);
-        if (config.frameGenerationReady() == part) config.setFrameGenerationReady(FrameGenerationMethod.OFF);
         if (part == FrameGenerationMethod.DLSS) {
             config.setReflex(ReflexMode.OFF);
+            if (config.streamlineStart() == StreamlineStart.ON) config.setStreamlineStart(StreamlineStart.OFF);
+            config.setStreamlineUse(StreamlineUse.NONE);
         } else if (Fsr.blamesFsr4(running)) {
             config.setFrameGenerationFsrVersion(FsrVersion.FSR3);
         }

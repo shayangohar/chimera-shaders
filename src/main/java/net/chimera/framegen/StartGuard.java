@@ -50,6 +50,11 @@ public final class StartGuard {
         return true;
     }
 
+    /** Whether the mark is there to be found; a folder that can't be written has none. */
+    boolean marked() {
+        return Files.exists(mark);
+    }
+
     /** What ran when the last session closed, once {@link #begin} has said it left its mark; else empty. */
     public String left() {
         return left;

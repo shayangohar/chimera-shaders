@@ -7,9 +7,12 @@ import com.google.gson.JsonParser;
 import net.chimera.config.ObjectMotion;
 import net.chimera.config.Upscaling;
 import net.chimera.dlss.Ngx;
+import net.chimera.framegen.FrameGeneration;
 import net.chimera.framegen.FrameGenerationMethod;
 import net.chimera.framegen.FrameGenerationSettings;
 import net.chimera.framegen.ReflexMode;
+import net.chimera.framegen.StreamlineStart;
+import net.chimera.framegen.StreamlineUse;
 import net.chimera.fsr.FsrVersion;
 import net.chimera.shaderpack.DlssPackOverrides;
 import net.chimera.upscale.UpscaleMode;
@@ -29,6 +32,7 @@ import java.util.stream.Stream;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -190,8 +194,12 @@ final class PerformancePageTest {
     void everythingKeptReadyExplainsItself() throws IOException {
         JsonObject names = english();
         String stem = "options.chimera.ready";
-        for (String key : List.of("", ".frameGeneration", ".frameGeneration.off.tooltip",
-                ".frameGeneration.dlss.tooltip", ".now", ".restart", ".reflexOnly", ".inUse", ".hint")) {
+        for (StreamlineStart ready : StreamlineStart.values()) {
+            String key = stem + ".frameGeneration." + lower(ready);
+            assertTrue(names.has(key) && names.has(key + ".tooltip"), key);
+        }
+        for (String key : List.of("", ".frameGeneration", ".now", ".restart", ".unused", ".reflexOnly", ".inUse",
+                ".hint")) {
             assertTrue(names.has(stem + key), key);
         }
         assertTrue(names.has("options.chimera.refused.retry") && names.has("options.chimera.refused.retry.saved"));
@@ -204,7 +212,8 @@ final class PerformancePageTest {
     void whatIsReadyOnlyForReflexSaysWhy() throws IOException {
         for (String reason : List.of("Failed. Off until restart.", "Needs an NVIDIA RTX 40 series card or newer.")) {
             assertEquals(List.of("options.chimera.ready.now", "options.chimera.ready.reflexOnly " + reason),
-                    said(ReadyOptions.state(FrameGenerationSettings.DEFAULT, null, reason, true)));
+                    row(StreamlineStart.AUTO, FrameGenerationSettings.DEFAULT, StreamlineUse.NOW,
+                            new ReadyOptions.Now(null, reason, null, true)));
         }
         String text = english().get("options.chimera.ready.reflexOnly").getAsString();
         assertTrue(text.endsWith("%s") && !text.contains("card"), text);
@@ -213,13 +222,43 @@ final class PerformancePageTest {
     @Test
     void theReadyRowSaysWhatTheNextStartDoes() {
         FrameGenerationSettings off = FrameGenerationSettings.DEFAULT;
-        assertEquals(List.of("options.chimera.ready.now"), said(ReadyOptions.state(off, null, null, true)));
-        assertEquals(List.of("options.chimera.ready.restart"), said(ReadyOptions.state(off, null, null, false)));
-        assertEquals("Needs an NVIDIA graphics card.",
-                ReadyOptions.state(off, "Needs an NVIDIA graphics card.", "Needs an RTX 40.", false).getString());
-        FrameGenerationSettings amds = new FrameGenerationSettings(FrameGenerationMethod.FSR, 2, FsrVersion.AUTO,
-                ReflexMode.ON);
-        assertEquals(List.of("options.chimera.ready.inUse"), said(ReadyOptions.state(amds, null, null, false)));
+        ReadyOptions.Now runs = new ReadyOptions.Now(null, null, null, true);
+        ReadyOptions.Now waits = new ReadyOptions.Now(null, null, null, false);
+        for (StreamlineStart ready : List.of(StreamlineStart.AUTO, StreamlineStart.ON)) {
+            assertEquals(List.of("options.chimera.ready.now"), row(ready, off, StreamlineUse.NOW, runs));
+            assertEquals(List.of("options.chimera.ready.restart"), row(ready, off, StreamlineUse.NOW, waits));
+            FrameGenerationSettings amds = new FrameGenerationSettings(FrameGenerationMethod.FSR, 2, FsrVersion.AUTO,
+                    ReflexMode.ON);
+            assertEquals(List.of("options.chimera.ready.inUse"), row(ready, amds, StreamlineUse.NOW, waits));
+        }
+        StreamlineUse none = StreamlineUse.NONE;
+        assertEquals(List.of("options.chimera.ready.unused"), row(StreamlineStart.AUTO, off, none, waits));
+        assertEquals(List.of("options.chimera.ready.restart"), row(StreamlineStart.ON, off, none, waits));
+        assertNull(ReadyOptions.state(StreamlineStart.OFF, off, StreamlineUse.NOW, runs));
+    }
+
+    /** A card that can't is the first thing to say, and a crash the next, but not of On, which would try again. */
+    @Test
+    void theReadyRowSaysWhyNot() {
+        FrameGenerationSettings off = FrameGenerationSettings.DEFAULT;
+        ReadyOptions.Now radeon = new ReadyOptions.Now("Needs an NVIDIA graphics card.", "Needs an RTX 40.", "Off.",
+                false);
+        ReadyOptions.Now crashed = new ReadyOptions.Now(null, null, "Turned off.", false);
+        for (StreamlineStart ready : StreamlineStart.values()) {
+            assertEquals("Needs an NVIDIA graphics card.",
+                    ReadyOptions.state(ready, off, StreamlineUse.NONE, radeon).getString());
+            Component after = ReadyOptions.state(ready, off, StreamlineUse.NONE, crashed);
+            assertEquals(ready != StreamlineStart.ON, after.getString().equals("Turned off."), ready.name());
+        }
+        assertEquals(List.of("options.chimera.ready.restart"), row(StreamlineStart.AUTO, off, StreamlineUse.NOW,
+                crashed), "one of them is on again");
+    }
+
+    /** What stops Reflex is what stops Streamline: an RTX 30 without the libraries needs no RTX 40 for this row. */
+    @Test
+    void theReadyRowGivesReflexsReason() {
+        assertEquals(FrameGeneration.reflexUnavailable(), ReadyOptions.now().block());
+        assertNotNull(FrameGeneration.unavailable());
     }
 
     /** Auto says why it doesn't run FSR 4 on a card made for it, as nothing else on the page would. */
@@ -233,6 +272,11 @@ final class PerformancePageTest {
         assertTrue(PerformancePage.autoState("3.1.6", false, "The driver refused.").getString()
                 .endsWith(" The driver refused."));
         assertEquals("The driver refused.", PerformancePage.autoState(null, false, "The driver refused.").getString());
+    }
+
+    private static List<String> row(StreamlineStart ready, FrameGenerationSettings saved, StreamlineUse use,
+            ReadyOptions.Now now) {
+        return said(ReadyOptions.state(ready, saved, use, now));
     }
 
     /** The keys of {@code text} and what fills them, in order. */

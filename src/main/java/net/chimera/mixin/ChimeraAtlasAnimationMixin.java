@@ -14,6 +14,7 @@ import net.minecraft.client.renderer.texture.TextureAtlas;
 import net.minecraft.client.renderer.texture.TextureAtlasSprite;
 import org.objectweb.asm.Opcodes;
 import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
@@ -24,6 +25,9 @@ import java.util.List;
 /** Runs an atlas's vanilla animations on the GPU; the game's loop runs the tickers that are left. */
 @Mixin(TextureAtlas.class)
 public abstract class ChimeraAtlasAnimationMixin implements AnimatedAtlas {
+    @Shadow
+    private List<TextureAtlasSprite.Ticker> animatedTextures;
+
     @Unique
     private final AtlasAnimations chimera$animations = new AtlasAnimations();
 
@@ -35,12 +39,18 @@ public abstract class ChimeraAtlasAnimationMixin implements AnimatedAtlas {
         return chimera$animations.tick((TextureAtlas) (Object) this, tickers);
     }
 
+    @Inject(method = "cycleAnimationFrames", at = @At("RETURN"))
+    private void chimera$afterLoop(CallbackInfo info) {
+        chimera$animations.afterLoop((TextureAtlas) (Object) this, !animatedTextures.isEmpty());
+    }
+
     // nor here: without the image it asks for, the atlas stays on the CPU
     @WrapOperation(method = "upload", require = 0, at = @At(value = "INVOKE",
             target = "Lcom/mojang/blaze3d/platform/TextureUtil;prepareImage(IIII)V"))
     private void chimera$prepareImage(int id, int mipLevel, int width, int height, Operation<Void> original,
                                       @Local(argsOnly = true) SpriteLoader.Preparations stitched) {
-        AtlasStorage.prepare(stitched, () -> original.call(id, mipLevel, width, height));
+        AtlasStorage.prepare(((TextureAtlas) (Object) this).location(), id, stitched,
+                () -> original.call(id, mipLevel, width, height));
     }
 
     /** Each stitch starts here, and so does the atlas's end. */

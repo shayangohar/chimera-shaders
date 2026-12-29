@@ -3,9 +3,11 @@
 package net.chimera.render.sprite;
 
 import com.mojang.blaze3d.platform.NativeImage;
+import net.chimera.render.ComputeKernel;
 import net.chimera.testing.HeadlessHost;
 import net.chimera.testing.HeadlessVulkan;
 import net.chimera.testing.HostBuffer;
+import net.minecraft.world.inventory.InventoryMenu;
 import net.vulkanmod.vulkan.device.DeviceManager;
 import net.vulkanmod.vulkan.texture.VulkanImage;
 import org.junit.jupiter.api.Test;
@@ -45,11 +47,11 @@ final class ModpackAnimationsTest {
     private static final String MODS = "chimera.sprites.mods";
 
     @Test
-    void aModpacksAtlasIsTheSameForLess() throws ReflectiveOperationException {
+    void aModpacksAtlasIsTheSameForLess() throws Exception {
         assumeTrue(System.getProperty(MODS) != null, "no -P" + MODS);
         HeadlessVulkan.assumeEnabled();
         SpriteMixins mixins = new SpriteMixins();
-        try (HeadlessHost host = new HeadlessHost("Chimera modpack animations")) {
+        try (var host = (AutoCloseable) mixins.make(HeadlessHost.class, "Chimera modpack animations")) {
             mixins.run(Modpack.class, host);
         }
     }
@@ -62,8 +64,8 @@ final class ModpackAnimationsTest {
 
         @Override
         public void accept(HeadlessHost host) {
-            SpriteScene expected = new SpriteScene(SIZE, false);
-            SpriteScene scene = new SpriteScene(SIZE, false);
+            SpriteScene expected = new SpriteScene(SIZE, SpriteScene.LEVELS, false);
+            SpriteScene scene = new SpriteScene(SIZE, SpriteScene.LEVELS, false);
             Map<String, byte[]> files = new HashMap<>();
             Path mods = Path.of(System.getProperty(MODS));
             try (var jars = Files.list(mods)) {
@@ -76,13 +78,21 @@ final class ModpackAnimationsTest {
             files.keySet().stream().filter(name -> name.endsWith(".mcmeta")).sorted()
                     .forEach(name -> add(files, name, expected, scene));
             files.clear();
-            VulkanImage reference = blank(host, expected, false);
-            HeadlessAtlas atlas = HeadlessAtlas.create();
-            atlas.stitch(scene, blank(host, scene, true));
+            VulkanImage reference = StitchedAtlas.plain(expected);
+            StitchedAtlas atlas = new StitchedAtlas(InventoryMenu.BLOCK_ATLAS);
+            host.beginFrame();
+            host.uploadTick(() -> atlas.atlas.upload(scene.stitched()));
+            host.endFrame();
+            for (VulkanImage image : new VulkanImage[] {reference, atlas.image()}) clear(host, image);
             host.beginFrame();
             host.uploadTick(() -> expected.stitch(reference));
             host.uploadTick(() -> scene.stitch(atlas.image()));
             host.endFrame();
+            // the game has compiled shaders by then
+            ComputeKernel.create("warm up", SpriteShader.source(SpriteScene.LEVELS), new int[] {
+                VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,
+                VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE
+            }, 0).close();
             try (Timer timer = new Timer(host)) {
                 run(host, timer, () -> expected.tick(reference), atlas);
                 System.out.printf(Locale.ROOT, "%d sprites, %d blended, %d on the GPU%n", scene.tickers.size(),
@@ -92,17 +102,18 @@ final class ModpackAnimationsTest {
             for (int level = 0; level < SpriteScene.LEVELS; level++) compare(host, reference, atlas.image(), level);
             atlas.image().free();
             reference.free();
-            atlas.clearTextureData();
+            atlas.atlas.clearTextureData();
+            host.assertValid();
         }
 
-        private void run(HeadlessHost host, Timer timer, Runnable game, HeadlessAtlas atlas) {
+        private void run(HeadlessHost host, Timer timer, Runnable game, StitchedAtlas atlas) {
             double[][] taken = new double[4][TICKS];
             for (int tick = 0; tick < TICKS; tick++) {
                 host.beginFrame();
                 forget();
                 taken[0][tick] = timer.tick(0, game);
                 forget();
-                taken[1][tick] = timer.tick(1, atlas::cycleAnimationFrames);
+                taken[1][tick] = timer.tick(1, atlas.atlas::cycleAnimationFrames);
                 host.endFrame();
                 vkQueueWaitIdle(host.gpu.queue());
                 taken[2][tick] = timer.gpu(0);
@@ -159,8 +170,7 @@ final class ModpackAnimationsTest {
             return image;
         }
 
-        private static VulkanImage blank(HeadlessHost host, SpriteScene scene, boolean hooked) {
-            VulkanImage image = HeadlessAtlas.image(scene, hooked);
+        private static void clear(HeadlessHost host, VulkanImage image) {
             try (MemoryStack stack = MemoryStack.stackPush()) {
                 VkCommandBuffer command = host.gpu.begin();
                 image.transitionImageLayout(stack, command, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
@@ -170,7 +180,6 @@ final class ModpackAnimationsTest {
                 image.transitionImageLayout(stack, command, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
                 host.gpu.submitAndWait(stack);
             }
-            return image;
         }
 
         /** A strip at a time, for the memory two atlases of this size would take. */

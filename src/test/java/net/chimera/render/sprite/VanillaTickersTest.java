@@ -7,6 +7,7 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
+import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -37,7 +38,7 @@ final class VanillaTickersTest {
         long unlimited = 0xFFFFFFFFL;
         assertEquals(64 * megabyte, AtlasAnimations.budget(512 * megabyte, unlimited));
         assertEquals(256 * megabyte, AtlasAnimations.budget(4096 * megabyte, unlimited));
-        assertEquals(1024 * megabyte, AtlasAnimations.budget(24576 * megabyte, unlimited));
+        assertEquals(256 * megabyte, AtlasAnimations.budget(24576 * megabyte, unlimited));
         assertEquals(112 * megabyte, AtlasAnimations.budget(16384 * megabyte, 128 * megabyte), "rounding bits too");
     }
 
@@ -56,7 +57,7 @@ final class VanillaTickersTest {
             assertEquals(3, scene.read().size(), "a mod's contents, too long a blend, no exact place for a level");
             try {
                 VanillaTickers vanilla = new VanillaTickers();
-                assertNull(vanilla.foreignMixin());
+                assertEquals(Set.of(), vanilla.foreignMixins());
                 TextureAtlasSprite.Ticker game = scene.tickers.getFirst();
                 assertNotNull(vanilla.read(game, SpriteScene.LEVELS));
                 assertNull(vanilla.read(game, SpriteScene.LEVELS - 1), "more levels than the atlas");

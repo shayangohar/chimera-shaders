@@ -5,8 +5,10 @@ package net.chimera.render.sprite;
 import net.chimera.render.ChimeraTextures;
 import net.chimera.render.ComputeKernel;
 import net.chimera.render.GrownBuffer;
+import net.chimera.render.PackAtlasMipmaps;
 import net.minecraft.client.renderer.texture.TextureAtlas;
 import net.minecraft.client.renderer.texture.TextureAtlasSprite;
+import net.minecraft.resources.ResourceLocation;
 import net.vulkanmod.render.texture.SpriteUtil;
 import net.vulkanmod.vulkan.Synchronization;
 import net.vulkanmod.vulkan.Vulkan;
@@ -17,7 +19,6 @@ import net.vulkanmod.vulkan.queue.CommandPool;
 import net.vulkanmod.vulkan.queue.GraphicsQueue;
 import net.vulkanmod.vulkan.texture.VulkanImage;
 import org.lwjgl.system.MemoryStack;
-import org.lwjgl.system.MemoryUtil;
 import org.lwjgl.vulkan.VkBufferCopy;
 import org.lwjgl.vulkan.VkCommandBuffer;
 import org.lwjgl.vulkan.VkMemoryHeap;
@@ -30,9 +31,12 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Set;
+import java.util.stream.IntStream;
+import java.util.stream.LongStream;
 
 import static org.lwjgl.vulkan.VK10.VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
 import static org.lwjgl.vulkan.VK10.VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
@@ -51,15 +55,16 @@ import static org.lwjgl.vulkan.VK10.vkCmdDispatch;
  */
 public final class AtlasAnimations {
     private static final Logger LOGGER = LoggerFactory.getLogger("chimera");
-    /** Leaves every sprite to its own ticker, to compare the two. */
-    private static final boolean OFF = Boolean.getBoolean("chimera.cpuAnimations");
     private static final long LEAST_BUDGET = 64L << 20;
-    private static final long MOST_BUDGET = 1L << 30;
+    /** An integrated GPU takes it from the player's own memory. */
+    private static final long MOST_BUDGET = 256L << 20;
     /** More than the rounding bits of every time up to {@link SpriteShader#MOST_TICKS} take. */
     private static final long ROUNDING = 16L << 20;
 
     /** The memory every atlas's animations take. */
     private static long held;
+    /** The atlases said to stay on the CPU, each with its reason. */
+    private static final Set<String> REPORTED = new HashSet<>();
 
     /** The atlas's list this was built from, which every stitch replaces; null when nothing is built. */
     private List<TextureAtlasSprite.Ticker> tickers;
@@ -67,6 +72,8 @@ public final class AtlasAnimations {
     private List<TextureAtlasSprite.Ticker> rest = List.of();
     private VulkanImage image;
     private Resources resources;
+    /** Whether the atlas's loop has asked for its tickers. */
+    private boolean asked;
 
     /** What one build owns; its buffers and pipeline outlive it until no frame uses them. */
     private static final class Resources {
@@ -98,7 +105,7 @@ public final class AtlasAnimations {
                 filling = GrownBuffer.fixed(layout.jobs * Integer.BYTES, false);
                 written = filling;
             }
-            layout.fill(MemoryUtil.memIntBuffer(written.getPointer(), layout.jobs));
+            layout.fill(written.getPointer());
             kernel.writeBufferForAll(0, buffer.getId(), size);
             return true;
         }
@@ -129,21 +136,23 @@ public final class AtlasAnimations {
      * before a frame. Returns the atlas's other tickers, for the game to run.
      */
     public List<TextureAtlasSprite.Ticker> tick(TextureAtlas atlas, List<TextureAtlasSprite.Ticker> all) {
-        if (OFF || all.isEmpty()) return all;
+        asked = true;
+        if (all.isEmpty()) return all;
         try {
             boolean uploads = SpriteUtil.shouldUpload();
             VulkanImage now = uploads ? ChimeraTextures.image(atlas) : image;
             if (all != tickers || now != image) {
                 release();
-                // until a tick may upload, the game's own tickers keep the counters
-                if (!uploads || now == null) return all;
+                // the game's tickers keep the counters until a tick may upload, and while the sprites' levels are
+                // about to change, or all of them would be copied again
+                if (!uploads || now == null || PackAtlasMipmaps.swapDue(atlas)) return all;
                 build(atlas, all, now);
             }
             if (resources == null) return rest;
             resources.clock.tick();
             if (uploads && resources.batch.collect(resources.clock)) record();
             return rest;
-        } catch (RuntimeException | ReflectiveOperationException failure) {
+        } catch (RuntimeException | ReflectiveOperationException | OutOfMemoryError failure) {
             // the game's tickers go on from the counters
             LOGGER.warn("[chimera] animated textures: {} back on the CPU", atlas.location(), failure);
             release();
@@ -160,26 +169,51 @@ public final class AtlasAnimations {
         tickers = all;
         image = target;
         rest = all;
-        VanillaTickers vanilla = VanillaTickers.get();
-        if (vanilla == null || !AtlasStorage.writable(target)) return;
+        ResourceLocation location = atlas.location();
+        String refusal = VanillaTickers.refusal(location);
+        if (refusal != null) {
+            if (!VanillaTickers.partial(location)) report(location, refusal);
+            return;
+        }
         List<AnimatedSprite> readable = new ArrayList<>();
         for (TextureAtlasSprite.Ticker ticker : all) {
-            AnimatedSprite sprite = vanilla.read(ticker, target.mipLevels);
+            AnimatedSprite sprite = VanillaTickers.get().read(ticker, target.mipLevels);
             if (sprite != null) readable.add(sprite);
         }
+        if (readable.isEmpty()) return;
+        if (!AtlasStorage.writable(target)) {
+            report(location, AtlasStorage.refusal(target));
+            return;
+        }
         List<AnimatedSprite> taken = fitting(readable, budget() - held);
-        if (taken.isEmpty()) return;
+        if (taken.isEmpty()) {
+            report(location, "no memory is left for them");
+            return;
+        }
         resources = new Resources(new SpriteLayout(taken));
         if (!resources.create(target)) {
             resources.free();
             resources = null;
+            report(location, "their shader can't be built");
             return;
         }
         Set<TextureAtlasSprite.Ticker> ours = Collections.newSetFromMap(new IdentityHashMap<>());
         taken.forEach(sprite -> ours.add(sprite.source()));
         rest = all.stream().filter(ticker -> !ours.contains(ticker)).toList();
         LOGGER.debug("[chimera] animated textures: {} of {} in {} on the GPU, {} MB", taken.size(), all.size(),
-                atlas.location(), resources.bytes >> 20);
+                location, resources.bytes >> 20);
+    }
+
+    private static void report(ResourceLocation atlas, String reason) {
+        if (REPORTED.add(atlas + reason)) {
+            LOGGER.info("[chimera] animated textures of {} stay on the CPU: {}", atlas, reason);
+        }
+    }
+
+    /** Called when a tick of the atlas is over: another mod's loop never asks for the tickers. */
+    public void afterLoop(TextureAtlas atlas, boolean animated) {
+        if (animated && !asked) report(atlas.location(), "another mod runs their loop");
+        asked = false;
     }
 
     /** How many of the atlas's sprites the GPU animates. */
@@ -189,15 +223,17 @@ public final class AtlasAnimations {
 
     /** The sprites whose memory adds up to {@code budget} bytes at most, smallest first, in the order given. */
     static List<AnimatedSprite> fitting(List<AnimatedSprite> sprites, long budget) {
-        Set<AnimatedSprite> taken = Collections.newSetFromMap(new IdentityHashMap<>());
-        long bytes = 0;
-        List<AnimatedSprite> bySize = sprites.stream().sorted(Comparator.comparingLong(AnimatedSprite::bytes)).toList();
-        for (AnimatedSprite sprite : bySize) {
-            bytes += sprite.bytes();
-            if (bytes > budget) break;
-            taken.add(sprite);
+        long[] bytes = sprites.stream().mapToLong(AnimatedSprite::bytes).toArray();
+        if (LongStream.of(bytes).sum() <= budget) return sprites;
+        boolean[] taken = new boolean[bytes.length];
+        long total = 0;
+        var bySize = IntStream.range(0, bytes.length).boxed().sorted(Comparator.comparingLong(i -> bytes[i])).toList();
+        for (int i : bySize) {
+            total += bytes[i];
+            if (total > budget) break;
+            taken[i] = true;
         }
-        return sprites.stream().filter(taken::contains).toList();
+        return IntStream.range(0, bytes.length).filter(i -> taken[i]).mapToObj(sprites::get).toList();
     }
 
     private static long budget() {

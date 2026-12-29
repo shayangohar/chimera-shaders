@@ -4,9 +4,9 @@ package net.chimera.render.sprite;
 
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.lwjgl.system.MemoryUtil;
 
 import java.nio.ByteBuffer;
-import java.nio.IntBuffer;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -144,7 +144,10 @@ final class SpriteBatchTest {
             across = scene.size;
             atlas = scene.scribbled(sprites);
             words = new int[layout.jobs + layout.jobWords];
-            layout.fill(IntBuffer.wrap(words, 0, layout.jobs));
+            var filled = MemoryUtil.memAllocInt(layout.jobs);
+            layout.fill(MemoryUtil.memAddress(filled));
+            filled.get(0, words, 0, layout.jobs);
+            MemoryUtil.memFree(filled);
         }
 
         void update() {

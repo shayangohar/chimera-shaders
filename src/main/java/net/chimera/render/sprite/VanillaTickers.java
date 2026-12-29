@@ -3,17 +3,24 @@
 package net.chimera.render.sprite;
 
 import com.mojang.blaze3d.platform.NativeImage;
+import it.unimi.dsi.fastutil.ints.IntArrayList;
 import net.minecraft.client.renderer.texture.SpriteContents;
 import net.minecraft.client.renderer.texture.SpriteTicker;
 import net.minecraft.client.renderer.texture.TextureAtlasSprite;
+import net.minecraft.resources.ResourceLocation;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.spongepowered.asm.mixin.gen.Accessor;
+import org.spongepowered.asm.mixin.gen.Invoker;
 import org.spongepowered.asm.mixin.transformer.meta.MixinMerged;
-import org.spongepowered.asm.mixin.transformer.meta.MixinProxy;
 
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
+import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 
 /**
  * Reads vanilla's sprite tickers and tells them from other mods'. By reflection: their classes are package-private,
@@ -21,12 +28,20 @@ import java.util.List;
  */
 final class VanillaTickers {
     private static final Logger LOGGER = LoggerFactory.getLogger("chimera");
+    /** Leaves every sprite to its own ticker and its atlas as it was, to compare the two. */
+    private static final String OFF = "chimera.cpuAnimations";
+    private static final ResourceLocation GUI = ResourceLocation.withDefaultNamespace("textures/atlas/gui.png");
+    /** Other mods' mixins that change vanilla's animation in these atlases alone. */
+    private static final Map<String, Set<ResourceLocation>> PARTIAL = Map.of(
+            // pauses the sprites of Create Aeronautics' creative tab, all from Minecraft.getGuiSprites
+            "dev.simulated_team.simulated.mixin.creative_tab_sections.SpriteContentsTickerMixin", Set.of(GUI));
     private static final String CONTENTS = SpriteContents.class.getName();
     /** The class TextureAtlasSprite.createTicker returns. */
     private static final String ATLAS_TICKER = TextureAtlasSprite.class.getName() + "$1";
 
-    /** Set once looked for; null then where the game's tickers can't be stood in for. */
+    /** Set once looked for; null then where the game's tickers can't be stood in for, for the reason beside it. */
     private static VanillaTickers found;
+    private static String refusal;
     private static boolean sought;
 
     private final Class<?> tickerType = type("$Ticker");
@@ -43,6 +58,8 @@ final class VanillaTickers {
     private final Field animated = field(SpriteContents.class, "animatedTexture");
     private final Field wrapped;
     private final Field sprite;
+    /** The atlases another mod's mixin acts on, and which. */
+    private final Map<ResourceLocation, String> kept = new HashMap<>();
 
     /** @throws ReflectiveOperationException where the game's classes aren't as expected */
     VanillaTickers() throws ReflectiveOperationException {
@@ -51,19 +68,45 @@ final class VanillaTickers {
         sprite = field(atlasTicker, TextureAtlasSprite.class);
     }
 
-    /** Null, with the reason logged once, where vanilla's animation is out of reach or another mod has changed it. */
+    /** Null where vanilla's animation is out of reach, or has a mixin of another mod that isn't {@link #PARTIAL}. */
     static VanillaTickers get() {
         if (sought) return found;
         sought = true;
+        if (Boolean.getBoolean(OFF)) {
+            refusal = OFF + " is set";
+            return null;
+        }
         try {
             VanillaTickers tickers = new VanillaTickers();
-            String foreign = tickers.foreignMixin();
-            if (foreign == null) found = tickers;
-            else LOGGER.info("[chimera] animated textures stay on the CPU for {}", foreign);
-        } catch (ReflectiveOperationException | RuntimeException failure) {
-            LOGGER.warn("[chimera] animated textures stay on the CPU", failure);
+            refusal = tickers.keep(tickers.foreignMixins());
+            if (refusal == null) found = tickers;
+        } catch (ReflectiveOperationException | RuntimeException | LinkageError failure) {
+            // a method another mod added can name a class that isn't there
+            LOGGER.warn("[chimera] animated textures: the game's tickers can't be read", failure);
+            refusal = "the game's tickers can't be read";
         }
         return found;
+    }
+
+    /** Why the atlas's animations must stay on the CPU; null when they needn't. */
+    static String refusal(ResourceLocation atlas) {
+        VanillaTickers tickers = get();
+        return tickers == null ? refusal : tickers.kept.get(atlas);
+    }
+
+    /** Whether {@link #refusal} is the atlas's alone, as known beforehand. */
+    static boolean partial(ResourceLocation atlas) {
+        return get() != null && found.kept.containsKey(atlas);
+    }
+
+    /** Keeps the atlases that known mixins act on; returns the first mixin that isn't known. */
+    private String keep(Set<String> mixins) {
+        for (String mixin : mixins) {
+            Set<ResourceLocation> atlases = PARTIAL.get(mixin);
+            if (atlases == null) return mixin;
+            atlases.forEach(atlas -> kept.put(atlas, mixin));
+        }
+        return null;
     }
 
     private static Class<?> type(String inner) throws ReflectiveOperationException {
@@ -85,19 +128,23 @@ final class VanillaTickers {
         throw new NoSuchFieldException(owner.getName() + " has no " + type.getSimpleName());
     }
 
-    /** The mixin of a mod other than VulkanMod and Chimera in vanilla's animation, which only the CPU would run. */
-    String foreignMixin() {
+    /** The mixins of mods other than VulkanMod and Chimera in vanilla's animation, which only the CPU would run. */
+    Set<String> foreignMixins() {
+        Set<String> mixins = new LinkedHashSet<>();
         for (Class<?> type : List.of(tickerType, animationType, interpolationType)) {
             for (Method method : type.getDeclaredMethods()) {
                 MixinMerged merged = method.getAnnotation(MixinMerged.class);
                 // an accessor changes nothing
-                if (merged == null || method.isAnnotationPresent(MixinProxy.class)) continue;
+                if (merged == null || method.isAnnotationPresent(Accessor.class)
+                        || method.isAnnotationPresent(Invoker.class)) {
+                    continue;
+                }
                 if (!merged.mixin().startsWith("net.vulkanmod.") && !merged.mixin().startsWith("net.chimera.mixin.")) {
-                    return merged.mixin();
+                    mixins.add(merged.mixin());
                 }
             }
         }
-        return null;
+        return mixins;
     }
 
     /** Whether the contents have an animation of vanilla's own. */
@@ -127,16 +174,22 @@ final class VanillaTickers {
             return null;
         }
         List<?> shown = (List<?>) entries.get(shownFrames);
-        int[] frames = new int[shown.size()];
+        int[] entries = new int[shown.size()];
         int[] times = new int[shown.size()];
-        for (int i = 0; i < frames.length; i++) {
-            frames[i] = frame.getInt(shown.get(i));
+        IntArrayList frames = new IntArrayList();
+        for (int i = 0; i < entries.length; i++) {
+            int index = frame.getInt(shown.get(i));
+            entries[i] = frames.indexOf(index);
+            if (entries[i] < 0) {
+                entries[i] = frames.size();
+                frames.add(index);
+            }
             times[i] = time.getInt(shown.get(i));
         }
         AnimatedSprite read = new AnimatedSprite(source, ticker, placed.getX(), placed.getY(), contents.width(),
                 contents.height(), contents.byMipLevel,
                 AnimatedSprite.levels(contents.width(), contents.height(), contents.byMipLevel.length),
-                columns.getInt(shownFrames), frames, times, blended != null, entry.getInt(ticker),
+                columns.getInt(shownFrames), frames.toIntArray(), entries, times, blended != null, entry.getInt(ticker),
                 elapsed.getInt(ticker));
         return read.levels() <= atlasLevels && placed(read) && complete(read) ? read : null;
     }

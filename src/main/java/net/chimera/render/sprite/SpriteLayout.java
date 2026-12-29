@@ -2,11 +2,12 @@
 
 package net.chimera.render.sprite;
 
-import it.unimi.dsi.fastutil.ints.Int2IntOpenHashMap;
+import com.mojang.blaze3d.platform.NativeImage;
 import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.longs.Long2IntLinkedOpenHashMap;
+import net.chimera.mixin.ChimeraNativeImageAccessor;
+import org.lwjgl.system.MemoryUtil;
 
-import java.nio.IntBuffer;
 import java.util.List;
 
 /**
@@ -22,6 +23,8 @@ final class SpriteLayout {
     private final Long2IntLinkedOpenHashMap rounding = new Long2IntLinkedOpenHashMap();
     /** Each sprite's first entry in the arrays by entry, and their end. */
     final int[] firstEntry;
+    /** Each sprite's first frame. */
+    private final int[] firstFrame;
     /** The frame each entry shows. */
     final int[] entryTexel;
     final int[] entryTicks;
@@ -36,7 +39,8 @@ final class SpriteLayout {
         this.sprites = List.copyOf(sprites);
         int count = sprites.size();
         firstEntry = new int[count + 1];
-        for (int i = 0; i < count; i++) firstEntry[i + 1] = firstEntry[i] + sprites.get(i).frames().length;
+        for (int i = 0; i < count; i++) firstEntry[i + 1] = firstEntry[i] + sprites.get(i).entries().length;
+        firstFrame = new int[count];
         entryTexel = new int[firstEntry[count]];
         entryTicks = new int[firstEntry[count]];
         entryFractions = new int[firstEntry[count]][];
@@ -46,21 +50,14 @@ final class SpriteLayout {
         jobWords = SpriteShader.HEADER_WORDS + sprites.stream().mapToInt(AnimatedSprite::jobWords).sum();
     }
 
-    private int placeFrames(int sprite, int next) {
-        AnimatedSprite source = sprites.get(sprite);
-        int texels = source.texels();
-        Int2IntOpenHashMap placed = new Int2IntOpenHashMap();
-        for (int i = 0; i < source.frames().length; i++) {
-            int entry = firstEntry[sprite] + i;
-            entryTicks[entry] = source.times()[i];
-            int frame = source.frames()[i];
-            if (!placed.containsKey(frame)) {
-                placed.put(frame, next);
-                next = Math.addExact(next, texels);
-            }
-            entryTexel[entry] = placed.get(frame);
+    private int placeFrames(int index, int next) {
+        AnimatedSprite sprite = sprites.get(index);
+        firstFrame[index] = next;
+        for (int i = 0; i < sprite.entries().length; i++) {
+            entryTicks[firstEntry[index] + i] = sprite.times()[i];
+            entryTexel[firstEntry[index] + i] = next + sprite.entries()[i] * sprite.texels();
         }
-        return next;
+        return Math.addExact(next, Math.multiplyExact(sprite.frames().length, sprite.texels()));
     }
 
     /** Gives each blended entry the fractions of its time, which entries of one time share. */
@@ -115,36 +112,43 @@ final class SpriteLayout {
         return ((long) jobs + jobWords) * Integer.BYTES;
     }
 
-    /** Writes the frames and rounding bits. */
-    void fill(IntBuffer words) {
-        words.put(0, jobs);
+    /** Writes the frames and rounding bits from {@code address} on. */
+    void fill(long address) {
+        MemoryUtil.memPutInt(address, jobs);
         for (int i = 0; i < sprites.size(); i++) {
             AnimatedSprite sprite = sprites.get(i);
-            int levelStart = 0;
+            long first = address + (long) firstFrame[i] * Integer.BYTES;
             for (int level = 0; level < sprite.levels(); level++) {
-                fillLevel(words, i, level, levelStart);
-                levelStart += (sprite.width() >> level) * (sprite.height() >> level);
+                fillLevel(sprite, level, first);
+                first += (long) (sprite.width() >> level) * (sprite.height() >> level) * Integer.BYTES;
             }
         }
         for (var bits : rounding.long2IntEntrySet()) {
             int time = (int) bits.getLongKey();
             int[] set = new int[SpriteShader.roundingWords(time)];
             SpriteShader.roundingBits((int) (bits.getLongKey() >>> 32), time, set, 0);
-            words.put(bits.getIntValue(), set);
+            MemoryUtil.memIntBuffer(address + (long) bits.getIntValue() * Integer.BYTES, set.length).put(set);
         }
     }
 
-    private void fillLevel(IntBuffer words, int index, int level, int levelStart) {
-        AnimatedSprite sprite = sprites.get(index);
-        int[] texels = sprite.images()[level].getPixelsRGBA();
-        int stride = sprite.images()[level].getWidth();
-        int width = sprite.width() >> level;
+    /** One level of each frame, the first of them at {@code target}. */
+    private static void fillLevel(AnimatedSprite sprite, int level, long target) {
+        NativeImage image = sprite.images()[level];
+        long pixels = ((ChimeraNativeImageAccessor) (Object) image).chimera$pixels();
+        if (pixels == 0) throw new IllegalStateException("a sprite's image is closed");
+        long stride = (long) image.getWidth() * Integer.BYTES;
+        long row = (long) (sprite.width() >> level) * Integer.BYTES;
+        int rows = sprite.height() >> level;
+        long frameBytes = (long) sprite.texels() * Integer.BYTES;
         for (int i = 0; i < sprite.frames().length; i++) {
             int frame = sprite.frames()[i];
-            int from = frameY(sprite, frame, level) * stride + frameX(sprite, frame, level);
-            int to = entryTexel[firstEntry[index] + i] + levelStart;
-            for (int row = 0; row < sprite.height() >> level; row++) {
-                words.put(to + row * width, texels, from + row * stride, width);
+            long from = pixels + frameY(sprite, frame, level) * stride
+                    + (long) frameX(sprite, frame, level) * Integer.BYTES;
+            long to = target + i * frameBytes;
+            if (stride == row) {
+                MemoryUtil.memCopy(from, to, row * rows);
+            } else {
+                for (int y = 0; y < rows; y++) MemoryUtil.memCopy(from + y * stride, to + y * row, row);
             }
         }
     }

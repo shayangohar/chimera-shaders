@@ -132,6 +132,7 @@
     "ChimeraShadowDecalMixin",
     "ChimeraAtlasAnimationMixin",
     "ChimeraAtlasStorageMixin",
+    "ChimeraNativeImageAccessor",
     "ChimeraAtlasMaterialMixin",
     "ChimeraTextureManagerAccessor",
     "ChimeraSamplerManagerAccessor",

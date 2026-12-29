@@ -5,8 +5,6 @@ package net.chimera.render.sprite;
 import com.mojang.blaze3d.platform.NativeImage;
 import net.minecraft.client.renderer.texture.TextureAtlasSprite;
 
-import java.util.Arrays;
-
 /**
  * An atlas sprite whose animation is vanilla's own, as read from its ticker.
  *
@@ -14,13 +12,14 @@ import java.util.Arrays;
  * @param ticker  the vanilla ticker behind it, which keeps the counters while the GPU path is away
  * @param levels  mip levels the sprite has texels in, which can be fewer than the atlas's
  * @param columns frames along the image's x
- * @param frames  the image's frame shown by each entry of the animation
+ * @param frames  the image's frames in use, each once
+ * @param entries the place in {@code frames} of the one each entry of the animation shows
  * @param times   ticks each entry is shown for
  * @param entry   the entry shown now
  * @param elapsed ticks it has been shown for
  */
 record AnimatedSprite(TextureAtlasSprite.Ticker source, Object ticker, int x, int y, int width, int height,
-        NativeImage[] images, int levels, int columns, int[] frames, int[] times, boolean interpolated,
+        NativeImage[] images, int levels, int columns, int[] frames, int[] entries, int[] times, boolean interpolated,
         int entry, int elapsed) {
     /** Texels of one frame with its mip levels. */
     int texels() {
@@ -31,7 +30,7 @@ record AnimatedSprite(TextureAtlasSprite.Ticker source, Object ticker, int x, in
 
     /** Buffer memory it needs: each frame in use, once, and its part of a batch. */
     long bytes() {
-        return (Arrays.stream(frames).distinct().count() * texels() + jobWords()) * Integer.BYTES;
+        return ((long) frames.length * texels() + jobWords()) * Integer.BYTES;
     }
 
     /** Words of a batch that shows it anew. */

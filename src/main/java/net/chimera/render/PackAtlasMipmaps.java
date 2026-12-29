@@ -41,6 +41,11 @@ public final class PackAtlasMipmaps {
         LEVELS.reset();
     }
 
+    /** Whether the next frame boundary changes the levels of this atlas's sprites. */
+    public static boolean swapDue(TextureAtlas asked) {
+        return asked == atlas && LEVELS.due(wanted);
+    }
+
     /** Applies the wanted levels at the frame boundary. Never throws; a failed swap retries at the next pack change. */
     public static void reconcile() {
         if (atlas == null || !LEVELS.due(wanted)) return;

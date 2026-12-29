@@ -3,6 +3,7 @@
 package net.chimera.render.sprite;
 
 import com.mojang.blaze3d.platform.NativeImage;
+import net.minecraft.client.renderer.texture.MissingTextureAtlasSprite;
 import net.minecraft.client.renderer.texture.SpriteContents;
 import net.minecraft.client.renderer.texture.SpriteLoader;
 import net.minecraft.client.renderer.texture.TextureAtlasSprite;
@@ -29,31 +30,44 @@ final class SpriteScene {
     private static final ResourceLocation ATLAS = ResourceLocation.withDefaultNamespace("test");
     private final Random random = new Random(7);
     final int size;
+    final int levels;
     final List<SpriteContents> contents = new ArrayList<>();
-    private final List<TextureAtlasSprite> sprites = new ArrayList<>();
+    final List<TextureAtlasSprite> sprites = new ArrayList<>();
+    private final TextureAtlasSprite missing;
     final List<TextureAtlasSprite.Ticker> tickers = new ArrayList<>();
-    final int[][] texels = new int[LEVELS][];
+    final int[][] texels;
     private int shelfX;
     private int shelfY;
     private int shelfHeight;
 
     /** @param inMemory whether the atlas is in memory too, for the game's tickers to write */
-    SpriteScene(int size, boolean inMemory) {
+    SpriteScene(int size, int levels, boolean inMemory) {
         this.size = size;
+        this.levels = levels;
+        texels = new int[levels][];
+        // every atlas has one, or the game won't have it
+        missing = place(contents(noise(16, 16), "{'animation': {}}", false), 0, 0);
+        shelfX = 16;
+        shelfHeight = 16;
         if (!inMemory) return;
         // texels no sprite covers, which nothing may write
-        for (int level = 0; level < LEVELS; level++) {
+        for (int level = 0; level < levels; level++) {
             texels[level] = random.ints((long) (size >> level) * (size >> level)).toArray();
         }
+        upload(MemoryAtlas.of(texels, size), missing::uploadFirstFrame);
     }
 
     SpriteScene(int size) {
-        this(size, true);
+        this(size, LEVELS, true);
     }
 
     /** Sprites of every shape and order an animation comes in. */
     static SpriteScene everyKind() {
-        SpriteScene scene = new SpriteScene(512);
+        return everyKind(LEVELS);
+    }
+
+    static SpriteScene everyKind(int levels) {
+        SpriteScene scene = new SpriteScene(512, levels, true);
         scene.add(16, 128, "");
         scene.add(16, 128, "'frametime': 3");
         scene.add(16, 64, "'frames': [0, 1, 0, 2, 2, {'index': 1, 'time': 5}, 3], 'frametime': 2");
@@ -103,7 +117,7 @@ final class SpriteScene {
         add(contents(noise(width, height), "{'animation': {" + animation + "}}", true));
     }
 
-    private static SpriteContents contents(NativeImage image, String metadata, boolean modded) {
+    private SpriteContents contents(NativeImage image, String metadata, boolean modded) {
         try {
             var parsed = ResourceMetadata.fromJsonStream(
                     new ByteArrayInputStream(metadata.replace('\'', '"').getBytes(StandardCharsets.UTF_8)));
@@ -111,7 +125,7 @@ final class SpriteScene {
                     .calculateFrameSize(image.getWidth(), image.getHeight());
             SpriteContents made = modded ? new SpriteContents(ATLAS, frame, image, parsed) {}
                     : new SpriteContents(ATLAS, frame, image, parsed);
-            made.increaseMipLevel(LEVELS - 1);
+            made.increaseMipLevel(levels - 1);
             return made;
         } catch (IOException failure) {
             throw new UncheckedIOException(failure);
@@ -120,7 +134,7 @@ final class SpriteScene {
 
     /** Places the sprite as the stitcher does, on a multiple of its smallest level's texel. */
     void add(SpriteContents made) {
-        int step = 1 << LEVELS - 1;
+        int step = 1 << levels - 1;
         int width = Math.ceilDiv(made.width(), step) * step;
         int height = Math.ceilDiv(made.height(), step) * step;
         if (shelfX + width > size) {
@@ -134,22 +148,24 @@ final class SpriteScene {
         shelfHeight = Math.max(shelfHeight, height);
     }
 
-    void place(SpriteContents made, int x, int y) {
+    TextureAtlasSprite place(SpriteContents made, int x, int y) {
         contents.add(made);
         TextureAtlasSprite sprite = new TextureAtlasSprite(ATLAS, made, size, size, x, y) {};
         if (texels[0] != null) upload(MemoryAtlas.of(texels, size), sprite::uploadFirstFrame);
         sprites.add(sprite);
         TextureAtlasSprite.Ticker ticker = sprite.createTicker();
         if (ticker != null) tickers.add(ticker);
+        return sprite;
     }
 
     /** What the game has of the atlas when it makes the image. */
     SpriteLoader.Preparations stitched() {
         Map<ResourceLocation, TextureAtlasSprite> regions = new HashMap<>();
-        for (TextureAtlasSprite sprite : sprites) {
+        regions.put(MissingTextureAtlasSprite.getLocation(), missing);
+        for (TextureAtlasSprite sprite : sprites.subList(1, sprites.size())) {
             regions.put(ResourceLocation.withDefaultNamespace("sprite" + regions.size()), sprite);
         }
-        return new SpriteLoader.Preparations(size, size, LEVELS - 1, null, regions, null);
+        return new SpriteLoader.Preparations(size, size, levels - 1, missing, regions, null);
     }
 
     /** The first frames, as a stitch uploads them to {@code atlas}. */
@@ -180,7 +196,7 @@ final class SpriteScene {
             VanillaTickers vanilla = new VanillaTickers();
             List<AnimatedSprite> read = new ArrayList<>();
             for (TextureAtlasSprite.Ticker ticker : tickers) {
-                AnimatedSprite sprite = vanilla.read(ticker, LEVELS);
+                AnimatedSprite sprite = vanilla.read(ticker, levels);
                 if (sprite != null) read.add(sprite);
             }
             return read;
@@ -191,8 +207,7 @@ final class SpriteScene {
 
     /** The atlas as it is, but with other texels in every animated sprite, which the first batch must write. */
     int[][] scribbled(List<AnimatedSprite> sprites) {
-        int[][] copy = new int[LEVELS][];
-        for (int level = 0; level < LEVELS; level++) copy[level] = texels[level].clone();
+        int[][] copy = copy(texels);
         for (AnimatedSprite sprite : sprites) {
             for (int level = 0; level < sprite.levels(); level++) {
                 int across = size >> level;
@@ -203,5 +218,35 @@ final class SpriteScene {
             }
         }
         return copy;
+    }
+
+    /** {@code around} with the places of the scene's sprites taken from {@code atlas}. */
+    int[][] within(int[][] around, int[][] atlas) {
+        int[][] copy = copy(around);
+        for (TextureAtlasSprite sprite : sprites) {
+            SpriteContents made = sprite.contents();
+            for (int level = 0; level < AnimatedSprite.levels(made.width(), made.height(), levels); level++) {
+                for (int y = 0; y < made.height() >> level; y++) {
+                    int row = ((sprite.getY() >> level) + y) * (size >> level) + (sprite.getX() >> level);
+                    System.arraycopy(atlas[level], row, copy[level], row, made.width() >> level);
+                }
+            }
+        }
+        return copy;
+    }
+
+    private static int[][] copy(int[][] texels) {
+        int[][] copy = new int[texels.length][];
+        for (int level = 0; level < copy.length; level++) copy[level] = texels[level].clone();
+        return copy;
+    }
+
+    /** Gives the sprites the mip levels of {@code other}'s, which has the same. */
+    void takeLevels(SpriteScene other) {
+        for (int i = 0; i < contents.size(); i++) {
+            for (int level = 1; level < levels; level++) {
+                contents.get(i).byMipLevel[level].copyFrom(other.contents.get(i).byMipLevel[level]);
+            }
+        }
     }
 }

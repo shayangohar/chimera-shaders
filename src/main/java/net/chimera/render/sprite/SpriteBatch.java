@@ -42,15 +42,16 @@ final class SpriteBatch implements AutoCloseable {
 
     private final SpriteLayout layout;
     private final ByteBuffer jobs;
-    /** The batch's tiles, moved behind its jobs once those are counted. */
+    /** The batch's tiles, in the buffer's second half until its jobs are counted. */
     private final long tiles;
     private int jobCount;
     private int tileCount;
 
     SpriteBatch(SpriteLayout layout) {
         this.layout = layout;
-        jobs = MemoryUtil.memAlloc(layout.jobWords * Integer.BYTES);
-        tiles = MemoryUtil.nmemAllocChecked((long) layout.jobWords * Integer.BYTES);
+        int half = layout.jobWords * Integer.BYTES;
+        jobs = MemoryUtil.memAlloc(2 * half);
+        tiles = MemoryUtil.memAddress(jobs) + half;
     }
 
     /** Collects the sprites that changed since the last call; false when none did. */
@@ -143,6 +144,5 @@ final class SpriteBatch implements AutoCloseable {
     @Override
     public void close() {
         MemoryUtil.memFree(jobs);
-        MemoryUtil.nmemFree(tiles);
     }
 }

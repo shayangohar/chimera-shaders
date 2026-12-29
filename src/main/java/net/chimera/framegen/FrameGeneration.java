@@ -63,6 +63,7 @@ public final class FrameGeneration {
     static final String NEEDS_LIBRARIES = "Needs NVIDIA's Streamline libraries.";
     private static final String NEEDS_NVIDIA = "Needs an NVIDIA graphics card.";
     private static final String NEEDS_FSR_LIBRARIES = "Needs AMD's FSR libraries.";
+    private static final String DEVICE_REFUSED = "The graphics driver refused what AMD FSR Frame Generation needs.";
     private static final String NO_REFLEX = "Can't run on this graphics card or driver.";
     private static final String FAILED = "Failed. Off until restart.";
     /** sl::Result values that rule a machine out. */
@@ -135,9 +136,12 @@ public final class FrameGeneration {
         return begun.part() == FrameGenerationMethod.FSR;
     }
 
-    /** Whether the device is to be made for AMD's FSR 4 generator, as the saved choice could run it. */
+    /**
+     * Whether the device is to be made for AMD's FSR 4 generator, as the saved choice could run it; known once
+     * {@link #extendDevice} has been.
+     */
     public static boolean startsFsr4() {
-        return amdsStarts() && settings.fsrVersion() != FsrVersion.FSR3;
+        return amd != null && settings.fsrVersion() != FsrVersion.FSR3;
     }
 
     /** Why AMD's can't start here, for the player; null when it can. */
@@ -196,7 +200,7 @@ public final class FrameGeneration {
      */
     public static boolean extendDevice(VkPhysicalDevice physical, VkDeviceCreateInfo info, MemoryStack stack) {
         if (!amdsStarts()) return false;
-        begun.mark().asks(Fsr4Device.readyForFrames() ? Fsr.DEVICE_MARK : "the device");
+        begun.mark().asks("the device");
         FsrGenerator.Host host = new FsrGenerator.Host(() -> FsrGame.of(Vulkan.getVkDevice(),
                 DeviceManager.getGraphicsQueue().queue().address(), Queue.getQueueFamilies().graphicsFamily),
                 () -> settings.fsrVersion(), begun.mark()::starts);
@@ -209,11 +213,11 @@ public final class FrameGeneration {
         return false;
     }
 
-    /** The driver made no device with {@link #extendDevice}'s part, and is asked for one without. */
+    /** The driver made no device with only {@link #extendDevice}'s part, and is asked for one without. */
     public static void deviceRefused(int result) {
         if (amd == null) return;
         amd = null;
-        fsrDown = FAILED;
+        fsrDown = DEVICE_REFUSED;
         LOGGER.warn("[chimera] AMD FSR Frame Generation off until restart: the driver refused a device with its queues,"
                 + " Vulkan result {}", result);
     }
@@ -224,6 +228,8 @@ public final class FrameGeneration {
      */
     public static int createDevice(VkPhysicalDevice physical, VkDeviceCreateInfo createInfo,
             PointerBuffer deviceOut) {
+        // refused, FSR 4's part leaves its name on the mark: a crash in the next attempt also came of asking for it
+        if (amd != null && Fsr4Device.readyForFrames()) begun.mark().asks(Fsr.DEVICE_MARK);
         if (streamline != null) {
             int supported = streamline.supported(Streamline.FRAME_GENERATION, physical);
             String noGeneration = supported == Streamline.OK ? null : unsupportedReason(supported, driverRequired());

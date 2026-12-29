@@ -150,8 +150,8 @@ public abstract class ChimeraDeviceFeaturesMixin {
     /**
      * Chains the offered Vulkan 1.2 features, buffer device address for NGX, dynamic rendering, last-vertex mode
      * and what FSR's shaders need after the host's own structs, then makes the device, through Streamline where
-     * Frame Generation runs, and once more without FSR 4's part where the driver refuses that. New structs live on
-     * the caller's stack frame, which outlasts vkCreateDevice.
+     * Frame Generation runs. Where the driver refuses it, FSR 4's features come off first and then the queues of AMD's
+     * Frame Generation. New structs live on the caller's stack frame, which outlasts vkCreateDevice.
      */
     @Redirect(
             method = "createLogicalDevice",
@@ -167,13 +167,12 @@ public abstract class ChimeraDeviceFeaturesMixin {
                 Dlss.deviceReady() && chimera$offersBufferDeviceAddress);
         if (ProvokingVertex.last()) ProvokingVertex.enable(info, MemoryStack.stackGet());
         if (ComputeDerivatives.wanted(physical)) ComputeDerivatives.enable(info, MemoryStack.stackGet());
-        int result = DeviceRequest.create(info,
-                () -> Fsr.extendDevice(physical, info, FrameGeneration.startsFsr4(), MemoryStack.stackGet())
-                        | FrameGeneration.extendDevice(physical, info, MemoryStack.stackGet()),
-                () -> FrameGeneration.createDevice(physical, info, device), refused -> {
-                    Fsr4Device.refused(refused);
-                    FrameGeneration.deviceRefused(refused);
-                });
+        int result = DeviceRequest.create(info, List.of(
+                new DeviceRequest.Part(() -> FrameGeneration.extendDevice(physical, info, MemoryStack.stackGet()),
+                        FrameGeneration::deviceRefused),
+                new DeviceRequest.Part(() -> Fsr.extendDevice(physical, info, FrameGeneration.startsFsr4(),
+                        MemoryStack.stackGet()), Fsr4Device::refused)),
+                () -> FrameGeneration.createDevice(physical, info, device));
         if (result == VK_SUCCESS) Fsr.deviceMade();
         return result;
     }

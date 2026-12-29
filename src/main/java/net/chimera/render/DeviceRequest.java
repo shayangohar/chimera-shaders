@@ -6,7 +6,9 @@ import org.lwjgl.vulkan.VkDeviceCreateInfo;
 import org.lwjgl.vulkan.VkPhysicalDeviceVulkan11Features;
 import org.lwjgl.vulkan.VkPhysicalDeviceVulkan12Features;
 
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Deque;
 import java.util.List;
 import java.util.function.BooleanSupplier;
 import java.util.function.IntConsumer;
@@ -24,6 +26,14 @@ import static org.lwjgl.vulkan.VK12.VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2
  * structs a part may write to.
  */
 public final class DeviceRequest {
+    /**
+     * An optional part of the device: {@code add} puts it on the create info and says whether it put on any, and
+     * {@code refused} hears the VkResult of a device that wasn't made with it.
+     */
+    public record Part(BooleanSupplier add, IntConsumer refused) {}
+
+    private record Added(DeviceRequest before, Part part) {}
+
     private record Kept(long address, byte[] bytes) {}
 
     private final List<Kept> kept = new ArrayList<>();
@@ -37,17 +47,23 @@ public final class DeviceRequest {
     }
 
     /**
-     * What {@code create} returns with the parts {@code add} puts on {@code info}; where that fails, {@code refused}
-     * hears the VkResult and {@code create} runs once more without them. {@code add} says whether it added any.
+     * What {@code create} returns with {@code parts} put on {@code info} in their order. Where that fails, the last
+     * one comes off and {@code create} runs again, until it makes a device or has failed without any.
      */
-    public static int create(VkDeviceCreateInfo info, BooleanSupplier add, IntSupplier create, IntConsumer refused) {
-        DeviceRequest plain = new DeviceRequest(info);
-        boolean added = add.getAsBoolean();
+    public static int create(VkDeviceCreateInfo info, List<Part> parts, IntSupplier create) {
+        Deque<Added> added = new ArrayDeque<>();
+        for (Part part : parts) {
+            DeviceRequest before = new DeviceRequest(info);
+            if (part.add().getAsBoolean()) added.push(new Added(before, part));
+        }
         int result = create.getAsInt();
-        if (result == VK_SUCCESS || !added) return result;
-        plain.restore();
-        refused.accept(result);
-        return create.getAsInt();
+        while (result != VK_SUCCESS && !added.isEmpty()) {
+            Added last = added.pop();
+            last.before().restore();
+            last.part().refused().accept(result);
+            result = create.getAsInt();
+        }
+        return result;
     }
 
     private void keep(long address, int size) {

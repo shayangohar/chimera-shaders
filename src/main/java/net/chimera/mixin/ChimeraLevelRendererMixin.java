@@ -99,7 +99,9 @@ public abstract class ChimeraLevelRendererMixin {
     private void chimera$closeWindow(DeltaTracker deltaTracker, boolean renderBlockOutline, Camera camera,
                                      GameRenderer gameRenderer, LightTexture lightTexture, Matrix4f modelView,
                                      Matrix4f projection, Operation<Void> original) {
-        if (ChimeraRenderer.segmentsActive() && SecondView.begins(Minecraft.getInstance().getMainRenderTarget())) return;
+        // asked first, as it notes the level too
+        boolean secondView = SecondView.begins(Minecraft.getInstance().getMainRenderTarget());
+        if (secondView && ChimeraRenderer.segmentsActive()) return;
         try {
             original.call(deltaTracker, renderBlockOutline, camera, gameRenderer, lightTexture, modelView, projection);
         } finally {

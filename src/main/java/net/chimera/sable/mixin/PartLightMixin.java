@@ -23,11 +23,12 @@ public abstract class PartLightMixin {
     @Final
     protected BlockPos pos;
 
+    // applied by Sable's version alone, and Flywheel may come in a later one
     @ModifyExpressionValue(method = {"computePackedLight",
             "relight(Lnet/minecraft/core/BlockPos;Ljava/util/Iterator;)V",
             "relight(Lnet/minecraft/core/BlockPos;Ljava/lang/Iterable;)V"}, at = @At(value = "INVOKE",
             target = "Lnet/minecraft/client/renderer/LevelRenderer;getLightColor("
-                    + "Lnet/minecraft/world/level/BlockAndTintGetter;Lnet/minecraft/core/BlockPos;)I"))
+                    + "Lnet/minecraft/world/level/BlockAndTintGetter;Lnet/minecraft/core/BlockPos;)I"), require = 0)
     private int chimera$underSky(int light) {
         return ShipSky.reaching(pos, light);
     }

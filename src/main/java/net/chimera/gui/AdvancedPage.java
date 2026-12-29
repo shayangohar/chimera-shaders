@@ -22,7 +22,10 @@ import net.vulkanmod.config.option.SwitchOption;
 import java.util.Locale;
 import java.util.function.Supplier;
 
-/** Chimera's Advanced page: upscaling and Frame Generation settings few players need, open while they run. */
+/**
+ * Chimera's Advanced page: upscaling and Frame Generation settings few players need, open while they run, and what
+ * every start gets ready.
+ */
 final class AdvancedPage {
     private AdvancedPage() {}
 
@@ -71,7 +74,7 @@ final class AdvancedPage {
         String generation = Component.translatable("options.chimera.frameGeneration").getString();
         String name = Component.translatable("options.chimera.page.advanced").getString();
         return new OptionPage(name, new OptionBlock[]{new OptionBlock(title, options),
-                new OptionBlock(generation, new Option<?>[]{interfaceMask})});
+                new OptionBlock(generation, new Option<?>[]{interfaceMask}), ReadyOptions.block(config)});
     }
 
     /** The offset in levels from quarter levels; none reads Default. */

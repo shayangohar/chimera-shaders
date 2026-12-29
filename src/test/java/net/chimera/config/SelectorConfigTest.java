@@ -5,9 +5,9 @@ package net.chimera.config;
 import net.chimera.dlss.Ngx;
 import net.chimera.fsr.Fsr;
 import net.chimera.fsr.FsrVersion;
-import net.chimera.framegen.FrameGeneration;
 import net.chimera.framegen.FrameGenerationMethod;
 import net.chimera.framegen.FrameGenerationSettings;
+import net.chimera.framegen.GenerationStart;
 import net.chimera.framegen.ReflexMode;
 import net.chimera.upscale.UpscaleMode;
 import net.chimera.upscale.UpscaleSettings;
@@ -23,6 +23,7 @@ import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -68,7 +69,9 @@ final class SelectorConfigTest {
             config.setUpscaling(Upscaling.FSR);
             config.setFsrVersion(FsrVersion.AUTO);
             boolean fsr4 = ran.contains("4");
-            assertEquals(fsr4, Fsr.standDown(config, ran).contains("FSR 4"), ran);
+            Fsr.StoodDown off = Fsr.standDown(config, ran);
+            assertEquals(fsr4, off.upscaling().contains("FSR 4"), ran);
+            assertNull(off.ready(), "FSR 4 wasn't kept ready");
             UpscaleSettings next = ChimeraConfig.load(file).upscale();
             assertEquals(Upscaling.OFF, next.method(), ran);
             assertEquals(fsr4 ? FsrVersion.FSR3 : FsrVersion.AUTO, next.fsrVersion(), ran);
@@ -262,7 +265,9 @@ final class SelectorConfigTest {
                     FrameGenerationSettings expected = new FrameGenerationSettings(on, multiplier, reflex);
                     ChimeraConfig old = ChimeraConfig.load(file);
                     assertEquals(expected, old.frameGeneration(), "loaded from " + before);
-                    assertEquals(on || reflex != ReflexMode.OFF, old.frameGeneration().wantsStreamline());
+                    assertEquals(on || reflex != ReflexMode.OFF ? FrameGenerationMethod.DLSS
+                            : FrameGenerationMethod.OFF, starts(old), "nothing is kept ready unasked");
+                    assertFalse(old.fsr4Ready());
                     old.setFastChunkLoading(true);
                     assertEquals(expected, ChimeraConfig.load(file).frameGeneration(), "saved from " + before);
                     assertTrue(Files.readAllLines(file, StandardCharsets.ISO_8859_1).containsAll(before),
@@ -281,7 +286,7 @@ final class SelectorConfigTest {
             ChimeraConfig config = ChimeraConfig.load(file);
             config.setFrameGeneration(FrameGenerationMethod.FSR);
             config.setFrameGenerationFsrVersion(FsrVersion.AUTO);
-            FrameGeneration.standDown(config, ran);
+            GenerationStart.standDown(config, FrameGenerationMethod.FSR, ran);
             FrameGenerationSettings next = ChimeraConfig.load(file).frameGeneration();
             assertEquals(FrameGenerationMethod.OFF, next.method(), ran);
             assertEquals(ran.equals("generator 4.0.2") || ran.equals(Fsr.DEVICE_MARK) ? FsrVersion.FSR3
@@ -301,15 +306,20 @@ final class SelectorConfigTest {
         FrameGenerationSettings amd = ChimeraConfig.load(file).frameGeneration();
         assertEquals(new FrameGenerationSettings(FrameGenerationMethod.FSR, 4, FsrVersion.FSR3, ReflexMode.BOOST),
                 amd);
-        assertFalse(amd.wantsStreamline(), "NVIDIA's libraries stay out");
+        assertEquals(FrameGenerationMethod.FSR, starts(config), "NVIDIA's libraries stay out");
         config.setFrameGeneration(FrameGenerationMethod.OFF);
         FrameGenerationSettings off = ChimeraConfig.load(file).frameGeneration();
         assertEquals(FrameGenerationMethod.OFF, off.method(), "no queues are asked for either");
         assertEquals(ReflexMode.BOOST, off.reflex());
-        assertTrue(off.wantsStreamline(), "Reflex runs alone again");
+        assertEquals(FrameGenerationMethod.DLSS, starts(config), "Reflex runs alone again");
         config.setFrameGeneration(FrameGenerationMethod.DLSS);
         assertEquals(new FrameGenerationSettings(FrameGenerationMethod.DLSS, 4, FsrVersion.FSR3, ReflexMode.BOOST),
                 ChimeraConfig.load(file).frameGeneration());
+    }
+
+    /** Whose part for Frame Generation the next start gets ready. */
+    private static FrameGenerationMethod starts(ChimeraConfig config) {
+        return config.frameGeneration().starts(config.frameGenerationReady());
     }
 
     @Test

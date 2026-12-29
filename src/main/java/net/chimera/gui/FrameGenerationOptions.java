@@ -55,11 +55,15 @@ final class FrameGenerationOptions {
                 FrameGeneration.needsFsrLibraries());
         CyclingOption<FrameGenerationMethod> method = new LockableCyclingOption<>(Component.translatable(KEY),
                 choices, config::setFrameGeneration, () -> config.frameGeneration().method());
-        method.setTranslator(next -> Component.translatable(KEY + "." + PerformancePage.key(next)));
+        method.setTranslator(FrameGenerationOptions::methodName);
         method.setTooltip(FrameGenerationOptions::methodTooltip);
         method.setActivationFn(() -> choices.length > 1);
         method.setOnChange(() -> METHOD.set(method.getNewValue(), config.frameGeneration().method()));
         return method;
+    }
+
+    static Component methodName(FrameGenerationMethod method) {
+        return Component.translatable(KEY + "." + PerformancePage.key(method));
     }
 
     /**
@@ -144,7 +148,10 @@ final class FrameGenerationOptions {
             String turnedOff = FrameGeneration.reflexTurnedOff();
             return turnedOff == null ? null : Component.literal(turnedOff);
         }
-        if (!FrameGeneration.streamlineRuns()) return Component.translatable("options.chimera.reflex.restart");
+        if (!FrameGeneration.streamlineRuns()) {
+            return ReadyOptions.restart(Component.translatable("options.chimera.reflex.restart"),
+                    ChimeraConfig.get().frameGenerationReady() == FrameGenerationMethod.DLSS);
+        }
         return generating ? Component.translatable("options.chimera.reflex.held") : null;
     }
 
@@ -175,7 +182,8 @@ final class FrameGenerationOptions {
             // a GPU that has never said what it makes says so once Streamline starts
             boolean unknown = dlss && ChimeraConfig.get().frameGenerationMost()
                     <= FrameGenerationSettings.MIN_MULTIPLIER;
-            return Component.translatable(KEY + ".restart" + (unknown ? ".more" : ""));
+            return ReadyOptions.restart(Component.translatable(KEY + ".restart" + (unknown ? ".more" : "")),
+                    ChimeraConfig.get().frameGenerationReady() == method);
         }
         if (dlss && Minecraft.getInstance().options.enableVsync().get()) {
             return Component.translatable(KEY + ".vsync");
@@ -187,12 +195,18 @@ final class FrameGenerationOptions {
     /** That a crash turned it off, else why a method isn't on offer; null for neither. */
     private static Component offState() {
         if (FrameGeneration.turnedOff() != null) return Component.literal(FrameGeneration.turnedOff());
+        return reasons(method -> method == FrameGenerationMethod.FSR && FrameGeneration.needsFsrLibraries() ? null
+                : FrameGeneration.unavailable(method));
+    }
+
+    /** What {@code block} says against each vendor's, a line each; null for nothing. */
+    static Component reasons(Function<FrameGenerationMethod, String> block) {
         MutableComponent reasons = Component.empty();
         for (FrameGenerationMethod method : List.of(FrameGenerationMethod.DLSS, FrameGenerationMethod.FSR)) {
-            String reason = FrameGeneration.unavailable(method);
-            if (reason == null || method == FrameGenerationMethod.FSR && FrameGeneration.needsFsrLibraries()) continue;
+            String reason = block.apply(method);
+            if (reason == null) continue;
             if (!reasons.getSiblings().isEmpty()) reasons.append("\n");
-            reasons.append(Component.translatable(KEY + "." + PerformancePage.key(method))).append(": " + reason);
+            reasons.append(methodName(method)).append(": " + reason);
         }
         return reasons.getSiblings().isEmpty() ? null : reasons;
     }

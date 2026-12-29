@@ -34,9 +34,10 @@ import static org.lwjgl.vulkan.VK12.VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_1
 import static org.lwjgl.vulkan.VK12.VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES;
 
 /**
- * What the shaders of AMD's FSR 4 declare, turned on for a Radeon where its driver offers it and the player had FSR
- * picked as the game started; any other device is left as it was. AMD's library asks what the GPU offers, not what the
- * device was made with, so FSR 4 may run only where {@link #state} is {@code READY} and {@link #missing} is empty.
+ * What the shaders of AMD's FSR 4 declare, turned on for a Radeon where its driver offers it and the player had FSR 4
+ * picked or kept ready as the game started; any other device is left as it was. AMD's library asks what the GPU offers,
+ * not what the device was made with, so FSR 4 may run only where {@link #state} is {@code READY} and {@link #missing}
+ * is empty.
  */
 public final class Fsr4Device {
     private static final Logger LOGGER = LoggerFactory.getLogger("chimera");
@@ -102,7 +103,7 @@ public final class Fsr4Device {
     enum State {
         /** No Radeon under Windows, the only GPUs with an FSR 4. */
         OTHER_CARD,
-        /** FSR 4 wasn't picked as the game started, so the device is as for anyone else. */
+        /** Nothing asked for FSR 4 as the game started, so the device is as for anyone else. */
         NOT_ASKED,
         /** The driver offered the features and then made no device with them. */
         REFUSED,
@@ -244,7 +245,7 @@ public final class Fsr4Device {
     static String describe() {
         return switch (state) {
             case OTHER_CARD -> "not a Radeon, so nothing for FSR 4";
-            case NOT_ASKED -> "a Radeon, but FSR 4 wasn't picked as the game started";
+            case NOT_ASKED -> "a Radeon, but nothing asked for FSR 4 as the game started";
             case REFUSED -> "the driver refused what FSR 4 needs";
             case READY -> features.entrySet().stream().map(feature -> feature.getKey()
                     + (feature.getValue() ? " on" : " MISSING")).collect(Collectors.joining(", "));

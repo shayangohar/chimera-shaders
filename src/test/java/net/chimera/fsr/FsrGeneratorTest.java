@@ -195,13 +195,37 @@ final class FsrGeneratorTest {
             Session session = new Session(amd);
             session.swapchain(true);
             session.frames(1, 1280);
-            assertEquals(List.of("swapchain 4.0.2", "generator 4.0.2"), session.marks);
-            assertEquals(List.of(false, true), session.marks.stream().map(Fsr::blamesFsr4).toList());
+            assertEquals(List.of("swapchain library", "swapchain 4.0.2", "generator 4.0.2"), session.marks);
+            assertEquals(List.of(false, false, true), session.marks.stream().map(Fsr::blamesFsr4).toList());
             session.version = FsrVersion.FSR3;
             session.swapchain(true);
             session.frames(1, 1280);
-            assertEquals(List.of("swapchain 3.1.6", "generator 3.1.6"), session.marks.subList(2, 4));
-            assertFalse(session.marks.subList(2, 4).stream().anyMatch(Fsr::blamesFsr4));
+            assertEquals(List.of("swapchain 3.1.6", "generator 3.1.6"), session.marks.subList(3, 5));
+            assertFalse(session.marks.subList(3, 5).stream().anyMatch(Fsr::blamesFsr4));
+        }
+    }
+
+    /** Kept ready, AMD's library stays out of the game until the player turns it on, which needs no restart. */
+    @Test
+    void whatIsKeptReadyLoadsOnlyOnceWanted() {
+        try (FakeAmd amd = new FakeAmd("3.1.7")) {
+            List<String> loads = new ArrayList<>();
+            Session session = new Session(amd, game -> {
+                loads.add("AMD's library");
+                return new FsrApi(amd, game.library());
+            });
+            session.swapchain(false);
+            session.frames(5, 1280);
+            // a resize
+            session.swapchain(false);
+            session.frames(5, 1280);
+            assertEquals(List.of(), loads);
+            assertEquals(List.of(), session.marks, "nothing of AMD's to blame a crash on");
+            assertEquals(0, amd.count, "calls to AMD");
+            session.play();
+            assertEquals(List.of("AMD's library"), loads);
+            assertEquals(List.of(), session.refusals);
+            session.assertClean("a session that started with it off");
         }
     }
 

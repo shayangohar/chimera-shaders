@@ -91,6 +91,24 @@ final class FsrWindowTest {
         }
     }
 
+    /** A game that only kept AMD's ready: Vulkan's own swapchain through a resize, then AMD's for the first time. */
+    @Test
+    void whatIsKeptReadyTurnsOnLater() throws InterruptedException {
+        try (Window window = new Window()) {
+            window.createSwapchain(false);
+            window.presentsPlainly(60);
+            window.resize(960, 540);
+            window.createSwapchain(false);
+            window.presentsPlainly(30);
+            for (int turn = 0; turn < 2; turn++) {
+                window.createSwapchain(true);
+                window.generates(60);
+                window.createSwapchain(false);
+                window.presentsPlainly(30);
+            }
+        }
+    }
+
     /** A window with a device made as the game makes it with AMD's method saved. */
     private static final class Window implements AutoCloseable {
         private final long window;

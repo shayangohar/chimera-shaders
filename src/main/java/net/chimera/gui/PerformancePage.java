@@ -349,14 +349,17 @@ final class PerformancePage {
     /** Auto says what runs now and what a restart brings, and FSR 4 why it can't run. */
     private static Component versionTooltip(FsrVersion version) {
         MutableComponent text = Component.translatable("options.chimera.fsr.version." + key(version) + ".tooltip");
-        Component state = null;
+        MutableComponent state = null;
         if (version == FsrVersion.AUTO && Fsr.runs() != null) {
             state = Component.translatable("options.chimera.fsr.version.auto.now"
                     + (Fsr.autoAwaitsRestart() ? ".restart" : ""), Fsr.runs());
         } else if (version == FsrVersion.FSR4 && Fsr.fsr4Unavailable() != null) {
             state = Component.translatable("options.chimera.fsr.version.fsr4.unavailable", Fsr.fsr4Unavailable());
         }
-        return state == null ? text : text.append("\n\n").append(state.copy().withStyle(ChatFormatting.GOLD));
+        if (state == null) return text;
+        boolean awaits = version == FsrVersion.AUTO ? Fsr.autoAwaitsRestart() : Fsr.fsr4AwaitsRestart();
+        if (awaits) ReadyOptions.restart(state, ChimeraConfig.get().fsr4Ready());
+        return text.append("\n\n").append(state.withStyle(ChatFormatting.GOLD));
     }
 
     private static Component sharpnessText(int percent) {

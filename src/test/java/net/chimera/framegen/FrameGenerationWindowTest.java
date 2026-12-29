@@ -133,6 +133,32 @@ class FrameGenerationWindowTest {
         assertNoErrors("streamline-reflex-window-test.log");
     }
 
+    /** A game that only kept Streamline ready: all off through a resize, then on and off twice as a player does it. */
+    @Test
+    void whatIsKeptReadyTurnsOnLater(@TempDir Path logs) throws IOException, InterruptedException {
+        try (StreamlineWindow window = new StreamlineWindow("Chimera Frame Generation test", logs, false)) {
+            assumeSupported(window);
+            Run run = new Run(window);
+            try (Scene scene = new Scene(window, window.width, window.height, null)) {
+                ok("Reflex off", window.streamline.reflexMode(Streamline.REFLEX_OFF));
+                run.presentsPlainly(scene, 60);
+                window.createSwapchain(false);
+                run.presentsPlainly(scene, 30);
+                for (int turn = 0; turn < 2; turn++) {
+                    ok("Reflex on", window.streamline.reflexMode(Streamline.REFLEX_LOW_LATENCY));
+                    window.createSwapchain(true);
+                    run.generates(scene, 90, 1);
+                    ok("Reflex off", window.streamline.reflexMode(Streamline.REFLEX_OFF));
+                    window.createSwapchain(false);
+                    run.presentsPlainly(scene, 30);
+                }
+            }
+        } finally {
+            keepLog(logs, "streamline-kept-ready-window-test.log");
+        }
+        assertNoErrors("streamline-kept-ready-window-test.log");
+    }
+
     /**
      * What the window does to frames that generate: a dragged resize, which the game hears of afterwards, a fullscreen
      * change and return, which the game stops generation for first, then a minimise. Each ends in a new swapchain.

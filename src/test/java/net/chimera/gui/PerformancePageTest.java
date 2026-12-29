@@ -13,6 +13,8 @@ import net.chimera.framegen.ReflexMode;
 import net.chimera.fsr.FsrVersion;
 import net.chimera.shaderpack.DlssPackOverrides;
 import net.chimera.upscale.UpscaleMode;
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.contents.TranslatableContents;
 import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
@@ -22,10 +24,12 @@ import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** The Performance page offers every method, mode and model, each with a name and a tooltip. */
@@ -180,6 +184,73 @@ final class PerformancePageTest {
             assertTrue(names.has(stem + key), key);
         }
         assertTrue(names.has("options.chimera.reflex.waits"));
+    }
+
+    @Test
+    void everythingKeptReadyExplainsItself() throws IOException {
+        JsonObject names = english();
+        String stem = "options.chimera.ready";
+        for (FrameGenerationMethod method : FrameGenerationMethod.values()) {
+            assertTrue(names.has(stem + ".frameGeneration." + lower(method) + ".tooltip"), method.name());
+        }
+        for (String key : List.of("", ".frameGeneration", ".fsr4", ".fsr4.tooltip", ".now", ".restart", ".reflexOnly",
+                ".inUse.dlss", ".inUse.fsr", ".inUse.reflex", ".hint")) {
+            assertTrue(names.has(stem + key), key);
+        }
+        assertTrue(names.get(stem + ".hint").getAsString().contains(names.get(stem).getAsString()),
+                "it points to the block by its name");
+    }
+
+    /** Where only Reflex can use NVIDIA's part, the row says why Frame Generation can't, card or not. */
+    @Test
+    void whatIsReadyOnlyForReflexSaysWhy() throws IOException {
+        FrameGenerationSettings off = FrameGenerationSettings.DEFAULT;
+        for (String reason : List.of("Failed. Off until restart.", "Needs an NVIDIA RTX 40 series card or newer.")) {
+            Component state = ReadyOptions.frameGenerationState(FrameGenerationMethod.DLSS, off, null, reason, true);
+            assertEquals(List.of("options.chimera.ready.now", "options.chimera.ready.reflexOnly " + reason),
+                    said(state));
+        }
+        String text = english().get("options.chimera.ready.reflexOnly").getAsString();
+        assertTrue(text.endsWith("%s") && !text.contains("card"), text);
+    }
+
+    @Test
+    void theRowForFrameGenerationSaysWhatTheNextStartDoes() {
+        FrameGenerationSettings off = FrameGenerationSettings.DEFAULT;
+        assertEquals(List.of("options.chimera.ready.now"), said(ReadyOptions.frameGenerationState(
+                FrameGenerationMethod.FSR, off, null, null, true)));
+        assertEquals(List.of("options.chimera.ready.restart"), said(ReadyOptions.frameGenerationState(
+                FrameGenerationMethod.FSR, off, null, null, false)));
+        assertEquals("Needs AMD's FSR libraries.", ReadyOptions.frameGenerationState(FrameGenerationMethod.FSR, off,
+                "Needs AMD's FSR libraries.", "Needs AMD's FSR libraries.", false).getString());
+        assertEquals(List.of("options.chimera.ready.inUse.reflex"), said(ReadyOptions.frameGenerationState(
+                FrameGenerationMethod.FSR, new FrameGenerationSettings(false, 2, ReflexMode.ON), null, null, true)));
+        assertEquals(List.of("options.chimera.ready.inUse.dlss"), said(ReadyOptions.frameGenerationState(
+                FrameGenerationMethod.FSR, new FrameGenerationSettings(true, 2, ReflexMode.ON), null, null, false)));
+        assertEquals(List.of("options.chimera.ready.now"), said(ReadyOptions.frameGenerationState(
+                FrameGenerationMethod.DLSS, new FrameGenerationSettings(true, 2, ReflexMode.ON), null, null, true)));
+    }
+
+    /** The keys of {@code text} and what fills them, in order. */
+    private static List<String> said(Component text) {
+        return Stream.concat(Stream.of(text), text.getSiblings().stream())
+                .filter(part -> part.getContents() instanceof TranslatableContents)
+                .map(part -> (TranslatableContents) part.getContents())
+                .map(part -> part.getArgs().length == 0 ? part.getKey() : part.getKey() + " " + part.getArgs()[0])
+                .toList();
+    }
+
+    /** Neither vendor's on offer, the row says why, a line each. */
+    @Test
+    void eachVendorsReasonHasItsLine() {
+        Map<FrameGenerationMethod, String> bare = Map.of(FrameGenerationMethod.DLSS, "Needs an RTX 40.",
+                FrameGenerationMethod.FSR, "Needs AMD's FSR libraries.");
+        assertEquals("options.chimera.frameGeneration.dlss: Needs an RTX 40.\n"
+                + "options.chimera.frameGeneration.fsr: Needs AMD's FSR libraries.",
+                FrameGenerationOptions.reasons(bare::get).getString());
+        assertEquals("options.chimera.frameGeneration.fsr: Needs AMD's FSR libraries.", FrameGenerationOptions.reasons(
+                method -> method == FrameGenerationMethod.FSR ? bare.get(method) : null).getString());
+        assertNull(FrameGenerationOptions.reasons(method -> null));
     }
 
     /** A good point, a bad one and a note each start a line, in their own colour. */

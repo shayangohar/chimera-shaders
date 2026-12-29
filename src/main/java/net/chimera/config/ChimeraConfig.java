@@ -47,6 +47,8 @@ public final class ChimeraConfig {
     private static final String FRAME_GENERATION_FSR_VERSION = "frameGenerationFsrVersion";
     private static final String FRAME_GENERATION_MULTIPLIER = "frameGenerationMultiplier";
     private static final String REFLEX = "reflex";
+    private static final String FRAME_GENERATION_READY = "frameGenerationReady";
+    private static final String FSR4_READY = "fsr4Ready";
     private static final String FRAME_GENERATION_MOST = "frameGenerationMost";
     private static final String FRAME_GENERATION_INTERFACE_MASK = "frameGenerationInterfaceMask";
     private static final String TERRAIN_FACE_CULLING = "terrainFaceCulling";
@@ -83,6 +85,8 @@ public final class ChimeraConfig {
     private volatile FsrVersion frameGenerationFsrVersion = FrameGenerationSettings.DEFAULT.fsrVersion();
     private volatile int frameGenerationMultiplier = FrameGenerationSettings.DEFAULT.multiplier();
     private volatile ReflexMode reflex = FrameGenerationSettings.DEFAULT.reflex();
+    private volatile FrameGenerationMethod frameGenerationReady = FrameGenerationMethod.OFF;
+    private volatile boolean fsr4Ready;
     private volatile int frameGenerationMost = FrameGenerationSettings.MIN_MULTIPLIER;
     private volatile boolean frameGenerationInterfaceMask = true;
     private volatile boolean terrainFaceCulling = true;
@@ -145,6 +149,8 @@ public final class ChimeraConfig {
                     FrameGenerationSettings.MIN_MULTIPLIER, FrameGenerationSettings.MAX_MULTIPLIER,
                     config.frameGenerationMultiplier, file);
             config.reflex = named(properties, REFLEX, config.reflex, file);
+            config.frameGenerationReady = named(properties, FRAME_GENERATION_READY, config.frameGenerationReady, file);
+            config.fsr4Ready = flag(properties, FSR4_READY, config.fsr4Ready, file);
             config.frameGenerationInterfaceMask = flag(properties, FRAME_GENERATION_INTERFACE_MASK,
                     config.frameGenerationInterfaceMask, file);
             config.terrainFaceCulling = flag(properties, TERRAIN_FACE_CULLING, config.terrainFaceCulling, file);
@@ -476,6 +482,26 @@ public final class ChimeraConfig {
         save();
     }
 
+    /** Whose Frame Generation the game starts ready for while nothing uses either's; OFF for neither. */
+    public FrameGenerationMethod frameGenerationReady() {
+        return frameGenerationReady;
+    }
+
+    public synchronized void setFrameGenerationReady(FrameGenerationMethod method) {
+        this.frameGenerationReady = method == null ? FrameGenerationMethod.OFF : method;
+        save();
+    }
+
+    /** Whether the game starts ready for FSR 4.1 even while it isn't picked. */
+    public boolean fsr4Ready() {
+        return fsr4Ready;
+    }
+
+    public synchronized void setFsr4Ready(boolean on) {
+        this.fsr4Ready = on;
+        save();
+    }
+
     /** Writes the file through a temporary sibling; a failed write is logged, never thrown. */
     private void save() {
         Properties properties = new Properties();
@@ -497,6 +523,8 @@ public final class ChimeraConfig {
         properties.setProperty(FRAME_GENERATION_FSR_VERSION, frameGenerationFsrVersion.name());
         properties.setProperty(FRAME_GENERATION_MULTIPLIER, Integer.toString(frameGenerationMultiplier));
         properties.setProperty(REFLEX, reflex.name());
+        properties.setProperty(FRAME_GENERATION_READY, frameGenerationReady.name());
+        properties.setProperty(FSR4_READY, Boolean.toString(fsr4Ready));
         properties.setProperty(FRAME_GENERATION_MOST, Integer.toString(frameGenerationMost));
         properties.setProperty(FRAME_GENERATION_INTERFACE_MASK, Boolean.toString(frameGenerationInterfaceMask));
         properties.setProperty(TERRAIN_FACE_CULLING, Boolean.toString(terrainFaceCulling));

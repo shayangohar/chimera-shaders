@@ -83,15 +83,37 @@ final class FsrTest {
         assertNull(Fsr.fsr4Block(both, Fsr4Device.State.READY, List.of()));
     }
 
-    /** The device is made for FSR 4 only where the saved choice could run it. */
+    /**
+     * The device speaks before AMD's library has loaded: a feature it lacks or a driver that refused stands against
+     * keeping FSR 4 ready, as a start for it would change nothing.
+     */
+    @Test
+    void whatTheDeviceLacksIsNotReady() {
+        String driver = Fsr.fsr4StartBlock(null, Fsr4Device.State.READY, List.of("shaderInt8"), true);
+        assertTrue(driver.contains("newer AMD driver"), driver);
+        String refused = Fsr.fsr4StartBlock(null, Fsr4Device.State.REFUSED, List.of(), true);
+        assertTrue(refused.contains("refused"), refused);
+        assertNull(Fsr.fsr4StartBlock(null, Fsr4Device.State.READY, List.of(), true));
+        assertNull(Fsr.fsr4StartBlock(null, Fsr4Device.State.NOT_ASKED, List.of(), true), "a restart away");
+        assertTrue(Fsr.fsr4StartBlock(null, Fsr4Device.State.NOT_ASKED, List.of(), false).contains("libraries"));
+        assertTrue(Fsr.fsr4StartBlock(null, Fsr4Device.State.OTHER_CARD, List.of(), false).contains("Radeon"),
+                "the libraries wouldn't help");
+        List<FsrApi.Version> three = List.of(new FsrApi.Version(4, "3.1.6"));
+        String library = Fsr.fsr4Block(three, Fsr4Device.State.READY, List.of());
+        assertEquals(library, Fsr.fsr4StartBlock(library, Fsr4Device.State.READY, List.of(), true));
+    }
+
+    /** The device is made for FSR 4 only where the saved choice could run it, or the player keeps it ready. */
     @Test
     void onlyASavedChoiceOfFsr4AsksTheDeviceForIt() {
         for (Upscaling method : Upscaling.values()) {
             for (FsrVersion version : FsrVersion.values()) {
                 for (boolean hardware : new boolean[]{true, false}) {
                     boolean four = version == FsrVersion.FSR4 || version == FsrVersion.AUTO && hardware;
-                    assertEquals(method == Upscaling.FSR && four, Fsr.wantsFsr4(new UpscaleSettings(method, null, null,
-                            version, 0, null, 0, true, false), hardware), method + " " + version + " " + hardware);
+                    UpscaleSettings saved = new UpscaleSettings(method, null, null, version, 0, null, 0, true, false);
+                    String mix = method + " " + version + " " + hardware;
+                    assertEquals(method == Upscaling.FSR && four, Fsr.wantsFsr4(saved, false, hardware), mix);
+                    assertTrue(Fsr.wantsFsr4(saved, true, hardware), mix + " kept ready");
                 }
             }
         }

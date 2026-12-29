@@ -26,8 +26,8 @@ import java.util.List;
 /**
  * AMD's FSR on VulkanMod's device. Every device is ready for FSR 3.1, so AMD's libraries can be added without a
  * restart and load the first time the player picks FSR. FSR 4 runs where AMD's library offers it and the game started
- * with it picked, as the device is then made with what it needs. A failure of FSR 4 leaves FSR 3.1, and any other
- * turns FSR off until restart.
+ * with it picked or kept ready, as the device is then made with what it needs. A failure of FSR 4 leaves FSR 3.1, and
+ * any other turns FSR off until restart.
  */
 public final class Fsr {
     private static final Logger LOGGER = LoggerFactory.getLogger("chimera");
@@ -37,6 +37,8 @@ public final class Fsr {
     private static final int MIN_OUTPUT = 32;
     /** FSR 4's upscales before a crash is no longer taken for its own: the longest queue has then finished one. */
     private static final int PROVING_UPSCALES = MOST_QUEUED_FRAMES + 2;
+    private static final String NEEDS_WINDOWS = "FSR needs Windows, the only system AMD's library is for.";
+    private static final String NEEDS_LIBRARIES = "FSR needs AMD's FSR libraries.";
     private static final String NEEDS_RADEON = "FSR 4.1 needs a Radeon RX 6000 or newer, or a recent Ryzen AI or Z2.";
     /** The start mark while the device is made, which names FSR 4 as its version does. */
     public static final String DEVICE_MARK = "FSR 4's device";
@@ -55,6 +57,7 @@ public final class Fsr {
     private static StartGuard guard;
     /** For the player, once the start guard has turned the setting off this session. */
     private static String turnedOff;
+    private static String readyTurnedOff;
     /** Whether AMD's libraries, whole and unaltered, were in place at the last look. */
     private static boolean found;
     private static boolean running;
@@ -70,8 +73,8 @@ public final class Fsr {
 
     /** Why FSR can't run here now, for the player, or null when it can. */
     public static String unavailable() {
-        if (Platform.get() != Platform.WINDOWS) return "FSR needs Windows, the only system AMD's library is for.";
-        if (!found) return "FSR needs AMD's FSR libraries.";
+        if (Platform.get() != Platform.WINDOWS) return NEEDS_WINDOWS;
+        if (!found) return NEEDS_LIBRARIES;
         return queueBlock();
     }
 
@@ -121,6 +124,11 @@ public final class Fsr {
         return turnedOff;
     }
 
+    /** As {@link #turnedOff}, for the FSR 4 the player kept ready. */
+    public static String readyTurnedOff() {
+        return readyTurnedOff;
+    }
+
     /** How FSR upscales a {@code width} x {@code height} window, or null when it doesn't. */
     public static Upscale upscale(int width, int height) {
         if (!running() || width < MIN_OUTPUT || height < MIN_OUTPUT) return null;
@@ -154,20 +162,48 @@ public final class Fsr {
         return fsr4Block == null && Fsr4Device.state() == Fsr4Device.State.OTHER_CARD ? NEEDS_RADEON : fsr4Block;
     }
 
+    /** Whether only the device keeps FSR 4 from running, which was made without what it needs. */
+    public static boolean fsr4AwaitsRestart() {
+        return NEEDS_RESTART.equals(fsr4Block);
+    }
+
     /** Whether Auto runs FSR 4 once the game has started with it picked. */
     public static boolean autoAwaitsRestart() {
-        return NEEDS_RESTART.equals(fsr4Block) && Fsr4Device.hardware();
+        return fsr4AwaitsRestart() && Fsr4Device.hardware();
+    }
+
+    /** Why the game can't start ready for FSR 4, for the player; null when it can. */
+    public static String fsr4StartBlock() {
+        if (Platform.get() != Platform.WINDOWS) return NEEDS_WINDOWS;
+        return fsr4StartBlock(fsr4Block, Fsr4Device.state(), Fsr4Device.missing(), found);
     }
 
     /**
-     * Adds to {@code info} what FSR 4's shaders need, where the player had it picked, here or for Frame Generation's
-     * {@code frames}, and it can be; whether that is anything. A driver can crash over it, so a start mark is held
-     * until {@link #deviceMade}. {@code stack} must outlast vkCreateDevice.
+     * What stands against FSR 4 at every start: {@code known}, once AMD's library or a failure has said it, and before
+     * that what this game's {@code device} says; else that the libraries aren't {@code found}.
+     */
+    static String fsr4StartBlock(String known, Fsr4Device.State device, List<String> missing, boolean found) {
+        String block = known != null ? known : device == Fsr4Device.State.OTHER_CARD ? NEEDS_RADEON
+                : deviceBlock(device, missing);
+        if (block != null && !NEEDS_RESTART.equals(block)) return block;
+        return found ? null : NEEDS_LIBRARIES;
+    }
+
+    /** Whether the device was made with what FSR 4 needs. */
+    public static boolean deviceHasFsr4() {
+        return Fsr4Device.state() == Fsr4Device.State.READY;
+    }
+
+    /**
+     * Adds to {@code info} what FSR 4's shaders need, where the player had it picked or kept ready, or picked for Frame
+     * Generation's {@code frames}, and it can be; whether that is anything. A driver can crash over it, so a start mark
+     * is held until {@link #deviceMade}. {@code stack} must outlast vkCreateDevice.
      */
     public static boolean extendDevice(VkPhysicalDevice physical, VkDeviceCreateInfo info, boolean frames,
             MemoryStack stack) {
         boolean hardware = Fsr4Device.findHardware(physical);
-        boolean wanted = wantsFsr4(ChimeraConfig.get().upscale(), hardware) && findLibrary() && begin();
+        ChimeraConfig config = ChimeraConfig.get();
+        boolean wanted = wantsFsr4(config.upscale(), config.fsr4Ready(), hardware) && findLibrary() && begin();
         boolean added = Fsr4Device.enable(physical, info, wanted, frames, stack);
         if (wanted && added) {
             guard.hold(DEVICE_MARK);
@@ -182,9 +218,12 @@ public final class Fsr {
         if (guard != null) guard.follow(false);
     }
 
-    /** Whether {@code saved} runs FSR 4 on such a card, whose features the device then has to be made with. */
-    static boolean wantsFsr4(UpscaleSettings saved, boolean hardware) {
-        return saved.method() == Upscaling.FSR && saved.fsrVersion().on(hardware) == FsrVersion.FSR4;
+    /**
+     * Whether the device has to be made with FSR 4's features: {@code saved} runs it on such a card, or the player
+     * keeps it {@code ready}.
+     */
+    static boolean wantsFsr4(UpscaleSettings saved, boolean ready, boolean hardware) {
+        return ready || saved.method() == Upscaling.FSR && saved.fsrVersion().on(hardware) == FsrVersion.FSR4;
     }
 
     private static FsrVersion picked() {
@@ -296,19 +335,30 @@ public final class Fsr {
     private static boolean begin() {
         guard = new StartGuard(folder().resolve("fsr.starting"));
         if (guard.begin()) return true;
-        turnedOff = standDown(ChimeraConfig.get(), guard.left());
+        StoodDown off = standDown(ChimeraConfig.get(), guard.left());
+        turnedOff = off.upscaling();
+        readyTurnedOff = off.ready();
         return false;
     }
 
+    /** What the player reads of FSR and of keeping FSR 4 ready, each null where a crash turned nothing off. */
+    public record StoodDown(String upscaling, String ready) {}
+
     /**
-     * Off in {@code config} after a start that took the game down with {@code running}, and what the player reads of
-     * it. FSR may be picked again; that start has no mark against it, and runs FSR 3.1 where the last ran FSR 4.
+     * Off in {@code config}, and FSR 4 no longer kept ready, after a start that took the game down with
+     * {@code running}. FSR may be picked again; that start has no mark against it, and runs FSR 3.1 where the last ran
+     * FSR 4.
      */
-    public static String standDown(ChimeraConfig config, String running) {
-        config.setUpscaling(Upscaling.OFF);
+    public static StoodDown standDown(ChimeraConfig config, String running) {
+        String why = closedOn(running);
+        // kept ready alone, FSR 4 may have started beside another method
+        StoodDown off = new StoodDown(config.upscaling() == Upscaling.FSR ? why : null,
+                config.fsr4Ready() ? why : null);
+        if (off.upscaling() != null) config.setUpscaling(Upscaling.OFF);
+        config.setFsr4Ready(false);
         if (blamesFsr4(running)) config.setFsrVersion(FsrVersion.FSR3);
         LOGGER.warn("[chimera] FSR turned off: the game closed while it started, running '{}'", running);
-        return closedOn(running);
+        return off;
     }
 
     /**

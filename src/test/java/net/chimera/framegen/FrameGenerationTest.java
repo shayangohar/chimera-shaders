@@ -2,6 +2,7 @@
 
 package net.chimera.framegen;
 
+import net.chimera.fsr.FsrVersion;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -88,14 +89,6 @@ class FrameGenerationTest {
     }
 
     @Test
-    void aCrashIsStreamlinesBeforeItsFirstPresentAndItsFirstGeneratedFrame() {
-        assertTrue(FrameGeneration.risky(false, false, false), "Streamline hasn't presented yet");
-        assertFalse(FrameGeneration.risky(true, false, false), "in a menu, or with VSync on");
-        assertTrue(FrameGeneration.risky(true, true, false), "frames asked for, none shown yet");
-        assertFalse(FrameGeneration.risky(true, true, true), "frames generate");
-    }
-
-    @Test
     void streamlinesRefusalsReadAsWhatThePlayerCanDo() {
         Streamline.Version driver = new Streamline.Version(572, 16, 0);
         assertEquals("Needs NVIDIA driver 572.16 or newer.", FrameGeneration.unsupportedReason(2, driver));
@@ -132,13 +125,23 @@ class FrameGenerationTest {
         assertEquals(ReflexMode.OFF, new FrameGenerationSettings(false, 2, null).reflex(), "off until picked");
     }
 
-    /** NVIDIA's libraries load for either setting, and for neither stay out of the game. */
+    /** What is on starts whatever else is kept ready, and with nothing on or kept ready nothing starts. */
     @Test
-    void eitherSettingAsksForStreamline() {
-        assertFalse(FrameGenerationSettings.DEFAULT.wantsStreamline());
-        assertFalse(new FrameGenerationSettings(false, 4, ReflexMode.OFF).wantsStreamline());
-        assertTrue(new FrameGenerationSettings(false, 2, ReflexMode.ON).wantsStreamline());
-        assertTrue(new FrameGenerationSettings(true, 2, ReflexMode.OFF).wantsStreamline());
+    void whatIsOnStartsBeforeWhatIsKeptReady() {
+        for (FrameGenerationMethod ready : FrameGenerationMethod.values()) {
+            for (FsrVersion version : FsrVersion.values()) {
+                for (ReflexMode reflex : ReflexMode.values()) {
+                    assertEquals(FrameGenerationMethod.DLSS, new FrameGenerationSettings(FrameGenerationMethod.DLSS, 2,
+                            version, reflex).starts(ready));
+                    assertEquals(FrameGenerationMethod.FSR, new FrameGenerationSettings(FrameGenerationMethod.FSR, 2,
+                            version, reflex).starts(ready), "AMD's leaves Reflex waiting");
+                    assertEquals(reflex == ReflexMode.OFF ? ready : FrameGenerationMethod.DLSS,
+                            new FrameGenerationSettings(FrameGenerationMethod.OFF, 2, version, reflex).starts(ready),
+                            "Reflex " + reflex + " is NVIDIA's");
+                }
+            }
+        }
+        assertEquals(FrameGenerationMethod.OFF, FrameGenerationSettings.DEFAULT.starts(FrameGenerationMethod.OFF));
     }
 
     @Test

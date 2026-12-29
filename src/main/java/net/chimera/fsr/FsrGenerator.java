@@ -180,6 +180,7 @@ public final class FsrGenerator implements FrameGenerator {
     /** Loads AMD's libraries once the device stands, and asks what they offer it. */
     private void open() throws IOException {
         if (api != null) return;
+        host.mark().accept(SWAPCHAIN, "library");
         FsrApi loaded = loader.load(game);
         // a generator's structs have no field for its messages, as an upscaler's do
         loaded.hearMessages(FsrFrameContext.EFFECT);

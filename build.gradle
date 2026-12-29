@@ -53,6 +53,9 @@ def lwjglNatives = "natives-$lwjglPlatform${lwjglArm ? '-arm64' : ''}"
 configurations {
     sable
     compileOnly.extendsFrom sable
+    host {
+        transitive = false
+    }
 }
 
 // Sable's classes name those of the two libraries inside its jar
@@ -63,6 +66,16 @@ def sableLibraries = tasks.register('unpackSableLibraries', Copy) {
         includeEmptyDirs = false
     }
     into layout.buildDirectory.dir('sable')
+}
+
+// VMA as VulkanMod bundles it, for the tests that run VulkanMod's memory manager
+def hostLibraries = tasks.register('unpackHostLibraries', Copy) {
+    from({ zipTree(configurations.host.singleFile) }) {
+        include 'META-INF/jarjar/lwjgl-vma-3.3.3.jar', "META-INF/jarjar/lwjgl-vma-3.3.3-${lwjglNatives}.jar"
+        eachFile { path = name }
+        includeEmptyDirs = false
+    }
+    into layout.buildDirectory.dir('host')
 }
 
 dependencies {
@@ -100,6 +113,9 @@ dependencies {
     // Sable, whose ships Chimera draws; optional, so only compiled against
     sable "maven.modrinth:sable:${project.sable_version}"
     compileOnly fileTree(layout.buildDirectory.dir('sable')) { builtBy sableLibraries }
+
+    host "maven.modrinth:vulkanmod-reforged:${project.reforged_version}"
+    testImplementation fileTree(layout.buildDirectory.dir('host')) { builtBy hostLibraries }
 
     // Distant Horizons, whose terrain Chimera draws; optional too, and the tests check against its own classes
     compileOnly "maven.modrinth:distanthorizons:${project.distant_horizons_version}"
@@ -165,6 +181,7 @@ def testForks = Math.max(1, testProcessors - 2)
 
 // unpacked once for every test JVM: LWJGL does it itself, but JVMs that start together break each other's copy
 def lwjglLibraries = tasks.register('unpackLwjglLibraries', Copy) {
+    dependsOn hostLibraries
     from({ sourceSets.test.runtimeClasspath.filter { it.name ==~ /lwjgl.*-natives-.*\.jar/ }.collect { zipTree(it) } }) {
         include "$lwjglPlatform/${lwjglArm ? 'arm64' : 'x64'}/**"
         eachFile { path = name }

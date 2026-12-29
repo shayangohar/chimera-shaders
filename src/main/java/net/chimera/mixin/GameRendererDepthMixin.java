@@ -10,8 +10,10 @@ import net.chimera.render.ChimeraMainPass;
 import net.chimera.render.ChimeraRenderer;
 import net.chimera.render.ChimeraShadowCasters;
 import net.chimera.render.GpuTimer;
+import net.chimera.render.SecondView;
 import net.chimera.render.shader.ExpectedDraws;
 import net.minecraft.client.DeltaTracker;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.client.renderer.GameRenderer;
 import net.minecraft.client.renderer.ItemInHandRenderer;
@@ -23,12 +25,16 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 /**
- * The first-person hand around Chimera's frame, and the frame's end before the interface. Vanilla's depth clear
- * before the hand records into the bound framebuffer, so when the world resolve left none bound the output
- * reopens with a depth-clearing pass.
+ * The frame's start, the first-person hand around Chimera's frame, and the frame's end before the interface.
+ * Vanilla's depth clear before the hand records into the bound framebuffer, so when the world resolve left none
+ * bound the output reopens with a depth-clearing pass.
  */
 @Mixin(GameRenderer.class)
 public abstract class GameRendererDepthMixin {
+    @Inject(method = "render", at = @At("HEAD"), require = 1)
+    private void chimera$beginFrame(DeltaTracker timer, boolean renderLevel, CallbackInfo callback) {
+        SecondView.beginFrame(Minecraft.getInstance().getMainRenderTarget());
+    }
 
     @WrapOperation(method = "renderItemInHand", at = @At(value = "INVOKE",
             target = "Lnet/minecraft/client/renderer/ItemInHandRenderer;"

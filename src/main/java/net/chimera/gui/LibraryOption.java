@@ -33,7 +33,7 @@ final class LibraryOption extends ButtonOption {
         static final Source FSR = new Source("options.chimera.fsr.library", FsrLibraries.DOWNLOAD,
                 FsrLibraries::start, FsrLibraries.LICENCE, Fsr::folder);
         static final Source FSR_FRAME_GENERATION = new Source("options.chimera.frameGeneration.fsr.library",
-                FsrLibraries.FRAMES_DOWNLOAD, FsrLibraries.FRAMES_DOWNLOAD::start, FsrLibraries.LICENCE, Fsr::folder);
+                FsrLibraries.FRAMES_DOWNLOAD, FsrLibraries::startFrames, FsrLibraries.LICENCE, Fsr::folder);
     }
 
     LibraryOption(Source source) {

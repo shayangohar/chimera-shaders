@@ -69,8 +69,8 @@ public final class FsrGenerator implements FrameGenerator {
     private FsrApi api;
     private List<FsrApi.Version> generators = List.of();
     private List<FsrApi.Version> swapchainVersions = List.of();
-    /** Why FSR 4 can't run here, for the player, or null. */
-    private String fsr4Block;
+    /** Why FSR 4 is off until restart, for the player, once AMD has refused it; else null. */
+    private String fsr4Failure;
     /** AMD's swapchain, or null while the game has Vulkan's own. */
     private FsrSwapchain swapchain;
     private FsrFrameContext generator;
@@ -96,8 +96,17 @@ public final class FsrGenerator implements FrameGenerator {
      */
     public static FsrGenerator prepare(Host host, Path folder, VkPhysicalDevice physical, VkDeviceCreateInfo info,
             long surface, MemoryStack stack) {
-        return prepare(host, game -> FsrApi.load(folder, FsrLibraries.FRAMES, game.library()), physical, info, surface,
-                stack);
+        return prepare(host, game -> {
+            // the start looked at their sizes alone
+            if (!FsrLibraries.findFrames()) throw new IOException("AMD's libraries aren't as AMD made them");
+            return FsrApi.load(folder, FsrLibraries.FRAMES, game.library());
+        }, physical, info, surface, stack);
+    }
+
+    /** Whether the driver has the queues and the semaphores that {@link #prepare} adds to {@code info}. */
+    public static boolean fits(VkPhysicalDevice physical, VkDeviceCreateInfo info, long surface) {
+        return FsrQueues.pick(physical, info, surface) != null && timelineSemaphores(physical)
+                && DeviceFeatureChain.find(info.pNext(), VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES) != NULL;
     }
 
     static FsrGenerator prepare(Host host, Loader loader, VkPhysicalDevice physical, VkDeviceCreateInfo info,
@@ -186,7 +195,6 @@ public final class FsrGenerator implements FrameGenerator {
         loaded.hearMessages(FsrFrameContext.EFFECT);
         generators = loaded.versions(FsrFrameContext.CREATE);
         swapchainVersions = loaded.versions(FsrSwapchain.CREATE);
-        fsr4Block = noFsr4.apply(generators);
         api = loaded;
     }
 
@@ -203,7 +211,8 @@ public final class FsrGenerator implements FrameGenerator {
 
     /** The version to run of {@code versions}, then FSR 3.1's for where AMD refuses that one. */
     private List<FsrApi.Version> candidates(List<FsrApi.Version> versions) {
-        List<FsrApi.Version> candidates = Stream.of(Fsr.choose(versions, host.version().get(), fsr4Block == null),
+        boolean fsr4 = fsr4Unavailable() == null;
+        List<FsrApi.Version> candidates = Stream.of(Fsr.choose(versions, host.version().get(), fsr4),
                 Fsr.choose(versions, FsrVersion.FSR3, false)).filter(Objects::nonNull).distinct().toList();
         if (candidates.isEmpty()) throw new IllegalStateException("AMD's library offers none of " + versions);
         return candidates;
@@ -216,7 +225,7 @@ public final class FsrGenerator implements FrameGenerator {
                 host.mark().accept(what, version.name());
                 return make.apply(version);
             } catch (FsrApi.Refusal refused) {
-                fsr4Block = "FSR 4 failed. Restart the game to retry.";
+                fsr4Failure = "FSR 4 failed. Restart the game to retry.";
                 LOGGER.warn("[chimera] AMD FSR Frame Generation: no {} {}, FSR 3.1's instead: {}", what, version,
                         refused.getMessage());
             }
@@ -274,7 +283,7 @@ public final class FsrGenerator implements FrameGenerator {
                 .add("library", "FSR SDK " + FsrLibraries.VERSION + ", offers generators " + generators
                         + " and swapchains " + swapchainVersions)
                 .add("chosen", "Version " + host.version().get());
-        return fsr4Block == null ? report : report.add("no FSR 4", fsr4Block);
+        return fsr4Unavailable() == null ? report : report.add("no FSR 4", fsr4Unavailable());
     }
 
     private void dropGenerator(long frame) {
@@ -313,7 +322,7 @@ public final class FsrGenerator implements FrameGenerator {
 
     /** Why FSR 4 can't run here, for the player; null when it can, or before AMD's library was asked. */
     public String fsr4Unavailable() {
-        return fsr4Block;
+        return fsr4Failure != null || api == null ? fsr4Failure : noFsr4.apply(generators);
     }
 
     /** Why AMD's swapchain wasn't made when it was last wanted. */

@@ -150,7 +150,10 @@ public final class ChimeraConfig {
                     FrameGenerationSettings.MIN_MULTIPLIER, FrameGenerationSettings.MAX_MULTIPLIER,
                     config.frameGenerationMultiplier, file);
             config.reflex = named(properties, REFLEX, config.reflex, file);
-            config.frameGenerationReady = named(properties, FRAME_GENERATION_READY, config.frameGenerationReady, file);
+            if (named(properties, FRAME_GENERATION_READY, config.frameGenerationReady, file)
+                    == FrameGenerationMethod.DLSS) {
+                config.frameGenerationReady = FrameGenerationMethod.DLSS;
+            }
             config.frameGenerationInterfaceMask = flag(properties, FRAME_GENERATION_INTERFACE_MASK,
                     config.frameGenerationInterfaceMask, file);
             config.terrainFaceCulling = flag(properties, TERRAIN_FACE_CULLING, config.terrainFaceCulling, file);
@@ -490,7 +493,7 @@ public final class ChimeraConfig {
         save();
     }
 
-    /** Whose Frame Generation the game starts ready for while nothing uses either's; OFF for neither. */
+    /** DLSS where the game starts ready for DLSS Frame Generation and Reflex even while both are off; else OFF. */
     public FrameGenerationMethod frameGenerationReady() {
         return frameGenerationReady;
     }

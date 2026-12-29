@@ -111,6 +111,21 @@ final class FsrTest {
         assertTrue(Fsr.deviceBlock(Fsr4Device.State.TURNED_OFF, List.of()).contains("fsr4=false"));
     }
 
+    /**
+     * Every start asks for the libraries' sizes alone, but where Frame Generation is on a damaged one has to count as
+     * missing, or the page would say that AMD's failed and offer no download.
+     */
+    @Test
+    void aDamagedLibraryIsMissingOnceItIsWanted(@TempDir Path folder) throws IOException {
+        List<FsrLibraries.Library> libraries = List.of(new FsrLibraries.Library("one.dll", 3, ABC));
+        assertFalse(FsrLibraries.ready(folder, libraries, false), "not there");
+        Files.writeString(folder.resolve("one.dll"), "abd");
+        assertTrue(FsrLibraries.ready(folder, libraries, false));
+        assertFalse(FsrLibraries.ready(folder, libraries, true));
+        Files.writeString(folder.resolve("one.dll"), "abc");
+        assertTrue(FsrLibraries.ready(folder, libraries, true));
+    }
+
     /** An RX 7000 runs FSR 4.1 too, but far slower than FSR 3.1, so there the player has to pick it. */
     @Test
     void autoGoesByTheCardsHardware() {

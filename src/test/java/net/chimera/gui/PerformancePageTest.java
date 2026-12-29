@@ -190,11 +190,8 @@ final class PerformancePageTest {
     void everythingKeptReadyExplainsItself() throws IOException {
         JsonObject names = english();
         String stem = "options.chimera.ready";
-        for (FrameGenerationMethod method : FrameGenerationMethod.values()) {
-            assertTrue(names.has(stem + ".frameGeneration." + lower(method) + ".tooltip"), method.name());
-        }
-        for (String key : List.of("", ".frameGeneration", ".now", ".restart", ".reflexOnly", ".inUse.dlss",
-                ".inUse.fsr", ".inUse.reflex", ".hint")) {
+        for (String key : List.of("", ".frameGeneration", ".frameGeneration.off.tooltip",
+                ".frameGeneration.dlss.tooltip", ".now", ".restart", ".reflexOnly", ".inUse", ".hint")) {
             assertTrue(names.has(stem + key), key);
         }
         assertTrue(names.has("options.chimera.refused.retry") && names.has("options.chimera.refused.retry.saved"));
@@ -205,31 +202,24 @@ final class PerformancePageTest {
     /** Where only Reflex can use NVIDIA's part, the row says why Frame Generation can't, card or not. */
     @Test
     void whatIsReadyOnlyForReflexSaysWhy() throws IOException {
-        FrameGenerationSettings off = FrameGenerationSettings.DEFAULT;
         for (String reason : List.of("Failed. Off until restart.", "Needs an NVIDIA RTX 40 series card or newer.")) {
-            Component state = ReadyOptions.frameGenerationState(FrameGenerationMethod.DLSS, off, null, reason, true);
             assertEquals(List.of("options.chimera.ready.now", "options.chimera.ready.reflexOnly " + reason),
-                    said(state));
+                    said(ReadyOptions.state(FrameGenerationSettings.DEFAULT, null, reason, true)));
         }
         String text = english().get("options.chimera.ready.reflexOnly").getAsString();
         assertTrue(text.endsWith("%s") && !text.contains("card"), text);
     }
 
     @Test
-    void theRowForFrameGenerationSaysWhatTheNextStartDoes() {
+    void theReadyRowSaysWhatTheNextStartDoes() {
         FrameGenerationSettings off = FrameGenerationSettings.DEFAULT;
-        assertEquals(List.of("options.chimera.ready.now"), said(ReadyOptions.frameGenerationState(
-                FrameGenerationMethod.FSR, off, null, null, true)));
-        assertEquals(List.of("options.chimera.ready.restart"), said(ReadyOptions.frameGenerationState(
-                FrameGenerationMethod.FSR, off, null, null, false)));
-        assertEquals("Needs AMD's FSR libraries.", ReadyOptions.frameGenerationState(FrameGenerationMethod.FSR, off,
-                "Needs AMD's FSR libraries.", "Needs AMD's FSR libraries.", false).getString());
-        assertEquals(List.of("options.chimera.ready.inUse.reflex"), said(ReadyOptions.frameGenerationState(
-                FrameGenerationMethod.FSR, new FrameGenerationSettings(false, 2, ReflexMode.ON), null, null, true)));
-        assertEquals(List.of("options.chimera.ready.inUse.dlss"), said(ReadyOptions.frameGenerationState(
-                FrameGenerationMethod.FSR, new FrameGenerationSettings(true, 2, ReflexMode.ON), null, null, false)));
-        assertEquals(List.of("options.chimera.ready.now"), said(ReadyOptions.frameGenerationState(
-                FrameGenerationMethod.DLSS, new FrameGenerationSettings(true, 2, ReflexMode.ON), null, null, true)));
+        assertEquals(List.of("options.chimera.ready.now"), said(ReadyOptions.state(off, null, null, true)));
+        assertEquals(List.of("options.chimera.ready.restart"), said(ReadyOptions.state(off, null, null, false)));
+        assertEquals("Needs an NVIDIA graphics card.",
+                ReadyOptions.state(off, "Needs an NVIDIA graphics card.", "Needs an RTX 40.", false).getString());
+        FrameGenerationSettings amds = new FrameGenerationSettings(FrameGenerationMethod.FSR, 2, FsrVersion.AUTO,
+                ReflexMode.ON);
+        assertEquals(List.of("options.chimera.ready.inUse"), said(ReadyOptions.state(amds, null, null, false)));
     }
 
     /** Auto says why it doesn't run FSR 4 on a card made for it, as nothing else on the page would. */
@@ -252,19 +242,6 @@ final class PerformancePageTest {
                 .map(part -> (TranslatableContents) part.getContents())
                 .map(part -> part.getArgs().length == 0 ? part.getKey() : part.getKey() + " " + part.getArgs()[0])
                 .toList();
-    }
-
-    /** Neither vendor's on offer, the row says why, a line each. */
-    @Test
-    void eachVendorsReasonHasItsLine() {
-        Map<FrameGenerationMethod, String> bare = Map.of(FrameGenerationMethod.DLSS, "Needs an RTX 40.",
-                FrameGenerationMethod.FSR, "Needs AMD's FSR libraries.");
-        assertEquals("options.chimera.frameGeneration.dlss: Needs an RTX 40.\n"
-                + "options.chimera.frameGeneration.fsr: Needs AMD's FSR libraries.",
-                FrameGenerationOptions.reasons(bare::get).getString());
-        assertEquals("options.chimera.frameGeneration.fsr: Needs AMD's FSR libraries.", FrameGenerationOptions.reasons(
-                method -> method == FrameGenerationMethod.FSR ? bare.get(method) : null).getString());
-        assertNull(FrameGenerationOptions.reasons(method -> null));
     }
 
     /** A good point, a bad one and a note each start a line, in their own colour. */

@@ -8,6 +8,7 @@ import net.chimera.framegen.FrameGenerationMethod;
 import net.chimera.framegen.FrameGenerationSettings;
 import net.chimera.framegen.ReflexMode;
 import net.chimera.framegen.StreamlineDownload;
+import net.chimera.fsr.Fsr;
 import net.chimera.fsr.FsrVersion;
 import net.chimera.render.ChimeraRenderer;
 import net.minecraft.ChatFormatting;
@@ -104,10 +105,18 @@ final class FrameGenerationOptions {
 
     private static Component versionTooltip(FsrVersion version) {
         MutableComponent text = Component.translatable(KEY + ".version." + PerformancePage.key(version) + ".tooltip");
-        String reason = version == FsrVersion.FSR4 ? FrameGeneration.fsr4Unavailable() : null;
+        String reason = switch (version) {
+            case AUTO -> Fsr.autoLacks(FrameGeneration.fsr4Unavailable());
+            case FSR4 -> FrameGeneration.fsr4Unavailable();
+            case FSR3 -> null;
+        };
         if (reason == null) return text;
-        return text.append("\n\n").append(Component.translatable("options.chimera.fsr.version.fsr4.unavailable",
-                reason).withStyle(ChatFormatting.GOLD));
+        MutableComponent state = Component.translatable("options.chimera.fsr.version.fsr4.unavailable", reason);
+        if (Fsr.fsr4Refused()) {
+            state.append(" ").append(PerformancePage.retry(
+                    ChimeraConfig.get().frameGeneration().fsrVersion() == version));
+        }
+        return text.append("\n\n").append(state.withStyle(ChatFormatting.GOLD));
     }
 
     /**
@@ -149,8 +158,7 @@ final class FrameGenerationOptions {
             return turnedOff == null ? null : Component.literal(turnedOff);
         }
         if (!FrameGeneration.streamlineRuns()) {
-            return ReadyOptions.restart(Component.translatable("options.chimera.reflex.restart"),
-                    ChimeraConfig.get().frameGenerationReady() == FrameGenerationMethod.DLSS);
+            return ReadyOptions.restart(Component.translatable("options.chimera.reflex.restart"));
         }
         return generating ? Component.translatable("options.chimera.reflex.held") : null;
     }
@@ -178,12 +186,17 @@ final class FrameGenerationOptions {
         String reason = FrameGeneration.unavailable(method);
         if (reason != null) return Component.literal(reason);
         boolean dlss = method == FrameGenerationMethod.DLSS;
+        String refused = FrameGeneration.refused(method);
+        if (refused != null) {
+            return Component.literal(refused + " ").append(PerformancePage.retry(
+                    ChimeraConfig.get().frameGeneration().method() == method));
+        }
         if (FrameGeneration.needsRestart(method)) {
             // a GPU that has never said what it makes says so once Streamline starts
             boolean unknown = dlss && ChimeraConfig.get().frameGenerationMost()
                     <= FrameGenerationSettings.MIN_MULTIPLIER;
-            return ReadyOptions.restart(Component.translatable(KEY + ".restart" + (unknown ? ".more" : "")),
-                    ChimeraConfig.get().frameGenerationReady() == method);
+            MutableComponent restart = Component.translatable(KEY + ".restart" + (unknown ? ".more" : ""));
+            return dlss ? ReadyOptions.restart(restart) : restart;
         }
         if (dlss && Minecraft.getInstance().options.enableVsync().get()) {
             return Component.translatable(KEY + ".vsync");
@@ -195,16 +208,10 @@ final class FrameGenerationOptions {
     /** That a crash turned it off, else why a method isn't on offer; null for neither. */
     private static Component offState() {
         if (FrameGeneration.turnedOff() != null) return Component.literal(FrameGeneration.turnedOff());
-        return reasons(method -> method == FrameGenerationMethod.FSR && FrameGeneration.needsFsrLibraries() ? null
-                : FrameGeneration.unavailable(method));
-    }
-
-    /** What {@code block} says against each vendor's, a line each; null for nothing. */
-    static Component reasons(Function<FrameGenerationMethod, String> block) {
         MutableComponent reasons = Component.empty();
         for (FrameGenerationMethod method : List.of(FrameGenerationMethod.DLSS, FrameGenerationMethod.FSR)) {
-            String reason = block.apply(method);
-            if (reason == null) continue;
+            String reason = FrameGeneration.unavailable(method);
+            if (reason == null || method == FrameGenerationMethod.FSR && FrameGeneration.needsFsrLibraries()) continue;
             if (!reasons.getSiblings().isEmpty()) reasons.append("\n");
             reasons.append(methodName(method)).append(": " + reason);
         }
@@ -224,6 +231,7 @@ final class FrameGenerationOptions {
     /** Whether Frame Generation can run and is on, as picked on this screen before Apply, else as saved. */
     static boolean generating() {
         FrameGenerationMethod shown = shown();
-        return shown != FrameGenerationMethod.OFF && FrameGeneration.unavailable(shown) == null;
+        return shown != FrameGenerationMethod.OFF && FrameGeneration.unavailable(shown) == null
+                && FrameGeneration.refused(shown) == null;
     }
 }

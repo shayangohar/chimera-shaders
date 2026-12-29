@@ -3,6 +3,7 @@
 package net.chimera.fsr;
 
 import net.chimera.dlss.LibraryDownload;
+import net.chimera.framegen.FrameGeneration;
 import net.chimera.upscale.Upscaler;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -62,6 +63,26 @@ public final class FsrLibraries {
         return framesFound;
     }
 
+    /**
+     * Whether to make the device ready for Frame Generation's. Every start asks, so their sizes do until it is
+     * {@code wanted}: a damaged one then has to count as missing, for the page to offer the download.
+     */
+    public static boolean framesReady(boolean wanted) {
+        return framesFound || ready(Fsr.folder(), FRAMES, wanted);
+    }
+
+    static boolean ready(Path folder, List<Library> libraries, boolean wanted) {
+        return wanted ? present(folder, libraries) : sized(folder, libraries);
+    }
+
+    /** Downloads Frame Generation's; then what only waited for them runs, and {@code done} runs on main. */
+    public static void startFrames(Executor main, Runnable done) {
+        FRAMES_DOWNLOAD.start(main, () -> {
+            FrameGeneration.framesArrived();
+            done.run();
+        });
+    }
+
     /** Downloads both; then FSR takes them and {@code done} runs on main. */
     public static void start(Executor main, Runnable done) {
         DOWNLOAD.start(main, () -> {
@@ -94,8 +115,12 @@ public final class FsrLibraries {
     /** Whether {@code folder} holds every one of {@code libraries}, byte for byte. */
     static boolean present(Path folder, List<Library> libraries) {
         // sizes first, as the settings page asks at every rebuild
-        return libraries.stream().allMatch(library -> folder.resolve(library.name()).toFile().length()
-                == library.size()) && libraries.stream().allMatch(library ->
+        return sized(folder, libraries) && libraries.stream().allMatch(library ->
                 library.sha256().equals(LibraryDownload.sha256(folder.resolve(library.name()))));
+    }
+
+    private static boolean sized(Path folder, List<Library> libraries) {
+        return libraries.stream().allMatch(library -> folder.resolve(library.name()).toFile().length()
+                == library.size());
     }
 }

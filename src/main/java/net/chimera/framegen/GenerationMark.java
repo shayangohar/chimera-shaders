@@ -4,8 +4,8 @@ package net.chimera.framegen;
 
 /**
  * The start mark around one vendor's frame generation: held from its start until its first present, and from the first
- * request for generated frames until one shows. All the mods load before that first present, so the mark is let go for
- * them where none of the vendor's code runs.
+ * request for generated frames until one shows. Streamline starts with the game; AMD's library with the swapchain that
+ * first wants it, and until then nothing of AMD's runs that a crash could be laid to.
  */
 public final class GenerationMark {
     private final StartGuard guard;
@@ -13,25 +13,24 @@ public final class GenerationMark {
     private boolean presented;
     private boolean generated;
 
-    /** With {@code guard}'s mark held. */
-    GenerationMark(StartGuard guard) {
+    private GenerationMark(StartGuard guard, boolean presented) {
         this.guard = guard;
+        this.presented = presented;
     }
 
-    /** The driver is about to be asked for {@code what}. */
-    void asks(String what) {
-        guard.hold(what);
+    /** For a library that starts now, with {@code guard}'s mark held. */
+    static GenerationMark held(StartGuard guard) {
+        return new GenerationMark(guard, false);
     }
 
-    /** The device stands, {@code with} the vendor's part or as for anyone else. */
-    void deviceMade(boolean with) {
-        if (with) guard.hold("the first present");
-        else guard.follow(false);
+    /** For a library that starts later or never. */
+    static GenerationMark idle(StartGuard guard) {
+        return new GenerationMark(guard, true);
     }
 
     /** A swapchain stands: the vendor's, or with {@code vendors} false the game's own, which runs none of its code. */
     void swapchainMade(boolean vendors) {
-        if (!vendors) guard.follow(false);
+        if (!vendors) end();
     }
 
     /** The vendor's {@code part} is about to run {@code version}, which is marked until it has shown its frames. */
@@ -63,8 +62,9 @@ public final class GenerationMark {
         return !presented || asked && !generated;
     }
 
-    /** The vendor's part has ended, or never began. */
-    void end() {
+    /** The vendor's library runs nothing more, or never began. */
+    public void end() {
         guard.follow(false);
+        presented = true;
     }
 }

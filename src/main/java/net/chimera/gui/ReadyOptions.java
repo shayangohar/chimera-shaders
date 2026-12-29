@@ -14,8 +14,8 @@ import net.vulkanmod.config.option.CyclingOption;
 import net.vulkanmod.config.option.Option;
 
 /**
- * The Advanced page's rows for what every start gets ready, so that the player can turn it on in game later. Frame
- * Generation is one row, as only one vendor's part can start with the game.
+ * The Advanced page's row for NVIDIA's Streamline, which has to start with the game for DLSS Frame Generation and
+ * Reflex to turn on in it. Everything else turns on without.
  */
 final class ReadyOptions {
     private static final String KEY = "options.chimera.ready";
@@ -24,20 +24,20 @@ final class ReadyOptions {
     private ReadyOptions() {}
 
     static OptionBlock block(ChimeraConfig config) {
-        return new OptionBlock(Component.translatable(KEY).getString(), new Option<?>[]{frameGeneration(config)});
-    }
-
-    private static Option<FrameGenerationMethod> frameGeneration(ChimeraConfig config) {
-        FrameGenerationMethod[] choices = FrameGenerationOptions.choices(config.frameGenerationReady(),
-                FrameGeneration::startBlock, false);
         CyclingOption<FrameGenerationMethod> ready = new LockableCyclingOption<>(
-                Component.translatable(FRAME_GENERATION), choices, config::setFrameGenerationReady,
-                config::frameGenerationReady);
+                Component.translatable(FRAME_GENERATION),
+                new FrameGenerationMethod[] {FrameGenerationMethod.OFF, FrameGenerationMethod.DLSS},
+                config::setFrameGenerationReady, config::frameGenerationReady);
         ready.setTranslator(FrameGenerationOptions::methodName);
         ready.setTooltip(next -> tooltip(FRAME_GENERATION + "." + PerformancePage.key(next),
-                frameGenerationState(next, config.frameGeneration())));
-        ready.setActivationFn(() -> choices.length > 1);
-        return ready;
+                next == FrameGenerationMethod.OFF ? literal(FrameGeneration.readyTurnedOff(),
+                        FrameGeneration.reflexUnavailable())
+                        : state(config.frameGeneration(), FrameGeneration.reflexUnavailable(),
+                        FrameGeneration.unavailable(), FrameGeneration.streamlineRuns())));
+        // one left on where it can't run still turns off
+        ready.setActivationFn(() -> FrameGeneration.reflexUnavailable() == null
+                || config.frameGenerationReady() != FrameGenerationMethod.OFF);
+        return new OptionBlock(Component.translatable(KEY).getString(), new Option<?>[]{ready});
     }
 
     private static Component tooltip(String key, Component state) {
@@ -45,40 +45,28 @@ final class ReadyOptions {
         return state == null ? text : text.append("\n\n").append(state.copy().withStyle(ChatFormatting.GOLD));
     }
 
-    /** For Off, that a crash turned it off or why neither is on offer; else whether it can start, and has. */
-    private static Component frameGenerationState(FrameGenerationMethod ready, FrameGenerationSettings saved) {
-        if (ready == FrameGenerationMethod.OFF) {
-            String turnedOff = FrameGeneration.readyTurnedOff();
-            return turnedOff == null ? FrameGenerationOptions.reasons(FrameGeneration::startBlock)
-                    : Component.literal(turnedOff);
-        }
-        return frameGenerationState(ready, saved, FrameGeneration.startBlock(ready),
-                FrameGeneration.unavailable(ready), !FrameGeneration.needsRestart(ready));
+    /** The first of the two there is, or null. */
+    private static Component literal(String first, String second) {
+        String text = first == null ? second : first;
+        return text == null ? null : Component.literal(text);
     }
 
     /**
-     * What becomes of {@code ready}: {@code block} says why it can't start, and {@code generation} why its Frame
-     * Generation can't run, which leaves NVIDIA's to Reflex, each null for nothing; {@code now} where it has started.
+     * What becomes of keeping Streamline ready: {@code block} says why it can't start, and {@code generation} why Frame
+     * Generation can't run, which leaves it to Reflex, each null for nothing; {@code now} where it has started.
      */
-    static Component frameGenerationState(FrameGenerationMethod ready, FrameGenerationSettings saved, String block,
-            String generation, boolean now) {
+    static Component state(FrameGenerationSettings saved, String block, String generation, boolean now) {
         if (block != null) return Component.literal(block);
         // what is on comes first at the next start
-        if (saved.starts(ready) != ready) {
-            return Component.translatable(KEY + ".inUse." + (saved.enabled() ? PerformancePage.key(saved.method())
-                    : "reflex"));
-        }
-        MutableComponent state = readiness(now);
+        if (saved.method() == FrameGenerationMethod.FSR) return Component.translatable(KEY + ".inUse");
+        MutableComponent state = Component.translatable(KEY + (now ? ".now" : ".restart"));
         return generation == null ? state
                 : state.append(" ").append(Component.translatable(KEY + ".reflexOnly", generation));
     }
 
-    private static MutableComponent readiness(boolean now) {
-        return Component.translatable(KEY + (now ? ".now" : ".restart"));
-    }
-
-    /** {@code text}, which speaks of a restart, and where to spare the next one unless it is {@code kept} ready. */
-    static Component restart(MutableComponent text, boolean kept) {
-        return kept ? text : text.append(" ").append(Component.translatable(KEY + ".hint"));
+    /** {@code text}, which speaks of a restart for Streamline's sake, and where to spare the next one. */
+    static Component restart(MutableComponent text) {
+        return ChimeraConfig.get().frameGenerationReady() == FrameGenerationMethod.DLSS ? text
+                : text.append(" ").append(Component.translatable(KEY + ".hint"));
     }
 }

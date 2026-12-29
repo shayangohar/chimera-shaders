@@ -13,19 +13,13 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/** When a crash is laid to a vendor's frame generation: a start in the game's own order, up to the frames it shows. */
+/** When a crash is laid to a vendor's frame generation: a game in its own order, up to the frames it shows. */
 final class GenerationMarkTest {
     @TempDir
     private Path folder;
 
     private Path file() {
         return folder.resolve("starting");
-    }
-
-    private GenerationMark begin() {
-        StartGuard guard = new StartGuard(file());
-        assertTrue(guard.begin());
-        return new GenerationMark(guard);
     }
 
     private void marked(String running, String when) throws IOException {
@@ -37,28 +31,25 @@ final class GenerationMarkTest {
         assertFalse(Files.exists(file()), when);
     }
 
-    /** With Frame Generation off none of AMD's code has run by the time the mods load, so their crash isn't its own. */
+    /** With AMD's off none of its code runs, so no crash is laid to it: not the mods' while they load, nor later. */
     @Test
-    void theModsLoadUnmarkedWhereAmdsIsOnlyKeptReady() throws IOException {
-        GenerationMark mark = begin();
-        marked("", "before the instance");
-        mark.asks("the device");
-        marked("the device", "a driver can die over the queues");
-        mark.deviceMade(true);
-        marked("the first present", "or over the first swapchain on that device");
+    void nothingIsMarkedWhileAmdsIsOff() {
+        GenerationMark mark = GenerationMark.idle(new StartGuard(file()));
         mark.swapchainMade(false);
         unmarked("the mods load");
-        mark.presents(false);
-        marked("the first present", "the device's first frame");
-        assertFalse(mark.presented(true, false, false));
-        unmarked("in the menu");
+        for (int frame = 0; frame < 3; frame++) {
+            mark.presents(false);
+            unmarked("a frame");
+            assertFalse(mark.presented(true, false, false));
+        }
+        mark.swapchainMade(false);
+        unmarked("a resize");
     }
 
-    /** Turned on in the menu, AMD's part is marked from its library's load until its frames have shown. */
+    /** Turned on, AMD's is marked from its library's load until its frames have shown. */
     @Test
-    void whatIsTurnedOnLaterIsMarkedUntilItShows() throws IOException {
-        GenerationMark mark = begin();
-        mark.deviceMade(true);
+    void whatIsTurnedOnIsMarkedUntilItShows() throws IOException {
+        GenerationMark mark = GenerationMark.idle(new StartGuard(file()));
         mark.swapchainMade(false);
         mark.presents(false);
         mark.presented(true, false, false);
@@ -68,6 +59,7 @@ final class GenerationMarkTest {
         mark.swapchainMade(true);
         marked("swapchain 3.1.7", "AMD's swapchain stands");
         mark.presents(false);
+        marked("swapchain 3.1.7", "and has shown nothing");
         mark.presented(true, false, false);
         unmarked("a menu's frames went through it");
         mark.starts("generator", "4.0.2");
@@ -82,10 +74,9 @@ final class GenerationMarkTest {
     }
 
     @Test
-    void withFrameGenerationOnTheMarkStaysThroughTheLoad() throws IOException {
-        GenerationMark mark = begin();
-        mark.asks("the device");
-        mark.deviceMade(true);
+    void withAmdsOnTheMarkStaysThroughTheLoad() throws IOException {
+        GenerationMark mark = GenerationMark.idle(new StartGuard(file()));
+        mark.starts("swapchain", "library");
         mark.starts("swapchain", "3.1.7");
         mark.swapchainMade(true);
         marked("swapchain 3.1.7", "AMD's threads run while the mods load");
@@ -94,31 +85,24 @@ final class GenerationMarkTest {
         unmarked("the first present went through");
     }
 
-    /** A driver that refused AMD's part has made the plain device, which is as for anyone else. */
-    @Test
-    void aRefusedPartLeavesNoMark() throws IOException {
-        GenerationMark mark = begin();
-        mark.asks("the device");
-        marked("the device", "held through every attempt");
-        mark.deviceMade(false);
-        unmarked("the plain device stands");
-    }
-
-    /** AMD's swapchain that wasn't made leaves the game its own. */
+    /** AMD's swapchain that wasn't made leaves the game its own, whose frames are nobody's. */
     @Test
     void aFailedSwapchainLeavesNoMark() throws IOException {
-        GenerationMark mark = begin();
-        mark.deviceMade(true);
+        GenerationMark mark = GenerationMark.idle(new StartGuard(file()));
         mark.starts("swapchain", "3.1.7");
         marked("swapchain 3.1.7", "AMD is asked");
         mark.swapchainMade(false);
         unmarked("the mods load");
+        mark.presents(false);
+        unmarked("the game's own frame");
     }
 
     /** Streamline runs from its start, so its mark lasts until its first present, whatever is on. */
     @Test
     void streamlinesMarkLastsUntilItsFirstPresent() {
-        GenerationMark mark = begin();
+        StartGuard guard = new StartGuard(file());
+        assertTrue(guard.begin());
+        GenerationMark mark = GenerationMark.held(guard);
         mark.presents(false);
         assertTrue(Files.exists(file()));
         mark.presented(false, false, false);

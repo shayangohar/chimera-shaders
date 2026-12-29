@@ -181,7 +181,12 @@ public final class Fsr {
 
     /** Why Auto doesn't run FSR 4 on a card it would, for the player; null where it does, a restart away or not. */
     public static String autoLacksFsr4() {
-        return Fsr4Device.hardware() && !autoAwaitsRestart() ? fsr4Unavailable() : null;
+        return autoLacks(fsr4Unavailable());
+    }
+
+    /** As it, where {@code reason} is what stands against FSR 4, as Frame Generation has its own; null for nothing. */
+    public static String autoLacks(String reason) {
+        return Fsr4Device.hardware() && !NEEDS_RESTART.equals(reason) ? reason : null;
     }
 
     /** Whether this card isn't asked for what FSR 4 needs, until the player picks FSR 4 anew. */

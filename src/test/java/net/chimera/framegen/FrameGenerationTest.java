@@ -119,6 +119,10 @@ class FrameGenerationTest {
         assertFalse(FrameGeneration.reflexAlone(true, radeon, () -> Streamline.OK), "Streamline says yes of any card");
         assertFalse(FrameGeneration.reflexAlone(true, older, () -> Streamline.FEATURE_MISSING));
         assertFalse(FrameGeneration.reflexAlone(false, older, () -> Streamline.OK), "neither on nor kept ready");
+        assertEquals(FrameGeneration.NEEDS_LIBRARIES, FrameGeneration.block(older, false, () -> false),
+                "Reflex is a download away");
+        assertEquals(FrameGeneration.NEEDS_RTX_40, FrameGeneration.block(older, true, () -> false));
+        assertNull(FrameGeneration.block(older, false, () -> true));
     }
 
     @Test

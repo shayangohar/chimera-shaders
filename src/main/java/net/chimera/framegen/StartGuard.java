@@ -5,6 +5,7 @@ package net.chimera.framegen;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Map;
@@ -32,17 +33,20 @@ public final class StartGuard {
 
     /** False when the last session left its mark; else leaves this session's. Either way the old mark goes. */
     public boolean begin() {
+        if (crashed()) return false;
+        follow(true);
+        return true;
+    }
+
+    /** Whether the last session left its mark, which goes. */
+    boolean crashed() {
         try {
-            if (Files.exists(mark)) {
-                left = Files.readString(mark).strip();
-                Files.delete(mark);
-                return false;
-            }
+            if (!Files.exists(mark)) return false;
+            left = Files.readString(mark).strip();
+            Files.delete(mark);
         } catch (IOException held) {
             // a mark that won't go reads as a crash again next time, and the setting is already off by then
-            return false;
         }
-        follow(true);
         return true;
     }
 
@@ -85,7 +89,9 @@ public final class StartGuard {
         held = true;
         this.running = running;
         try {
-            Files.writeString(mark, running);
+            // through to the disk, as a driver can take Windows down with it
+            Files.writeString(mark, running, StandardOpenOption.CREATE, StandardOpenOption.WRITE,
+                    StandardOpenOption.TRUNCATE_EXISTING, StandardOpenOption.SYNC);
         } catch (IOException unwritable) {
             // without the mark a start that crashes repeats
         }

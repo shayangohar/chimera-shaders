@@ -9,52 +9,73 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.nio.file.Path;
-import java.util.function.Function;
+import java.util.function.Supplier;
 
 /**
- * Whose part for frame generation the game starts with, settled once from the saved settings: {@code part} with its
- * {@code mark} held, or OFF and none. The rest are for the player, on what a start that closed the game has turned off:
- * Frame Generation, Reflex, and keeping them ready, each null where it was off already.
+ * How the game starts for frame generation, settled once from the saved settings: with NVIDIA's Streamline and its mark
+ * held in {@code streamline}, or null without; {@code amds} is the mark for AMD's library, should it load. A game that
+ * is {@code plain} follows one that a vendor's library closed, and has nothing that is only to be ready. The rest are
+ * for the player, on what that crash has turned off: Frame Generation, Reflex, and keeping them ready, each null where
+ * it was off already.
  */
-public record GenerationStart(FrameGenerationMethod part, GenerationMark mark, String turnedOff,
+public record GenerationStart(GenerationMark streamline, GenerationMark amds, boolean plain, String turnedOff,
                               String reflexTurnedOff, String readyTurnedOff) {
     private static final Logger LOGGER = LoggerFactory.getLogger("chimera");
-    static final GenerationStart NOTHING = new GenerationStart(FrameGenerationMethod.OFF, null, null, null, null);
+    /** Before the start, and where there is none. */
+    static final GenerationStart NOTHING = new GenerationStart(null, null, false, null, null, null);
+    private static final String MARK = "frame-generation.starting";
     private static final String TURNED_OFF = "Turned off: the game closed unexpectedly while it started.";
 
     /**
-     * What {@code config} asks for, unless {@code block} has something against it, whose mark goes in the folder that
-     * {@code folder} names; nothing, with all that asked for it turned off, after a start of it that closed the game.
+     * What {@code config} asks for: Streamline unless {@code block} has something against it. Each vendor's mark is in
+     * its folder. Where one closed the last game, all that asked for it is turned off and neither starts: two that both
+     * fail would close two games in a row.
      */
-    public static GenerationStart of(ChimeraConfig config, Function<FrameGenerationMethod, String> block,
-            Function<FrameGenerationMethod, Path> folder) {
+    public static GenerationStart of(ChimeraConfig config, Supplier<String> block, Path nvidias, Path amds) {
+        StartGuard amd = new StartGuard(amds.resolve(MARK));
+        StartGuard nvidia = new StartGuard(nvidias.resolve(MARK));
+        // both are read at every start, as one left lying would be laid at a later start's door
+        boolean amdsCrash = amd.crashed();
+        boolean nvidiasCrash = nvidia.crashed();
+        GenerationMark idle = GenerationMark.idle(amd);
+        if (amdsCrash || nvidiasCrash) return afterCrash(config, idle, amdsCrash ? amd.left() : null, nvidiasCrash);
         FrameGenerationSettings saved = config.frameGeneration();
-        FrameGenerationMethod ready = config.frameGenerationReady();
-        FrameGenerationMethod part = saved.starts(ready);
-        if (part == FrameGenerationMethod.OFF) return NOTHING;
-        boolean amds = part == FrameGenerationMethod.FSR;
-        String name = amds ? "AMD FSR Frame Generation" : "Streamline";
-        String blocked = block.apply(part);
+        GenerationStart without = new GenerationStart(null, idle, false, null, null, null);
+        if (saved.starts(config.frameGenerationReady()) != FrameGenerationMethod.DLSS) return without;
+        String blocked = block.get();
         if (blocked != null) {
             // nothing was tried: the page asks again, as the libraries may arrive this session
-            LOGGER.warn("[chimera] {} not started: {}", name, blocked);
-            return NOTHING;
+            LOGGER.warn("[chimera] Streamline not started: {}", blocked);
+            return without;
         }
-        StartGuard guard = new StartGuard(folder.apply(part).resolve("frame-generation.starting"));
-        if (guard.begin()) {
-            if (saved.starts(FrameGenerationMethod.OFF) != part) LOGGER.info("[chimera] {} kept ready", name);
-            return new GenerationStart(part, new GenerationMark(guard), null, null, null);
+        nvidia.follow(true);
+        if (saved.starts(FrameGenerationMethod.OFF) == FrameGenerationMethod.OFF) {
+            LOGGER.info("[chimera] Streamline kept ready");
         }
-        LOGGER.warn("[chimera] {} turned off: the game closed while it started, running '{}'", name, guard.left());
-        standDown(config, part, guard.left());
-        String why = amds ? Fsr.closedOn(guard.left()) : TURNED_OFF;
-        return new GenerationStart(FrameGenerationMethod.OFF, null, saved.enabled() ? why : null,
-                !amds && saved.reflex() != ReflexMode.OFF ? why : null, ready == part ? why : null);
+        return new GenerationStart(GenerationMark.held(nvidia), idle, false, null, null, null);
     }
 
-    /** Whether the last game was closed by what it started with. */
-    boolean plain() {
-        return turnedOff != null || reflexTurnedOff != null || readyTurnedOff != null;
+    /** After a game that AMD's library closed, running {@code amdsLeft}, null where it didn't, or NVIDIA's, or both. */
+    private static GenerationStart afterCrash(ChimeraConfig config, GenerationMark idle, String amdsLeft,
+            boolean nvidias) {
+        String generation = null;
+        String reflex = null;
+        String ready = null;
+        if (amdsLeft != null) {
+            LOGGER.warn("[chimera] AMD FSR Frame Generation turned off: the game closed while it started, running '{}'",
+                    amdsLeft);
+            if (config.frameGeneration().method() == FrameGenerationMethod.FSR) generation = Fsr.closedOn(amdsLeft);
+            standDown(config, FrameGenerationMethod.FSR, amdsLeft);
+        }
+        if (nvidias) {
+            LOGGER.warn("[chimera] Streamline turned off: the game closed while it started");
+            FrameGenerationSettings saved = config.frameGeneration();
+            if (saved.method() == FrameGenerationMethod.DLSS) generation = TURNED_OFF;
+            if (saved.reflex() != ReflexMode.OFF) reflex = TURNED_OFF;
+            if (config.frameGenerationReady() == FrameGenerationMethod.DLSS) ready = TURNED_OFF;
+            standDown(config, FrameGenerationMethod.DLSS, "");
+        }
+        return new GenerationStart(null, idle, true, generation, reflex, ready);
     }
 
     /**
@@ -63,7 +84,7 @@ public record GenerationStart(FrameGenerationMethod part, GenerationMark mark, S
      * has no mark against it.
      */
     public static void standDown(ChimeraConfig config, FrameGenerationMethod part, String running) {
-        config.setFrameGeneration(FrameGenerationMethod.OFF);
+        if (config.frameGeneration().method() == part) config.setFrameGeneration(FrameGenerationMethod.OFF);
         if (config.frameGenerationReady() == part) config.setFrameGenerationReady(FrameGenerationMethod.OFF);
         if (part == FrameGenerationMethod.DLSS) {
             config.setReflex(ReflexMode.OFF);

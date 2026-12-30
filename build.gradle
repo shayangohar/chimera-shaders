@@ -53,6 +53,9 @@ def lwjglNatives = "natives-$lwjglPlatform${lwjglArm ? '-arm64' : ''}"
 configurations {
     sable
     compileOnly.extendsFrom sable
+    host {
+        transitive = false
+    }
 }
 
 // Sable's classes name those of the two libraries inside its jar
@@ -63,6 +66,16 @@ def sableLibraries = tasks.register('unpackSableLibraries', Copy) {
         includeEmptyDirs = false
     }
     into layout.buildDirectory.dir('sable')
+}
+
+// VMA as VulkanMod bundles it, for the tests that run VulkanMod's memory manager
+def hostLibraries = tasks.register('unpackHostLibraries', Copy) {
+    from({ zipTree(configurations.host.singleFile) }) {
+        include 'META-INF/jarjar/lwjgl-vma-3.3.3.jar', "META-INF/jarjar/lwjgl-vma-3.3.3-${lwjglNatives}.jar"
+        eachFile { path = name }
+        includeEmptyDirs = false
+    }
+    into layout.buildDirectory.dir('host')
 }
 
 dependencies {
@@ -100,6 +113,9 @@ dependencies {
     // Sable, whose ships Chimera draws; optional, so only compiled against
     sable "maven.modrinth:sable:${project.sable_version}"
     compileOnly fileTree(layout.buildDirectory.dir('sable')) { builtBy sableLibraries }
+
+    host "maven.modrinth:vulkanmod-reforged:${project.reforged_version}"
+    testImplementation fileTree(layout.buildDirectory.dir('host')) { builtBy hostLibraries }
 
     // Distant Horizons, whose terrain Chimera draws; optional too, and the tests check against its own classes
     compileOnly "maven.modrinth:distanthorizons:${project.distant_horizons_version}"
@@ -154,6 +170,8 @@ tasks.register('packReport', JavaExec) {
 //   -Pchimera.fsr.dir=<FidelityFX SDK>                           FSR on this GPU, with gpu, and its struct layouts
 //   -Pchimera.fsr.window=true                                    AMD's Frame Generation in a window, with fsr.dir
 //   -Pchimera.streamline.dir=<folder>                            Frame Generation in a window, with gpu
+//   -Pchimera.gpu.validation=<Vulkan SDK's Bin folder>           its validation layer, with gpu
+//   -Pchimera.sprites.mods=<folder>                             the animated textures of these mods, with gpu
 //   -Pchimera.printBaselines=true                                print what a baseline test would record
 //   -Pchimera.snapshot.update=true                               rewrite the converted-output baselines
 //   -Pchimera.snapshot.spirvOnly=true                            compare converted output by SPIR-V only
@@ -165,6 +183,7 @@ def testForks = Math.max(1, testProcessors - 2)
 
 // unpacked once for every test JVM: LWJGL does it itself, but JVMs that start together break each other's copy
 def lwjglLibraries = tasks.register('unpackLwjglLibraries', Copy) {
+    dependsOn hostLibraries
     from({ sourceSets.test.runtimeClasspath.filter { it.name ==~ /lwjgl.*-natives-.*\.jar/ }.collect { zipTree(it) } }) {
         include "$lwjglPlatform/${lwjglArm ? 'arm64' : 'x64'}/**"
         eachFile { path = name }
@@ -187,6 +206,12 @@ tasks.withType(Test).configureEach {
     systemProperty 'org.lwjgl.system.SharedLibraryExtractPath', layout.buildDirectory.dir('lwjgl').get().asFile.path
     systemProperties chimeraProperties.get()
     inputs.properties chimeraProperties.get()
+    // HeadlessHost fails a test on what the layer reports
+    if (chimeraProperties.get()['chimera.gpu.validation']) {
+        environment 'VK_INSTANCE_LAYERS', 'VK_LAYER_KHRONOS_validation'
+        environment 'VK_LAYER_PATH', chimeraProperties.get()['chimera.gpu.validation']
+        environment 'VK_LAYER_SETTINGS_PATH', file('src/test/resources/vk_layer_settings.txt').path
+    }
     // read from the repository, not the classpath; declared so an edit reruns the tests
     inputs.dir('testpacks').withPropertyName('fixtures').withPathSensitivity(PathSensitivity.RELATIVE)
     inputs.dir('src/main').withPropertyName('mainSources').withPathSensitivity(PathSensitivity.RELATIVE)

@@ -169,6 +169,16 @@ public final class ComputeKernel implements AutoCloseable {
         writeBuffer(frame, binding, descriptorTypes[binding], buffer, range);
     }
 
+    /** Points a buffer binding of every frame slot's set at one buffer; before any frame binds the kernel. */
+    public void writeBufferForAll(int binding, long buffer, long range) {
+        for (FrameSlot frame : frames) writeBuffer(frame, binding, buffer, range);
+    }
+
+    /** As {@link #writeBufferForAll}, for an image view and, for a sampled one, its sampler. */
+    public void writeImageForAll(int binding, long view, long sampler, int layout) {
+        for (FrameSlot frame : frames) writeImage(frame, binding, view, sampler, layout);
+    }
+
     /** Points one buffer binding of a frame slot's set, of this descriptor type, at a buffer from offset 0. */
     private static void writeBuffer(FrameSlot frame, int binding, int type, long buffer, long range) {
         try (MemoryStack stack = MemoryStack.stackPush()) {

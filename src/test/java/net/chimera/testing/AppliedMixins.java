@@ -11,8 +11,11 @@ import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.util.Collection;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.function.Predicate;
 import org.objectweb.asm.ClassReader;
 import org.objectweb.asm.tree.ClassNode;
 import org.spongepowered.asm.launch.MixinBootstrap;
@@ -39,6 +42,7 @@ import org.spongepowered.asm.service.MixinServiceAbstract;
  */
 public final class AppliedMixins {
     private static final Map<String, String> CONFIGS = new HashMap<>();
+    private static final Set<String> PACKAGES = new HashSet<>();
     private final IMixinTransformer transformer;
 
     /** @param mixins class names; the order is that of the mods they stand for */
@@ -54,6 +58,7 @@ public final class AppliedMixins {
                     {"required": true, "minVersion": "0.8", "package": "%s", "compatibilityLevel": "JAVA_21",
                      "mixins": ["%s"], "injectors": {"defaultRequire": 1}}
                     """.formatted(mixin.substring(0, name - 1), mixin.substring(name)));
+            PACKAGES.add(packageOf(mixin));
             Mixins.addConfiguration(config);
         }
         Method phase = MixinEnvironment.class.getDeclaredMethod("gotoPhase", Phase.class);
@@ -62,22 +67,43 @@ public final class AppliedMixins {
         phase.invoke(null, Phase.DEFAULT);
     }
 
+    private static String packageOf(String name) {
+        return name.substring(0, name.lastIndexOf('.'));
+    }
+
     /** {@code name}'s bytes with its mixins in them; throws where one can't be applied. */
     public byte[] apply(String name) throws IOException {
         return transformer.transformClassBytes(name, name, Service.bytes(name));
     }
 
     /** {@code name} with its mixins, in a class loader of its own; everything it uses is shared with the test. */
-    public Class<?> load(String name) throws ClassNotFoundException, IOException {
-        byte[] applied = apply(name);
+    public Class<?> load(String name) throws ClassNotFoundException {
+        return loader(name::equals, Set.of()).loadClass(name);
+    }
+
+    /**
+     * A class loader with its own copy, mixins and all, of each class {@code own} names; the rest is shared, but for
+     * {@code absent}, which aren't there.
+     */
+    public ClassLoader loader(Predicate<String> own, Set<String> absent) {
         return new ClassLoader(AppliedMixins.class.getClassLoader()) {
             @Override
             protected Class<?> loadClass(String wanted, boolean resolve) throws ClassNotFoundException {
-                if (!wanted.equals(name)) return super.loadClass(wanted, resolve);
-                Class<?> loaded = findLoadedClass(name);
-                return loaded != null ? loaded : defineClass(name, applied, 0, applied.length);
+                if (absent.contains(wanted)) throw new ClassNotFoundException(wanted);
+                synchronized (getClassLoadingLock(wanted)) {
+                    if (!own.test(wanted)) return super.loadClass(wanted, resolve);
+                    Class<?> loaded = findLoadedClass(wanted);
+                    if (loaded != null) return loaded;
+                    try {
+                        // the interface of an accessor is a mixin itself, which Mixin won't transform
+                        byte[] applied = PACKAGES.contains(packageOf(wanted)) ? Service.bytes(wanted) : apply(wanted);
+                        return defineClass(wanted, applied, 0, applied.length);
+                    } catch (IOException failure) {
+                        throw new ClassNotFoundException(wanted, failure);
+                    }
+                }
             }
-        }.loadClass(name);
+        };
     }
 
     /** Named in META-INF/services, as Mixin looks nowhere else for it. */

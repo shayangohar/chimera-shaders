@@ -32,7 +32,8 @@ config = "chimera.dh.mixins.json"
 [[dependencies.chimera]]
 modId = "neoforge"
 type = "required"
-versionRange = "[21.1,)"
+# the least that the bundled Flywheel runs on, whose own message would name a mod the player never installed
+versionRange = "[21.1.66,)"
 ordering = "NONE"
 side = "CLIENT"
 

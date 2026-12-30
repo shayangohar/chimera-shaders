@@ -89,6 +89,7 @@
     "ChimeraDlssMixin",
     "ChimeraImageDescriptorMixin",
     "ChimeraImageFormatSizeMixin",
+    "ChimeraIncludeTextMixin",
     "ChimeraDescriptorSetsMixin",
     "ChimeraEntityRenderDispatcherMixin",
     "ChimeraEntityRendererMixin",

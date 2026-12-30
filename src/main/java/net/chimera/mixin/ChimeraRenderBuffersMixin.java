@@ -2,6 +2,7 @@
 
 package net.chimera.mixin;
 
+import net.chimera.render.ChimeraShadowCasters;
 import net.chimera.render.shader.ChimeraEntityBridge;
 import net.chimera.render.shader.FamilyBufferSource;
 import net.minecraft.client.renderer.MultiBufferSource;
@@ -38,7 +39,13 @@ public abstract class ChimeraRenderBuffersMixin {
 
     @Inject(method = "bufferSource", at = @At("HEAD"), cancellable = true, require = 1)
     private void chimera$familyBuffers(CallbackInfoReturnable<MultiBufferSource.BufferSource> callback) {
-        if (ChimeraEntityBridge.routesWorldBuffers()) callback.setReturnValue(chimera$families());
+        // GeckoLib's armour asks here in the shadow pass too, where the level's would hold it past the pass
+        MultiBufferSource.BufferSource casters = ChimeraShadowCasters.source();
+        if (casters != null) {
+            callback.setReturnValue(casters);
+        } else if (ChimeraEntityBridge.routesWorldBuffers()) {
+            callback.setReturnValue(chimera$families());
+        }
     }
 
     @Inject(method = "outlineBufferSource", at = @At("HEAD"), cancellable = true, require = 1)

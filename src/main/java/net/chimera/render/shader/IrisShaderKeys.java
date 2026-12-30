@@ -113,7 +113,8 @@ public final class IrisShaderKeys {
     /** Null leaves the caster out of the shadow map. */
     public static Family shadowFamily(String shader, VertexFormat format, Family context) {
         if (format == DefaultVertexFormat.BLOCK) {
-            return context != null && MOVING_BLOCK_SHADERS.contains(shader) ? Family.SHADOW_ENTITIES : null;
+            return context != null && shader != null && MOVING_BLOCK_SHADERS.contains(shader)
+                    ? Family.SHADOW_ENTITIES : null;
         }
         if (format != DefaultVertexFormat.NEW_ENTITY) return null;
         EntityShader key = shader == null ? null : ENTITY_SHADERS.get(shader);

@@ -128,6 +128,7 @@ final class WorldEntityAdapterTest {
         assertEquals(null, IrisShaderKeys.worldFamily(null, entityFormat, Family.ENTITY),
                 "a render type without a shader keeps its host draw");
         var block = DefaultVertexFormat.BLOCK;
+        assertEquals(null, IrisShaderKeys.shadowFamily(null, block, Family.BLOCK), "a mod's type of its own");
         for (String type : List.of("solid", "cutout_mipped", "cutout", "translucent", "translucent_moving_block",
                 "tripwire")) {
             String shader = "rendertype_" + type;

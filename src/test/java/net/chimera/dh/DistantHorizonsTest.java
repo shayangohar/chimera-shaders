@@ -242,6 +242,32 @@ final class DistantHorizonsTest {
         assertEquals(false, held.get(RENDERING));
     }
 
+    /** Distant Horizons builds and hands over LODs all the same, which would fill the graphics memory unseen. */
+    @Test
+    void switchedOffNothingIsKept() {
+        inPlace();
+        LodEngine engine = (LodEngine) offered.get(0);
+        assertFalse(engine.resting());
+        chosen.put(RENDERING, false);
+        asked.clear();
+        after(20, Showing.PLAIN, true);
+        assertFalse(engine.resting(), "the player may only be comparing");
+        assertEquals(0, builds());
+        after(20, Showing.PLAIN, true);
+        assertTrue(engine.resting());
+        assertEquals(1, builds(), "which lets go of those there are");
+        after(1, Showing.PLAIN, true);
+        assertEquals(1, builds());
+        after(1, Showing.PACK, true);
+        assertTrue(engine.resting());
+        chosen.put(RENDERING, true);
+        assertFalse(lods.inPlace(engine), "a frame before the next tick");
+        after(1, Showing.PLAIN, true);
+        assertFalse(engine.resting());
+        assertTrue(lods.inPlace(engine));
+        assertEquals(2, builds());
+    }
+
     @Test
     void thePlayerHearsOfAnErrorOnce() {
         inPlace();

@@ -15,6 +15,7 @@ import net.chimera.render.ChimeraRenderer;
 import net.chimera.render.GpuTimer;
 import net.chimera.render.NonCullingFrustum;
 import net.chimera.render.PreSkyPasses;
+import net.chimera.render.SecondView;
 import net.chimera.render.shader.ChimeraEntityBridge;
 import net.chimera.render.shader.ChimeraSkyBridge;
 import net.chimera.render.shader.FamilyBufferSource;
@@ -90,11 +91,17 @@ public abstract class ChimeraLevelRendererMixin {
         chimera$frustumCulling(cullNothing);
     }
 
-    /** A mod that cancels the level would leave its window open while the interface draws. */
+    /**
+     * Leaves a mod's second view out while a pack draws, and closes the window, which a mod that cancels the level
+     * would leave open while the interface draws.
+     */
     @WrapMethod(method = "renderLevel")
     private void chimera$closeWindow(DeltaTracker deltaTracker, boolean renderBlockOutline, Camera camera,
                                      GameRenderer gameRenderer, LightTexture lightTexture, Matrix4f modelView,
                                      Matrix4f projection, Operation<Void> original) {
+        // asked first, as it notes the level too
+        boolean secondView = SecondView.begins(Minecraft.getInstance().getMainRenderTarget());
+        if (secondView && ChimeraRenderer.segmentsActive()) return;
         try {
             original.call(deltaTracker, renderBlockOutline, camera, gameRenderer, lightTexture, modelView, projection);
         } finally {

@@ -525,6 +525,8 @@ public final class ChimeraEntityBridge {
         if (shadowCasterPass) {
             family = IrisShaderKeys.shadowFamily(shaderOf(type), format, context);
         } else if (ChimeraHandRenderer.active()) {
+            // the lane would draw only what was batched
+            if (OwnDraw.has(type.getClass())) return null;
             family = ChimeraHandRenderer.translucentPhase() ? Family.HAND_WATER : Family.HAND;
         } else {
             family = worldWindow ? worldTypeFamily(shaderOf(type), format, context) : null;

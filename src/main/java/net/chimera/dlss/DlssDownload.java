@@ -11,6 +11,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.net.URI;
 import java.net.http.HttpRequest;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.concurrent.Executor;
 import java.util.function.LongConsumer;
@@ -29,7 +30,7 @@ public final class DlssDownload {
     /** The download in progress; named so it never counts as the library. */
     static final String PART = "nvngx_dlss.download";
     public static final LibraryDownload DOWNLOAD = new LibraryDownload("DLSS library", SIZE, received -> {
-        fetch(LIBRARY, Dlss.folder().resolve(FILE), SIZE, SHA_256, received);
+        fetch(LIBRARY, Files.createDirectories(Dlss.folder()).resolve(FILE), SIZE, SHA_256, received);
         LOGGER.info("[chimera] DLSS library {} downloaded", VERSION);
     });
 

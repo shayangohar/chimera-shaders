@@ -2,6 +2,8 @@
 
 package net.chimera.framegen;
 
+import net.chimera.dlss.DlssGpu;
+import net.chimera.fsr.FsrVersion;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -13,6 +15,7 @@ import java.util.Arrays;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
@@ -88,14 +91,6 @@ class FrameGenerationTest {
     }
 
     @Test
-    void aCrashIsStreamlinesBeforeItsFirstPresentAndItsFirstGeneratedFrame() {
-        assertTrue(FrameGeneration.risky(false, false, false), "Streamline hasn't presented yet");
-        assertFalse(FrameGeneration.risky(true, false, false), "in a menu, or with VSync on");
-        assertTrue(FrameGeneration.risky(true, true, false), "frames asked for, none shown yet");
-        assertFalse(FrameGeneration.risky(true, true, true), "frames generate");
-    }
-
-    @Test
     void streamlinesRefusalsReadAsWhatThePlayerCanDo() {
         Streamline.Version driver = new Streamline.Version(572, 16, 0);
         assertEquals("Needs NVIDIA driver 572.16 or newer.", FrameGeneration.unsupportedReason(2, driver));
@@ -106,6 +101,28 @@ class FrameGenerationTest {
         assertEquals(FrameGeneration.NEEDS_RTX_40, FrameGeneration.unsupportedReason(6, driver));
         assertEquals(FrameGeneration.NEEDS_RTX_40, FrameGeneration.unsupportedReason(7, driver));
         assertTrue(FrameGeneration.unsupportedReason(15, driver).contains("eErrorNGXFailed"));
+    }
+
+    /** A PC with both vendors' cards has NVIDIA's driver too while the game runs on the Radeon. */
+    @Test
+    void nvidiasPartIsForTheCardTheGameRunsOn() {
+        DlssGpu radeon = new DlssGpu("AMD Radeon RX 7900 XTX", false, false, false);
+        DlssGpu older = new DlssGpu("NVIDIA GeForce RTX 3080", true, true, false);
+        DlssGpu newer = new DlssGpu("NVIDIA GeForce RTX 5080", true, true, true);
+        assertEquals(FrameGeneration.NEEDS_RTX_40, FrameGeneration.gpuBlock(radeon, true));
+        assertTrue(FrameGeneration.gpuBlock(radeon, false).contains("NVIDIA"), "Reflex");
+        assertTrue(FrameGeneration.gpuBlock(null, false).contains("NVIDIA"), "no NVIDIA driver");
+        assertEquals(FrameGeneration.NEEDS_RTX_40, FrameGeneration.gpuBlock(older, true));
+        assertNull(FrameGeneration.gpuBlock(older, false), "Reflex runs on it");
+        assertNull(FrameGeneration.gpuBlock(newer, true));
+        assertTrue(FrameGeneration.reflexAlone(true, older, () -> Streamline.OK));
+        assertFalse(FrameGeneration.reflexAlone(true, radeon, () -> Streamline.OK), "Streamline says yes of any card");
+        assertFalse(FrameGeneration.reflexAlone(true, older, () -> Streamline.FEATURE_MISSING));
+        assertFalse(FrameGeneration.reflexAlone(false, older, () -> Streamline.OK), "neither on nor kept ready");
+        assertEquals(FrameGeneration.NEEDS_LIBRARIES, FrameGeneration.block(older, false, () -> false),
+                "Reflex is a download away");
+        assertEquals(FrameGeneration.NEEDS_RTX_40, FrameGeneration.block(older, true, () -> false));
+        assertNull(FrameGeneration.block(older, false, () -> true));
     }
 
     @Test
@@ -134,11 +151,13 @@ class FrameGenerationTest {
 
     /** NVIDIA's libraries load for either setting, and for neither stay out of the game. */
     @Test
-    void eitherSettingAsksForStreamline() {
-        assertFalse(FrameGenerationSettings.DEFAULT.wantsStreamline());
-        assertFalse(new FrameGenerationSettings(false, 4, ReflexMode.OFF).wantsStreamline());
-        assertTrue(new FrameGenerationSettings(false, 2, ReflexMode.ON).wantsStreamline());
-        assertTrue(new FrameGenerationSettings(true, 2, ReflexMode.OFF).wantsStreamline());
+    void eitherSettingUsesStreamline() {
+        for (ReflexMode reflex : ReflexMode.values()) {
+            assertTrue(new FrameGenerationSettings(true, 2, reflex).usesStreamline());
+            assertEquals(reflex != ReflexMode.OFF, new FrameGenerationSettings(false, 2, reflex).usesStreamline());
+            assertFalse(new FrameGenerationSettings(FrameGenerationMethod.FSR, 2, FsrVersion.AUTO, reflex)
+                    .usesStreamline(), "AMD's leaves Reflex waiting");
+        }
     }
 
     @Test

@@ -64,7 +64,7 @@ final class DlssTest {
     }
 
     @Test
-    void withoutNgxDlssPickedStaysOffAndSaysWhy() {
+    void beforeVulkanDlssPickedStaysOffAndSaysWhy() {
         Dlss.follow(new UpscaleSettings(Upscaling.DLSS, UpscaleMode.AUTO, Ngx.Preset.AUTO, 0));
         assertFalse(Dlss.running());
         assertEquals("Vulkan is not up yet", Dlss.unavailable());
@@ -73,20 +73,34 @@ final class DlssTest {
     /** NVIDIA's chip IDs: Turing and Ampere below 0x2600, Ada and Blackwell from it. */
     @Test
     void rtx40AndNewerRunFp8() {
-        assertFalse(DlssGpu.of("NVIDIA GeForce RTX 2080 Ti", 0x10DE, 0x1E04).fp8());
-        assertFalse(DlssGpu.of("NVIDIA GeForce RTX 3060", 0x10DE, 0x2503).fp8());
-        assertFalse(DlssGpu.of("NVIDIA RTX A4000", 0x10DE, 0x24B0).fp8());
-        assertTrue(DlssGpu.of("NVIDIA GeForce RTX 4060", 0x10DE, 0x2882).fp8());
-        assertTrue(DlssGpu.of("NVIDIA GeForce RTX 4090", 0x10DE, 0x2684).fp8());
-        assertTrue(DlssGpu.of("NVIDIA GeForce RTX 5080", 0x10DE, 0x2C02).fp8());
-        assertFalse(DlssGpu.of("AMD Radeon RX 7900 XTX", 0x1002, 0x744C).fp8());
+        assertFalse(gpu("NVIDIA GeForce RTX 2080 Ti", 0x10DE, 0x1E04, true).fp8());
+        assertFalse(gpu("NVIDIA GeForce RTX 3060", 0x10DE, 0x2503, true).fp8());
+        assertFalse(gpu("NVIDIA RTX A4000", 0x10DE, 0x24B0, true).fp8());
+        assertTrue(gpu("NVIDIA GeForce RTX 4060", 0x10DE, 0x2882, true).fp8());
+        assertTrue(gpu("NVIDIA GeForce RTX 4090", 0x10DE, 0x2684, true).fp8());
+        assertTrue(gpu("NVIDIA GeForce RTX 5080", 0x10DE, 0x2C02, true).fp8());
+        assertFalse(gpu("AMD Radeon RX 7900 XTX", 0x1002, 0x744C, false).fp8());
+        assertTrue(gpu("NVIDIA GeForce RTX 2080 Ti", 0x10DE, 0x1E04, true).nvidia(), "Reflex runs on it");
+        assertFalse(gpu("AMD Radeon RX 7900 XTX", 0x1002, 0x744C, false).nvidia());
+    }
+
+    /** Only NVIDIA's drivers are asked, as a Radeon RX 9000 has matrix units of its own. */
+    @Test
+    void anRtxCardHasTheMatrixExtensions() {
+        assertTrue(gpu("NVIDIA GeForce RTX 2060", 0x10DE, 0x1F08, true).rtx());
+        assertFalse(gpu("NVIDIA GeForce GTX 1660 Ti", 0x10DE, 0x2182, false).rtx());
+        assertFalse(gpu("AMD Radeon RX 9070 XT", 0x1002, 0x7550, true).rtx());
+    }
+
+    private static DlssGpu gpu(String name, int vendor, int device, boolean matrices) {
+        return DlssGpu.of(name, vendor, device, () -> matrices);
     }
 
     /** Auto leaves NVIDIA's pick where FP8 runs M and L fast, and asks for K everywhere else. */
     @Test
     void autoModelSuitsTheGpu() {
-        DlssGpu older = DlssGpu.of("NVIDIA GeForce RTX 3080", 0x10DE, 0x2206);
-        DlssGpu newer = DlssGpu.of("NVIDIA GeForce RTX 5080", 0x10DE, 0x2C02);
+        DlssGpu older = gpu("NVIDIA GeForce RTX 3080", 0x10DE, 0x2206, true);
+        DlssGpu newer = gpu("NVIDIA GeForce RTX 5080", 0x10DE, 0x2C02, true);
         assertEquals(Ngx.Preset.K, Dlss.model(Ngx.Preset.AUTO, older));
         assertEquals(Ngx.Preset.AUTO, Dlss.model(Ngx.Preset.AUTO, newer));
         assertEquals(Ngx.Preset.M, Dlss.model(Ngx.Preset.M, older), "the player's pick stays");

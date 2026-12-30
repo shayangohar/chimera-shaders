@@ -641,13 +641,13 @@ public final class ChimeraMainPass implements MainPass {
 
     /**
      * Whether final may draw straight onto the swapchain image, which then serves as the output, as under
-     * VulkanMod's own main pass; not while Frame Generation takes the output, or a screen or a spectator effect
-     * samples it.
+     * VulkanMod's own main pass; not while Frame Generation is on and takes the output, or a screen or a spectator
+     * effect samples it.
      */
     boolean finalDrawsToScreen() {
         Minecraft minecraft = Minecraft.getInstance();
         return this.targets.screenRenderPass != null && Vulkan.getSwapChain().getId() != VK_NULL_HANDLE
-                && !FrameGeneration.active() && minecraft.screen == null
+                && !FrameGeneration.takesOutput() && minecraft.screen == null
                 && minecraft.gameRenderer.currentEffect() == null;
     }
 

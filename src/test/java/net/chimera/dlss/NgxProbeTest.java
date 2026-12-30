@@ -15,12 +15,15 @@ import org.lwjgl.system.Platform;
 import org.lwjgl.vulkan.VkClearColorValue;
 import org.lwjgl.vulkan.VkClearDepthStencilValue;
 import org.lwjgl.vulkan.VkCommandBuffer;
+import org.lwjgl.vulkan.VkPhysicalDevice;
 
 import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 import static org.lwjgl.vulkan.VK10.*;
@@ -54,6 +57,34 @@ class NgxProbeTest {
             assertTrue(NgxCore.succeeded(requirement.result()), "result " + requirement.result());
             assertEquals(0, requirement.unsupported(), "support bits");
             assertTrue(requirement.minArchitecture() > 0, "a minimum architecture: " + requirement);
+        }
+    }
+
+    /** The game names NGX's extensions without asking it, so an SDK or driver that wants others has to show here. */
+    @Test
+    void theKnownExtensionsAreAllNgxWants(@TempDir Path data) {
+        try (NgxTestDevice device = new NgxTestDevice("ngx extensions", data)) {
+            assertEquals(Set.copyOf(device.instanceExtensions), Set.copyOf(NgxExtensions.INSTANCE));
+            assertEquals(Set.copyOf(device.deviceExtensions), Set.copyOf(NgxExtensions.DEVICE));
+        }
+    }
+
+    /** NGX, asked for its extensions once it runs, has started by then on a device that may lack one of them. */
+    @Test
+    void ngxStartsWithoutItsExtensionsAndSaysWhatItWants(@TempDir Path data) {
+        HeadlessVulkan.assumeEnabled();
+        String folder = System.getProperty("chimera.dlss.dir", "");
+        assumeTrue(!folder.isEmpty(), "DLSS runs with -Pchimera.dlss.dir=<folder holding nvngx_dlss.dll>");
+        assumeTrue(!Ngx.renderDocLayer(), "NGX fails under RenderDoc's Vulkan layer");
+        NgxCore core = NgxCore.load();
+        Ngx.Setup setup = new Ngx.Setup("test", data, List.of(Path.of(folder)));
+        try (HeadlessVulkan.Device gpu = new HeadlessVulkan.Device("ngx bare", VK_QUEUE_GRAPHICS_BIT);
+             Ngx ngx = Ngx.init(core, gpu.device(), setup)) {
+            assertFalse(ngx.support().available());
+            VkPhysicalDevice physical = gpu.device().getPhysicalDevice();
+            assertEquals(0, Ngx.unsupported(core, physical, setup), "the card, driver and system would do");
+            assertEquals(NgxExtensions.DEVICE.size(),
+                    NgxExtensions.lacking(Ngx.deviceExtensions(core, physical, setup), Set.of()).size());
         }
     }
 

@@ -8,6 +8,7 @@ import net.chimera.framegen.FrameGenerationMethod;
 import net.chimera.framegen.FrameGenerationSettings;
 import net.chimera.framegen.ReflexMode;
 import net.chimera.framegen.StreamlineDownload;
+import net.chimera.fsr.Fsr;
 import net.chimera.fsr.FsrVersion;
 import net.chimera.render.ChimeraRenderer;
 import net.minecraft.ChatFormatting;
@@ -55,11 +56,15 @@ final class FrameGenerationOptions {
                 FrameGeneration.needsFsrLibraries());
         CyclingOption<FrameGenerationMethod> method = new LockableCyclingOption<>(Component.translatable(KEY),
                 choices, config::setFrameGeneration, () -> config.frameGeneration().method());
-        method.setTranslator(next -> Component.translatable(KEY + "." + PerformancePage.key(next)));
+        method.setTranslator(FrameGenerationOptions::methodName);
         method.setTooltip(FrameGenerationOptions::methodTooltip);
         method.setActivationFn(() -> choices.length > 1);
         method.setOnChange(() -> METHOD.set(method.getNewValue(), config.frameGeneration().method()));
         return method;
+    }
+
+    static Component methodName(FrameGenerationMethod method) {
+        return Component.translatable(KEY + "." + PerformancePage.key(method));
     }
 
     /**
@@ -100,10 +105,18 @@ final class FrameGenerationOptions {
 
     private static Component versionTooltip(FsrVersion version) {
         MutableComponent text = Component.translatable(KEY + ".version." + PerformancePage.key(version) + ".tooltip");
-        String reason = version == FsrVersion.FSR4 ? FrameGeneration.fsr4Unavailable() : null;
+        String reason = switch (version) {
+            case AUTO -> Fsr.autoLacks(FrameGeneration.fsr4Unavailable());
+            case FSR4 -> FrameGeneration.fsr4Unavailable();
+            case FSR3 -> null;
+        };
         if (reason == null) return text;
-        return text.append("\n\n").append(Component.translatable("options.chimera.fsr.version.fsr4.unavailable",
-                reason).withStyle(ChatFormatting.GOLD));
+        MutableComponent state = Component.translatable("options.chimera.fsr.version.fsr4.unavailable", reason);
+        if (Fsr.fsr4Refused()) {
+            state.append(" ").append(PerformancePage.retry(
+                    ChimeraConfig.get().frameGeneration().fsrVersion() == version));
+        }
+        return text.append("\n\n").append(state.withStyle(ChatFormatting.GOLD));
     }
 
     /**
@@ -144,7 +157,9 @@ final class FrameGenerationOptions {
             String turnedOff = FrameGeneration.reflexTurnedOff();
             return turnedOff == null ? null : Component.literal(turnedOff);
         }
-        if (!FrameGeneration.streamlineRuns()) return Component.translatable("options.chimera.reflex.restart");
+        if (!FrameGeneration.streamlineRuns()) {
+            return ReadyOptions.restart(Component.translatable("options.chimera.reflex.restart"));
+        }
         return generating ? Component.translatable("options.chimera.reflex.held") : null;
     }
 
@@ -171,11 +186,17 @@ final class FrameGenerationOptions {
         String reason = FrameGeneration.unavailable(method);
         if (reason != null) return Component.literal(reason);
         boolean dlss = method == FrameGenerationMethod.DLSS;
+        String refused = FrameGeneration.refused(method);
+        if (refused != null) {
+            return Component.literal(refused + " ").append(PerformancePage.retry(
+                    ChimeraConfig.get().frameGeneration().method() == method));
+        }
         if (FrameGeneration.needsRestart(method)) {
             // a GPU that has never said what it makes says so once Streamline starts
             boolean unknown = dlss && ChimeraConfig.get().frameGenerationMost()
                     <= FrameGenerationSettings.MIN_MULTIPLIER;
-            return Component.translatable(KEY + ".restart" + (unknown ? ".more" : ""));
+            MutableComponent restart = Component.translatable(KEY + ".restart" + (unknown ? ".more" : ""));
+            return dlss ? ReadyOptions.restart(restart) : restart;
         }
         if (dlss && Minecraft.getInstance().options.enableVsync().get()) {
             return Component.translatable(KEY + ".vsync");
@@ -192,7 +213,7 @@ final class FrameGenerationOptions {
             String reason = FrameGeneration.unavailable(method);
             if (reason == null || method == FrameGenerationMethod.FSR && FrameGeneration.needsFsrLibraries()) continue;
             if (!reasons.getSiblings().isEmpty()) reasons.append("\n");
-            reasons.append(Component.translatable(KEY + "." + PerformancePage.key(method))).append(": " + reason);
+            reasons.append(methodName(method)).append(": " + reason);
         }
         return reasons.getSiblings().isEmpty() ? null : reasons;
     }
@@ -210,6 +231,7 @@ final class FrameGenerationOptions {
     /** Whether Frame Generation can run and is on, as picked on this screen before Apply, else as saved. */
     static boolean generating() {
         FrameGenerationMethod shown = shown();
-        return shown != FrameGenerationMethod.OFF && FrameGeneration.unavailable(shown) == null;
+        return shown != FrameGenerationMethod.OFF && FrameGeneration.unavailable(shown) == null
+                && FrameGeneration.refused(shown) == null;
     }
 }

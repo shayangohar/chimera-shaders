@@ -9,12 +9,14 @@ import net.chimera.dlss.DlssGpu;
 import net.chimera.dlss.NativeCall;
 import net.chimera.dlss.Ngx;
 import net.chimera.fsr.Fsr;
-import net.chimera.fsr.Fsr4Device;
 import net.chimera.fsr.FsrGame;
 import net.chimera.fsr.FsrGenerator;
 import net.chimera.fsr.FsrLibraries;
-import net.chimera.fsr.FsrVersion;
 import net.chimera.render.ChimeraDevice;
+import net.chimera.render.DeviceRequest;
+import net.chimera.render.DriverRefusals;
+import net.chimera.render.GraphicsCard;
+import net.chimera.render.OptionalPart;
 import net.vulkanmod.vulkan.Renderer;
 import net.vulkanmod.vulkan.Vulkan;
 import net.vulkanmod.vulkan.device.DeviceManager;
@@ -38,11 +40,14 @@ import org.lwjgl.vulkan.VkSwapchainCreateInfoKHR;
 import org.lwjgl.vulkan.VkWin32SurfaceCreateInfoKHR;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.slf4j.event.Level;
 
 import java.nio.IntBuffer;
 import java.nio.LongBuffer;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.function.BooleanSupplier;
+import java.util.function.IntSupplier;
 
 import static org.lwjgl.system.APIUtil.apiCreateLibrary;
 import static org.lwjgl.system.MemoryUtil.NULL;
@@ -52,9 +57,11 @@ import static org.lwjgl.vulkan.VK10.VK_INCOMPLETE;
 import static org.lwjgl.vulkan.VK10.VK_SUCCESS;
 
 /**
- * Frame generation on VulkanMod's swapchain, by the vendor whose the saved setting says as the game starts: each needs
- * the device made its own way. NVIDIA's goes through Streamline, which starts before the Vulkan instance; AMD's only
- * needs a few queues more. Where one can't run or fails, VulkanMod's own calls go through.
+ * Frame generation on VulkanMod's swapchain. NVIDIA's goes through Streamline, which starts before the Vulkan instance
+ * and makes the device, and so only in a game that is to use it. Any other game has a device with the few queues more
+ * that AMD's needs, whose library then loads when it is first turned on. A game never runs both: NVIDIA wants every
+ * present to go through Streamline, and AMD's swapchain presents by itself. Where one can't run or fails, VulkanMod's
+ * own calls go through.
  */
 public final class FrameGeneration {
     private static final Logger LOGGER = LoggerFactory.getLogger("chimera");
@@ -62,9 +69,12 @@ public final class FrameGeneration {
     static final String NEEDS_LIBRARIES = "Needs NVIDIA's Streamline libraries.";
     private static final String NEEDS_NVIDIA = "Needs an NVIDIA graphics card.";
     private static final String NEEDS_FSR_LIBRARIES = "Needs AMD's FSR libraries.";
-    private static final String NO_REFLEX = "Can't run on this graphics card or driver.";
+    private static final String DEVICE_REFUSED =
+            "The graphics driver refused what AMD FSR Frame Generation needs, or closed the game over it.";
+    private static final String NOT_HERE = "Can't run on this graphics card or driver.";
     private static final String FAILED = "Failed. Off until restart.";
-    private static final String TURNED_OFF = "Turned off: the game closed unexpectedly while it started.";
+    /** What uses AMD's queues. */
+    private static final String SETTING = "the setting";
     /** sl::Result values that rule a machine out. */
     private static final int DRIVER_OUT_OF_DATE = 2;
     private static final int OS_OUT_OF_DATE = 3;
@@ -73,23 +83,29 @@ public final class FrameGeneration {
     private static final int ADAPTER_NOT_SUPPORTED = 7;
 
     private static FrameGenerationSettings settings = FrameGenerationSettings.DEFAULT;
+    /** Whether the player had more than what was on kept ready as the game started. */
+    private static boolean keepsReady;
     private static boolean started;
+    /** How this game started, and what a crash turned off instead. */
+    private static GenerationStart begun = GenerationStart.NOTHING;
     /** Streamline from its start until it shuts down or is given up. */
     private static Streamline streamline;
+    /** Why this card generates no frames through Streamline, for the player; null where it does. */
+    private static String noGeneration;
     /** Why Streamline, once tried this session, gave up, for the player; else null. */
     private static String unavailable;
     /** As {@link #unavailable}, for AMD's. */
     private static String fsrDown;
-    /** Whether the device is to be made for AMD's. */
-    private static boolean fsrStarts;
     /** As {@link #unavailable}, for Reflex, which runs on more GPUs. */
     private static String reflexDown;
     /** Whether this device's GPU generates frames; Reflex alone runs where it doesn't. */
     private static boolean generationUp;
-    /** For the player, once the start guard has turned Frame Generation off this session, and Reflex. */
-    private static String turnedOff;
-    private static String reflexTurnedOff;
+    /** Whether the generator failed this session, which keeps it off until restart. */
     private static boolean failed;
+    /** What AMD's needs of the device; null where it wasn't considered. */
+    private static OptionalPart queues;
+    /** Whether a frame has been presented on the device with them. */
+    private static boolean queuesPresented;
     /** What takes the swapchain's calls in Vulkan's place, once the device is made for it; else null. */
     private static FrameGenerator generator;
     /** The same, where it is NVIDIA's. */
@@ -97,98 +113,56 @@ public final class FrameGeneration {
     /** AMD's, from the device's request on; {@link #generator} is the same once the device stands. */
     private static FsrGenerator amd;
     private static long sleptNanos;
-    private static StartGuard guard;
-    /** Whether what the start mark guards has presented a frame, and a generated one. */
-    private static boolean presented;
-    private static boolean generated;
     private static final PresentRate RATE = new PresentRate();
 
     private FrameGeneration() {}
 
-    /** Starts Streamline, or readies AMD's, before VulkanMod makes its instance, when a saved setting asks for it. */
+    /** Starts Streamline before VulkanMod makes its instance, when a saved setting asks for it. */
     public static void start() {
         if (started) return;
         started = true;
-        settings = ChimeraConfig.get().frameGeneration();
-        if (settings.method() == FrameGenerationMethod.FSR) {
-            startFsr();
-            return;
-        }
-        if (!settings.wantsStreamline()) return;
-        Path folder = Dlss.folder();
-        String blocked = platformBlock();
-        if (blocked == null && !StreamlineLibraries.ready(folder)) blocked = NEEDS_LIBRARIES;
-        if (blocked != null) {
-            // nothing was tried: the page asks again, as the libraries may arrive this session
-            LOGGER.warn("[chimera] Streamline not started: {}", blocked);
-            return;
-        }
-        guard = new StartGuard(folder.resolve("frame-generation.starting"));
-        if (!guard.begin()) {
-            // the player may turn it on again; that start then has no mark against it
-            ChimeraConfig.get().setFrameGeneration(FrameGenerationMethod.OFF);
-            ChimeraConfig.get().setReflex(ReflexMode.OFF);
-            settings = ChimeraConfig.get().frameGeneration();
-            turnedOff = reflexTurnedOff = TURNED_OFF;
-            LOGGER.warn("[chimera] Frame Generation and Reflex turned off: the game closed while they started");
-            return;
-        }
+        ChimeraConfig config = ChimeraConfig.get();
+        begun = GenerationStart.of(config, FrameGeneration::streamlineBlock, Dlss.folder(), Fsr.folder());
+        settings = config.frameGeneration();
+        keepsReady = config.streamlineStart() != StreamlineStart.OFF;
+        if (begun.streamline() != null) startStreamline(Dlss.folder());
+    }
+
+    private static void startStreamline(Path folder) {
         try {
             Streamline loaded = Streamline.load(folder);
             loaded.init(ChimeraMod.version(), Ngx.PROJECT_ID, Boolean.getBoolean("chimera.streamline.verbose"),
                     null);
             streamline = loaded;
         } catch (RuntimeException failure) {
-            failed = true;
             unavailable = FAILED;
             reflexDown = FAILED;
             LOGGER.warn("[chimera] Frame Generation and Reflex off until restart: Streamline won't start: {}",
                     failure.toString());
-            guard.follow(false);
+            begun.streamline().end();
         }
     }
 
-    /** Has the device made for AMD's, unless something stands against it; its library loads with the swapchain. */
-    private static void startFsr() {
-        String blocked = fsrBlock();
-        if (blocked != null) {
-            LOGGER.warn("[chimera] AMD FSR Frame Generation not started: {}", blocked);
-            return;
-        }
-        guard = new StartGuard(Fsr.folder().resolve("frame-generation.starting"));
-        if (!guard.begin()) {
-            standDown(ChimeraConfig.get(), guard.left());
-            settings = ChimeraConfig.get().frameGeneration();
-            turnedOff = Fsr.closedOn(guard.left());
-            LOGGER.warn("[chimera] AMD FSR Frame Generation turned off: the game closed while it started, running"
-                    + " '{}'", guard.left());
-            return;
-        }
-        fsrStarts = true;
+    /** Whether a vendor's library closed the last game, so that this one starts without what is only to be ready. */
+    public static boolean startsPlain() {
+        return begun.plain();
     }
 
-    /** Off after a start that took the game down with {@code running}, and on FSR 3.1 next where that was FSR 4. */
-    public static void standDown(ChimeraConfig config, String running) {
-        config.setFrameGeneration(FrameGenerationMethod.OFF);
-        if (Fsr.blamesFsr4(running)) config.setFrameGenerationFsrVersion(FsrVersion.FSR3);
-    }
-
-    /** AMD's {@code part} is about to run {@code version}, which is marked until it has shown its frames. */
-    private static void starts(String part, String version) {
-        if (!guard.start(part, version)) return;
-        presented = false;
-        generated = false;
-    }
-
-    /** Whether the device is to be made for AMD's FSR 4 generator, as the saved choice could run it. */
-    public static boolean startsFsr4() {
-        return fsrStarts && settings.fsrVersion() != FsrVersion.FSR3;
+    /** Whether the device is asked to be ready for AMD's; known once {@link #devicePart} has been added. */
+    public static boolean startsAmds() {
+        return amd != null;
     }
 
     /** Why AMD's can't start here, for the player; null when it can. */
     private static String fsrBlock() {
         String blocked = platformBlock();
         return blocked != null || FsrLibraries.findFrames() ? blocked : NEEDS_FSR_LIBRARIES;
+    }
+
+    /** Why Streamline can't start here, whatever the graphics card, for the player; null when it can. */
+    private static String streamlineBlock() {
+        String blocked = platformBlock();
+        return blocked != null || StreamlineLibraries.ready(Dlss.folder()) ? blocked : NEEDS_LIBRARIES;
     }
 
     /** Why neither vendor's can start in this process, for the player; null when they can. */
@@ -230,69 +204,112 @@ public final class FrameGeneration {
     }
 
     /**
-     * Adds to {@code info} what AMD's needs of the device, where it starts; whether that is anything. {@code stack}
-     * must outlast vkCreateDevice.
+     * What AMD's needs of the device, on {@code info} where its libraries are there and Streamline doesn't run, on or
+     * off. {@code stack} must outlast vkCreateDevice.
      */
-    public static boolean extendDevice(VkPhysicalDevice physical, VkDeviceCreateInfo info, MemoryStack stack) {
-        if (!fsrStarts) return false;
-        guard.hold(Fsr4Device.readyForFrames() ? Fsr.DEVICE_MARK : "the device");
-        FsrGenerator.Host host = new FsrGenerator.Host(() -> FsrGame.of(Vulkan.getVkDevice(),
-                DeviceManager.getGraphicsQueue().queue().address(), Queue.getQueueFamilies().graphicsFamily),
-                () -> settings.fsrVersion(), FrameGeneration::starts);
-        if (ChimeraDevice.dynamicRendering()) {
-            amd = FsrGenerator.prepare(host, Fsr.folder(), physical, info, Vulkan.getSurface(), stack);
-        }
-        if (amd != null) return true;
-        fsrDown = "Needs a newer graphics driver.";
-        LOGGER.warn("[chimera] AMD FSR Frame Generation off: the driver has too few queues or no timeline semaphores");
-        return false;
+    public static DeviceRequest.Part devicePart(VkPhysicalDevice physical, VkDeviceCreateInfo info,
+            MemoryStack stack) {
+        return new DeviceRequest.Part() {
+            @Override
+            public boolean add() {
+                if (streamline != null) meet(physical);
+                return streamline == null && extendDevice(physical, info, stack);
+            }
+
+            @Override
+            public void refused(int result) {
+                amd = null;
+                queues.refused();
+                LOGGER.warn("[chimera] the graphics driver refused a device with AMD FSR Frame Generation's queues,"
+                        + " Vulkan result {}; making it without them", result);
+            }
+
+            @Override
+            public void settled(boolean blamed) {
+                // those the device has are held to the first swapchain on it
+                if (!queues.on() && !blamed) queues.cleared();
+            }
+        };
     }
 
-    /** The driver made no device with {@link #extendDevice}'s part, and is asked for one without. */
-    public static void deviceRefused(int result) {
-        if (amd == null) return;
-        amd = null;
-        fsrDown = FAILED;
-        LOGGER.warn("[chimera] AMD FSR Frame Generation off until restart: the driver refused a device with its queues,"
-                + " Vulkan result {}", result);
+    private static boolean extendDevice(VkPhysicalDevice physical, VkDeviceCreateInfo info, MemoryStack stack) {
+        boolean wanted = settings.method() == FrameGenerationMethod.FSR;
+        if (begun.plain() || platformBlock() != null || !FsrLibraries.framesReady(wanted)) return false;
+        long surface = Vulkan.getSurface();
+        if (!ChimeraDevice.dynamicRendering() || !FsrGenerator.fits(physical, info, surface)) {
+            fsrDown = NOT_HERE;
+            LOGGER.atLevel(wanted ? Level.WARN : Level.DEBUG).log("[chimera] AMD FSR Frame Generation off: the driver"
+                    + " has too few queues or no timeline semaphores");
+            return false;
+        }
+        queues = new OptionalPart(new DriverRefusals(Fsr.folder().resolve("frame-generation.refused")),
+                GraphicsCard.of(physical));
+        queues.wanted(SETTING, wanted);
+        if (!queues.ask(false)) return false;
+        FsrGenerator.Host host = new FsrGenerator.Host(() -> FsrGame.of(Vulkan.getVkDevice(),
+                DeviceManager.getGraphicsQueue().queue().address(), Queue.getQueueFamilies().graphicsFamily),
+                () -> settings.fsrVersion(), begun.amds()::starts);
+        amd = FsrGenerator.prepare(host, Fsr.folder(), physical, info, surface, stack);
+        return true;
+    }
+
+    /** Streamline learns which card the game runs on, and shuts down for good where that is of no use to it. */
+    private static void meet(VkPhysicalDevice physical) {
+        int supported = streamline.supported(Streamline.FRAME_GENERATION, physical);
+        noGeneration = supported == Streamline.OK ? null : unsupportedReason(supported, driverRequired());
+        if (noGeneration == null || reflexAlone(physical)) return;
+        // another vendor's card has a reason of its own
+        leave(noGeneration, wantsReflex() && GraphicsCard.of(physical).nvidia() ? NOT_HERE : null);
     }
 
     /**
-     * VulkanMod's vkCreateDevice. Where Frame Generation runs on {@code physical}, Streamline makes the device
-     * with its plugins' extensions, features and queues added; otherwise Streamline is shut down for good.
+     * VulkanMod's vkCreateDevice. Streamline, where it still runs, makes the device with its plugins' extensions,
+     * features and queues added.
      */
     public static int createDevice(VkPhysicalDevice physical, VkDeviceCreateInfo createInfo,
             PointerBuffer deviceOut) {
         if (streamline != null) {
-            int supported = streamline.supported(Streamline.FRAME_GENERATION, physical);
-            String noGeneration = supported == Streamline.OK ? null : unsupportedReason(supported, driverRequired());
-            if (noGeneration != null && !reflexAlone(physical)) {
-                leave(noGeneration, settings.reflex() == ReflexMode.OFF ? null : NO_REFLEX);
-            } else {
-                int result = createThroughStreamline(physical, createInfo, deviceOut, noGeneration);
-                if (result == VK_SUCCESS) return result;
-                abandon("the device", "Vulkan result " + result);
-            }
+            int result = createThroughStreamline(physical, createInfo, deviceOut);
+            if (result != VK_SUCCESS) abandon("the device", "Vulkan result " + result);
         }
-        int result = VK10.vkCreateDevice(physical, createInfo, null, deviceOut);
-        if (result != VK_SUCCESS || !fsrStarts) return result;
-        generator = amd;
-        if (amd != null) {
-            guard.hold("the first present");
-        } else {
-            guard.follow(false);
+        if (nvidia == null) {
+            int result = VK10.vkCreateDevice(physical, createInfo, null, deviceOut);
+            if (result != VK_SUCCESS) return result;
+            generator = amd;
         }
-        return result;
+        countLaunch(physical);
+        return VK_SUCCESS;
     }
 
-    /** Whether Streamline stays for Reflex on a GPU that generates no frames: asked for, and supported there. */
+    /** Once the card is known and the device stands, settles whether the next start has Streamline ready. */
+    private static void countLaunch(VkPhysicalDevice physical) {
+        // elsewhere than on Windows nothing of this has started
+        if (!started) return;
+        ChimeraConfig config = ChimeraConfig.get();
+        config.setStreamlineUse(config.streamlineUse().next(settings, config.streamlineStart(),
+                GraphicsCard.of(physical).nvidia(), begun.streamline() != null && streamline == null));
+    }
+
+    /**
+     * Whether Streamline stays for Reflex on a GPU that generates no frames: asked for, and supported there. Streamline
+     * says so of any vendor's GPU, and then asks it for NVIDIA's extensions.
+     */
+    static boolean reflexAlone(boolean wanted, DlssGpu gpu, IntSupplier supported) {
+        return wanted && gpu.nvidia() && supported.getAsInt() == Streamline.OK;
+    }
+
     private static boolean reflexAlone(VkPhysicalDevice physical) {
-        return settings.reflex() != ReflexMode.OFF
-                && streamline.supported(Streamline.REFLEX, physical) == Streamline.OK;
+        return reflexAlone(wantsReflex(), DlssGpu.of(physical),
+                () -> streamline.supported(Streamline.REFLEX, physical));
+    }
+
+    /** Whether Reflex is on, or kept ready to turn on. */
+    private static boolean wantsReflex() {
+        return settings.reflex() != ReflexMode.OFF || keepsReady;
     }
 
     private static int createThroughStreamline(VkPhysicalDevice physical, VkDeviceCreateInfo createInfo,
-            PointerBuffer deviceOut, String noGeneration) {
+            PointerBuffer deviceOut) {
         try (MemoryStack stack = MemoryStack.stackPush()) {
             // Streamline's device creation reads the instance from what its own enumeration saw
             long instance = physical.getInstance().address();
@@ -363,10 +380,15 @@ public final class FrameGeneration {
     /** VulkanMod's vkCreateSwapchainKHR, on an idle device. */
     public static int createSwapchain(VkDevice device, VkSwapchainCreateInfoKHR createInfo, LongBuffer out) {
         if (!active()) return KHRSwapchain.vkCreateSwapchainKHR(device, createInfo, null, out);
-        boolean wanted = picked() && !failed;
+        // libraries that turn out damaged are a download away, and no failure
+        boolean wanted = picked() && !failed && (amd == null || FsrLibraries.findFrames());
         int result = generator.createSwapchain(createInfo, memAddress(out), wanted);
         if (wanted && !generator.ready()) {
             fail(amd == null ? "loading the plugin" : "AMD's swapchain", amd == null ? lastError() : amd.refusal());
+        }
+        if (amd != null && result == VK_SUCCESS) {
+            queues.held();
+            begun.amds().swapchainMade(amd.ready());
         }
         return result;
     }
@@ -374,6 +396,11 @@ public final class FrameGeneration {
     /** Whether the setting asks for the generator the device was made for, on a GPU it generates on. */
     private static boolean picked() {
         return active() && generator.method() == settings.method() && (generationUp || amd != null);
+    }
+
+    /** AMD's libraries have been downloaded: where nothing else was missing, a new swapchain runs what is on. */
+    public static void framesArrived() {
+        if (amd != null && picked()) Renderer.scheduleSwapChainUpdate();
     }
 
     /** VulkanMod's vkDestroySwapchainKHR. */
@@ -441,7 +468,15 @@ public final class FrameGeneration {
         if (refused != null) fail("the frame's inputs", refused);
     }
 
-    /** Whether the interface's mask is read: AMD finds the interface by the frame before it. */
+    /**
+     * Whether the frame has to be in the output image for a generator to take: from the swapchain that shows generated
+     * frames to the next that doesn't, so never from one half of a frame to the other. A menu or VSync only pauses.
+     */
+    public static boolean takesOutput() {
+        return active() && generator.ready();
+    }
+
+    /** Whether the interface's mask is read, on or off: AMD finds the interface by the frame before it. */
     public static boolean takesMask() {
         return nvidia != null;
     }
@@ -477,7 +512,9 @@ public final class FrameGeneration {
         } else if (before == 0 && generator.generating() > 0) {
             LOGGER.debug("[chimera] frame generation: {}x, {}", generator.generating() + 1, runs());
         }
-        guard.follow(risky());
+        boolean first = amd != null && !queuesPresented;
+        if (first) queues.watch();
+        mark().presents(running());
         // an image AMD's took comes back in no layout to count on
         VulkanImage taken = generator.presentLayout() == KHRSwapchain.VK_IMAGE_LAYOUT_PRESENT_SRC_KHR ? null
                 : Vulkan.getSwapChain().getColorAttachment();
@@ -487,28 +524,22 @@ public final class FrameGeneration {
         RATE.present(generator.shown(), System.nanoTime());
         if (fault != null) fail("Frame Generation", fault);
         boolean shown = result == VK_SUCCESS || result == KHRSwapchain.VK_SUBOPTIMAL_KHR;
-        if (shown) presented = true;
-        if (shown && generator.showsGenerated() && !generated) {
-            generated = true;
-            guard.prove();
+        if (mark().presented(shown, running(), generator.showsGenerated())) {
             LOGGER.info("[chimera] Frame Generation on: {}x, {}", generator.shown(), runs());
         }
-        guard.follow(risky());
+        if (first) queues.held();
+        queuesPresented = true;
         return result;
+    }
+
+    /** The mark of the vendor whose generator the game has. */
+    private static GenerationMark mark() {
+        return amd != null ? begun.amds() : begun.streamline();
     }
 
     /** What runs beside the frames, for the log. */
     private static String runs() {
         return amd != null ? "AMD FSR" : "Reflex " + reflexMode();
-    }
-
-    private static boolean risky() {
-        return risky(presented, generator.generating() > 0, generated);
-    }
-
-    /** Whether a crash now would be the vendor's: before its first present, or its first generated frame. */
-    static boolean risky(boolean presented, boolean asked, boolean generated) {
-        return !presented || asked && !generated;
     }
 
     /** Ahead of a fullscreen change: generation stops and its frames go out before the window changes. */
@@ -518,9 +549,11 @@ public final class FrameGeneration {
 
     /** Takes the Performance page's settings; what the device was made for changes only with the game's restart. */
     public static void configure(FrameGenerationSettings next) {
+        Fsr.applied(next);
         FrameGenerationSettings previous = settings;
         ReflexMode before = reflexMode();
         settings = next;
+        if (queues != null) queues.wanted(SETTING, next.method() == FrameGenerationMethod.FSR);
         if (!active()) return;
         if (reflexMode() != before) applyReflex();
         // the plugin loads and unloads with a new swapchain, as AMD's comes and goes with its own
@@ -578,6 +611,11 @@ public final class FrameGeneration {
         return !active() || generator.method() != method;
     }
 
+    /** Why this card isn't asked for what {@code method} needs, until the player picks it anew; else null. */
+    public static String refused(FrameGenerationMethod method) {
+        return method == FrameGenerationMethod.FSR && queues != null && queues.refuses() ? DEVICE_REFUSED : null;
+    }
+
     /** Why AMD's FSR 4 generator can't run, for the player; null when it can or nobody has asked it. */
     public static String fsr4Unavailable() {
         return amd == null ? null : amd.fsr4Unavailable();
@@ -586,20 +624,33 @@ public final class FrameGeneration {
     /** Why Streamline can't start here, for Frame Generation or for Reflex alone; null when it can. */
     private static String block(boolean generation) {
         String block = platformBlock();
-        if (block != null) return block;
-        DlssGpu gpu = Dlss.gpu();
-        if (gpu == null || generation && !gpu.fp8()) return generation ? NEEDS_RTX_40 : NEEDS_NVIDIA;
-        return StreamlineLibraries.ready(Dlss.folder()) ? null : NEEDS_LIBRARIES;
+        return block != null ? block : block(Dlss.gpu(), generation, () -> StreamlineLibraries.ready(Dlss.folder()));
+    }
+
+    static String block(DlssGpu gpu, boolean generation, BooleanSupplier libraries) {
+        String block = gpuBlock(gpu, generation);
+        return block != null || libraries.getAsBoolean() ? block : NEEDS_LIBRARIES;
+    }
+
+    /** Why the game's {@code gpu}, null without NVIDIA's driver, can't run Frame Generation, or Reflex; or null. */
+    static String gpuBlock(DlssGpu gpu, boolean generation) {
+        boolean runs = gpu != null && gpu.nvidia() && (gpu.fp8() || !generation);
+        return runs ? null : generation ? NEEDS_RTX_40 : NEEDS_NVIDIA;
     }
 
     /** That the start guard turned the setting off this session, for the player; else null. */
     public static String turnedOff() {
-        return turnedOff;
+        return begun.turnedOff();
     }
 
     /** As {@link #turnedOff}, for Reflex, which AMD's start doesn't touch. */
     public static String reflexTurnedOff() {
-        return reflexTurnedOff;
+        return begun.reflexTurnedOff();
+    }
+
+    /** As {@link #turnedOff}, for what the player kept ready. */
+    public static String readyTurnedOff() {
+        return begun.readyTurnedOff();
     }
 
     /** Whether Frame Generation waits only for NVIDIA's libraries. */
@@ -633,9 +684,10 @@ public final class FrameGeneration {
     /** Frame Generation's state in a few words, for F3, while the setting is on; {@code pack} for a loaded one. */
     public static String status(boolean pack) {
         if (running()) return multiplier() + "x" + rates();
-        if (failed) return "failed";
+        String why = unavailable(settings.method());
+        if (FAILED.equals(why)) return "failed";
         if (picked() && generator.blocked() != null) return generator.blocked();
-        if (unavailable(settings.method()) != null) return "off";
+        if (why != null || refused(settings.method()) != null) return "off";
         if (needsRestart(settings.method())) return "restart needed";
         return pack ? "idle" : "no shader pack";
     }
@@ -700,7 +752,6 @@ public final class FrameGeneration {
 
     /** Streamline failed before the device was made: shut it down, off until restart. */
     private static void abandon(String step, String detail) {
-        failed = true;
         unavailable = FAILED;
         reflexDown = FAILED;
         LOGGER.warn("[chimera] Frame Generation and Reflex off until restart: {} failed: {}{}", step, detail,
@@ -721,7 +772,8 @@ public final class FrameGeneration {
         amd = null;
         if (closing == null) {
             // AMD's ended with the swapchain
-            if (guard != null) guard.follow(false);
+            if (begun.amds() != null) begun.amds().end();
+            if (queues != null && queues.on()) queues.held();
             return;
         }
         try {
@@ -729,6 +781,6 @@ public final class FrameGeneration {
         } catch (RuntimeException failure) {
             LOGGER.debug("[chimera] frame generation: Streamline's shutdown failed", failure);
         }
-        guard.follow(false);
+        begun.streamline().end();
     }
 }

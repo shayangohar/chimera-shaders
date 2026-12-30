@@ -43,8 +43,8 @@ public record FrameGenerationSettings(FrameGenerationMethod method, int multipli
         return method == FrameGenerationMethod.DLSS && reflex == ReflexMode.OFF ? ReflexMode.ON : reflex;
     }
 
-    /** Whether either setting asks for NVIDIA's Streamline, which starts only with the game and never beside AMD's. */
-    public boolean wantsStreamline() {
+    /** Whether anything of NVIDIA's Streamline is on: Reflex waits unused beside AMD's Frame Generation. */
+    public boolean usesStreamline() {
         return method == FrameGenerationMethod.DLSS || method == FrameGenerationMethod.OFF && reflex != ReflexMode.OFF;
     }
 }

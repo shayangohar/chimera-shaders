@@ -132,6 +132,34 @@ final class FsrGeneratorTest {
     }
 
     /**
+     * The pack's final pass draws straight to the window unless the generator is ready, which turns on the swapchain
+     * alone: a menu, a pause or a failure leaves it as it is until the next one is made.
+     */
+    @Test
+    void theOutputIsTakenOnlyWhileTheWindowShowsGeneratedFrames() {
+        try (FakeAmd amd = new FakeAmd("3.1.7")) {
+            Session session = new Session(amd);
+            session.swapchain(false);
+            session.frames(2, 1280);
+            assertFalse(session.generator.ready(), "ready and off");
+            session.swapchain(true);
+            assertTrue(session.generator.ready(), "before the first frame with inputs");
+            session.frames(2, 1280);
+            session.generator.stop();
+            assertTrue(session.generator.ready(), "a pause, or a fullscreen change about to come");
+            session.refusals.add("AMD's generator failed");
+            session.frames(2, 1280);
+            assertTrue(session.generator.ready(), "failed, but still on the window");
+            session.swapchain(true);
+            assertFalse(session.generator.ready(), "the failure's new swapchain is the game's own");
+            session.frames(2, 1280);
+            session.generator.waitIdle();
+            session.generator.destroySwapchain(session.handle);
+            session.assertClean("a session that failed");
+        }
+    }
+
+    /**
      * Each call refused in turn. The one that can't be recovered is the question for AMD's own functions: its
      * swapchain is on the window by then and only one of them ends it. The start mark is on disk at that point.
      */
@@ -195,13 +223,37 @@ final class FsrGeneratorTest {
             Session session = new Session(amd);
             session.swapchain(true);
             session.frames(1, 1280);
-            assertEquals(List.of("swapchain 4.0.2", "generator 4.0.2"), session.marks);
-            assertEquals(List.of(false, true), session.marks.stream().map(Fsr::blamesFsr4).toList());
+            assertEquals(List.of("swapchain library", "swapchain 4.0.2", "generator 4.0.2"), session.marks);
+            assertEquals(List.of(false, false, true), session.marks.stream().map(Fsr::blamesFsr4).toList());
             session.version = FsrVersion.FSR3;
             session.swapchain(true);
             session.frames(1, 1280);
-            assertEquals(List.of("swapchain 3.1.6", "generator 3.1.6"), session.marks.subList(2, 4));
-            assertFalse(session.marks.subList(2, 4).stream().anyMatch(Fsr::blamesFsr4));
+            assertEquals(List.of("swapchain 3.1.6", "generator 3.1.6"), session.marks.subList(3, 5));
+            assertFalse(session.marks.subList(3, 5).stream().anyMatch(Fsr::blamesFsr4));
+        }
+    }
+
+    /** Kept ready, AMD's library stays out of the game until the player turns it on, which needs no restart. */
+    @Test
+    void whatIsKeptReadyLoadsOnlyOnceWanted() {
+        try (FakeAmd amd = new FakeAmd("3.1.7")) {
+            List<String> loads = new ArrayList<>();
+            Session session = new Session(amd, game -> {
+                loads.add("AMD's library");
+                return new FsrApi(amd, game.library());
+            });
+            session.swapchain(false);
+            session.frames(5, 1280);
+            // a resize
+            session.swapchain(false);
+            session.frames(5, 1280);
+            assertEquals(List.of(), loads);
+            assertEquals(List.of(), session.marks, "nothing of AMD's to blame a crash on");
+            assertEquals(0, amd.count, "calls to AMD");
+            session.play();
+            assertEquals(List.of("AMD's library"), loads);
+            assertEquals(List.of(), session.refusals);
+            session.assertClean("a session that started with it off");
         }
     }
 

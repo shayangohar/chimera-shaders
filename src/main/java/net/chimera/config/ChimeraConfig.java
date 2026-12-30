@@ -8,6 +8,8 @@ import net.chimera.fsr.FsrVersion;
 import net.chimera.framegen.FrameGenerationMethod;
 import net.chimera.framegen.FrameGenerationSettings;
 import net.chimera.framegen.ReflexMode;
+import net.chimera.framegen.StreamlineStart;
+import net.chimera.framegen.StreamlineUse;
 import net.chimera.upscale.UpscaleMode;
 import net.chimera.upscale.UpscaleSettings;
 import net.neoforged.fml.loading.FMLPaths;
@@ -18,8 +20,11 @@ import java.io.OutputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.util.List;
 import java.util.Optional;
 import java.util.Properties;
+import java.util.regex.Pattern;
+import java.util.stream.Stream;
 
 /** Shader settings in {@code config/chimera.properties}, under Iris's keys, and Chimera's upscaling. */
 public final class ChimeraConfig {
@@ -36,17 +41,22 @@ public final class ChimeraConfig {
     private static final String DLSS_MODE = "dlssMode";
     private static final String DLSS_MODEL = "dlssModel";
     private static final String FSR_VERSION = "fsrVersion";
+    private static final String FSR4 = "fsr4";
     private static final String DLSS_SHARPNESS = "dlssSharpness";
     private static final String DLSS_OBJECT_MOTION = "dlssObjectMotion";
     private static final String DLSS_MIP_BIAS = "dlssMipBias";
     private static final String DLSS_PACK_TAA = "dlssPackTaa";
     private static final String DLSS_FULL_RES_POST = "dlssFullResPost";
+    private static final String DLSS_EXTENSIONS = "dlssExtensions";
+    private static final Pattern VULKAN_EXTENSION = Pattern.compile("VK_\\w{1,100}");
     private static final String FRAME_GENERATION = "frameGeneration";
     /** Whose Frame Generation is on, or was last. */
     private static final String FRAME_GENERATION_METHOD = "frameGenerationMethod";
     private static final String FRAME_GENERATION_FSR_VERSION = "frameGenerationFsrVersion";
     private static final String FRAME_GENERATION_MULTIPLIER = "frameGenerationMultiplier";
     private static final String REFLEX = "reflex";
+    private static final String FRAME_GENERATION_READY = "frameGenerationReady";
+    private static final String STREAMLINE_LAUNCHES = "streamlineLaunches";
     private static final String FRAME_GENERATION_MOST = "frameGenerationMost";
     private static final String FRAME_GENERATION_INTERFACE_MASK = "frameGenerationInterfaceMask";
     private static final String TERRAIN_FACE_CULLING = "terrainFaceCulling";
@@ -73,16 +83,20 @@ public final class ChimeraConfig {
     private volatile UpscaleMode dlssMode = UpscaleSettings.DEFAULT.mode();
     private volatile Ngx.Preset dlssModel = UpscaleSettings.DEFAULT.model();
     private volatile FsrVersion fsrVersion = UpscaleSettings.DEFAULT.fsrVersion();
+    private boolean fsr4 = true;
     private volatile int dlssSharpness = UpscaleSettings.DEFAULT.sharpness();
     private volatile ObjectMotion dlssObjectMotion = UpscaleSettings.DEFAULT.objectMotion();
     private volatile int dlssMipBias = UpscaleSettings.DEFAULT.mipBias();
     private volatile boolean dlssPackTaa = UpscaleSettings.DEFAULT.packTaa();
     private volatile boolean dlssFullResPost = UpscaleSettings.DEFAULT.fullResPost();
+    private volatile List<String> dlssExtensions = List.of();
     private volatile boolean frameGeneration = FrameGenerationSettings.DEFAULT.enabled();
     private volatile FrameGenerationMethod frameGenerationMethod = FrameGenerationMethod.DLSS;
     private volatile FsrVersion frameGenerationFsrVersion = FrameGenerationSettings.DEFAULT.fsrVersion();
     private volatile int frameGenerationMultiplier = FrameGenerationSettings.DEFAULT.multiplier();
     private volatile ReflexMode reflex = FrameGenerationSettings.DEFAULT.reflex();
+    private volatile StreamlineStart streamlineStart = StreamlineStart.AUTO;
+    private volatile StreamlineUse streamlineUse = StreamlineUse.NONE;
     private volatile int frameGenerationMost = FrameGenerationSettings.MIN_MULTIPLIER;
     private volatile boolean frameGenerationInterfaceMask = true;
     private volatile boolean terrainFaceCulling = true;
@@ -129,12 +143,15 @@ public final class ChimeraConfig {
             config.dlssMode = named(properties, DLSS_MODE, config.dlssMode, file);
             config.dlssModel = named(properties, DLSS_MODEL, config.dlssModel, file);
             config.fsrVersion = named(properties, FSR_VERSION, config.fsrVersion, file);
+            config.fsr4 = flag(properties, FSR4, config.fsr4, file);
             config.dlssSharpness = clamped(properties, DLSS_SHARPNESS, 0, 100, config.dlssSharpness, file);
             config.dlssObjectMotion = named(properties, DLSS_OBJECT_MOTION, config.dlssObjectMotion, file);
             config.dlssMipBias = clamped(properties, DLSS_MIP_BIAS, -UpscaleSettings.MIP_BIAS_RANGE,
                     UpscaleSettings.MIP_BIAS_RANGE, config.dlssMipBias, file);
             config.dlssPackTaa = flag(properties, DLSS_PACK_TAA, config.dlssPackTaa, file);
             config.dlssFullResPost = flag(properties, DLSS_FULL_RES_POST, config.dlssFullResPost, file);
+            config.dlssExtensions = Stream.of(properties.getProperty(DLSS_EXTENSIONS, "").split(","))
+                    .filter(name -> VULKAN_EXTENSION.matcher(name).matches()).toList();
             config.frameGeneration = flag(properties, FRAME_GENERATION, config.frameGeneration, file);
             FrameGenerationMethod method = named(properties, FRAME_GENERATION_METHOD, config.frameGenerationMethod,
                     file);
@@ -145,6 +162,9 @@ public final class ChimeraConfig {
                     FrameGenerationSettings.MIN_MULTIPLIER, FrameGenerationSettings.MAX_MULTIPLIER,
                     config.frameGenerationMultiplier, file);
             config.reflex = named(properties, REFLEX, config.reflex, file);
+            config.streamlineStart = named(properties, FRAME_GENERATION_READY, config.streamlineStart, file);
+            config.streamlineUse = new StreamlineUse(clamped(properties, STREAMLINE_LAUNCHES, Integer.MIN_VALUE,
+                    Integer.MAX_VALUE, 0, file));
             config.frameGenerationInterfaceMask = flag(properties, FRAME_GENERATION_INTERFACE_MASK,
                     config.frameGenerationInterfaceMask, file);
             config.terrainFaceCulling = flag(properties, TERRAIN_FACE_CULLING, config.terrainFaceCulling, file);
@@ -270,6 +290,14 @@ public final class ChimeraConfig {
         save();
     }
 
+    /**
+     * Whether a Radeon's device is made for FSR 4 and FSR 4 may run; false only where the player wrote it in the file,
+     * against a driver that takes what FSR 4 needs and fails later.
+     */
+    public boolean fsr4() {
+        return fsr4;
+    }
+
     public synchronized void setDlssSharpness(int percent) {
         this.dlssSharpness = Math.clamp(percent, 0, 100);
         save();
@@ -296,6 +324,19 @@ public final class ChimeraConfig {
         save();
     }
 
+    /** The Vulkan extensions DLSS has asked for besides those it is known to; empty with every DLSS so far. */
+    public List<String> dlssExtensions() {
+        return dlssExtensions;
+    }
+
+    /** Has the next launch ask for {@code names} too. */
+    public synchronized void rememberDlssExtensions(List<String> names) {
+        List<String> all = Stream.concat(dlssExtensions.stream(), names.stream()).distinct().toList();
+        if (all.equals(dlssExtensions)) return;
+        this.dlssExtensions = all;
+        save();
+    }
+
     public FrameGenerationSettings frameGeneration() {
         return new FrameGenerationSettings(frameGeneration ? frameGenerationMethod : FrameGenerationMethod.OFF,
                 frameGenerationMultiplier, frameGenerationFsrVersion, reflex);
@@ -305,7 +346,13 @@ public final class ChimeraConfig {
     public synchronized void setFrameGeneration(FrameGenerationMethod method) {
         this.frameGeneration = method != null && method != FrameGenerationMethod.OFF;
         if (frameGeneration) this.frameGenerationMethod = method;
+        usingStreamline();
         save();
+    }
+
+    /** Keeps Streamline ready from here for who turns on what needs it. */
+    private void usingStreamline() {
+        if (frameGeneration().usesStreamline()) this.streamlineUse = StreamlineUse.NOW;
     }
 
     public synchronized void setFrameGenerationFsrVersion(FsrVersion version) {
@@ -473,6 +520,28 @@ public final class ChimeraConfig {
 
     public synchronized void setReflex(ReflexMode mode) {
         this.reflex = mode == null ? FrameGenerationSettings.DEFAULT.reflex() : mode;
+        usingStreamline();
+        save();
+    }
+
+    /** When Streamline starts with the game while DLSS Frame Generation and Reflex are off. */
+    public StreamlineStart streamlineStart() {
+        return streamlineStart;
+    }
+
+    public synchronized void setStreamlineStart(StreamlineStart when) {
+        this.streamlineStart = when == null ? StreamlineStart.AUTO : when;
+        save();
+    }
+
+    public StreamlineUse streamlineUse() {
+        return streamlineUse;
+    }
+
+    /** Writes nothing where nothing changes, as this is told at every start. */
+    public synchronized void setStreamlineUse(StreamlineUse use) {
+        if (use.equals(this.streamlineUse)) return;
+        this.streamlineUse = use;
         save();
     }
 
@@ -487,16 +556,21 @@ public final class ChimeraConfig {
         properties.setProperty(DLSS_MODE, dlssMode.name());
         properties.setProperty(DLSS_MODEL, dlssModel.name());
         properties.setProperty(FSR_VERSION, fsrVersion.name());
+        // not a setting of the page's, so only who wrote it finds it
+        if (!fsr4) properties.setProperty(FSR4, "false");
         properties.setProperty(DLSS_SHARPNESS, Integer.toString(dlssSharpness));
         properties.setProperty(DLSS_OBJECT_MOTION, dlssObjectMotion.name());
         properties.setProperty(DLSS_MIP_BIAS, Integer.toString(dlssMipBias));
         properties.setProperty(DLSS_PACK_TAA, Boolean.toString(dlssPackTaa));
         properties.setProperty(DLSS_FULL_RES_POST, Boolean.toString(dlssFullResPost));
+        if (!dlssExtensions.isEmpty()) properties.setProperty(DLSS_EXTENSIONS, String.join(",", dlssExtensions));
         properties.setProperty(FRAME_GENERATION, Boolean.toString(frameGeneration));
         properties.setProperty(FRAME_GENERATION_METHOD, frameGenerationMethod.name());
         properties.setProperty(FRAME_GENERATION_FSR_VERSION, frameGenerationFsrVersion.name());
         properties.setProperty(FRAME_GENERATION_MULTIPLIER, Integer.toString(frameGenerationMultiplier));
         properties.setProperty(REFLEX, reflex.name());
+        properties.setProperty(FRAME_GENERATION_READY, streamlineStart.name());
+        properties.setProperty(STREAMLINE_LAUNCHES, Integer.toString(streamlineUse.launches()));
         properties.setProperty(FRAME_GENERATION_MOST, Integer.toString(frameGenerationMost));
         properties.setProperty(FRAME_GENERATION_INTERFACE_MASK, Boolean.toString(frameGenerationInterfaceMask));
         properties.setProperty(TERRAIN_FACE_CULLING, Boolean.toString(terrainFaceCulling));

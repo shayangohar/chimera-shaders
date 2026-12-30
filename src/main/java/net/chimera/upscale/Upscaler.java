@@ -94,6 +94,7 @@ public final class Upscaler {
 
     /** Takes the settings page's settings; a change to what the method runs on rebuilds the targets. */
     public static void configure(UpscaleSettings next) {
+        Fsr.applied(next);
         UpscaleSettings previous = settings;
         // a method that hasn't started reads what the page saved
         if (previous == null) return;

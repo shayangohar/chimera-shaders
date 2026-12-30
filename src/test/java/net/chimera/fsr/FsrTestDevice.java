@@ -5,10 +5,15 @@ package net.chimera.fsr;
 import net.chimera.render.ChimeraDevice;
 import net.chimera.render.ComputeDerivatives;
 import net.chimera.render.DeviceFeatureChain;
+import net.chimera.render.DriverRefusals;
+import net.chimera.render.GraphicsCard;
+import net.chimera.render.OptionalPart;
 import net.chimera.testing.HeadlessVulkan;
 import org.lwjgl.PointerBuffer;
 import org.lwjgl.system.MemoryStack;
 import org.lwjgl.vulkan.VkDeviceCreateInfo;
+import org.lwjgl.vulkan.VkInstance;
+import org.lwjgl.vulkan.VkInstanceCreateInfo;
 import org.lwjgl.vulkan.VkPhysicalDevice;
 import org.lwjgl.vulkan.VkPhysicalDeviceFeatures;
 import org.lwjgl.vulkan.VkPhysicalDeviceFeatures2;
@@ -17,15 +22,16 @@ import org.lwjgl.vulkan.VkPhysicalDeviceVulkan12Features;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.nio.IntBuffer;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.function.Function;
 
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 import static org.lwjgl.system.APIUtil.apiCreateLibrary;
 import static org.lwjgl.vulkan.VK10.VK_QUEUE_COMPUTE_BIT;
 import static org.lwjgl.vulkan.VK10.VK_QUEUE_GRAPHICS_BIT;
-import static org.lwjgl.vulkan.VK10.vkCreateDevice;
 import static org.lwjgl.vulkan.VK11.vkGetPhysicalDeviceFeatures2;
 
 /**
@@ -38,14 +44,33 @@ final class FsrTestDevice implements AutoCloseable {
     final FsrApi.Version version;
 
     FsrTestDevice(String name) {
+        this(name, List.of(), FsrTestDevice::extensions, HeadlessVulkan.Creation.PLAIN);
+    }
+
+    /** Made {@code through} an interposer, with the extensions it wants. */
+    FsrTestDevice(String name, List<String> instanceExtensions,
+            Function<VkPhysicalDevice, List<String>> deviceExtensions, HeadlessVulkan.Creation through) {
         HeadlessVulkan.assumeEnabled();
         Path libraries = sdk().resolve("signedbin");
-        gpu = new HeadlessVulkan.Device(name, VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT, List.of(),
-                FsrTestDevice::extensions,
+        gpu = new HeadlessVulkan.Device(name, VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT, instanceExtensions,
+                deviceExtensions,
                 new HeadlessVulkan.Creation() {
                     @Override
+                    public int createInstance(VkInstanceCreateInfo create, PointerBuffer out) {
+                        return through.createInstance(create, out);
+                    }
+
+                    @Override
+                    public int enumeratePhysicalDevices(VkInstance instance, IntBuffer count, PointerBuffer devices) {
+                        return through.enumeratePhysicalDevices(instance, count, devices);
+                    }
+
+                    @Override
                     public int createDevice(VkPhysicalDevice physical, VkDeviceCreateInfo create, PointerBuffer out) {
-                        return createAsTheGameDoes(physical, create, out);
+                        try (MemoryStack stack = MemoryStack.stackPush()) {
+                            enableAsTheGameDoes(physical, create, stack);
+                            return through.createDevice(physical, create, out);
+                        }
                     }
                 });
         try {
@@ -78,13 +103,6 @@ final class FsrTestDevice implements AutoCloseable {
         return ComputeDerivatives.wanted(physical) ? List.of(ComputeDerivatives.EXTENSION) : List.of();
     }
 
-    private static int createAsTheGameDoes(VkPhysicalDevice physical, VkDeviceCreateInfo create, PointerBuffer out) {
-        try (MemoryStack stack = MemoryStack.stackPush()) {
-            enableAsTheGameDoes(physical, create, stack);
-            return vkCreateDevice(physical, create, null, out);
-        }
-    }
-
     /** The features ChimeraDeviceFeaturesMixin turns on, less dynamic rendering, and no more, on {@code stack}. */
     static void enableAsTheGameDoes(VkPhysicalDevice physical, VkDeviceCreateInfo create, MemoryStack stack) {
         VkPhysicalDeviceVulkan12Features offered12 = VkPhysicalDeviceVulkan12Features.calloc(stack).sType$Default();
@@ -104,7 +122,21 @@ final class FsrTestDevice implements AutoCloseable {
                 .filter(feature -> feature.read().test(offered12)).map(ChimeraDevice.Feature::name).toList(),
                 false, false);
         if (ComputeDerivatives.wanted(physical)) ComputeDerivatives.enable(create, stack);
-        Fsr4Device.enable(physical, create, true, true, stack);
+        Fsr4Device.enable(physical, create, new OptionalPart(new DriverRefusals(refusals()),
+                GraphicsCard.of(physical)), true, Fsr4Device.Ask.ALWAYS, stack);
+    }
+
+    /** A test's driver starts with a clean slate and leaves none. */
+    private static Path refusals() {
+        try {
+            Path folder = Files.createTempDirectory("chimera-fsr");
+            folder.toFile().deleteOnExit();
+            Path file = folder.resolve("part.refused");
+            file.toFile().deleteOnExit();
+            return file;
+        } catch (IOException failure) {
+            throw new UncheckedIOException(failure);
+        }
     }
 
     @Override

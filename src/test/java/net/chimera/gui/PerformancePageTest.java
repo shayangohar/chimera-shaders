@@ -7,12 +7,17 @@ import com.google.gson.JsonParser;
 import net.chimera.config.ObjectMotion;
 import net.chimera.config.Upscaling;
 import net.chimera.dlss.Ngx;
+import net.chimera.framegen.FrameGeneration;
 import net.chimera.framegen.FrameGenerationMethod;
 import net.chimera.framegen.FrameGenerationSettings;
 import net.chimera.framegen.ReflexMode;
+import net.chimera.framegen.StreamlineStart;
+import net.chimera.framegen.StreamlineUse;
 import net.chimera.fsr.FsrVersion;
 import net.chimera.shaderpack.DlssPackOverrides;
 import net.chimera.upscale.UpscaleMode;
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.contents.TranslatableContents;
 import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
@@ -22,10 +27,13 @@ import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** The Performance page offers every method, mode and model, each with a name and a tooltip. */
@@ -180,6 +188,104 @@ final class PerformancePageTest {
             assertTrue(names.has(stem + key), key);
         }
         assertTrue(names.has("options.chimera.reflex.waits"));
+    }
+
+    @Test
+    void everythingKeptReadyExplainsItself() throws IOException {
+        JsonObject names = english();
+        String stem = "options.chimera.ready";
+        for (StreamlineStart ready : StreamlineStart.values()) {
+            String key = stem + ".frameGeneration." + lower(ready);
+            assertTrue(names.has(key) && names.has(key + ".tooltip"), key);
+        }
+        for (String key : List.of("", ".frameGeneration", ".now", ".restart", ".unused", ".reflexOnly", ".inUse",
+                ".hint")) {
+            assertTrue(names.has(stem + key), key);
+        }
+        assertTrue(names.has("options.chimera.refused.retry") && names.has("options.chimera.refused.retry.saved"));
+        assertTrue(names.get(stem + ".hint").getAsString().contains(names.get(stem).getAsString()),
+                "it points to the block by its name");
+    }
+
+    /** Where only Reflex can use NVIDIA's part, the row says why Frame Generation can't, card or not. */
+    @Test
+    void whatIsReadyOnlyForReflexSaysWhy() throws IOException {
+        for (String reason : List.of("Failed. Off until restart.", "Needs an NVIDIA RTX 40 series card or newer.")) {
+            assertEquals(List.of("options.chimera.ready.now", "options.chimera.ready.reflexOnly " + reason),
+                    row(StreamlineStart.AUTO, FrameGenerationSettings.DEFAULT, StreamlineUse.NOW,
+                            new ReadyOptions.Now(null, reason, null, true)));
+        }
+        String text = english().get("options.chimera.ready.reflexOnly").getAsString();
+        assertTrue(text.endsWith("%s") && !text.contains("card"), text);
+    }
+
+    @Test
+    void theReadyRowSaysWhatTheNextStartDoes() {
+        FrameGenerationSettings off = FrameGenerationSettings.DEFAULT;
+        ReadyOptions.Now runs = new ReadyOptions.Now(null, null, null, true);
+        ReadyOptions.Now waits = new ReadyOptions.Now(null, null, null, false);
+        for (StreamlineStart ready : List.of(StreamlineStart.AUTO, StreamlineStart.ON)) {
+            assertEquals(List.of("options.chimera.ready.now"), row(ready, off, StreamlineUse.NOW, runs));
+            assertEquals(List.of("options.chimera.ready.restart"), row(ready, off, StreamlineUse.NOW, waits));
+            FrameGenerationSettings amds = new FrameGenerationSettings(FrameGenerationMethod.FSR, 2, FsrVersion.AUTO,
+                    ReflexMode.ON);
+            assertEquals(List.of("options.chimera.ready.inUse"), row(ready, amds, StreamlineUse.NOW, waits));
+        }
+        StreamlineUse none = StreamlineUse.NONE;
+        assertEquals(List.of("options.chimera.ready.unused"), row(StreamlineStart.AUTO, off, none, waits));
+        assertEquals(List.of("options.chimera.ready.restart"), row(StreamlineStart.ON, off, none, waits));
+        assertNull(ReadyOptions.state(StreamlineStart.OFF, off, StreamlineUse.NOW, runs));
+    }
+
+    /** A card that can't is the first thing to say, and a crash the next, but not of On, which would try again. */
+    @Test
+    void theReadyRowSaysWhyNot() {
+        FrameGenerationSettings off = FrameGenerationSettings.DEFAULT;
+        ReadyOptions.Now radeon = new ReadyOptions.Now("Needs an NVIDIA graphics card.", "Needs an RTX 40.", "Off.",
+                false);
+        ReadyOptions.Now crashed = new ReadyOptions.Now(null, null, "Turned off.", false);
+        for (StreamlineStart ready : StreamlineStart.values()) {
+            assertEquals("Needs an NVIDIA graphics card.",
+                    ReadyOptions.state(ready, off, StreamlineUse.NONE, radeon).getString());
+            Component after = ReadyOptions.state(ready, off, StreamlineUse.NONE, crashed);
+            assertEquals(ready != StreamlineStart.ON, after.getString().equals("Turned off."), ready.name());
+        }
+        assertEquals(List.of("options.chimera.ready.restart"), row(StreamlineStart.AUTO, off, StreamlineUse.NOW,
+                crashed), "one of them is on again");
+    }
+
+    /** What stops Reflex is what stops Streamline: an RTX 30 without the libraries needs no RTX 40 for this row. */
+    @Test
+    void theReadyRowGivesReflexsReason() {
+        assertEquals(FrameGeneration.reflexUnavailable(), ReadyOptions.now().block());
+        assertNotNull(FrameGeneration.unavailable());
+    }
+
+    /** Auto says why it doesn't run FSR 4 on a card made for it, as nothing else on the page would. */
+    @Test
+    void autoGivesItsReason() {
+        assertNull(PerformancePage.autoState(null, false, null));
+        assertEquals(List.of("options.chimera.fsr.version.auto.now 4.1.2"),
+                said(PerformancePage.autoState("4.1.2", false, null)));
+        assertEquals(List.of("options.chimera.fsr.version.auto.now.restart 3.1.6"),
+                said(PerformancePage.autoState("3.1.6", true, null)));
+        assertTrue(PerformancePage.autoState("3.1.6", false, "The driver refused.").getString()
+                .endsWith(" The driver refused."));
+        assertEquals("The driver refused.", PerformancePage.autoState(null, false, "The driver refused.").getString());
+    }
+
+    private static List<String> row(StreamlineStart ready, FrameGenerationSettings saved, StreamlineUse use,
+            ReadyOptions.Now now) {
+        return said(ReadyOptions.state(ready, saved, use, now));
+    }
+
+    /** The keys of {@code text} and what fills them, in order. */
+    private static List<String> said(Component text) {
+        return Stream.concat(Stream.of(text), text.getSiblings().stream())
+                .filter(part -> part.getContents() instanceof TranslatableContents)
+                .map(part -> (TranslatableContents) part.getContents())
+                .map(part -> part.getArgs().length == 0 ? part.getKey() : part.getKey() + " " + part.getArgs()[0])
+                .toList();
     }
 
     /** A good point, a bad one and a note each start a line, in their own colour. */

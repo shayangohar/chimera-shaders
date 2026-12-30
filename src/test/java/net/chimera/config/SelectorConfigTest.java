@@ -5,9 +5,9 @@ package net.chimera.config;
 import net.chimera.dlss.Ngx;
 import net.chimera.fsr.Fsr;
 import net.chimera.fsr.FsrVersion;
-import net.chimera.framegen.FrameGeneration;
 import net.chimera.framegen.FrameGenerationMethod;
 import net.chimera.framegen.FrameGenerationSettings;
+import net.chimera.framegen.GenerationStart;
 import net.chimera.framegen.ReflexMode;
 import net.chimera.upscale.UpscaleMode;
 import net.chimera.upscale.UpscaleSettings;
@@ -28,6 +28,22 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** The shader selector's persisted state and Iris's rules for what a pack is. */
 final class SelectorConfigTest {
+    /** They go into the making of the game's device, so a file written by hand or by another PC names nothing else. */
+    @Test
+    void whatALaterDlssAsksForIsKept(@TempDir Path root) throws IOException {
+        Path file = root.resolve("chimera.properties");
+        ChimeraConfig config = ChimeraConfig.load(file);
+        assertEquals(List.of(), config.dlssExtensions());
+        config.rememberDlssExtensions(List.of());
+        assertFalse(Files.exists(file), "nothing to write");
+        config.rememberDlssExtensions(List.of("VK_NV_first"));
+        config.rememberDlssExtensions(List.of("VK_NV_first", "VK_NV_second"));
+        assertEquals(List.of("VK_NV_first", "VK_NV_second"), ChimeraConfig.load(file).dlssExtensions());
+        Files.writeString(file, "dlssExtensions=VK_NV_first,,nonsense, VK_NV_spaced,VK_\n",
+                StandardCharsets.ISO_8859_1);
+        assertEquals(List.of("VK_NV_first"), ChimeraConfig.load(file).dlssExtensions());
+    }
+
     @Test
     void upscalingRoundTrip(@TempDir Path root) throws IOException {
         Path file = root.resolve("config").resolve("chimera.properties");
@@ -63,7 +79,7 @@ final class SelectorConfigTest {
     @Test
     void aCrashOfFsr4LeavesFsr3ForTheNextTry(@TempDir Path root) {
         Path file = root.resolve("chimera.properties");
-        for (String ran : List.of("4.1.2", Fsr.DEVICE_MARK, "3.1.6", "")) {
+        for (String ran : List.of("4.1.2", "3.1.6", "")) {
             ChimeraConfig config = ChimeraConfig.load(file);
             config.setUpscaling(Upscaling.FSR);
             config.setFsrVersion(FsrVersion.AUTO);
@@ -73,6 +89,23 @@ final class SelectorConfigTest {
             assertEquals(Upscaling.OFF, next.method(), ran);
             assertEquals(fsr4 ? FsrVersion.FSR3 : FsrVersion.AUTO, next.fsrVersion(), ran);
         }
+    }
+
+    /** A way out for a driver that fails later, for who wrote it into the file: it is kept there, and nobody else's. */
+    @Test
+    void fsr4IsTurnedOffInTheFileAlone(@TempDir Path root) throws IOException {
+        Path file = root.resolve("chimera.properties");
+        ChimeraConfig fresh = ChimeraConfig.load(file);
+        assertTrue(fresh.fsr4());
+        fresh.setFsrVersion(FsrVersion.FSR4);
+        assertFalse(Files.readString(file, StandardCharsets.ISO_8859_1).contains("fsr4="));
+        Files.writeString(file, "fsr4=false\n", StandardCharsets.ISO_8859_1);
+        ChimeraConfig written = ChimeraConfig.load(file);
+        assertFalse(written.fsr4());
+        written.setFsrVersion(FsrVersion.AUTO);
+        assertFalse(ChimeraConfig.load(file).fsr4(), "kept through a save");
+        Files.writeString(file, "fsr4=no\n", StandardCharsets.ISO_8859_1);
+        assertTrue(ChimeraConfig.load(file).fsr4(), "neither true nor false reads the default");
     }
 
     private static UpscaleSettings settings(Upscaling method) {
@@ -262,7 +295,7 @@ final class SelectorConfigTest {
                     FrameGenerationSettings expected = new FrameGenerationSettings(on, multiplier, reflex);
                     ChimeraConfig old = ChimeraConfig.load(file);
                     assertEquals(expected, old.frameGeneration(), "loaded from " + before);
-                    assertEquals(on || reflex != ReflexMode.OFF, old.frameGeneration().wantsStreamline());
+                    assertEquals(on || reflex != ReflexMode.OFF, startsStreamline(old), "as it was before Auto");
                     old.setFastChunkLoading(true);
                     assertEquals(expected, ChimeraConfig.load(file).frameGeneration(), "saved from " + before);
                     assertTrue(Files.readAllLines(file, StandardCharsets.ISO_8859_1).containsAll(before),
@@ -276,16 +309,15 @@ final class SelectorConfigTest {
     @Test
     void aCrashOfFsr4sGeneratorLeavesFsr3ForTheNextTry(@TempDir Path root) {
         Path file = root.resolve("chimera.properties");
-        for (String ran : List.of("generator 4.0.2", Fsr.DEVICE_MARK, "generator 3.1.6", "the device",
+        for (String ran : List.of("generator 4.0.2", "generator 3.1.6", "the device",
                 "swapchain 4.0.0")) {
             ChimeraConfig config = ChimeraConfig.load(file);
             config.setFrameGeneration(FrameGenerationMethod.FSR);
             config.setFrameGenerationFsrVersion(FsrVersion.AUTO);
-            FrameGeneration.standDown(config, ran);
+            GenerationStart.standDown(config, FrameGenerationMethod.FSR, ran);
             FrameGenerationSettings next = ChimeraConfig.load(file).frameGeneration();
             assertEquals(FrameGenerationMethod.OFF, next.method(), ran);
-            assertEquals(ran.equals("generator 4.0.2") || ran.equals(Fsr.DEVICE_MARK) ? FsrVersion.FSR3
-                    : FsrVersion.AUTO, next.fsrVersion(), ran);
+            assertEquals(ran.equals("generator 4.0.2") ? FsrVersion.FSR3 : FsrVersion.AUTO, next.fsrVersion(), ran);
         }
     }
 
@@ -301,15 +333,19 @@ final class SelectorConfigTest {
         FrameGenerationSettings amd = ChimeraConfig.load(file).frameGeneration();
         assertEquals(new FrameGenerationSettings(FrameGenerationMethod.FSR, 4, FsrVersion.FSR3, ReflexMode.BOOST),
                 amd);
-        assertFalse(amd.wantsStreamline(), "NVIDIA's libraries stay out");
+        assertFalse(startsStreamline(config), "NVIDIA's libraries stay out");
         config.setFrameGeneration(FrameGenerationMethod.OFF);
         FrameGenerationSettings off = ChimeraConfig.load(file).frameGeneration();
         assertEquals(FrameGenerationMethod.OFF, off.method(), "no queues are asked for either");
         assertEquals(ReflexMode.BOOST, off.reflex());
-        assertTrue(off.wantsStreamline(), "Reflex runs alone again");
+        assertTrue(startsStreamline(config), "Reflex runs alone again");
         config.setFrameGeneration(FrameGenerationMethod.DLSS);
         assertEquals(new FrameGenerationSettings(FrameGenerationMethod.DLSS, 4, FsrVersion.FSR3, ReflexMode.BOOST),
                 ChimeraConfig.load(file).frameGeneration());
+    }
+
+    private static boolean startsStreamline(ChimeraConfig config) {
+        return config.streamlineUse().starts(config.frameGeneration(), config.streamlineStart());
     }
 
     @Test

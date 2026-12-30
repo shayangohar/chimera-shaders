@@ -2,6 +2,7 @@
 
 package net.chimera.framegen;
 
+import net.chimera.config.ChimeraConfig;
 import net.chimera.dlss.Dlss;
 import net.chimera.dlss.LibraryDownload;
 import org.slf4j.Logger;
@@ -13,6 +14,7 @@ import java.net.URI;
 import java.net.http.HttpRequest;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.concurrent.Executor;
 import java.util.function.LongConsumer;
 import java.util.zip.Inflater;
 import java.util.zip.InflaterInputStream;
@@ -44,6 +46,14 @@ public final class StreamlineDownload {
     /** Whether the player can download the libraries now. */
     public static boolean offered() {
         return FrameGeneration.needsLibraries();
+    }
+
+    /** Downloads them; then the next starts have Streamline ready, and {@code done} runs on main. */
+    public static void start(Executor main, Runnable done) {
+        DOWNLOAD.start(main, () -> {
+            ChimeraConfig.get().setStreamlineUse(StreamlineUse.NOW);
+            done.run();
+        });
     }
 
     /** Inflates {@code library}'s byte range of {@code archive} into {@code folder}; a whole archive is refused. */

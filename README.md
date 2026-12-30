@@ -10,9 +10,7 @@
   <a href="https://www.curseforge.com/minecraft/mc-mods/chimera-shaders"><img src="https://img.shields.io/badge/CurseForge-download-F16436?style=flat-square&logo=curseforge&logoColor=white" alt="Download Chimera on CurseForge"></a>
 </p>
 
-Chimera runs [Iris](https://irisshaders.dev/) and [OptiFine](https://optifine.net/home) shader packs on [VulkanMod Reforged](https://modrinth.com/mod/vulkanmod-reforged). VulkanMod Reforged is itself a port of xCollateral's [VulkanMod](https://github.com/xCollateral/vulkanmod). Vulkan offers tremendous performance uplifts compared to Mojang's legacy OpenGL renderer, but I never liked using it because I couldn't run shaders with it. While other mods do allow shaders to run on Vulkan backends in newer versions of Minecraft, I wanted to fill the gap for the older versions used for modding. 
-
-Thus far, Chimera has been tested on 46 different shader packs, which you can find in the [test set](https://github.com/shayangohar/chimera-shaders/wiki/Compatibility).
+Chimera runs [Iris](https://irisshaders.dev/) and [OptiFine](https://optifine.net/home) shader packs on [VulkanMod Reforged](https://modrinth.com/mod/vulkanmod-reforged) for **Minecraft 1.21.1 on NeoForge**. You can use your existing shader packs and keep your Iris settings. Depending on your hardware, you may see as high as 80% more FPS. Chimera also comes with a suite of optimizations and mod compatibility with Create, Create: Aeronautics / Sable, and Distant Horizons. 
 
 <p align="center">
   <img src="docs/screenshots/rtx-remix-complementary-reimagined.jpg" alt="RTX Remix world with Complementary Reimagined running on Chimera">
@@ -20,61 +18,42 @@ Thus far, Chimera has been tested on 46 different shader packs, which you can fi
   <em>RTX Remix world with Complementary Reimagined running on Chimera</em>
 </p>
 
+## Installation
+
+1. Set up Minecraft 1.21.1 with [NeoForge](https://neoforged.net/) 21.1.66 or newer and Java 21.
+2. Put [Chimera](https://www.curseforge.com/minecraft/mc-mods/chimera-shaders) and [VulkanMod Reforged 0.3.5-ALPHA+1.21.1](https://modrinth.com/mod/vulkanmod-reforged/version/qsEMQHT9) in the game's `mods` folder. Remove Iris and OptiFine if installed.
+3. Put your shader pack ZIP files in `shaderpacks`. Start the game, press **O**, select a pack and click **Apply**.
+
 ## Features
 
-- Runs Iris and OptiFine shader packs
-- [DLSS](https://github.com/shayangohar/chimera-shaders/wiki/DLSS) Super Resolution and DLAA on NVIDIA RTX cards
-- [DLSS Frame Generation](https://github.com/shayangohar/chimera-shaders/wiki/Frame-Generation) and Reflex Low Latency on RTX 40 series cards and newer, on Windows.
-- Instanced rendering for [Create](https://modrinth.com/mod/create), and for the game's own chests, beds, signs and more, through Chimera's own Flywheel backend
-- Shader cache on disk to reduce compilation times
-- Suite of optimizations
+- [NVIDIA DLSS](https://github.com/shayangohar/chimera-shaders/wiki/DLSS) and [AMD FSR](https://github.com/shayangohar/chimera-shaders/wiki/FSR) upscaling
+- [DLSS and FSR Frame Generation](https://github.com/shayangohar/chimera-shaders/wiki/Frame-Generation), plus NVIDIA Reflex
+- Built-in Flywheel support for [Create](https://modrinth.com/mod/create), including [Colorwheel](https://modrinth.com/mod/colorwheel) shader programs
+- [Create Aeronautics](https://modrinth.com/mod/create-aeronautics) and [Distant Horizons](https://modrinth.com/mod/distanthorizons) support
+- [Faster rendering](https://github.com/shayangohar/chimera-shaders/wiki/Using-Chimera#instancing-and-create) of chests, signs, item frames, dropped items and more
+- A suite of [optimizations](https://github.com/shayangohar/chimera-shaders/wiki/Using-Chimera#terrain-and-chunk-loading)
+- Shader cache for faster pack loading
 
 ## Status
 
-I've finally reached a point where I'm happy with Chimera, but I still consider it to be in a **Beta**. On my machine<sup>1</sup>, I see around a 40% FPS uplift in my typical scenarios (GPU-bound testing scenes), but this will not hold across all scenes, all machines, all software, and all modpacks. Modern hardware will enjoy much greater FPS boosts from Vulkan, particularly NVIDIA. I hope to keep improving on Chimera's functionality, compatibility, and expanding it to harness more of Vulkan's modern features. I am an undergraduate studying CS, so I might not have the most time to work on Chimera, but I see this mod as a pet project of mine and intend to see it realized. 
+View the [wiki](https://github.com/shayangohar/chimera-shaders/wiki) for more in-depth documentation.
 
-<sup>1</sup> _Tested on an RTX 5080, R7 9800X3D, 32 GB DDR5 RAM @ 1440p 16 chunks render distance. You may see different results on your machine or different results depending on the scene._
+Chimera is in beta. The [compatibility list](https://github.com/shayangohar/chimera-shaders/wiki/Compatibility) covers 50 tested packs and includes notes on Create Aeronautics, Euphoria Patches and other mods. Performance varies by scene, shader pack and hardware.
 
-## Requirements
-
-- Minecraft 1.21.1 with [NeoForge](https://neoforged.net/) 21.1 or newer
-- [VulkanMod Reforged](https://modrinth.com/mod/vulkanmod-reforged) 0.3.5-ALPHA+1.21.1
-- Java 21
-
-## Installing
-
-1. Install NeoForge and VulkanMod Reforged.
-2. Put the Chimera jar in your `mods` folder.
-3. Put shader packs in the `shaderpacks` folder.
-4. Start the game and press O to choose a pack, or open video settings.
-
-## Documentation
-
-- [FAQ](https://github.com/shayangohar/chimera-shaders/wiki/FAQ)
-- [Using Chimera](https://github.com/shayangohar/chimera-shaders/wiki/Using-Chimera)
-- [Compatibility](https://github.com/shayangohar/chimera-shaders/wiki/Compatibility)
-- [Known issues](https://github.com/shayangohar/chimera-shaders/wiki/Known-issues)
-- [Reporting bugs](https://github.com/shayangohar/chimera-shaders/wiki/Reporting-bugs)
-- [Building from source](https://github.com/shayangohar/chimera-shaders/wiki/Building-from-source)
+See the [settings guide](https://github.com/shayangohar/chimera-shaders/wiki/Using-Chimera) and [FAQ](https://github.com/shayangohar/chimera-shaders/wiki/FAQ) for setup help. If something looks wrong, check the [known issues](https://github.com/shayangohar/chimera-shaders/wiki/Known-issues) or [report a bug](https://github.com/shayangohar/chimera-shaders/issues).
 
 ## Building
 
-Use JDK 21.
-
-```bash
-./gradlew build
-```
-
-The jar is written to `build/libs/`.
+Run `./gradlew build` with JDK 21. The JAR goes in `build/libs/`. See [Building from source](https://github.com/shayangohar/chimera-shaders/wiki/Building-from-source) for Windows instructions and shader pack tests.
 
 ## Credits
 
-Obviously, Chimera would not exist without [Iris](https://github.com/IrisShaders/Iris), so massive thanks to [IMS](https://github.com/IMS212) and the [Iris team](https://github.com/IrisShaders). 
-
-Additional thanks to xCollateral and Rindw for [VulkanMod](https://github.com/xCollateral/VulkanMod) and [VulkanMod's NeoForge fork](https://modrinth.com/mod/vulkanmod-reforged), respectively.
+- [IMS](https://github.com/IMS212) and the [Iris team](https://github.com/IrisShaders) for [Iris](https://github.com/IrisShaders/Iris), the reference for shader pack behavior and the basis for Chimera's English interface text.
+- xCollateral for [VulkanMod](https://github.com/xCollateral/VulkanMod) and Rindw for its NeoForge port, [VulkanMod Reforged](https://modrinth.com/mod/vulkanmod-reforged).
+- Jozufozu and PepperCode1 for [Flywheel](https://github.com/Engine-Room/Flywheel) and [Vanillin](https://modrinth.com/mod/flw-vanillin), which Chimera's instanced rendering builds on.
 
 ## License
 
-[LGPL-3.0-only](LICENSE). The English interface text is adapted from Iris; see [NOTICE](NOTICE). VulkanMod Reforged is a separate download and is not included in Chimera's jar.
+[LGPL-3.0-only](LICENSE). See [NOTICE](NOTICE) for third-party credits and licenses. Chimera includes Flywheel. VulkanMod Reforged is a separate download.
 
 Chimera is not affiliated with or endorsed by Iris, OptiFine, VulkanMod or VulkanMod Reforged. Not an official Minecraft product. Not approved by or associated with Mojang or Microsoft.
